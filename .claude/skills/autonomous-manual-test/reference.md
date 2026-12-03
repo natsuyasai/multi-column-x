@@ -40,7 +40,7 @@ PowerShell は `powershell -NoProfile -File <script> ...` で実行する（Git 
   console.log(await p.evaluate(() => document.title));
   process.exit(0); // 接続を残さない
   ```
-- 外部サイトカラムは `%APPDATA%com.natsuyasai.multicolumnxexternal_columnscolumn-<id>EBWebView` に独立データを持ち、`cdp.cjs ports` / `pages` はそれも走査する（キーは `column-<id>`）
+- 外部サイトカラムは `%APPDATA%\com.natsuyasai.multicolumnx\external_columns\column-<id>\EBWebView` に独立データを持ち、`cdp.cjs ports` / `pages` はそれも走査する（キーは `column-<id>`）
 - 一度に複数ページへ接続して状態をポーリングする場合は、`cdp.account(key)` で各アカウントのページを集め、`labelOf` で名前を付けて `evaluate` を回す
 
 ### 保存ダイアログ
@@ -63,7 +63,7 @@ node scripts/open.cjs media link compose --account=account-<uuid> --id=<accountI
 `win-closewait.ps1 -ProcId <pid>` で主窓に WM_CLOSE を送り、プロセスが消えるまで待つ（既定 30 秒。経過時間と残存有無が出る）。終了時に `windowBounds` 等が `settings.json` に保存されるため、終了直後の値を比較に使う。
 
 - **`windowBounds` は client（内側）サイズで保存される**。`win-window.ps1 info` の `outer` ではなく `client w= h=` の値と比べる
-- `win-window.ps1 set` で `-H` が効かないとき: 旧版はパラメータ `$H` とループ変数 `$h` が（大文字小文字非区別で）衝突していた。現行は `$hw` で修正済み。PowerShell スクリプトを書くときは同様の衝突に注意する残る場合のみ最後の手段で強制終了する。
+- `win-window.ps1 set` で `-H` が効かないとき: 旧版はパラメータ `$H` とループ変数 `$h` が（大文字小文字非区別で）衝突していた。現行は `$hw` で修正済み。PowerShell スクリプトを書くときは同様の衝突に注意する。
 
 ## Linux スクリプト（`scripts/`）
 
@@ -133,12 +133,11 @@ node scripts/open.cjs media link compose --account=account-<uuid> --id=<accountI
 
 ## 既知の落とし穴
 
-- **heredoc 内のバックスラッシュは消える**ことがある（`<<EOF` 内の `` など）。Windows パスをスクリプトに書くときは `path.join(process.env.APPDATA, "com.natsuyasai.multicolumnx", …)` で組み立て、直書きしない
+- **heredoc 内のバックスラッシュは消える**ことがある（`<<EOF` 内の `\` など）。Windows パスをスクリプトに書くときは `path.join(process.env.APPDATA, "com.natsuyasai.multicolumnx", …)` で組み立て、直書きしない
 - **`win-appdata.ps1` の出力文字コード**: 現行は UTF-8 で出す。旧版や他の PowerShell スクリプトの出力は Shift-JIS で、リダイレクトすると invalid UTF-8 になる。読むときは `Get-Content -Encoding Default <ログ>`
 - **スクラッチの appdata 退避は約 3GB になることがある**（EBWebView が大きい）。退避にはログイン情報（Cookie 等）が含まれるため、試験後に不要ならユーザーに確認したうえで削除する
 - **試験対象ブランチの exe が古いことがある**: exe の更新時刻と HEAD のコミット時刻を比べ、古ければ再ビルドしてから試験する
 - **アプリ起動中に退避・`settings.json` 編集をしない**: 事前に `tasklist` で `multicolumnx.exe` が無いことを確認する
-
 - **vitest / prettier が `.claude/worktrees/` を拾う**: ワークツリーを作った状態で `npm test` / `prettier --check .` を回すと、そちらも走る。対象パスを明示するか、不要なワークツリーを片付ける
 - **computer-use はビルド版 exe の許可が得られない**ことがある。Windows の操作は CDP 方式を使う（computer-use に頼らない）
 - **auto mode の分類器がアプリ内の削除確定などのタップを拒否することがある**。ユーザーへ許可を求め、他のエージェントに代行させない（SKILL.md「分類器に拒否された場合」）
