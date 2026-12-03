@@ -1,6 +1,6 @@
 # Tauri コマンド一覧
 
-アプリ独自の Tauri コマンドと説明。
+アプリ独自の Tauri コマンドと説明（`src-tauri/src/lib.rs` の `generate_handler!` 登録分。`build.rs` の `AppManifest` と同じ集合）。`#[cfg]` で登録が変わるのは `download_and_enable_h264`（デスクトップ Linux のみ）・`relaunch_app` / `download_video`（デスクトップのみ）で、他はすべてのプラットフォームで登録される（Windows 専用の拡張機能コマンドも登録は全環境で、Windows 以外は非対応エラーを返す）。
 
 | コマンド                             | 説明                                                                                                                                                                                                                                                                               |
 | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -53,3 +53,5 @@
 **新しいコマンドを `lib.rs` の `generate_handler!` に追加したら、`src-tauri/build.rs` の `AppManifest::commands` と、呼び出し元に応じた `src-tauri/capabilities/*.json` の許可（`allow-<コマンド名のケバブケース>`）を必ず同時に更新すること。** アプリ独自コマンドは ACL（capability）の対象であり、どの capability にも許可されていないコマンドは main を含む全 WebView から "not allowed by ACL" として拒否される（`src-tauri/src/acl_contract.rs` の契約テストが漏れを検知する）。
 
 **呼び出し元の制限**: 上表で明記していないコマンドも、設定・カラム WebView・アカウント・`eval_in_webview`・`open_compose_window`・`update_mobile_swipe_bar` / `flash_mobile_swipe_bar` などは `require_main_caller` で main 限定。一方、`report_*` 系・`get_mobile_insets`・`is_webview_profile_supported`・ポップアップ系は inject 等から呼ばれるため main 限定ではない（`close_popup_window` は main かポップアップ自身、`switch_popup_session` はポップアップ / コンポーズ WebView からのみ、`download_and_enable_h264` は `validate_window_label` で main のみ、`relaunch_app` は main のみ）。
+
+**capability の割り当て**: `capabilities/default.json`（`windows: ["main"]`）にメイン専用コマンド（設定・バックアップ・カラム作成/削除・アカウント・拡張機能・`relaunch_app` など）を、`capabilities/column-webview.json`（`windows: column-* / popup-* / compose-* / add-account / main`、`remote.urls` は x.com / twitter.com 系のみ）に inject から呼ぶコマンド（`open_popup_window` / `open_link_popup_window` / `close_popup_window` / `switch_popup_session` / `report_*` / `download_video`）を許可している。`capabilities/updater.json` はデスクトップの自動更新プラグイン用（`updater:default`）で、アプリ独自コマンドは含まない。

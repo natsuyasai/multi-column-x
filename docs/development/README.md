@@ -20,10 +20,12 @@
 - [ui-design-principles-notes.md](ui-design-principles-notes.md) — UI デザイン原則のアプリ向け翻訳：余白 0.25rem 倍数・最小文字 12px・フォーカスリング・Android のみ 44px・契約テスト（全 `*.module.scss` を例外定数付きで検査）・共通トークン／ミキシン・Storybook の落とし穴
 - [ui-scale-notes.md](ui-scale-notes.md) — アプリUI表示サイズ（端末倍率への追従と設定での上書き）：`<html>` の font-size による倍率、UI 寸法の rem 規約、ネイティブ bounds 用の rem 定数、Android のパネル型ダイアログ全画面化
 - [external-link-new-window-notes.md](external-link-new-window-notes.md) — 外部リンクの新規ウィンドウ処理：`on_new_window` で http/https/mailto/tel を既定ブラウザで開き常に Deny する仕組み（iframe 内リンク対応）、`.disable_drag_drop_handler()`
+- [settings-panel-navigation-notes.md](settings-panel-navigation-notes.md) — 設定画面のカテゴリ・タブ構成：アプリ設定のサイドナビ（Android は一覧→詳細）、カラム設定のタブ分割、キーボード移動、Android の端末の戻る操作（`useAndroidBackHandler`）、未適用変更の判定
+- [updater-test-notes.md](updater-test-notes.md) — アプリ更新の試験：`VITE_UPDATER_MOCK` による UI モックと、`scripts/updater-test/` のローカル配信（cargo feature `updater-test`）で本物の更新処理を試す手順
 
 ## リファレンス
 
-- [project-structure.md](project-structure.md) — `src/` / `src-tauri/` / Android Kotlin 層のファイル構成
+- [project-structure.md](project-structure.md) — `src/` / `src-tauri/` / Android Kotlin 層のファイル構成、ユーザーガイドサイト（VitePress）、設定画面のカテゴリ構成
 - [tauri-commands.md](tauri-commands.md) — アプリ独自 Tauri コマンド一覧と ACL（capability）更新ルール
-- [architecture-overview.md](architecture-overview.md) — z-index・remote capability・更新セキュリティ・serde・条件コンパイル・inject ビルド・グリッドの注意点
+- [architecture-overview.md](architecture-overview.md) — z-index・remote capability・更新セキュリティ・serde・条件コンパイル・inject ビルド・グリッドの要点
 - [linux-column-spec.md](linux-column-spec.md) — Linux カラム WebView 配置・クリッピングの正式仕様、クラッシュ対策、GStreamer 同梱
