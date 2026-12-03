@@ -204,7 +204,7 @@ Object.assign(window.MCX_DATA.flows, {
         to: "ipc",
         label: "呼び出し元 WebView の capability に allow-xxx があるか",
         detail:
-          "<p><code>default.json</code> は main 専用、<code>column-webview.json</code> は <code>column-*</code> / <code>popup-*</code> / <code>compose-*</code> / <code>add-account</code> / <code>main</code> かつ remote URL（x.com / twitter.com 系）限定。許可が無ければ 'not allowed by ACL' で拒否。</p>",
+          "<p><code>default.json</code> は main 専用、<code>column-webview.json</code> は <code>column-*</code> / <code>popup-*</code> / <code>compose-*</code> / <code>main</code> かつ remote URL（x.com / twitter.com 系）限定。許可が無ければ 'not allowed by ACL' で拒否。</p>",
         files: [
           "src-tauri/capabilities/default.json",
           "src-tauri/capabilities/column-webview.json",
