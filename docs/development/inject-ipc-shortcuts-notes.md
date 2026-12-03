@@ -28,13 +28,13 @@ inject スクリプトは X(twitter.com) の実 DOM 構造に依存する。X �
 ## IPC 定数の同期箇所
 
 - `eval_in_webview` 用の Rust 側テンプレート文字列には、グローバル変数名（`window.__multiColumnX` など）が**文字列として直接埋め込まれている**。グローバル変数名を変更する場合、型定義2箇所・inject 各スクリプトのローカル定数に加えて、このテンプレート文字列内の埋め込みも別途更新が必要になる。見落としやすい同期漏れポイント。
-- コマンド名・イベント名・ラベルプレフィックスを変更する際は、Rust 側の IPC 定数定義・TS 側の IPC 定数定義・inject 側の参照用定数ドキュメント・各 inject スクリプトのローカル定数・両方の `window` 型定義、という**5箇所同期**が必要。ショートカット追加時の複数箇所同期と同種の、より広い範囲に及ぶ配線ルールとして把握しておくこと。
+- コマンド名・イベント名・ラベルプレフィックスを変更する際は、Rust 側の IPC 定数定義・TS 側の IPC 定数定義・inject 側の参照用定数ファイル（`_src/constants.ts`）・各 inject スクリプトのローカル定数・両方の `window` 型定義、という**5箇所同期**が必要。ショートカット追加時の複数箇所同期と同種の、より広い範囲に及ぶ配線ルールとして把握しておくこと。
 - Android のメディアのポップアップ用ブリッジの JS 名 `__mcxMediaPopupBridge` は、`MainActivity.kt`（`MEDIA_POPUP_BRIDGE_JS_NAME`）と inject（`image_popup.ts` / `video_long_press_menu.ts`）、`types.d.ts` で一致させる。複数カラム表示フラグ `window.__mcxMultiColumnActive` は Kotlin（`MediaPopupFlagSync.kt` の `mediaPopupFlagScript`）が設定する。詳細は `android-notes.md`「メディアのポップアップ（複数カラム表示時）」。
 
 ### 既知の警告（対応不要）: X ページの DevTools に出る `ipc.localhost` の CSP 違反
 
 - 現象: カラム等の X ページの DevTools コンソールに、`http://ipc.localhost`（macOS / Linux は `ipc://localhost`）への接続が CSP の `connect-src` 違反で拒否された旨の警告が、ページごとに 1 回出る。機能への影響は無い。
-- 原因: X ページ自身の CSP に ipc 宛てが含まれない。Tauri の IPC（`tauri-2.12.7` の `scripts/ipc-protocol.js` 37-72 行付近）は、初回の `fetch`（37 行）が失敗すると `console.warn` を出して `customProtocolIpcFailed = true` にし、`postMessage` 方式へフォールバックする（59-68 行）。設計どおりの挙動で、以降は `postMessage` で通信する。
+- 原因: X ページ自身の CSP に ipc 宛てが含まれない。Tauri の IPC（tauri クレート `2.12.7` 内の `scripts/ipc-protocol.js` 37-72 行付近。リポジトリには無い）は、初回の `fetch`（37 行）が失敗すると `console.warn` を出して `customProtocolIpcFailed = true` にし、`postMessage` 方式へフォールバックする（59-68 行）。設計どおりの挙動で、以降は `postMessage` で通信する。
 - 不採用にした案（再検討する場合の記録）:
   - B: inject で ipc 宛ての `fetch` だけ即 reject するラップ。CSP のログは消えるが、Tauri 側の `console.warn` は残り、リスクの割に得が小さい。
   - C: `postMessage` 側の差し替え。値が `defineProperty` で固定されているため不可。
@@ -284,7 +284,7 @@ X の XHR ラッパーは `timeout` の既定が 0（無制限）で固定のタ
 
 ## 写真閲覧後のスクロール位置復元（`return_to_last_read.ts` に統合）
 
-旧 `scroll_pos_restore.ts`（localStorage に写真 URL を保存し、500px ずつスクロールしてリンクを探す独自処理）は廃止し、`return_to_last_read.ts` に統合した（2026-10-03）。
+旧 `scroll_pos_restore` モジュール（localStorage に写真 URL を保存し、500px ずつスクロールしてリンクを探す独自処理）は廃止し、`return_to_last_read.ts` に統合した（2026-10-03）。
 
 - 設定は `scrollPosRestoreEnabled`（カラム設定）。「画像を縮小表示」が ON のときだけ UI に表示し、縮小を OFF にすると復元設定も false に書き換える。Rust 側でも `scroll_pos_restore_enabled && small_image_enabled` を実効値として config（`window.__multiColumnXConfig.scrollPosRestoreEnabled`）に渡す（旧データ保護）。注入は config 経由で、ボタン機能（`returnToLastReadEnabled`）とは独立。config は WebView 生成時の値で、設定適用での即時反映はしない（旧実装も同じ）。
 - ホームで写真リンクをクリックしたとき、`closest("article")` のステータス ID をモジュール内変数 `pendingPhotoReturnId` に保存する。写真 → ホームの遷移（popstate / pushState）を検知したら、`waitForTimelineReady`（100ms ポーリング・上限 5 秒、ホーム離脱 or ユーザー入力で中止）でタイムライン表示を待ち、`searchReturnTarget([id])` で上端に合わせる。見つからなければ「前回の位置が見つかりませんでした」のトースト。
@@ -330,7 +330,7 @@ X の XHR ラッパーは `timeout` の既定が 0（無制限）で固定のタ
 ### 落とし穴: inject のトップレベル宣言名は全ファイルで一意にする
 
 - inject スクリプトは `mod.rs` で 1 本に連結して実行される。トップレベルの `const` / `function` の名前が他の inject と重複すると、再宣言の SyntaxError で**連結スクリプト全体が動かず、全カラムの注入（設定含む）が消える**。単体テストは各ファイル単独で動くため検出できない。
-- 実例: `hide_ad_matcher.ts` を新設した際、トップレベルの `AD_TEXTS` が `return_to_last_read.js` の同名と衝突した。matcher にはモジュール固有の接頭辞を付ける（`HIDE_AD_TEXTS` など）。
+- 実例: `hide_ad_matcher.ts` を新設した際、トップレベルの `AD_TEXTS` が `return_to_last_read.ts` の同名と衝突した。matcher にはモジュール固有の接頭辞を付ける（`HIDE_AD_TEXTS` など）。
 - 検出: `inject_concat.contract.test.ts` が、ビルド済み inject を連結して構文チェックする（`build:inject` 後に有効）。`mod.rs` に inject を追加したらこのテストの対象リストにも追加する。
 - 実機で CDP から検証するときは `Page.reload` しない（注入済みの設定が消える）。アプリを再起動して確認する。
 

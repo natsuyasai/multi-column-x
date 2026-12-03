@@ -128,8 +128,11 @@ Object.assign(window.MCX_DATA.flows, {
         to: "wv",
         label: "（参考）反映手段の無い設定",
         detail:
-          '<p>WebView 生成時に埋め込んだ config を読むだけで、対応する <code>WEBVIEW_SCRIPTS</code> が無い設定は、設定適用では即時反映されず、WebView の再生成・再読み込みで反映されます（例: 写真閲覧後のスクロール復元 <code>scrollPosRestoreEnabled</code>）。<span class="badge warn">要確認</span> 項目ごとの反映可否は <code>WEBVIEW_SCRIPTS</code> の定義と呼び出し側で確認してください。</p>',
-        files: ["src/hooks/useSettingsApplyHandlers.ts"],
+          "<p>WebView 生成時に埋め込んだ config を読むだけで、対応する <code>WEBVIEW_SCRIPTS</code> が無い設定は、設定適用では即時反映されず、WebView の再生成・再読み込みで反映されます（例: 写真閲覧後のスクロール復元 <code>scrollPosRestoreEnabled</code>）。この種の設定は <code>src/lib/columnBuildSignature.ts</code> のビルド署名に含まれ、値が変わるとカラムの WebView が再構築されます。</p>",
+        files: [
+          "src/hooks/useSettingsApplyHandlers.ts",
+          "src/lib/columnBuildSignature.ts",
+        ],
       },
     ],
   },
@@ -447,7 +450,7 @@ Object.assign(window.MCX_DATA.catalogs, {
         test: "あり（+ プロパティ）",
         kind: "更新・新着",
         detail:
-          '<p>window.__multiColumnX.triggerReload / disposeAutoReloadWatchers を公開。新着数は <code>report_new_posts_count</code> で Rust へ。<b>Android のカラムには Tauri IPC が無い</b>ため、この invoke は何もしません（Android の未読経路は <span class="badge warn">要確認</span>）。</p><p>手動更新（<code>triggerReload(true)</code>）と、X 自身が処理する更新操作（選択中のタブのクリック・新着ポストのピル・「.」キー。判定は return_to_last_read_logic.ts と同じ条件の複製なので変更時は両方を揃える）では、更新後に始まった GraphQL <code>*Timeline</code> の XHR がすべて完了するまでカラム上部にバーを表示します（XHR パッチは別フラグで 1 回だけ。純粋ロジックは refresh_loading_logic.ts）。</p>',
+          "<p>window.__multiColumnX.triggerReload / disposeAutoReloadWatchers を公開。新着数は <code>report_new_posts_count</code> で Rust へ。<b>Android のカラムには Tauri IPC が無い</b>ため、この invoke は何もしません。Android 側（Kotlin・<code>android_bridge.rs</code>）にも新着数を報告する経路は無く、<code>webview-new-posts-count</code> は desktop のカラムからだけ届きます。</p><p>手動更新（<code>triggerReload(true)</code>）と、X 自身が処理する更新操作（選択中のタブのクリック・新着ポストのピル・「.」キー。判定は return_to_last_read_logic.ts と同じ条件の複製なので変更時は両方を揃える）では、更新後に始まった GraphQL <code>*Timeline</code> の XHR がすべて完了するまでカラム上部にバーを表示します（XHR パッチは別フラグで 1 回だけ。純粋ロジックは refresh_loading_logic.ts）。</p>",
         files: [
           INJ + "auto_reload.ts",
           INJ + "refresh_loading_logic.ts",
@@ -538,8 +541,13 @@ Object.assign(window.MCX_DATA.catalogs, {
         test: "あり",
         kind: "フィルタ",
         detail:
-          "<p>AD_TEXTS は X の画面の文言と照合する値なので、日本語のまま i18n 契約テストの許可リストに載っています。</p>",
-        files: [INJ + "hide_ad.ts", INJ + "hide_ad.test.ts"],
+          "<p>広告判定（ラベル文言・追跡リンク）は純粋関数として <code>hide_ad_matcher.ts</code> に分離しています。そのラベル文言（HIDE_AD_TEXTS）は X の画面の文言と照合する値なので、日本語のまま i18n 契約テストの許可リストに載っています。</p>",
+        files: [
+          INJ + "hide_ad.ts",
+          INJ + "hide_ad.test.ts",
+          INJ + "hide_ad_matcher.ts",
+          INJ + "hide_ad_matcher.test.ts",
+        ],
       },
       {
         name: "hide_grok_button.ts",

@@ -17,8 +17,10 @@ There is a **toolbar (TopBar)** at the top of the screen. The following buttons 
 | Add column (+)    | Add a column            | `Ctrl+N`       |
 | Accounts (person) | Open account management | `Ctrl+Shift+A` |
 | Settings (gear)   | Open the app settings   | `Ctrl+,`       |
+| Reload all        | Reload all columns      | —              |
 | API               | Show API rate limits    | —              |
 
+- The **Reload all** button refreshes every column except external-site columns.
 - The **API** button shows the rate-limit status of X's internal API in a popover. You can turn the display on or off with "API usage monitor" in the "Display" category of the app settings (enabled by default).
 - The **▼ / ▲** button at the right end collapses / expands the toolbar (`Ctrl+B`).
 - When collapsed, only icons are shown; when expanded, buttons are shown with labels.
