@@ -1029,7 +1029,7 @@ Object.assign(window.MCX_DATA.details, {
     title: "Tauri IPC（inject → Rust）と capability",
     layer: "common",
     summary: "X のページ内 JS が Rust コマンドを呼ぶための経路と許可。",
-    body: "<p>desktop では <code>window.__TAURI__.core.invoke</code>（一部は <code>__TAURI_INTERNALS__.invoke</code>）を使います。許可は <code>capabilities/column-webview.json</code> の <code>remote.urls</code>（X 系ドメイン）＋ <code>windows</code>（column-*, popup-*, compose-*, add-account, main）＋ <code>permissions</code>（allow-open-popup-window など 10 コマンド）で決まります。</p><p><b>許可集合は inject が実際に invoke するコマンド集合と厳密一致</b>で検証されます（<code>acl_contract.rs</code>）。コマンドを追加・削除したら build.rs の AppManifest・capability・この集合を同時に更新します。送信元の判定は JS の自己申告ではなく Rust の <code>caller.label()</code> で行い、メイン専用コマンドは <code>require_main_caller</code> で守ります。</p>",
+    body: "<p>desktop では <code>window.__TAURI__.core.invoke</code>（一部は <code>__TAURI_INTERNALS__.invoke</code>）を使います。許可は <code>capabilities/column-webview.json</code> の <code>remote.urls</code>（X 系ドメイン）＋ <code>windows</code>（column-*, popup-*, compose-*, main）＋ <code>permissions</code>（allow-open-popup-window など 10 コマンド）で決まります。</p><p><b>許可集合は inject が実際に invoke するコマンド集合と厳密一致</b>で検証されます（<code>acl_contract.rs</code>）。コマンドを追加・削除したら build.rs の AppManifest・capability・この集合を同時に更新します。送信元の判定は JS の自己申告ではなく Rust の <code>caller.label()</code> で行い、メイン専用コマンドは <code>require_main_caller</code> で守ります。</p>",
     files: [
       "src-tauri/capabilities/column-webview.json",
       "src-tauri/src/acl_contract.rs",
