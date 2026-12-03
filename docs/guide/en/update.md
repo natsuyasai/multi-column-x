@@ -21,4 +21,6 @@ _When you click "Update", the download progress is shown._
   - Android … Downloads the latest APK and launches the installer. Follow the on-screen instructions to install it.
 - **Later** — Skips the update this time. A version you dismissed won't be announced again; you'll be notified again when the next new version is released, or when you manually click "Check for updates".
 
+On the first launch after an update, the **"The app has been updated"** dialog shows what changed since the previous launch. Close it with **"Close"**.
+
 > On Windows, a SmartScreen warning may appear when you launch the app after an update. You can continue using the same steps as in [Installation](./install).

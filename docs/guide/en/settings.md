@@ -55,7 +55,7 @@ On Android, a list of categories (grouped, with a short description for each) is
 ### Media
 
 - **Video** — Whether to stop videos from autoplaying.
-- **Popup windows** (desktop only) — Whether to close with the Esc key, and whether to open images and videos in a popup window.
+- **Popup windows** — Whether to open images and videos in a popup window (on Android, only while multiple columns are shown). On desktop, you can also set whether to close with the Esc key.
 - **Video playback (Linux)** (Linux only) — Toggles **"Use hardware decoding (VA-API)"**. In the AppImage version, **"Enable H.264"** gets the decoder needed to play videos. Both take effect only after a restart (a "Restart now" button appears).
 
 ### Column defaults
