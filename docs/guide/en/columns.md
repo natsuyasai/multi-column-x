@@ -43,7 +43,7 @@ To reorder or rearrange columns, use the **"Column layout"** category in the app
 
 ### Auto-reload
 
-Auto-reload is enabled for every column by default. You can change the interval and the countdown display in the column settings, or in "Column defaults" in the app settings. Reloads are skipped while you are scrolling, so they don't get in the way of reading.
+Auto-reload is enabled for every column by default. You can change the interval and the countdown display in the column settings, or in "Column defaults" in the app settings. Reloads are skipped while you are scrolling, so they don't get in the way of reading. Notifications and search columns are refreshed without scrolling the page.
 
 ## Grid layout (advanced)
 

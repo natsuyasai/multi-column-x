@@ -47,8 +47,8 @@ Tauri v2 は JS → Rust の自動ケース変換を行わない。JS 側が cam
 
 ## inject スクリプトのビルドフロー
 
-`src-tauri/src/inject/_src/` に TypeScript / React ソースを置き、`vite.inject.config.ts` でバンドルして `src-tauri/src/inject/*.js` に出力する。`npm run tauri:dev` / `tauri:build` は前段で `build:inject` を実行するため、`_src` を変更したら再ビルドが必要。ビルド済み `.js` は管理対象外のため、直接作成編集は禁止。
+`src-tauri/src/inject/_src/` の TypeScript / React ソースを `vite.inject.config.ts` でバンドルして `src-tauri/src/inject/*.js` に出力する。ビルド済み `.js` は gitignore 対象で直接編集禁止。`_src` を変更したら `npm run build:inject`（`tauri:dev` / `tauri:build` は前段で実行）。ビルドフロー・実 DOM 検証ルールは [inject-ipc-shortcuts-notes.md](inject-ipc-shortcuts-notes.md) を参照。
 
 ## グリッドレイアウト
 
-`Column.gridRow` / `Column.gridCol` でカラムをマトリクス状に配置する。同じ `gridCol` に複数カラムを配置すると縦積みになり、`heightMode`（`auto` / `fixed`）と `heightValue` / `heightUnit`（`px` / `%`）で各カラムの高さを制御する。`src/lib/gridLayout.ts` の `calculateGridBounds` が各カラムの絶対座標を計算して Rust に渡す。
+カラムは `Column.gridRow` / `gridCol` でマトリクス配置し、同じ `gridCol` は縦積みになる（`heightMode` / `heightValue` / `heightUnit` で高さを制御）。`src/lib/gridLayout.ts` の `calculateGridBounds` が絶対座標を計算して Rust に渡す。詳細は [column-layout-notes.md](column-layout-notes.md) を参照。

@@ -13,7 +13,7 @@ _Each account has "Edit", "Re-authenticate", and "Delete" buttons, along with a 
 
 - **Color** — Each account is assigned a color, which you can use to tell accounts apart by the column header and tab colors. Use the "Edit" button to change the account name and color.
 - **Default account (★)** — Click the ★ button to make an account the one used first when composing a post.
-- **Re-authenticate** — Use the "Re-authenticate" button to log in again and refresh the session, for example when cookies have become invalid.
+- **Re-authenticate** — Use the "Re-authenticate" button to log in again and refresh the session, for example when cookies have become invalid. If you log in with an account different from the registered one, the session is not updated.
 - **Delete** — Use the "Delete" button to delete an account. The account's login data is also deleted.
 
 > Each account keeps its own independent session, so you can stay logged in to multiple accounts at the same time on the same device.

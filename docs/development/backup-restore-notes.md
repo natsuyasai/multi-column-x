@@ -1,6 +1,6 @@
 # バックアップ／リストア ノート
 
-設定のバックアップ作成・読み込み・アカウント紐づけ・復元（Issue #206）に関する設計判断・不採用案・落とし穴を記録する。対象は Windows / macOS / Linux / Android。
+設定のバックアップ作成・読み込み・アカウント紐づけ・復元に関する設計判断・不採用案・落とし穴を記録する。対象は Windows / macOS / Linux / Android。
 
 ## 対象ファイル
 
@@ -57,7 +57,7 @@
 
 - desktop: `tauri-plugin-dialog` のダイアログを oneshot で受け、Rust のファイル I/O（`read_limited` で上限 + 1 バイト打ち切り）。
 - Android: Kotlin の SAF（`CreateDocument` / `OpenDocument`）。`registerForActivityResult` は Activity 生成前に呼ぶ必要があるためプロパティ初期化子で登録する。読込は Kotlin が上限を超えた時点でコピーを打ち切り（`copyWithLimit`）、Rust が `read_limited` で再検査する（二重防御）。完了は `AppBridge.onBackupFileResult(status, detail)` → `file_io::deliver_bridge_result` → 待受（oneshot、10 分でタイムアウト）。
-- `MainActivity.kt` にメソッドを足したので `proguard-rules.pro` の keep も同時に更新済み（`startBackupExport` / `startBackupImport` / `detectXUserId`）。`AppBridge` の native は `proguard-wry.pro` の `native <methods>` で保護される。
+- `MainActivity.kt` の `startBackupExport` / `startBackupImport` / `detectXUserId` は `proguard-rules.pro` に keep がある。シグネチャを変えたら同時に更新する（リリースビルドでしか症状が出ない）。`AppBridge` の native は `proguard-wry.pro` の `native <methods>` で保護される。
 
 ## ACL
 
@@ -73,5 +73,5 @@
 
 - Rust のテスト関数名に ASCII 大文字を含めない（clippy `non_snake_case`）。
 - `ColumnData` は必須項目が多く serde の既定値が無いので、読み込みには専用の `BackupColumn`（欠落を既定値で補う）を使う。`ColumnData` に `#[serde(default)]` を足すと起動時の読み込み契約が変わるので足さない。
-- 新しい設定項目は追加していない（`contracts/default-settings.json` の 3 箇所同期は不要）。項目を足すときは上記ホワイトリストのテストが取捨を強制する。
-- Android Auto Backup（`MultiColumnXBackupAgent` / `BackupFileSelector`）は本機能と別物で、触れていない。
+- 本機能は設定項目を持たない（`contracts/default-settings.json` の 3 箇所同期の対象外）。`GlobalSettingsData` に項目を足すときは上記ホワイトリストのテストが取捨を強制する。
+- Android Auto Backup（`MultiColumnXBackupAgent` / `BackupFileSelector`）は本機能と別物。

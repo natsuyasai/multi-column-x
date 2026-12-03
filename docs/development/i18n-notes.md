@@ -135,7 +135,7 @@ Rust は**日本語・英語の文章を返さない**。ユーザーに見え�
 - Tauri コマンドの失敗は `src-tauri/src/commands/app_error.rs` の `AppError { code, detail }` で返す（JSON は `{ "code": "extension.notFound", "detail": "…" }`。`detail` は無ければ省略）。
 - コードは `pub mod codes` に `pub const X: &str = "area.name";` の形で**集約**する。**2階層の ASCII（`area.camelCase`）のみ**（TS の契約テストの正規表現の制約）。
 - OS／WebView／reqwest などの生のエラー文字列、HRESULT の16進、パス、アーキテクチャ名は `detail` に入れる。固定文に混ぜない。分類できない失敗は `AppError::internal(detail)`（`common.internal`）。
-- バックアップの `BackupError` は従来どおり `kind` で返し、`InvalidField.reason` と `Io.code` も**コード**（文章ではない）。
+- バックアップの `BackupError` は `kind` で返し、`InvalidField.reason` と `Io.code` も**コード**（文章ではない）。
 - TS は `describeAppError(error, t)`（`src/lib/appError.ts`）で `messages:rustError.<code>` を引く。未知コードは `rustError.unknown(WithDetail)`。バックアップは `describeBackupError`（`messages:backup.reason.*` / `backup.ioCode.*`）。
 - **新しいエラーを足す手順**: ① `codes` に定数を追加 ② `src/locales/{ja,en}/messages.json` の `rustError.<area>.<name>` に ja・en を追加（`detail` を使うなら `{{detail}}`）③ Rust のテストで `err.code` を検査。`src/lib/appError.contract.test.ts` が「Rust の全コード＝ja/en の辞書キー」を検査する。
 - 失敗値を画面に保持する場合は文字列に変換せず `AppError` オブジェクトのまま保持し、**描画時に** `describeAppError` する（言語切替に追従するため）。

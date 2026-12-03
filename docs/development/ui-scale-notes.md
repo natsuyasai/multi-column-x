@@ -65,7 +65,7 @@ Android では画面が狭く、表示サイズを大きくすると中央カー
 
 - **ボトムバー（`MobileTabBar`）**
   - ツイート作成ボタン・展開トグル・展開時のアクション群を `.menu`（`flex: 0 1 auto; min-width: 0; overflow-x: auto`）で包み、収まらないときは横スクロールにする。スクロールバーは非表示。`.tabs` には `min-width: 6.25rem`（タブ1つ分）を付け、メニュー列に押し潰されないようにした。
-  - `.tab` は Android で `min-height: 2.75rem` を指定する（44px 以上）。`android-tap-target` は `min-width` も上書きするため、`min-width: 6.25rem` を持つ `.tab` には使わない（`ui-design-principles-notes.md`）。バー高さ 3.5rem は 44px を超えているので、高さは増やさない。
+  - `.tab` は Android で `min-height: $tap-target-min`（2.75rem、44px 以上）を指定する。`android-tap-target` は `min-width` も上書きするため、`min-width: 6.25rem` を持つ `.tab` には使わない（`ui-design-principles-notes.md`）。バー高さ 3.5rem は 44px を超えているので、高さは増やさない。
   - バー高さ `3.5rem`（`MOBILE_TAB_BAR_HEIGHT_REM`）は `gridLayout.contract.test.ts` が SCSS を読んで検証し、カラム WebView の bounds にも使うため増やさない。高さを増やす（メニューを2段にする）案は gridLayout の定数変更が必要になるため不採用。
   - API レート制限インジケーターのモバイル用ポップオーバーは `position: fixed` で、祖先に `transform` などが無いため、`.menu` の `overflow` ではクリップされない。
   - **メニュー溢れ時の自動スクロールとフェード**: 展開時に `useMenuOverflowFade` が `.menu` の `scrollLeft` を末尾へ代入し（折りたたみで先頭へ戻す）、隠れている側の端に `.fade`（`aria-hidden`・`pointer-events: none`）を出す。判定は純粋関数 `getMenuFadeState`（`lib/menuOverflowFade.ts`、誤差 1px、LTR のみ）。フェードは `.menu` の子にするとスクロールで流れるため、`.menuWrap`（`position: relative`）の下に兄弟として絶対配置する。`scrollIntoView` は祖先スクロールへ波及し得るため使わない。ボタン数が変わる `apiRateLimitMonitorEnabled` の切替ではスクロール位置を触らず判定だけやり直す。ResizeObserver は jsdom に無いのでガード付き。大サイズで末尾へ送ると開閉トグルが左に隠れ、折りたたむには左へスクロールが必要（要求どおりの割り切り）。

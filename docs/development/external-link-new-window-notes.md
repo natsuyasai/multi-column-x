@@ -8,7 +8,7 @@
 
 ## 根本原因
 
-- `tauri-plugin-opener` の注入スクリプト（`init-iife.js`）は `js_init_script` として**全フレーム**で動く。
+- `tauri-plugin-opener` クレートの注入スクリプト（クレート内の `init-iife.js`。リポジトリには無い）は `js_init_script` として**全フレーム**で動く。
   クリックされた `target=_blank` リンクを `preventDefault()` したうえで IPC `plugin:opener|open_url` を呼ぶ。
 - iframe の origin（youtube.com 等）は `src-tauri/capabilities/column-webview.json` の `remote.urls`（x.com / twitter.com のみ）に無く、
   IPC は `Command plugin:opener|open_url not allowed by ACL` で拒否される。既定動作は先に潰されているので何も起きない。
