@@ -28,7 +28,7 @@
 - SCSS 変数はビルド時にリテラル化されるので Story でも効き、契約テストが値を直接検証できる。
 - 既存の SCSS 内取り決め（`$topbar-row-height` 等）とも一貫する。
 
-SCSS から使うときは `@use "../../styles/tokens" as t;` / `@use "../../styles/mixins" as m;`（相対パス。sass では `@/` エイリアスを使わない）。既存の `_dialog-fullscreen.scss`（`fs`）とも併存できる。
+SCSS から使うときは `@use "../../styles/tokens" as t;` / `@use "../../styles/mixins" as m;`（相対パス。sass では `@/` エイリアスを使わない）。`_dialog-fullscreen.scss`（`fs`）とも併存できる。
 
 ### トークン（`src/styles/_tokens.scss`）
 
@@ -49,6 +49,8 @@ SCSS から使うときは `@use "../../styles/tokens" as t;` / `@use "../../sty
 | `transition-base($props...)`                | `transition-property` を渡し、時間は `$duration-fast`（150ms）、`ease`                                                                            |
 | `android-tap-target($min: $tap-target-min)` | `:global([data-platform="android"]) &` 配下で `min-height` と **`min-width`** を設定する                                                          |
 | `android-button-gap($gap: $space-2)`        | 同じく Android 配下で `gap` を設定する（隣接ボタン間隔 8px 以上）                                                                                 |
+| `visually-hidden`                           | 画面に出さず支援技術にだけ伝える（状態の印に添える文言など）                                                                                      |
+| `hover-capable`                             | `@media (hover: hover)` で包み、タッチ端末で操作後に hover の見た目が残るのを防ぐ                                                                 |
 
 `:global([data-platform="android"]) &` は CSS Modules 内でのみ有効。ミキシン内の `&` は呼び出し側セレクタ。
 
@@ -154,7 +156,7 @@ TopBar の `.row2` は `padding: 0.125rem 0.25rem` が 0.25rem の倍数では�
 
 - `onKeyDown`: `Escape` かつ `!e.defaultPrevented` なら `preventDefault()` + `stopPropagation()` して `onEscape()`。keydown を止めるので UA の close request（`cancel`）は起きない。
 - ネイティブ `cancel`: keydown がダイアログに届かないとき（フォーカスが `body` にあるなど）の保険として `preventDefault()` + `onEscape()`。`close` イベントで、React がマウントしたままなら `showModal()` し直す（状態と表示を一致させる最終防衛）。
-- `stopPropagation` により、`document` の keydown を聞く `useEscapeKey` は**ダイアログ内からの Esc を受け取れない**。入れ子（`AppSettingsPanel` の `.overlay` の内側に `UnsavedChangesDialog` が描画される）でも、内側の Esc は外側へ伝わらず、最前面だけが閉じる。以前の「`AccountManager` の Esc が重なった `ConfirmDialog` と同時に閉じる」割り切りはこれで解消した。
+- `stopPropagation` により、`document` の keydown を聞く `useEscapeKey` は**ダイアログ内からの Esc を受け取れない**。入れ子（`AppSettingsPanel` の `.overlay` の内側に `UnsavedChangesDialog` が描画される）でも、内側の Esc は外側へ伝わらず、最前面だけが閉じる。
 - ダイアログ内の非モーダル部品 `HelpPopover` は、コンテナの `onKeyDown` で「開いているとき かつ Esc」を処理して `preventDefault()` する。`ModalDialog` が `defaultPrevented` を見るので、**ポップオーバーだけが閉じてダイアログは閉じない**（最も内側の要素が先に閉じる）。
 - `useEscapeKey` 本体は `ApiRateLimitIndicator`（TopBar 側でダイアログの外）が使うので残している。ダイアログの外の非モーダル部品にだけ使う。
 
@@ -229,7 +231,7 @@ try {
 - チェックボックス / ラジオ / トグルの Android 当たり判定は親 label に付ける。`input` 自体には付けない。
 - `StrictMode` と `useRestoreFocus`: 擬似アンマウントで初期フォーカスを打ち消さないよう、戻す条件を絞った（上記）。
 - 契約テストが偽陽性を出さないよう、入力欄判定は要素セレクタ・末尾クラス名（`*Input` / `*Select` / `*Textarea`）に限っている。意図しない一致は `isFormBlock` / `isCheckableCompound` を直す（フィクスチャを先に足す）。
-- 取り消せない操作（アカウント削除・カラム削除など）の確認は `ConfirmDialog` に `variant="danger"` を指定する。確定ボタンが `--mcx-danger-bg` 背景 + `--mcx-danger` の文字・枠・太字になる（新しい色トークンは足さない。初期フォーカスは変えない）。お知らせ（OK だけ）や通常の確認には付けない。
+- 取り消せない操作（アカウント削除・カラム削除など）の確認は `ConfirmDialog` に `variant="danger"` を指定する。確定ボタンが `--mcx-danger-bg` 背景 + `--mcx-danger` の文字・枠・太字になり、誤って確定しないようキャンセル側が初期フォーカスになる（新しい色トークンは足さない。`singleButton` のときはフォーカスを変えない）。お知らせ（OK だけ）や通常の確認には付けない。
 - **手動確認へ持ち越し（実機）**: TabActionDialog の Android 行間 8px / HelpPopover の Android 44px トリガーが設定行で目立たないか / AccountManager の色パレットが Android 44px で折り返さないか / MobileTabBar の Android でタブが 6.25rem 未満に縮まないこと。
 - **既知の割り切り**: NoAccountsPrompt は `role="region"`（非モーダル。`alertdialog` 化は見送り）/ UpdateDialog・LinkPopupDialog は Esc で閉じる / WhatsNewDialog の `.notes` はキーボードフォーカス不可（見送り）/ ColumnLayoutTab のセル（`role=button`）内に削除 button がネスト（既存構造）/ PresetsTab の読み込む・削除ボタンのアクセシブルネームが同一 / プリセット削除は確認なし（既存）。
 
@@ -242,7 +244,7 @@ try {
 - 標準のモーダル `<dialog>` だけで折り返しを入れない案: WebView2 で最後の要素からの Tab がページ外へ出るため不採用（§7）。
 - 背後への `inert` 属性の手動付与: ネイティブの `showModal()` が担うので不要。
 - `src/App.css`: どこからも import されていない Vite テンプレートの残骸（`outline: none` が残っているが無効）。**触らない**。
-- 未移行ファイルの除外リスト（`PENDING_MODULES`）: 段階移行中だけ使い、全ファイルの移行後に撤去した。常設すると新規ファイルが対象外になる抜け道になる。
+- 契約テストの未移行ファイル除外リスト: 新規ファイルが対象外になる抜け道になるので持たない（§3）。
 
 ## 12. 関連ファイル
 
