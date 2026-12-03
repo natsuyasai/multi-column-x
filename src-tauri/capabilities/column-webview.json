@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "column-webview",
   "description": "Capability for column webviews",
-  "windows": ["column-*", "popup-*", "compose-*", "add-account", "main"],
+  "windows": ["column-*", "popup-*", "compose-*", "main"],
   "remote": {
     "urls": [
       "https://x.com/*",
