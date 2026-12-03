@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="mcx-synced-commit" content="0987f12" />
+    <meta name="mcx-synced-commit" content="5991674" />
     <title>inject スクリプト | MCX 開発者ガイド</title>
     <link rel="stylesheet" href="assets/common.css" />
   </head>
@@ -148,9 +148,12 @@
             <li>
               <b>対象 WebView</b
               >：カラム（<code>column-*</code>）、ポップアップ（<code>popup-*</code>）、コンポーズ窓（<code>compose-*</code>）。
-              アカウント追加窓（<code>add-account</code>）は capability
-              の対象に含まれます（inject の注入有無は
-              <span class="badge warn">要確認</span>）。
+              アカウント追加窓（実ラベルは
+              <code>add-account-&lt;8桁&gt;</code>）には
+              <code>initialization_script</code>
+              を付けないため inject は注入されません（capability の
+              <code>add-account</code>
+              はワイルドカードが無く、実ラベルとは一致しません）。
             </li>
             <li>
               <b>page_type による出し分け</b

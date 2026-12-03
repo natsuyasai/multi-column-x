@@ -732,6 +732,13 @@ Object.assign(window.MCX_DATA.catalogs, {
         files: ["src/components/ConfirmDialog/ConfirmDialog.tsx"],
       },
       {
+        name: "UnsavedChangesDialog",
+        summary:
+          "未保存の変更を破棄して閉じるかの確認（ConfirmDialog の薄いラッパー。useUnsavedChangesGuard と組み合わせて使う）。",
+        kind: "ダイアログ",
+        files: ["src/components/UnsavedChangesDialog/UnsavedChangesDialog.tsx"],
+      },
+      {
         name: "UpdateDialog",
         summary: "アプリ更新の案内と進捗表示。",
         kind: "ダイアログ",
@@ -995,6 +1002,21 @@ Object.assign(window.MCX_DATA.catalogs, {
         docs: ["../development/backup-restore-notes.md"],
       },
       {
+        name: "usePendingDataDirectoryCleanup",
+        summary:
+          "起動時（カラム復元完了後）に 1 回だけ、削除予定のデータフォルダ（pendingDataDirectoryDeletions）の削除を再実行する。復元中は実行しない。",
+        area: "データ管理",
+        files: ["src/hooks/usePendingDataDirectoryCleanup.ts"],
+        docs: ["../development/external-column-data-cleanup-notes.md"],
+      },
+      {
+        name: "useUnsavedChangesGuard",
+        summary:
+          "設定パネルを閉じるとき、未保存の変更があれば破棄確認を挟む状態管理（requestClose / confirmDiscard / cancelConfirm）。アプリ設定とカラム設定が共用。",
+        area: "設定",
+        files: ["src/hooks/useUnsavedChangesGuard.ts"],
+      },
+      {
         name: "useEscapeKey / useOutsideClick",
         summary:
           "document の Esc で閉じる・外側クリックで閉じる共通フック（ダイアログの外の非モーダル部品用。モーダルダイアログの Esc は ModalDialog が処理する）。",
@@ -1095,6 +1117,13 @@ Object.assign(window.MCX_DATA.catalogs, {
       { key: "summary", label: "主な内容" },
     ],
     items: [
+      {
+        name: "dataDirectoryGuard.ts",
+        summary:
+          "データフォルダが現在使用中（登録中のアカウント・存在する外部カラム）かの判定（isActiveDataDirectory）。削除予定への登録前の安全確認に使う。",
+        files: ["src/lib/dataDirectoryGuard.ts"],
+        docs: ["../development/external-column-data-cleanup-notes.md"],
+      },
       {
         name: "gridLayout.ts",
         summary:
