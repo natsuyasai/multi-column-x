@@ -13,7 +13,7 @@
 
 ## 背景
 
-アプリ設定は上部タブ 5 つ + 「一般」タブ内の 6 グループ・約 20 セクションの縦並び、カラム設定は最大 10 セクションの縦並びで、目的の設定までのスクロールが長く、分類も 2 段（タブ + グループ見出し）で混在していた。これをカテゴリ単位のページ切替に整理した。
+設定項目が多く、縦に全部並べると目的の設定までのスクロールが長くなるため、カテゴリ単位のページ切替（アプリ設定）とタブ（カラム設定）に分けている。
 
 ## アプリ設定の設計
 
@@ -58,14 +58,14 @@ Android では「プリセット」、デスクトップでは「Android専用�
 
 - タブ: 基本（カラム・自動更新・通知）/ 表示（表示・画像・画像ブラー）/ フィルタ（NGワード・リポスト非表示・ホワイトリスト）/ カスタム CSS。定義は `columnSettingsTabs.ts`。WAI-ARIA tabs パターン（`role="tablist"` / `tab` / `tabpanel`、roving tabindex）。
 - **外部サイトカラム（`pageType === "external"`）はタブを出さない**（`columnSettingsTabs` が `null` を返す）。項目がカラム・カスタム CSS しか無く、タブにすると操作が増えるだけのため、1 ページで表示する。自動更新は `isAutoReloadSupported` が external / list を対象外にしているため、外部サイトカラムでは出ない（現状どおり）。
-- 開くと毎回「基本」から。入力エラー（NGワード / リポスト非表示 / ホワイトリスト）で適用できないときは「フィルタ」タブに切り替え、タブにエラー印を付ける。「再読み込み / キャンセル / 適用」は従来どおり。
+- 開くと毎回「基本」から。入力エラー（NGワード / リポスト非表示 / ホワイトリスト）で適用できないときは「フィルタ」タブに切り替え、タブにエラー印を付ける。フッターは「再読み込み / キャンセル / 適用」。
 
 ## 未適用の変更があるときの閉じる前の確認
 
 - アプリ設定・カラム設定とも、未適用の変更があるときに **ヘッダーの ✕ / Esc キー / フッターの「閉じる」（アプリ設定の非 draft カテゴリ）** で閉じようとすると確認（「破棄して閉じる」/「戻る」、`variant="danger"`）を出す。共通フック `useUnsavedChangesGuard`（`src/hooks/`）と確認ダイアログ部品 `UnsavedChangesDialog` を使う。
 - 未適用の判定は、アプリ設定は `dirtyCategories`（ナビの印と同じ）、カラム設定は `columnSettingsChanges.ts` の `hasColumnSettingsChanges`（開いたときの設定・幅・表示名・行リスト入力と比較）。値を元に戻せば確認は出ない。
 - 「キャンセル」は破棄の意思が明確なので確認しない。パネル内の操作による自動クローズ（全WebView再生成・プリセット読込・バックアップ復元・カラム配置の適用・カラム設定の再読み込み）も確認しない。
-- 両パネルと確認ダイアログは `ModalDialog`（ネイティブ `<dialog>`）で、Esc は `ModalDialog` の `onKeyDown` が受けて `stopPropagation()` する。確認（`UnsavedChangesDialog` → `ConfirmDialog`）はパネルの `.overlay` の DOM の内側に描画されるが、内側の Esc は外側へ伝わらないので、Esc で確認だけが閉じ、パネルは閉じない（旧実装の `useEscapeKey` は document の keydown を購読して二重に発火していた）。パネル側の `onEscape={guard.confirmOpen ? noop : guard.requestClose}` は、この前提が崩れたときの二重の安全策として残している（確認表示中はパネル側の Esc ハンドラを無効にする）。詳細は `ui-design-principles-notes.md` §7。
+- 両パネルと確認ダイアログは `ModalDialog`（ネイティブ `<dialog>`）で、Esc は `ModalDialog` の `onKeyDown` が受けて `stopPropagation()` する。確認（`UnsavedChangesDialog` → `ConfirmDialog`）はパネルの `.overlay` の DOM の内側に描画されるが、内側の Esc は外側へ伝わらないので、Esc で確認だけが閉じ、パネルは閉じない（document の keydown を購読する `useEscapeKey` で閉じる実装だと、確認とパネルが二重に発火する）。パネル側の `onEscape={guard.confirmOpen ? noop : guard.requestClose}` は、この前提が崩れたときの二重の安全策として残している（確認表示中はパネル側の Esc ハンドラを無効にする）。詳細は `ui-design-principles-notes.md` §7。
 
 ## Android の戻る操作
 

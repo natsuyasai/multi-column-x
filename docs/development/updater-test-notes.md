@@ -62,7 +62,7 @@ npm run updater-test:setup
 2. 新版（現行より大きいバージョン）をビルドして配信ディレクトリに集める。
 
    ```bash
-   npm run updater-test:build -- --target windows --role new --version 0.8.7
+   npm run updater-test:build -- --target windows --role new --version <x.y.z>
    ```
 
 3. 配信サーバーを起動する。
@@ -88,7 +88,7 @@ Windows と Linux の成果物は同じバージョンなら 1 つの `release.j
 2. 新版をビルドする（同じマシンの debug 署名で、versionCode が上がる版にする必要がある）。
 
    ```bash
-   npm run updater-test:build -- --target android --role new --version 0.8.7
+   npm run updater-test:build -- --target android --role new --version <x.y.z>
    ```
 
 3. サーバーを起動し、端末からつなぐ。

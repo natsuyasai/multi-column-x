@@ -47,6 +47,10 @@ multi-column-x/
 │   │   ├── reauthIdentity.ts         # 既存アカウント再認証時の同一アカウント判定
 │   │   ├── apiRateLimit.ts           # API レート制限バケットの severity 判定
 │   │   ├── rafThrottle.ts            # requestAnimationFrame 単位のスロットル
+│   │   ├── serializeLatest.ts        # 非同期処理を「同時 1 件・実行中の要求は完了後に 1 回へ集約」に直列化（カラム再配置の追い越し防止）
+│   │   ├── columnBuildSignature.ts / columnBuildRegistry.ts  # カラム WebView 構築時に埋め込んだ設定の署名と記録（手動再読み込みで再構築が要るかの判定）
+│   │   ├── dataDirectoryGuard.ts     # 削除予定のデータフォルダが使用中でないかの判定（詳細: external-column-data-cleanup-notes.md）
+│   │   ├── menuOverflowFade.ts       # 横スクロールメニューの隠れている側（フェード表示側）の判定
 │   │   ├── githubRelease.ts          # GitHub Releases API 応答の解析（APK 自己更新のハッシュ取得、更新後ダイアログのリリースノート選別等）
 │   │   ├── updatePrompt.ts / version.ts  # 更新案内の要否・バージョン比較
 │   │   ├── autoReloadTarget.ts       # 自動更新対象カラムの判定
@@ -59,9 +63,12 @@ multi-column-x/
 │   │   ├── externalColumn.ts         # 外部 URL カラムのデータディレクトリ操作
 │   │   ├── mediaPopup.ts             # モバイルの複数カラム表示フラグ（メディアのポップアップ可否）をネイティブへ同期
 │   │   ├── backup.ts                 # バックアップの書き出し・読み込み・復元の IPC 呼び出し
+│   │   ├── columnReload.ts           # 手動再読み込みの共通処理（埋め込み設定が変わったカラムだけ WebView を再構築）
+│   │   ├── relaunch.ts               # アプリ再起動（Rust の `relaunch_app`）の呼び出し
 │   │   ├── extensions.ts             # ブラウザ拡張機能（Windows のみ）の管理コマンドの IPC 呼び出し
 │   │   ├── releasePage.ts            # リリース一覧ページを既定ブラウザで開く（固定 URL。opener プラグイン）
-│   │   └── updater.ts                # 自動アップデート（デスクトップ/Android）の IPC 呼び出し
+│   │   ├── updater.ts                # 自動アップデート（デスクトップ/Android）の IPC 呼び出し
+│   │   └── mockUpdater.ts            # 更新 UI 試験用のモック（`VITE_UPDATER_MOCK`。詳細: updater-test-notes.md）
 │   ├── hooks/
 │   │   ├── useColumns.ts             # カラム操作の公開 API（mobile/desktop 実装へ委譲）
 │   │   ├── useMobileColumns.ts       # モバイル: アクティブカラム・スワイプ・起動時復元
@@ -80,6 +87,8 @@ multi-column-x/
 │   │   ├── useSettingsApplyHandlers.ts # カラム個別設定・全体設定の「適用」処理
 │   │   ├── useAccounts.ts            # アカウント追加・削除
 │   │   ├── useAutoReload.ts          # 自動更新カウントダウン
+│   │   ├── usePendingDataDirectoryCleanup.ts # 起動時に削除予定のデータフォルダを再実行（詳細: external-column-data-cleanup-notes.md）
+│   │   ├── useUnsavedChangesGuard.ts # 未適用の変更があるまま設定画面を閉じるときの確認状態管理
 │   │   ├── useAppUpdater.ts          # 自動アップデートの確認・進捗表示
 │   │   ├── useWhatsNew.ts            # 更新後に前回から今回までのリリースノート（最大3件）を表示
 │   │   ├── useTheme.ts               # テーマ（ダーク/ライト/システム）切替
@@ -117,6 +126,7 @@ multi-column-x/
 │       ├── LinkPopupDialog/          # リンクポップアップ URL 入力ダイアログ
 │       ├── ModalDialog/              # モーダルダイアログ共通部品（ネイティブ <dialog> + showModal()。Tab の折り返し・Esc・初期フォーカス data-autofocus・フォーカス復帰。モーダルは必ずこれで作る）
 │       ├── ConfirmDialog/            # 汎用確認ダイアログ
+│       ├── UnsavedChangesDialog/     # 設定画面を未適用の変更ありで閉じるときの破棄確認ダイアログ
 │       ├── HelpPopover/              # ヘルプ用ポップオーバー
 │       ├── ShortcutHelpDialog/       # キーボードショートカット一覧ダイアログ
 │       ├── UpdateDialog/             # アプリ更新確認・進捗ダイアログ
@@ -132,6 +142,7 @@ multi-column-x/
         ├── acl_contract.rs           # コマンドの capability(ACL) 許可漏れを検知する契約テスト
         ├── log_language_contract.rs  # ログ・expect・panic 等の開発者向けメッセージが英語であることを検査する契約テスト
         ├── linux_codec_env.rs        # Linux のメディアコーデック（GStreamer 等）環境判定
+        ├── http_tls.rs               # reqwest クライアントの TLS 設定（rustls の暗号プロバイダ install と証明書検証）の共通処理
         ├── video/                    # 動画ダウンロード（hls.rs=HLS/m3u8 処理, http.rs=HTTP I/O）
         ├── commands/
         │   ├── app_error.rs          # フロントへ返すエラー AppError（種別コード `codes` ＋詳細。文言は返さない）
@@ -180,7 +191,7 @@ multi-column-x/
             │   ├── custom_css.ts     # カスタム CSS 適用
             │   ├── dom_observer.ts   # DOM 変化監視を共有する単一 MutationObserver ハブ
             │   ├── header_customizer.ts / headerCustomizerTypes.ts / useHeaderCustomizer.ts / HeaderCustomizer.tsx  # ヘッダー非表示
-            │   ├── hide_ad.ts        # 広告非表示
+            │   ├── hide_ad.ts / hide_ad_matcher.ts  # 広告非表示（matcher=広告ラベル・twclid の判定）
             │   ├── hide_grok_button.ts # Grok ボタン非表示（CSS の :has() で隠す）
             │   ├── i18n.ts           # inject の自前 UI 文言の ja/en 切替ハブ（window.__mcxI18n を公開）
             │   ├── image_popup.ts    # メディアリンクをポップアップで開く
@@ -191,6 +202,7 @@ multi-column-x/
             │   ├── notification_header_hide.ts # 通知ページの設定ヘッダー非表示
             │   ├── popup_toolbar.ts  # ポップアップツールバー（アカウント切替）
             │   ├── popup_toolbar_space.ts # ツールバーの高さ分だけページ下端を空ける（下端固定の部品を持ち上げる）
+            │   ├── refresh_loading_logic.ts # 手動更新のローディングバーの状態遷移（純粋ロジック。auto_reload.ts からのみ import）
             │   ├── popup_video_autoplay.ts # ポップアップ動画の自動再生（playButton を click → 生成された video を再生。body 出現後に開始）
             │   ├── repost_hide_matcher.ts # 指定ユーザーのリポスト非表示判定
             │   ├── return_to_last_read.ts / return_to_last_read_logic.ts # 前回の境目へ戻るボタン・写真閲覧後の位置復元
@@ -218,6 +230,7 @@ src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/
 ├── BackupFileCopy.kt                # バックアップ入出力（SAF）の上限付きストリームコピー
 ├── BackupFileSelector.kt / MultiColumnXBackupAgent.kt  # Auto Backup 対象ファイルの選定
 ├── BridgeMessage.kt / BridgeOrigins.kt  # JS ブリッジのメッセージ形式・許可オリジン
+├── ColumnTouchResolver.kt           # カラム WebView への操作から「選択中カラムの切り替え」を通知するかの判定（純粋ロジック）
 ├── ColumnWebViewUtils.kt            # カラム WebView 生成・操作ヘルパー
 ├── FileChooserUtils.kt              # ファイル選択ダイアログ処理
 ├── MediaPopupBridge.kt              # メディアのポップアップ要求の JS ブリッジ（送信元カラム固定・重複抑止）
@@ -229,27 +242,30 @@ src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/
 ├── TwidUtils.kt                     # X ユーザー ID 抽出ユーティリティ
 ├── UrlUtils.kt                      # URL ユーティリティ
 ├── VideoDownloadForegroundService.kt / VideoDownloadRequestBridge.kt  # 動画ダウンロード（フォアグラウンドサービス）
+├── VideoDownloadNotifications.kt    # 動画ダウンロードの通知チャンネル・通知の共通定義
+├── VideoSaveQueue.kt                # ダウンロード済みファイルの SAF 保存要求を 1 件ずつ処理するキュー
 ├── WebViewProfiles.kt               # WebView Profile API のサポート判定・適用
 └── generated/                       # Tauri 自動生成（TauriActivity.kt / WryActivity.kt / Rust.kt / RustWebView*.kt / Ipc.kt / Logger.kt / PermissionHelper.kt / proguard-wry.pro）。直接編集しない
 ```
 
 ## ユーザーガイドサイト（docs/.vitepress）
 
-`docs/guide/`（章ごとのページ）を VitePress で GitHub Pages に公開する。ガイドの正本は `docs/guide/` 配下。
+`docs/guide/`（章ごとのページ。英語版は `docs/guide/en/`）を VitePress で GitHub Pages に公開する。ガイドの正本は `docs/guide/` 配下。
 
 ```
 docs/
-├── .vitepress/config.mts   # サイト設定（srcDir・base・日本語UI・日本語検索トークナイザ・サイドバー・editLink）
+├── .vitepress/config.mts   # サイト設定（srcDir・base・日本語（root）/ 英語（en）の locales・日本語検索トークナイザ・サイドバー・editLink）
 ├── guide/                  # 公開対象（srcDir）。ガイド本文の正本
 │   ├── index.md            # はじめに（クイックスタート・概要）
-│   ├── install.md / screen.md / accounts.md / columns.md / settings.md
+│   ├── install.md / environments.md / screen.md / accounts.md / columns.md / settings.md
 │   ├── popup-shortcuts.md / android.md / update.md / faq.md
+│   ├── en/                 # 英語版（ページ構成は日本語版と同じ）
 │   └── images/             # ガイドのスクリーンショット（npm run docs:screenshots の出力先）
 └── development/ 等         # 開発者向け資料。srcDir の外なので公開されない
 ```
 
 - 公開範囲は `config.mts` の `srcDir: "guide"` 配下のみ。`development/` `specs/` `superpowers/` は srcDir の外なので公開されない
-- サイドバーは `config.mts` の `themeConfig.sidebar` で管理している。**ページを追加・改名・削除したらサイドバーも更新すること**
+- サイドバーは `config.mts` の locale ごと（`locales.root` / `locales.en`）の `themeConfig.sidebar` で管理している。**ページを追加・改名・削除したら両言語のサイドバーと `docs/guide/en/` を更新すること**
 - 章間リンクは相対リンク（例 `./install`、節指定は `./columns#カラム個別設定`）で書く。デッドリンクはビルドで検出される
 - `npm run docs:build` はデッドリンクがあると失敗する（CI の `frontend` ジョブでも実行）。生成物 `docs/.vitepress/dist` / `cache` は git・prettier の対象外
 - デプロイは `.github/workflows/pages.yml`（`main` への push で `docs/**` 等が変わったとき、または手動実行）

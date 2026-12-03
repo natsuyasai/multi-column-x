@@ -25,6 +25,8 @@ npm run lint
 #    自動整列: npm run lint:fix
 
 # 4. 単体テスト（vitest / jsdom）
+#    inject の成果物（`src-tauri/src/inject/*.js`、gitignore 済み）を読む契約テストがあるため、
+#    新規 worktree 等で未生成なら先に `npm run build:inject` を実行する（CI も npm test の前に実行している）
 npm test
 
 # 5. Story のインタラクションテスト（chromium ブラウザ実行）

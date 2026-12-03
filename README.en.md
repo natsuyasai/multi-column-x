@@ -36,10 +36,10 @@
 - **Column layout** — Show any number of Home, Notifications, Search, List, custom URL, compose-only, and external URL (account-independent) columns side by side
 - **Grid layout** — Arrange columns in a matrix with `gridRow` / `gridCol`. Columns can be stacked vertically within a grid column
 - **Column settings** — Per-column auto-refresh interval, header hiding, and custom CSS
-- **Auto-refresh** — Reloads at the configured interval, and skips the refresh while you are scrolling
+- **Auto-refresh** — Reloads at the configured interval, and skips the refresh while you are scrolling. "Reload all" on the toolbar refreshes every column at once
 - **Back-to-previous-boundary button** — When auto-refresh brings in new posts on a Home column, jump back to the previous top of the timeline (the boundary with what you have already read) in one tap
 - **Media popups** — Open image and video links in a separate window
-- **Video long-press menu** — Long-press a video in a column (right-click on PC) to open it in a popup or download it (download is Android only)
+- **Video long-press menu** — Long-press a video in a column (right-click on PC) to open it in a popup or download it
 - **Link popups** — Open any URL in a dedicated window
 - **Compose window** — Open a post-composer window from the TopBar / mobile tab bar
 - **Popup session switching** — Switch the account of a popup window on the spot
@@ -53,6 +53,9 @@
 - **API rate-limit monitor** — Shows the rate-limit status of X's internal API in a toolbar popover
 - **Keyboard shortcuts** — Compose, add a column, jump to columns 1-9, and more (also work while a column WebView has focus)
 - **Theme switching** — Dark / Light / follow the system
+- **Multilingual** — Japanese / English (follows the OS language by default)
+- **Backup / restore** — Export settings and column layouts to a file and restore them on another device or after reinstalling
+- **Browser extensions** — Load Chrome extensions into columns (Windows only)
 - **Presets** — Save and switch column layouts (desktop)
 - **TopBar navigation** — Add columns, manage accounts, and open settings from a horizontal toolbar; reorder columns by drag and drop, one grid column at a time (desktop)
 - **Auto-update** — Check for and apply updates from GitHub Releases, with a What's New display (Windows / Linux AppImage / Android APK; the Linux deb package must be updated manually)
@@ -124,7 +127,7 @@ npm run test:story           # Storybook play function (chromium)
 npm run lint                 # ESLint
 npm run typecheck            # tsc --noEmit
 npm run lint:rust            # cargo clippy (-D warnings)
-cd src-tauri && cargo test   # Rust unit tests
+npm run build:inject && cargo test --manifest-path src-tauri/Cargo.toml   # Rust unit tests (needs the inject build output)
 ```
 
 ## Documentation
