@@ -61,7 +61,8 @@ argument-hint: "（省略可）対象ページ（index/react/rust/android/inject
    node .claude/skills/developer-guide-maintenance/scripts/check-guide.mjs
    ```
 
-   - 存在しないパス、リンク切れ、未定義の図/フロー/一覧 id、`rust.commands` と `build.rs` のコマンド差分、検索索引の漏れが出る。出たものはすべて直す。
+   - 検査項目: 存在しないパス（`code.path` と data の `files`）、リンク切れ・id 重複、未定義の `data-detail` / `data-flow` / `data-catalog` id、`related` の参照先とフローのアクター定義、`data-checklist` の重複、`mcx-synced-commit` の欠落・ページ間不一致、`rust.commands` と `build.rs`（`AppManifest` の `.commands(&[...])`）のコマンド差分、見出し索引（`MCX_DATA.index`）の漏れ。
+   - 出力は `(検査名) 場所: 内容` 形式で、`[エラー]` があると終了コード 1。`[警告]`（コマンド差分・h3 の索引漏れ）は終了コード 0 だが、コマンド差分はガイドが古い印なので直す。`--json` で機械可読な出力にもできる。
 
 4. **内容を更新する**（コードベースの調査は CodeGraph を先に使う）:
    - 一覧（catalog）・構成図の詳細（details）・フロー（flows）は `assets/data/<page>.js` を更新する。本文の説明は HTML を更新する。
@@ -86,5 +87,5 @@ argument-hint: "（省略可）対象ページ（index/react/rust/android/inject
 
 - 外部 CDN・Web フォント・ES module・`fetch()` は使わない（file:// で開くため）。データは `assets/data/*.js` のクラシックスクリプトで渡す。
 - `assets/common.*` を変更したら全ページの表示を確認する（全ページが依存する）。
-- ガイドは VitePress（`docs/guide/` のみ公開）の対象外。公開ユーザーガイドとは別物。
+- ガイドは VitePress の対象外（`docs/.vitepress/config.mts` の `srcDir: "guide"` により `docs/guide/` のみ公開）。公開ユーザーガイドとは別物。
 - 調査・執筆をサブエージェントに委譲する場合は `CLAUDE.md` のモデル選択規則に従う（内容の調査・執筆は sonnet、チェックスクリプトの実行や一覧収集だけなら haiku）。ページ単位で並行に委譲してよいが、`assets/common.*` と `index.js` を複数が同時に編集しないこと。

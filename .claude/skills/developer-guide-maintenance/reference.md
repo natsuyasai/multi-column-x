@@ -31,7 +31,7 @@ docs/developer-guide/
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="mcx-synced-commit" content="68b23eed" />
+    <meta name="mcx-synced-commit" content="abc1234" />
     <title>React 層 | MCX 開発者ガイド</title>
     <link rel="stylesheet" href="assets/common.css" />
   </head>
@@ -44,8 +44,8 @@ docs/developer-guide/
       <main id="content">
         <h1>…</h1>
         <p class="lead">このページで分かること…</p>
-        <section id="overview">
-          <h2>…</h2>
+        <section>
+          <h2 id="overview">…</h2>
           …
         </section>
         …
@@ -60,8 +60,9 @@ docs/developer-guide/
 </html>
 ```
 
+- `mcx-synced-commit` は全ページ同値の短縮ハッシュ（上は例）。ページ間で食い違うと `check-guide.mjs` がエラーにする。
 - `data-page` の値: index / react / rust / android / inject / howto（ナビの現在地表示に使う）
-- h2 / h3 には必ず**見出し要素そのものに** `id` を付ける（`<section id>` に付けると目次・横断検索から漏れる。チェックスクリプトが検出する）。h2 の構成は「外部設計」系 → 「詳細設計」系 → 「落とし穴・関連資料」の順を推奨。
+- h2 / h3 には必ず**見出し要素そのものに** `id` を付ける（`<section id>` に付けても見出しは拾われず、目次・横断検索から漏れる。チェックスクリプトが「id の無い h2/h3」として検出する）。`<section>` 自体には id を付けない。h2 の構成は「外部設計」系 → 「詳細設計」系 → 「落とし穴・関連資料」の順を推奨。
 
 ## データ置き場
 
@@ -110,6 +111,7 @@ HTML/CSS の箱で描く（SVG 手描きは不要）:
   related: ["react.app"] }                       // 他 detail への導線（任意）
 ```
 
+- `<ページ>.html#detail=<id>` のリンクで、その detail を開いた状態でページを表示できる（チェックスクリプトが id の存在を検査する）。
 - 詳細パネル内の `files` は `<code class="path">` で表示し、`related` はクリックで別 detail に切替。Esc / × で閉じる。
 - `data-layer` で色分け（react=青系, rust=橙系, android=緑系, inject=紫系, common=灰）。
 - 方向付きの配置が必要なら `.diagram.dg-row`（横並び）/ `.dg-col`（縦並び）クラスで調整。
@@ -185,7 +187,8 @@ catalogs["rust.commands"] = {
 ```
 
 - 上部に検索ボックス（全列＋detail のテキストを部分一致、大文字小文字無視）とフィルタチップ（複数選択可、同一キー内は OR、キー間は AND）、件数表示。
-- 行クリックで行の直下に detail と files を展開。
+- 検索ボックスは空白区切りの語をすべて含む項目（AND）に絞る。
+- 行クリック（Enter / Space も可）で行の直下に detail と files を展開（`docs` は表示しない）。
 - ヘッダー全体検索（#mcx-header の検索）はページ内の h2/h3 見出し・catalog 項目・details をまとめて検索し、結果クリックでその場所へスクロール / 詳細表示。**全ページ横断検索**のため、見出し索引 `MCX_DATA.index` を `assets/data/index.js` に持つ（index.js を読まないページでも common.js が動的に読み込む）。見出しを追加・変更したら `node .claude/skills/developer-guide-maintenance/scripts/build-index.mjs` で再生成する（手で編集しない）。
 
 ### 5. チェックリスト（ハウツー）
