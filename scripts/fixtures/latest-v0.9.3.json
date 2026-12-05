@@ -1,0 +1,27 @@
+{
+  "version": "0.9.3",
+  "notes": "",
+  "pub_date": "2026-12-02T23:57:11.168Z",
+  "platforms": {
+    "windows-x86_64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTZXFSR1RLSHEydmRLczh4Nnk0T2txM0tUNUxtV0V1VXZ3bUZWMnk2TGovcFRqRUkwT3JFWmhSdDUyMm56V1dWNW92c2hvSk1iN2UvbG9TODZIZGUvdGZ1d3BSSFhGM2dvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2MjU1MTkwCWZpbGU6TXVsdGlDb2x1bW5YXzAuOS4zX3g2NC1zZXR1cC5leGUJdmVyc2lvbjowLjkuMwpzSTlJTHQrcXVTTUczU0JUdzRxQUJ5OUFaVnc1TmxQaTVYa3JBeGN1RWdScnB5L0ViQUJnTEZCTXhYRTJlUmFER3dsaFBlcXBKa1lPMzRqemY5U3hBZz09Cg==",
+      "url": "https://github.com/natsuyasai/multi-column-x/releases/latest/download/MultiColumnX_0.9.3_x64-setup.exe"
+    },
+    "windows-x86_64-nsis": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTZXFSR1RLSHEydmRLczh4Nnk0T2txM0tUNUxtV0V1VXZ3bUZWMnk2TGovcFRqRUkwT3JFWmhSdDUyMm56V1dWNW92c2hvSk1iN2UvbG9TODZIZGUvdGZ1d3BSSFhGM2dvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2MjU1MTkwCWZpbGU6TXVsdGlDb2x1bW5YXzAuOS4zX3g2NC1zZXR1cC5leGUJdmVyc2lvbjowLjkuMwpzSTlJTHQrcXVTTUczU0JUdzRxQUJ5OUFaVnc1TmxQaTVYa3JBeGN1RWdScnB5L0ViQUJnTEZCTXhYRTJlUmFER3dsaFBlcXBKa1lPMzRqemY5U3hBZz09Cg==",
+      "url": "https://github.com/natsuyasai/multi-column-x/releases/latest/download/MultiColumnX_0.9.3_x64-setup.exe"
+    },
+    "linux-x86_64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTZXFSR1RLSHEydmJ0ZnZLeXlsT2NnSk5KVHBMUTNEMENqeEJqaFppQ0txNXZ1d3BsUjYzMlpVRk1kQWJ1VGRkaWNPSy90cTFLTm8yRjQxaksxWU1UaUFGdzJlMUJSV2dFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2MjU1ODI1CWZpbGU6TXVsdGlDb2x1bW5YXzAuOS4zX2FtZDY0LkFwcEltYWdlCXZlcnNpb246MC45LjMKMzE3UzVEemhYak1wRVhPY3NQbEsyYnp0dkdsWTkySytPWnBzTmdEOTlWTXFXaUFmeHhSaUkrVmRoc1Y2UG1TcW5IVzhsSFZNenNRR2xlSlNDNDIyQnc9PQo=",
+      "url": "https://github.com/natsuyasai/multi-column-x/releases/latest/download/MultiColumnX_0.9.3_amd64.AppImage"
+    },
+    "linux-x86_64-appimage": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTZXFSR1RLSHEydmJ0ZnZLeXlsT2NnSk5KVHBMUTNEMENqeEJqaFppQ0txNXZ1d3BsUjYzMlpVRk1kQWJ1VGRkaWNPSy90cTFLTm8yRjQxaksxWU1UaUFGdzJlMUJSV2dFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2MjU1ODI1CWZpbGU6TXVsdGlDb2x1bW5YXzAuOS4zX2FtZDY0LkFwcEltYWdlCXZlcnNpb246MC45LjMKMzE3UzVEemhYak1wRVhPY3NQbEsyYnp0dkdsWTkySytPWnBzTmdEOTlWTXFXaUFmeHhSaUkrVmRoc1Y2UG1TcW5IVzhsSFZNenNRR2xlSlNDNDIyQnc9PQo=",
+      "url": "https://github.com/natsuyasai/multi-column-x/releases/latest/download/MultiColumnX_0.9.3_amd64.AppImage"
+    },
+    "linux-x86_64-deb": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTZXFSR1RLSHEydlpyek5seFFSVE0xSFg0and0QStkNE5jNndOSG1BZC81VW1Qa2Q2cmJ4Y2prbEYxSG1EemcyKzJ2T1Y4OTBxRDd6L0NQZEVvYVk4WVVLT2tsR28yK1EwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2MjU1ODI1CWZpbGU6TXVsdGlDb2x1bW5YXzAuOS4zX2FtZDY0LmRlYgl2ZXJzaW9uOjAuOS4zCjlzY2ZETkw2dVlIWmgzNnRjd0VyM20vOTQzQlp0YmRBdHB2N2RuYjY4TnZxeHZpbWFOMkcrRzcxQ1dwOG5mYmV6TTdoWlRtYU9oUmZiOHQvaytnRUFnPT0K",
+      "url": "https://github.com/natsuyasai/multi-column-x/releases/latest/download/MultiColumnX_0.9.3_amd64.deb"
+    }
+  }
+}
