@@ -38,14 +38,27 @@ fn session(source: &str, request_id: u64, kind: PreviewKind) -> Box<NewSession> 
 }
 
 fn show(state: &mut State, source: &str, request_id: u64, kind: PreviewKind) -> Vec<Effect> {
+    show_at(state, source, request_id, kind, START)
+}
+
+fn show_at(
+    state: &mut State,
+    source: &str,
+    request_id: u64,
+    kind: PreviewKind,
+    now: u64,
+) -> Vec<Effect> {
     state.handle(Input::Show {
         new: session(source, request_id, kind),
         app_active: true,
         front: None,
         source_area: SOURCE_AREA,
-        now: START,
+        now,
     })
 }
+
+/// 同じ要求元の次の拡大表示を要求できる程度に後の時刻。
+const LATER: u64 = START + 500;
 
 fn generation_of(effects: &[Effect]) -> u64 {
     effects
@@ -126,6 +139,45 @@ fn 拡大表示は同時に1つだけである() {
     );
     assert!(!state.is_current(COLUMN, 1));
     assert!(state.is_current(OTHER_COLUMN, 7));
+}
+
+#[test]
+fn 同じ要求元の表示要求は最小の間隔を空けないと受け付けない() {
+    let (mut state, _) = visible_preview();
+
+    let effects = show_at(&mut state, COLUMN, 2, PreviewKind::Photo, START + 299);
+
+    // 表示中の拡大表示はそのまま
+    assert!(effects.is_empty(), "{effects:?}");
+    assert!(state.is_current(COLUMN, 1));
+    // 拒否した要求は間隔の起点にしない
+    show_at(&mut state, COLUMN, 3, PreviewKind::Photo, START + 300);
+    assert!(state.is_current(COLUMN, 3));
+}
+
+#[test]
+fn 隣の画像へ移って0点5秒止めた要求は拒否しない() {
+    let (mut state, _) = visible_preview();
+    state.handle(Input::Close {
+        source: COLUMN.to_string(),
+        request_id: 1,
+    });
+
+    // 隣へ移ってすぐ閉じ、0.5 秒止めてから要求する
+    show_at(&mut state, COLUMN, 2, PreviewKind::Photo, START + 500);
+
+    assert!(state.is_current(COLUMN, 2));
+}
+
+#[test]
+fn 表示要求の間隔は要求元ごとに数え時計が戻っても拒否し続けない() {
+    let (mut state, _) = visible_preview();
+
+    show_at(&mut state, OTHER_COLUMN, 2, PreviewKind::Photo, START + 1);
+    assert!(state.is_current(OTHER_COLUMN, 2));
+
+    show_at(&mut state, COLUMN, 3, PreviewKind::Photo, START - 60_000);
+    assert!(state.is_current(COLUMN, 3));
 }
 
 #[test]
@@ -373,7 +425,7 @@ fn 元のポップアップやメインウィンドウが動くと拡大表示�
     assert!(state.handle(moved("popup-b")).is_empty());
     assert_eq!(state.handle(moved("popup-a")), closed("popup-a", 1));
 
-    show(&mut state, "popup-a", 2, PreviewKind::Photo);
+    show_at(&mut state, "popup-a", 2, PreviewKind::Photo, LATER);
     assert_eq!(state.handle(Input::MainWindowChanged), closed("popup-a", 2));
     assert!(state.handle(Input::MainWindowChanged).is_empty());
 }
@@ -559,7 +611,8 @@ fn 同じ通知を重ねて受けても二重に処理しない() {
 #[test]
 fn 次の拡大表示では同じ種類の通知を改めて処理する() {
     let (mut state, _) = visible_preview();
-    let generation = generation_of(&show(&mut state, COLUMN, 2, PreviewKind::Photo));
+    let next = show_at(&mut state, COLUMN, 2, PreviewKind::Photo, LATER);
+    let generation = generation_of(&next);
 
     let effects = page(&mut state, generation, PageEvent::Thumb((600.0, 400.0)));
 
@@ -570,7 +623,7 @@ fn 次の拡大表示では同じ種類の通知を改めて処理する() {
 fn 前の拡大表示の通知は無視する() {
     let mut state = State::default();
     let old = generation_of(&show(&mut state, COLUMN, 1, PreviewKind::Photo));
-    show(&mut state, COLUMN, 2, PreviewKind::Photo);
+    show_at(&mut state, COLUMN, 2, PreviewKind::Photo, LATER);
 
     for event in [
         PageEvent::Thumb((600.0, 400.0)),

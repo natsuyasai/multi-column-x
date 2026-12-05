@@ -12,6 +12,9 @@ use crate::ipc_constants::labels;
 
 /// 呼び出し元の生存通知がこの時間を超えて途絶えたら閉じる。
 const KEEP_TIMEOUT_MS: u64 = 2000;
+/// 同じ要求元の表示を受け付ける最小の間隔。inject は 0.5 秒止まるのを待ってから要求するため、
+/// それより短くして通常の操作は妨げない。
+const MIN_SHOW_INTERVAL_MS: u64 = 300;
 /// 監視で一時的な揺れを無視するため、この回数続けて条件を満たしたら閉じる。
 const CLOSE_AFTER_TICKS: u32 = 2;
 /// 要求元の位置・大きさの変化とみなさない誤差（px）。
@@ -325,6 +328,8 @@ pub struct State {
     activation: Activation,
     /// 要求元ごとの直前の位置と大きさ
     bounds: HashMap<String, (f64, f64, f64, f64)>,
+    /// 要求元ごとの直前に表示を受け付けた時刻
+    shown_at: HashMap<String, u64>,
 }
 
 impl State {
@@ -447,6 +452,7 @@ impl State {
         self.activation.observe(app_active, now);
         if !app_active
             || self.is_cancelled(&new)
+            || self.is_too_soon(&new.source, now)
             || !self.activation.is_after_activation(new.wait_started_at)
         {
             return Vec::new();
@@ -464,6 +470,7 @@ impl State {
                 effects.push(Effect::Hide);
             }
         }
+        self.shown_at.insert(new.source.clone(), now);
         self.generation += 1;
         effects.push(Effect::Render {
             generation: self.generation,
@@ -476,6 +483,15 @@ impl State {
         self.cancelled
             .get(&new.source)
             .is_some_and(|&cancelled| new.request_id <= cancelled)
+    }
+
+    /// 同じ要求元の直前の表示から最小の間隔が空いていなければ true。
+    /// 時計が戻った場合は空いたと扱う。
+    fn is_too_soon(&self, source: &str, now: u64) -> bool {
+        self.shown_at
+            .get(source)
+            .and_then(|&shown_at| now.checked_sub(shown_at))
+            .is_some_and(|elapsed| elapsed < MIN_SHOW_INTERVAL_MS)
     }
 
     fn page(&mut self, generation: u64, event: PageEvent) -> Vec<Effect> {
