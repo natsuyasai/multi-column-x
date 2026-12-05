@@ -1039,7 +1039,7 @@ Object.assign(window.MCX_DATA.details, {
     layer: "rust",
     summary:
       "reqwest クライアント共通の暗号プロバイダ（ring）と証明書検証の設定。",
-    body: "<p>reqwest は <code>rustls-no-provider</code> で使うため、プロバイダ未設定だと <code>build()</code> が panic する。クライアントを新設するときは必ず <code>configure_tls</code> を通す。desktop は OS の証明書ストアで検証し、Android は同梱ルート証明書（webpki-root-certs）だけを <code>tls_certs_only</code> で信頼する（<code>tls_certs_merge</code> は Android でビルドエラー）。aws-lc-rs は入れない。</p>",
+    body: "<p>reqwest は <code>rustls-no-provider</code> で使うため、プロバイダ未設定だと <code>build()</code> が panic する。クライアントを新設するときは必ず <code>configure_tls</code> を通す。Tauri の mobile の開発プロキシは起動時に <code>configure_tls</code> を通らないクライアントを作るため、<code>lib.rs</code> の <code>run()</code> の先頭で <code>ensure_crypto_provider</code> を呼ぶ。desktop は OS の証明書ストアで検証し、Android は同梱ルート証明書（webpki-root-certs）だけを <code>tls_certs_only</code> で信頼する（<code>tls_certs_merge</code> は Android でビルドエラー）。aws-lc-rs は入れない。</p>",
     files: ["src-tauri/src/http_tls.rs"],
     docs: ["../development/android-notes.md"],
   },

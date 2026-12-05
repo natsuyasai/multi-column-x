@@ -156,6 +156,11 @@ fn opener_js_links_on_click() -> bool {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Tauri の mobile の開発プロキシ（`tauri android dev`）は起動時に reqwest クライアントを作る。
+    // 本アプリは reqwest を `rustls-no-provider` で使うため、Tauri の初期化より前に
+    // プロバイダを install しないと起動直後に panic する。
+    http_tls::ensure_crypto_provider();
+
     #[cfg(all(desktop, target_os = "linux"))]
     linux_codec_env::ensure_openh264_ld_library_path();
     #[cfg(all(desktop, target_os = "linux"))]

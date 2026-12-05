@@ -3,6 +3,8 @@
 //! - 暗号プロバイダ: reqwest を `rustls-no-provider` で使うため、クライアント構築前に
 //!   ring プロバイダを install する（未設定だと `ClientBuilder::build()` が panic する）。
 //!   aws-lc-rs を入れない理由は Android / Windows のビルド依存を増やさないため。
+//!   Tauri 自身が作るクライアント（mobile の開発プロキシ）は [`configure_tls`] を通らないため、
+//!   `lib.rs` の `run()` の先頭でも install する。
 //! - 証明書検証: desktop は reqwest 既定の OS 検証器（rustls-platform-verifier）。
 //!   Android は platform-verifier の JNI 初期化を避けるため、同梱ルート証明書
 //!   （webpki-root-certs）だけを信頼する。
@@ -50,6 +52,40 @@ mod tests {
         ensure_crypto_provider();
         let client = with_bundled_roots_only(reqwest::Client::builder()).build();
         assert!(client.is_ok());
+    }
+
+    /// `lib.rs` の `pub fn run()` 本体（`//` 行を除く）を返す。
+    fn run_body() -> String {
+        let src = include_str!("lib.rs");
+        let start = src.find("pub fn run()").expect("run() が見つからない");
+        let rest = &src[start..];
+        let end = rest.find("\n}").expect("run() の終端が見つからない");
+        rest[..end]
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("//"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    #[test]
+    fn 起動処理はtauriの初期化より前に全ターゲットで暗号プロバイダを設定する() {
+        let body = run_body();
+        let install = body
+            .find("http_tls::ensure_crypto_provider();")
+            .expect("run() に暗号プロバイダの設定の呼び出しが無い");
+        let builder = body
+            .find("tauri::Builder::default()")
+            .expect("run() に Tauri の初期化が見つからない");
+
+        assert!(
+            install < builder,
+            "暗号プロバイダの設定が Tauri の初期化より後にある"
+        );
+        let previous_line = body[..install].trim_end().lines().last().unwrap_or("");
+        assert!(
+            !previous_line.trim_start().starts_with("#[cfg"),
+            "暗号プロバイダの設定が条件コンパイルで限定されている"
+        );
     }
 
     #[test]
