@@ -1038,8 +1038,8 @@ Object.assign(window.MCX_DATA.details, {
     title: "http_tls.rs（reqwest の TLS 設定）",
     layer: "rust",
     summary:
-      "reqwest クライアント共通の暗号プロバイダ（ring）と証明書検証の設定。",
-    body: "<p>reqwest は <code>rustls-no-provider</code> で使うため、プロバイダ未設定だと <code>build()</code> が panic する。クライアントを新設するときは必ず <code>configure_tls</code> を通す。Tauri の mobile の開発プロキシは起動時に <code>configure_tls</code> を通らないクライアントを作るため、<code>lib.rs</code> の <code>run()</code> の先頭で <code>ensure_crypto_provider</code> を呼ぶ。desktop は OS の証明書ストアで検証し、Android は同梱ルート証明書（webpki-root-certs）だけを <code>tls_certs_only</code> で信頼する（<code>tls_certs_merge</code> は Android でビルドエラー）。aws-lc-rs は入れない。</p>",
+      "reqwest クライアント共通の暗号プロバイダ（aws-lc-rs）と証明書検証の設定。",
+    body: "<p>reqwest は <code>rustls-no-provider</code> で使うため、プロバイダ未設定だと <code>build()</code> が panic する。クライアントを新設するときは必ず <code>configure_tls</code> を通す。Tauri の mobile の開発プロキシは起動時に <code>configure_tls</code> を通らないクライアントを作るため、<code>lib.rs</code> の <code>run()</code> の先頭で <code>ensure_crypto_provider</code> を呼ぶ。desktop は OS の証明書ストアで検証し、Android は同梱ルート証明書（webpki-root-certs）だけを <code>tls_certs_only</code> で信頼する（<code>tls_certs_merge</code> は Android でビルドエラー）。暗号プロバイダは耐量子の鍵交換を最優先する aws-lc-rs を使う（desktop は updater 経由で ring も依存に残るが、起動直後の install により aws-lc-rs が使われる）。</p>",
     files: ["src-tauri/src/http_tls.rs"],
     docs: ["../development/android-notes.md"],
   },
