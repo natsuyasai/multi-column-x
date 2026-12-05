@@ -8,7 +8,7 @@ Click the **Settings** (gear icon) button on the toolbar (`Ctrl+,`) to open the 
 | ----------------- | ------------------ | ----------------------------------------------------------------------------------------- | ------------------------------- |
 | General           | Display            | Language, theme and display size, API usage monitor                                       | All                             |
 | General           | Browsing & filters | X official settings, global muted words, users whose reposts are hidden, ads, Grok button | All                             |
-| General           | Media              | Video, popup windows, video playback (Linux)                                              | All (items vary by environment) |
+| General           | Media              | Video, popup windows, media preview, video playback (Linux)                               | All (items vary by environment) |
 | General           | Column defaults    | Initial settings for new columns, and applying them to existing columns                   | All                             |
 | General           | Android            | Posting, swipe switching, multi-column view                                               | Android only                    |
 | Columns           | Column layout      | Column placement and order ([grid layout](./columns#grid-layout-advanced))                | All                             |
@@ -56,7 +56,18 @@ On Android, a list of categories (grouped, with a short description for each) is
 
 - **Video** — Whether to stop videos from autoplaying.
 - **Popup windows** — Whether to open images and videos in a popup window (on Android, only while multiple columns are shown). On desktop, you can also set whether to close with the Esc key.
+- **Media preview** — Whether to show images and videos in a larger preview (off by default). See [Media preview](#media-preview) for details.
 - **Video playback (Linux)** (Linux only) — Toggles **"Use hardware decoding (VA-API)"**. In the AppImage version, **"Enable H.264"** gets the decoder needed to play videos. Both take effect only after a restart (a "Restart now" button appears).
+
+#### Media preview
+
+Turn on **"Enable media preview"** and apply to see a larger preview of images, videos and GIFs in posts (including quoted posts), those on the "Media" tab of a profile, and the image or video part of link cards. It is off by default.
+
+- **How to show it** — On desktop, rest the cursor on an image or video for 0.5 seconds. On Android, long-press it.
+- **Sound** — Videos play from the beginning with sound and loop (GIFs are silent). While one plays, the same video and any other video making sound in that column are paused, and they resume when the preview closes.
+- **Closing it on desktop** — It closes when the cursor leaves the media, when you click, or when the column scrolls. The preview does not receive mouse input, so clicks and scrolling where it overlaps reach the screen underneath.
+- **When it does not appear on desktop** — Not over a video that is playing with sound, or over a video's play button or controls. For media covered by the image blur, remove the blur with the toggle button at the top right first. It also does not appear while the app is not active.
+- **Applying changes** — Applying the change reloads the columns. In popup windows that are already open, turning it off takes effect immediately, and turning it on takes effect the next time you open one.
 
 ### Column defaults
 
