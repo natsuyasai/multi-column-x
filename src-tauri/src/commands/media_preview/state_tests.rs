@@ -8,6 +8,11 @@ const MEDIA: Rect = Rect::new(100.0, 300.0, 300.0, 200.0);
 const ON_MEDIA: (f64, f64) = (250.0, 400.0);
 const OFF_MEDIA: (f64, f64) = (900.0, 900.0);
 const BOUNDS: (f64, f64, f64, f64) = (0.0, 40.0, 350.0, 900.0);
+/// 要求元の画面上の範囲。元のメディアもその外側のカーソルも含む。
+const SOURCE_AREA: Option<SourceArea> = Some(SourceArea {
+    frame: WORK_AREA,
+    visible: WORK_AREA,
+});
 
 fn session(source: &str, request_id: u64, kind: PreviewKind) -> Box<NewSession> {
     Box::new(NewSession {
@@ -37,6 +42,7 @@ fn show(state: &mut State, source: &str, request_id: u64, kind: PreviewKind) -> 
         new: session(source, request_id, kind),
         app_active: true,
         front: None,
+        source_area: SOURCE_AREA,
         now: START,
     })
 }
@@ -76,6 +82,7 @@ fn tick(
         front: None,
         minimized,
         cursor: Some(cursor),
+        source_area: SOURCE_AREA,
     })
 }
 
@@ -129,6 +136,7 @@ fn アプリが非アクティブの間は拡大表示を出さない() {
         new: session(COLUMN, 1, PreviewKind::Photo),
         app_active: false,
         front: None,
+        source_area: SOURCE_AREA,
         now: START,
     });
 
@@ -174,6 +182,102 @@ fn 元のメディアからカーソルが離れ続けると拡大表示が閉�
     let effects = tick(&mut state, START + 600, true, false, OFF_MEDIA);
 
     assert_eq!(effects, closed(COLUMN, 1));
+}
+
+/// 画面内の `area` を要求元の範囲として表示を要求する。
+fn show_in(state: &mut State, media: Rect, area: Option<SourceArea>) -> Vec<Effect> {
+    let mut new = session(COLUMN, 1, PreviewKind::Photo);
+    new.media = media;
+    state.handle(Input::Show {
+        new,
+        app_active: true,
+        front: None,
+        source_area: area,
+        now: START,
+    })
+}
+
+fn tick_in(state: &mut State, now: u64, area: Option<SourceArea>) -> Vec<Effect> {
+    state.handle(Input::Tick {
+        now,
+        app_active: true,
+        front: None,
+        minimized: false,
+        cursor: Some(ON_MEDIA),
+        source_area: area,
+    })
+}
+
+fn window_area(x: f64, y: f64, width: f64, height: f64) -> Option<SourceArea> {
+    Some(SourceArea::of_window(Rect::new(x, y, width, height)))
+}
+
+#[test]
+fn カーソルが要求元の範囲に無い要求では拡大表示を出さない() {
+    for area in [
+        None,
+        // 別のカラムの位置にある要求元
+        window_area(600.0, 40.0, 350.0, 900.0),
+        // 端の許容を超えて外
+        window_area(ON_MEDIA.0 + 5.0, 40.0, 350.0, 900.0),
+    ] {
+        let mut state = State::default();
+
+        let effects = show_in(&mut state, MEDIA, area);
+
+        assert!(effects.is_empty(), "{area:?} {effects:?}");
+        assert!(!state.has_session(), "{area:?}");
+    }
+}
+
+#[test]
+fn カーソルが要求元の端の丸め誤差の範囲にある要求は受け付ける() {
+    let mut state = State::default();
+
+    show_in(
+        &mut state,
+        MEDIA,
+        window_area(ON_MEDIA.0 + 3.0, 40.0, 350.0, 900.0),
+    );
+
+    assert!(state.is_current(COLUMN, 1));
+}
+
+#[test]
+fn 元のメディアの矩形は要求元の大きさに切り詰める() {
+    let mut state = State::default();
+
+    show_in(
+        &mut state,
+        Rect::new(-9000.0, -9000.0, 20000.0, 20000.0),
+        window_area(0.0, 40.0, 350.0, 900.0),
+    );
+
+    let session = state.session.as_ref().expect("受け付ける");
+    assert_eq!(session.request.media, Rect::new(0.0, 40.0, 350.0, 900.0));
+}
+
+#[test]
+fn 表示中にカーソルが要求元の範囲に無い状態が続くと拡大表示が閉じる() {
+    // カーソルは元のメディアの申告の矩形の上のまま
+    for area in [None, window_area(600.0, 40.0, 350.0, 900.0)] {
+        let (mut state, _) = visible_preview();
+
+        // 一度だけの揺れでは閉じない
+        assert!(
+            tick_in(&mut state, START + 100, area).is_empty(),
+            "{area:?}"
+        );
+        assert!(tick_in(&mut state, START + 200, SOURCE_AREA).is_empty());
+        assert!(
+            tick_in(&mut state, START + 300, area).is_empty(),
+            "{area:?}"
+        );
+
+        let effects = tick_in(&mut state, START + 400, area);
+
+        assert_eq!(effects, closed(COLUMN, 1), "{area:?}");
+    }
 }
 
 #[test]
@@ -504,6 +608,7 @@ fn 配置し直した矩形が現在のカーソルに重なる場合は現在�
         new: request,
         app_active: true,
         front: None,
+        source_area: SOURCE_AREA,
         now: START,
     }));
     page(&mut state, generation, PageEvent::Thumb((50.0, 40.0)));
@@ -523,6 +628,7 @@ fn show_with_front(state: &mut State, front: Option<&str>) {
         new: session(COLUMN, 1, PreviewKind::Photo),
         app_active: true,
         front: front.map(str::to_string),
+        source_area: SOURCE_AREA,
         now: START,
     });
 }
@@ -534,6 +640,7 @@ fn tick_with_front(state: &mut State, now: u64, front: Option<&str>) -> Vec<Effe
         front: front.map(str::to_string),
         minimized: false,
         cursor: Some(ON_MEDIA),
+        source_area: SOURCE_AREA,
     })
 }
 
@@ -573,6 +680,7 @@ fn アプリが非アクティブの間の前面ウィンドウでは直ちに�
         front: Some("another-app".to_string()),
         minimized: false,
         cursor: Some(ON_MEDIA),
+        source_area: SOURCE_AREA,
     });
 
     // 非アクティブは 2 回続いたら閉じる。1 回だけの揺れは許す
@@ -604,6 +712,7 @@ fn accepts_wait_started_at(state: &mut State, request_id: u64, wait_started_at: 
         new: request,
         app_active: true,
         front: None,
+        source_area: SOURCE_AREA,
         now: wait_started_at + 500,
     });
     state.is_current(COLUMN, request_id)
@@ -639,6 +748,7 @@ fn 表示要求や監視で非アクティブを観測した後も待ち始め�
         new: session(COLUMN, 1, PreviewKind::Photo),
         app_active: false,
         front: None,
+        source_area: SOURCE_AREA,
         now: START,
     });
     activity(&mut rejected, true, START + 200);
@@ -683,6 +793,7 @@ fn 拡大表示が無くても非アクティブを理由に拒否した後は�
         new: session(COLUMN, 1, PreviewKind::Photo),
         app_active: false,
         front: None,
+        source_area: SOURCE_AREA,
         now: START,
     });
 

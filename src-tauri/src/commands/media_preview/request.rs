@@ -8,6 +8,10 @@ use super::layout::Rect;
 use super::{url, PreviewKind};
 use crate::ipc_constants::labels;
 
+/// ポインタと元のメディアの位置（呼び出し元ページの CSS px）。
+const COORDINATE_RANGE: RangeInclusive<f64> = -20000.0..=20000.0;
+/// ポインタが元のメディアからこの距離（CSS px）までは丸め誤差として乗っていると扱う。
+const POINTER_TOLERANCE: f64 = 4.0;
 const DEVICE_PIXEL_RATIO_RANGE: RangeInclusive<f64> = 0.25..=8.0;
 const MEDIA_SIZE_RANGE: RangeInclusive<f64> = 1.0..=20000.0;
 /// 0 は画素数が分からないことを表す。
@@ -69,9 +73,12 @@ pub(super) fn validate_request(request: &ShowMediaPreviewRequest) -> Result<(), 
         request.media_x,
         request.media_y,
     ];
+    // 有限でない値もこの範囲に含まれない
     ensure(
-        coordinates.iter().all(|value| value.is_finite()),
-        "coordinates must be finite",
+        coordinates
+            .iter()
+            .all(|value| COORDINATE_RANGE.contains(value)),
+        "coordinates are out of range",
     )?;
     ensure(
         DEVICE_PIXEL_RATIO_RANGE.contains(&request.device_pixel_ratio),
@@ -82,6 +89,10 @@ pub(super) fn validate_request(request: &ShowMediaPreviewRequest) -> Result<(), 
             .iter()
             .all(|size| MEDIA_SIZE_RANGE.contains(size)),
         "media size is out of range",
+    )?;
+    ensure(
+        request.is_pointer_on_media(),
+        "the pointer must be on the media",
     )?;
     ensure(
         [request.natural_width, request.natural_height]
@@ -104,6 +115,14 @@ pub(super) fn validate_request(request: &ShowMediaPreviewRequest) -> Result<(), 
 }
 
 impl ShowMediaPreviewRequest {
+    fn is_pointer_on_media(&self) -> bool {
+        let is_within = |pointer: f64, start: f64, length: f64| {
+            (start - POINTER_TOLERANCE..=start + length + POINTER_TOLERANCE).contains(&pointer)
+        };
+        is_within(self.pointer_x, self.media_x, self.media_width)
+            && is_within(self.pointer_y, self.media_y, self.media_height)
+    }
+
     /// 元のメディアの矩形（物理ピクセルのデスクトップ座標）。`cursor` は現在のカーソル位置。
     pub(super) fn media_rect(&self, cursor: (f64, f64)) -> Rect {
         let ratio = self.device_pixel_ratio;
@@ -224,12 +243,79 @@ mod tests {
         }
         assert!(!rejects(|r| {
             r.device_pixel_ratio = 0.25;
+            r.pointer_x = r.media_x;
             r.media_width = 1.0;
             r.media_height = 20000.0;
             r.natural_width = 0.0;
             r.natural_height = 20000.0;
         }));
         assert!(!rejects(|r| r.device_pixel_ratio = 8.0));
+    }
+
+    #[test]
+    fn ポインタがメディアの矩形の外にある要求は拒否する() {
+        // メディアは (100, 200) 300x150
+        for (x, y) in [
+            (95.0, 220.0),
+            (405.0, 220.0),
+            (150.0, 195.0),
+            (150.0, 355.0),
+        ] {
+            assert!(
+                rejects(|r| {
+                    r.pointer_x = x;
+                    r.pointer_y = y;
+                }),
+                "{x} {y}"
+            );
+        }
+    }
+
+    #[test]
+    fn ポインタがメディアの端の丸め誤差の範囲にある要求は受け付ける() {
+        for (x, y) in [
+            (96.0, 220.0),
+            (404.0, 220.0),
+            (150.0, 196.0),
+            (150.0, 354.0),
+        ] {
+            assert!(
+                !rejects(|r| {
+                    r.pointer_x = x;
+                    r.pointer_y = y;
+                }),
+                "{x} {y}"
+            );
+        }
+    }
+
+    #[test]
+    fn 上限を超える座標の要求は拒否する() {
+        for value in [20000.5, -20000.5, 1e300] {
+            assert!(
+                rejects(|r| {
+                    r.pointer_x = value;
+                    r.media_x = value;
+                }),
+                "{value}"
+            );
+            assert!(
+                rejects(|r| {
+                    r.pointer_y = value;
+                    r.media_y = value;
+                }),
+                "{value}"
+            );
+        }
+        for value in [20000.0, -20000.0] {
+            assert!(
+                !rejects(|r| {
+                    r.pointer_x = value;
+                    r.media_x = value;
+                }),
+                "{value}"
+            );
+        }
     }
 
     #[test]

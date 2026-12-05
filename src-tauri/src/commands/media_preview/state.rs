@@ -6,6 +6,7 @@ use std::mem::Discriminant;
 
 use super::layout::{place_preview, PlacementInput, Rect};
 use super::request::PreviewLabels;
+use super::source_area::SourceArea;
 use super::PreviewKind;
 use crate::ipc_constants::labels;
 
@@ -17,6 +18,8 @@ const CLOSE_AFTER_TICKS: u32 = 2;
 const BOUNDS_TOLERANCE: f64 = 0.5;
 /// 元のメディアからこの距離（拡大率 1 のときの px）まではカーソルが乗っていると扱う。
 const CURSOR_MARGIN: f64 = 8.0;
+/// 要求元の範囲の端からこの距離（拡大率 1 のときの px）までは丸め誤差として範囲内と扱う。
+const SOURCE_MARGIN: f64 = 4.0;
 
 /// 拡大ページに表示させる内容。
 #[derive(Debug, Clone, PartialEq)]
@@ -43,6 +46,20 @@ pub struct NewSession {
     pub wait_started_at: u64,
 }
 
+impl NewSession {
+    fn is_cursor_inside(&self, area: SourceArea, cursor: (f64, f64)) -> bool {
+        area.is_cursor_inside(cursor, SOURCE_MARGIN * self.scale)
+    }
+
+    /// 実際のカーソルが要求元の上にある場合だけ、元のメディアを要求元の大きさに収めて返す。
+    /// 要求の座標は呼び出し元の申告のため、この確認なしには受け付けない。
+    fn confined_to(self, source_area: Option<SourceArea>) -> Option<Self> {
+        let area = source_area.filter(|&area| self.is_cursor_inside(area, self.cursor))?;
+        let media = area.clip_media(self.media)?;
+        Some(Self { media, ..self })
+    }
+}
+
 /// 拡大ページからの通知。値は読み込めた画像・動画の画素数。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum PageEvent {
@@ -62,6 +79,8 @@ pub enum Input {
         app_active: bool,
         /// アプリ内で前面にあるウィンドウの識別子（分からなければ None）
         front: Option<String>,
+        /// 要求元の画面上の範囲（調べられない・画面に無い場合は None）
+        source_area: Option<SourceArea>,
         now: u64,
     },
     Close {
@@ -83,6 +102,7 @@ pub enum Input {
         front: Option<String>,
         minimized: bool,
         cursor: Option<(f64, f64)>,
+        source_area: Option<SourceArea>,
     },
     /// 要求元の削除・作り直し・クラッシュ・ウィンドウの破棄
     SourceGone {
@@ -217,15 +237,16 @@ impl Session {
     }
 
     fn is_cursor_on_media(&self, cursor: (f64, f64)) -> bool {
-        let margin = CURSOR_MARGIN * self.request.scale;
-        let media = self.request.media;
-        Rect::new(
-            media.x - margin,
-            media.y - margin,
-            media.width + margin * 2.0,
-            media.height + margin * 2.0,
-        )
-        .contains(cursor)
+        self.request
+            .media
+            .expanded(CURSOR_MARGIN * self.request.scale)
+            .contains(cursor)
+    }
+
+    /// カーソルが要求元の画面の上の、元のメディアに乗っているかを返す。
+    fn is_cursor_on_target(&self, cursor: (f64, f64), source_area: Option<SourceArea>) -> bool {
+        self.is_cursor_on_media(cursor)
+            && source_area.is_some_and(|area| self.request.is_cursor_inside(area, cursor))
     }
 
     /// アプリ内の別のウィンドウが前面に出たら true を返す。
@@ -247,6 +268,7 @@ impl Session {
         app_active: bool,
         minimized: bool,
         cursor: Option<(f64, f64)>,
+        source_area: Option<SourceArea>,
     ) -> bool {
         self.inactive_ticks = if app_active {
             0
@@ -255,7 +277,7 @@ impl Session {
         };
         if let Some(cursor) = cursor {
             self.last_cursor = cursor;
-            self.outside_ticks = if self.is_cursor_on_media(cursor) {
+            self.outside_ticks = if self.is_cursor_on_target(cursor, source_area) {
                 0
             } else {
                 self.outside_ticks + 1
@@ -312,8 +334,9 @@ impl State {
                 new,
                 app_active,
                 front,
+                source_area,
                 now,
-            } => self.show(*new, app_active, front, now),
+            } => self.show(*new, app_active, front, source_area, now),
             Input::Close { source, request_id } => {
                 let cancelled = self.cancelled.entry(source.clone()).or_default();
                 *cancelled = (*cancelled).max(request_id);
@@ -338,13 +361,15 @@ impl State {
                 front,
                 minimized,
                 cursor,
+                source_area,
             } => {
                 if self.session.is_some() {
                     self.activation.observe(app_active, now);
                 }
                 let should_close = self.session.as_mut().is_some_and(|session| {
                     let front_changed = app_active && session.has_front_changed(front);
-                    session.observe(now, app_active, minimized, cursor) || front_changed
+                    session.observe(now, app_active, minimized, cursor, source_area)
+                        || front_changed
                 });
                 if should_close {
                     self.close()
@@ -416,6 +441,7 @@ impl State {
         new: NewSession,
         app_active: bool,
         front: Option<String>,
+        source_area: Option<SourceArea>,
         now: u64,
     ) -> Vec<Effect> {
         self.activation.observe(app_active, now);
@@ -425,6 +451,9 @@ impl State {
         {
             return Vec::new();
         }
+        let Some(new) = new.confined_to(source_area) else {
+            return Vec::new();
+        };
         let mut effects = Vec::new();
         if let Some(old) = self.session.take() {
             effects.push(Effect::NotifyClosed {

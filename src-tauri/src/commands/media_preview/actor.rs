@@ -13,7 +13,7 @@ use tokio::time::MissedTickBehavior;
 use super::layout::{monitor_for_point, MonitorArea, Rect};
 use super::request::ShowMediaPreviewRequest;
 use super::state::{Effect, Input, NewSession, PreviewContent, State};
-use super::{activity, page, window};
+use super::{activity, page, source_area, window};
 
 /// 表示中の監視の間隔。
 const TICK_INTERVAL: Duration = Duration::from_millis(100);
@@ -225,6 +225,12 @@ impl Actor {
                 return false;
             }
         };
+        let source_area = source_area::observe(&self.app, &source);
+        // 画面の拡大率や座標系の食い違いを実機で切り分けるためのログ
+        log::debug!(
+            "[media-preview] show requested: cursor={:?} source_area={source_area:?}",
+            screen.cursor
+        );
         let request_id = request.request_id;
         let new = NewSession {
             source: source.clone(),
@@ -246,6 +252,7 @@ impl Actor {
             new: Box::new(new),
             app_active: focus.active,
             front: focus.front,
+            source_area,
             now: unix_millis(),
         });
         if !self.state.is_current(&source, request_id) {
@@ -271,6 +278,7 @@ impl Actor {
             front: focus.front,
             minimized: activity::is_minimized(&self.app, &source),
             cursor,
+            source_area: source_area::observe(&self.app, &source),
         });
     }
 

@@ -8,6 +8,7 @@ mod actor;
 mod layout;
 mod page;
 mod request;
+mod source_area;
 mod state;
 mod url;
 mod window;

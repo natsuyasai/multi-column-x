@@ -29,6 +29,25 @@ impl Rect {
     pub fn contains(&self, point: (f64, f64)) -> bool {
         point.0 >= self.x && point.0 < self.right() && point.1 >= self.y && point.1 < self.bottom()
     }
+
+    /// 四辺を `margin` だけ外へ広げた矩形。
+    pub fn expanded(&self, margin: f64) -> Self {
+        Self::new(
+            self.x - margin,
+            self.y - margin,
+            self.width + margin * 2.0,
+            self.height + margin * 2.0,
+        )
+    }
+
+    /// 重なる部分。重ならなければ None。
+    pub fn intersection(&self, other: &Self) -> Option<Self> {
+        let x = self.x.max(other.x);
+        let y = self.y.max(other.y);
+        let width = self.right().min(other.right()) - x;
+        let height = self.bottom().min(other.bottom()) - y;
+        (width > 0.0 && height > 0.0).then(|| Self::new(x, y, width, height))
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
