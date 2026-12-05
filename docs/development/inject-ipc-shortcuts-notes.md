@@ -469,6 +469,8 @@ body:has([data-testid="BottomBar"] [role="navigation"])
 
 x.com の実 DOM（2026-12-05 確認）: 画像の `tweetPhoto` は `a[href=/<user>/status/<id>/photo/N]` の内側にある。`previewInterstitial` は、投稿の動画では `tweetPhoto` の内側、リンクカードの動画では `card.wrapper` の内側にあり、内側と外側が同じぼかし対象を共有する。
 
+Android（エミュレータ横向き 2 列、2026-12-05 実機 CDP、デバッグビルド）のタイムライン動画でも `tweetPhoto` > `previewInterstitial` の入れ子で、両方が同じぼかし対象を含んでいた。`tweetPhoto` に包まれず自身がぼかし対象を持つ `previewInterstitial` は未観測。動画の長押しで観測したイベントは `touchstart` → `contextmenu` → `touchend` で、`touchcancel` を伴う経路は画像でのみ観測した。
+
 入れ子では両方の要素に長押し操作が付く。1 回の押下（`mousedown` / `touchstart` イベント）は、伝播で最初に受け取る最も内側の要素だけが長押しとして受け付ける（受付済みのイベントを `WeakSet<Event>` で覚える）。両方が受け付けると 1 回の長押しで 2 回切り替わり、ぼかしが解除されない。
 
 - 「祖先にぼかし要素がある要素には操作を付けない」方法は採らない。`card.wrapper` 側にも操作を残したまま、操作を付ける順序に依存せずに済むため。
