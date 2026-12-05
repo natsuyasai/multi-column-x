@@ -14,16 +14,16 @@ describe("メニュー配置計算の複製間の同期", () => {
     for (const at of clicks) {
       for (const size of sizes) {
         for (const limit of limits) {
-          const horizontal = [
+          const horizontal: Parameters<typeof computeContextMenuPosition> = [
             { x: at, y: 0 },
             { width: size, height: 0 },
             { width: limit, height: 0 },
-          ] as const;
-          const vertical = [
+          ];
+          const vertical: Parameters<typeof computeContextMenuPosition> = [
             { x: 0, y: at },
             { width: 0, height: size },
             { width: 0, height: limit },
-          ] as const;
+          ];
           for (const args of [horizontal, vertical]) {
             expect(computeLongPressMenuPosition(...args)).toEqual(
               computeContextMenuPosition(...args),
