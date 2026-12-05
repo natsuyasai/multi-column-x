@@ -241,6 +241,9 @@ pub fn run() {
                     }
                 }
             }
+            // PC のメディア拡大表示で閲覧したメディアのキャッシュを残さない。
+            #[cfg(desktop)]
+            crate::commands::media_preview::clear_cache(app.handle());
             // PC のメディア拡大表示の操作を直列に処理するタスクを起動する。
             #[cfg(desktop)]
             app.manage(crate::commands::media_preview::start(app.handle().clone()));

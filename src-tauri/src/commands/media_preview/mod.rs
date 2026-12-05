@@ -5,6 +5,7 @@
 
 mod activity;
 mod actor;
+mod cache;
 mod layout;
 mod page;
 mod request;
@@ -23,6 +24,7 @@ use window_events::{window_signal, WindowChange, WindowSignal};
 use crate::commands::settings_store::load_media_preview_enabled;
 
 pub(crate) use actor::start;
+pub(crate) use cache::clear as clear_cache;
 pub(crate) use page::{respond, SCHEME};
 
 /// 拡大表示するメディアの種類。

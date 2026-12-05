@@ -4,12 +4,9 @@
 use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 use super::layout::Rect;
-use super::page;
+use super::{cache, page};
 use crate::commands::webview::external_link;
 use crate::ipc_constants::labels;
-
-/// 拡大表示の WebView の保存先。アカウントの保存先（Cookie）とは共有しない。
-const DATA_DIRECTORY: &str = "media-preview-webview";
 
 /// 浮動小数の計算誤差とみなす量（px）。
 const ROUNDING_TOLERANCE: f64 = 1e-6;
@@ -48,11 +45,7 @@ pub(super) fn create(
     let url: Url = page::PAGE_URL
         .parse()
         .map_err(|e: url::ParseError| e.to_string())?;
-    let data_directory = app
-        .path()
-        .app_data_dir()
-        .map_err(|e| e.to_string())?
-        .join(DATA_DIRECTORY);
+    let app_data = app.path().app_data_dir().map_err(|e| e.to_string())?;
     let builder =
         WebviewWindowBuilder::new(app, labels::MEDIA_PREVIEW, WebviewUrl::CustomProtocol(url))
             .decorations(false)
@@ -65,7 +58,9 @@ pub(super) fn create(
             // GTK は大きさを変えられないウィンドウの resize が効かない
             .resizable(cfg!(target_os = "linux"))
             .inner_size(320.0, 240.0)
-            .data_directory(data_directory)
+            .data_directory(cache::directory(&app_data))
+            // 閲覧したメディアのキャッシュを残さない
+            .incognito(cache::uses_incognito(cfg!(target_os = "linux")))
             .on_navigation(page::is_preview_page_url)
             .on_new_window(external_link::new_window_handler(app.clone()))
             .disable_drag_drop_handler()
