@@ -1,9 +1,9 @@
 # 依存ライブラリ一括更新（2026-12）手動テスト項目
 
-依存更新（Tauri 2.12→2.13 / wry 0.57→0.58 / tao 0.37→0.38、Linux の webkit2gtk 2.0→3.1・gtk 0.18→0.19、Storybook 11、jest-dom 8、Android の Kotlin 2.5.0・jvmTarget 17・Gradle 8.14.8、GitHub Actions）に伴う手動確認項目。
+依存更新（Tauri 2.12→2.13 / wry 0.57→0.58 / tao 0.37→0.38、Linux の webkit2gtk 2.0→3.1・gtk 0.18→0.19、Storybook 11、jest-dom 8、Android の Kotlin 2.3.21・jvmTarget 17・Gradle 8.14.8、GitHub Actions）に伴う手動確認項目。
 
 - Gherkin 対象外（挙動変更を意図しない依存更新）のため `@manual` シナリオは 0 件。以下はすべて変更内容から導出した（追加観点）
-- ローカル（Windows）で確認済み: format / prettier / typecheck / lint / unit / story / property / build / docs:build、cargo fmt / clippy / test、Android の ktlintCheck と単体テスト、Android の debug ビルド、リリースビルドの R8（署名の段階は署名設定が無いため失敗）。Kotlin 2.5.0 の Android の確認は、`CARGO_HOME` をプロジェクトと同じドライブに置いて実施（`docs/development/android-notes.md`）。release の lintVital は lint 9.5.3 の指定で実施
+- ローカル（Windows）で確認済み: format / prettier / typecheck / lint / unit / story / property / build / docs:build、cargo fmt / clippy / test、Android の ktlintCheck と単体テスト、Android の debug ビルド、リリースビルドの R8（署名の段階は署名設定が無いため失敗）。Kotlin 2.3.21 の Android の確認は、`CARGO_HOME` をプロジェクトと同じドライブに置いて実施（`docs/development/android-notes.md`）。release の lintVital で Kotlin メタデータのエラーが無いことも確認
 - 未検証（CI / 実機が必要）: Linux・macOS のコンパイル、JDK 17 での Android ビルド、署名付きリリースビルドの動作、リリースワークフロー
 
 | No. | 元シナリオ   | カテゴリ | 観点                                                          | 事前条件                           | 操作手順                                                                 | 期待結果                                     | 自動化不可の理由                    | 優先度 | 結果                                                                  |

@@ -21,7 +21,7 @@ gitignore 対象の Android 生成ファイル（`src-tauri/gen/android/tauri.se
 
 ## プロジェクトと CARGO_HOME は同じドライブに置く
 
-- 症状: Windows でプロジェクトと `CARGO_HOME`（既定は `$env:USERPROFILE\.cargo`）のドライブが違うと、Android ビルドの Kotlin コンパイルで `this and base files have different roots` が出る（`Daemon compilation failed` / `Could not close incremental caches` を伴う）。Kotlin 2.3.10 はフォールバックでビルドが成功するが、2.3.20 以降はビルドが失敗する。
+- 症状: Windows でプロジェクトと `CARGO_HOME`（既定は `$env:USERPROFILE\.cargo`）のドライブが違うと、Android ビルドの Kotlin コンパイルで `this and base files have different roots` が出る（`Daemon compilation failed` / `Could not close incremental caches` を伴う）。Kotlin 2.3.10 はフォールバックでビルドが成功するが、2.3.20 以降（現在の版を含む）はビルドが失敗する。
 - 原因: Tauri とプラグインの Android モジュールは cargo registry 内のソースを直接コンパイルする（参照先は生成物の `tauri.settings.gradle`）。Kotlin の増分コンパイルはソースとプロジェクトの相対パスを使うため、ドライブが違うと計算できない。
 - 対処: `CARGO_HOME` をプロジェクトと同じドライブへ移す。`RUSTUP_HOME`（ツールチェーン）は移さなくてよい。
 
@@ -83,13 +83,15 @@ gitignore 対象の Android 生成ファイル（`src-tauri/gen/android/tauri.se
    Remove-Item -Recurse -Force "$env:USERPROFILE\.cargo.old"
    ```
 
-## Kotlin の版と lint の指定
+## Kotlin の版
 
-- Kotlin（`build.gradle.kts` の `kotlin-gradle-plugin`）は 2.5.0。AGP 8.13.2 同梱の lint のままだと、release ビルドの lintVital で `Module was compiled with an incompatible version of Kotlin`（メタデータは 2.5.0、lint の期待は 2.2.0）が `e:` 行として出る。ビルドは止まらないため見落としやすい。
-- 対処: `gradle.properties` の `android.experimental.lint.version=9.5.3`（lint 本体は 32.5.3）で新しい lint を使う。構成時に experimental な指定である旨の警告が出る。AGP を 9.5.3 以上に上げたらこの指定を削除する。9.4.1 の指定は、Kotlin スクリプトの解析中に lint の内部エラー（`findFirCompiledSymbol`）で失敗した。
-- Kotlin か lint の版を変えたら、release ビルドの後に `src-tauri/gen/android` で `./gradlew.bat :app:lintVitalAnalyzeUniversalRelease --rerun :app:lintVitalUniversalRelease --rerun` を実行し、上記のエラーと lint の内部エラーが無いことを確認する。
-- R8 は AGP 同梱の 8.13.19。[Android の対応表](https://developer.android.com/build/kotlin-support)には 2026-12 の確認時点で Kotlin 2.5 の行が無く、2.4 は R8 9.1.29 を要求している。R8 の処理は成功するが公式の対応範囲としては確認できないため、署名付き release APK の実機確認を省略しない。
-- KGP は `org.jetbrains.kotlin.android` プラグインの非推奨警告を出す（解消には AGP 9 への移行が必要）。
+Kotlin（`build.gradle.kts` の `kotlin-gradle-plugin`）は 2.3.21。AGP 8.13.2 のまま 2.5.0 にしない理由は次のとおり。
+
+- 同梱の lint が 2.5.0 のメタデータを読めず、release ビルドの lintVital で `Module was compiled with an incompatible version of Kotlin` が出る（ビルドは止まらない）。
+- 同梱の R8 8.13.19 は、[Android の対応表](https://developer.android.com/build/kotlin-support)（2026-12 確認）で 2.5.0 への対応を確認できない。
+- 2.5.0 では `org.jetbrains.kotlin.android` の非推奨警告が出る。lint のエラーを `android.experimental.lint.version` で解消すると experimental の警告も増える。
+
+Kotlin の版を上げるときは、release ビルドのログに上記の lint エラーが無いことと、対応表を確認する。
 
 ## Android ProGuard keep ルールの同期
 
