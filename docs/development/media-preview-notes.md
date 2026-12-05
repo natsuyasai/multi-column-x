@@ -21,11 +21,13 @@ media_preview_desktop.ts ──show / keep / close──▶ mod.rs → request.r
 | inject               | `media_preview_video_hold.ts`        | 拡大表示で再生している間の、元の画面の動画の一時停止と再開                         |
 | inject（ページ専用） | `media_preview_page.ts`              | 拡大ページの描画。X のページには注入せず、独自プロトコルが返す                     |
 | Rust                 | `mod.rs` / `request.rs` / `url.rs`   | コマンド 3 つ、カラム・ウィンドウの出来事の受け口、呼び出し元と値と URL の検証     |
+| Rust                 | `source_area.rs`                     | 要求元の WebView が画面上で占める範囲の観測と、カーソルの内外の判定                |
+| Rust                 | `cache.rs`                           | 拡大表示ウィンドウの保存先と、閲覧したメディアのキャッシュを残さないための扱い     |
 | Rust                 | `actor.rs` / `state.rs`              | 操作を直列に処理するタスクと、副作用の無い状態機械（入力 → `Effect`）              |
 | Rust                 | `layout.rs`                          | 大きさと位置の計算（物理ピクセル）                                                 |
 | Rust                 | `window.rs` / `activity.rs`          | ウィンドウの生成と OS ごとの表示・非表示、アプリがアクティブか・前面・最小化の観測 |
 | Rust                 | `window_events.rs`                   | ウィンドウの出来事のうち拡大表示に関係するものの判定                               |
-| Rust                 | `page.rs` / `page.html` / `page.css` | 独自プロトコル `mcxpreview` の応答、描画の指示の組み立て、タイトル通知の解析       |
+| Rust                 | `page.rs` / `page.html` / `page.css` | 独自プロトコル `mcxpreview` の応答、描画の指示と文言の組み立て、タイトル通知の解析 |
 
 ### 有効化の経路
 
@@ -50,7 +52,7 @@ media_preview_desktop.ts ──show / keep / close──▶ mod.rs → request.r
 | カーソルがページの外へ出る・対象から離れる・押す・スクロール・画面の大きさ変更・非表示      | inject が `close_media_preview`                               |
 | 200ms ごとの確認で対象が無い・別のメディアになった・8px を超えて動いた・メニューが開いた    | 同上                                                          |
 | 生存通知（`keep_media_preview`）が 2 秒を超えて途絶える                                     | Rust の監視（表示中だけ 100ms 間隔）                          |
-| アプリが非アクティブ、またはカーソルが元のメディアから離れた状態が監視 2 回続く             | 同上                                                          |
+| アプリが非アクティブ、またはカーソルが元のメディアか要求元の画面上の範囲に無い状態が 2 回   | 同上                                                          |
 | 最小化、アプリ内の別のウィンドウが前面に出る                                                | 同上（メインとカラムは同じ単位に数える）                      |
 | カラムの作り直し・削除・WebProcess のクラッシュ（Linux）                                    | `column.rs` → `media_preview::source_gone`                    |
 | カラムの位置・大きさが 0.5px を超えて変わる（ダイアログ表示の退避・横スクロール・並べ替え） | `resize_column_webview` → `media_preview::source_bounds`      |
@@ -65,10 +67,18 @@ Rust の側で閉じた場合は、要求元へ `window.__mcxMediaPreview.onClos
 
 ## 設計判断
 
-- **独自プロトコル `mcxpreview` の固定ページ**: アプリ全体の CSP を広げず、このページだけに厳しい CSP ヘッダ（画像は pbs.twimg.com、動画は video.twimg.com、スクリプトとスタイルは自身だけ）と `Referrer-Policy: no-referrer` を付ける。X のページからもこの URL は要求できるため、`page::respond` は固定の内容を返すだけで状態を変えない。
+- **独自プロトコル `mcxpreview` の固定ページ**: アプリ全体の CSP を広げず、このページだけに厳しい CSP ヘッダ（画像は pbs.twimg.com、動画は video.twimg.com、スクリプトとスタイルは自身だけ）と `Referrer-Policy: no-referrer` を付ける。独自プロトコルはすべての WebView に登録されるため、`page::respond` は要求元のラベルが `media-preview` の場合だけ固定の内容を返し、ほかは 404 にする（状態は変えない）。拡大ウィンドウが開ける URL は OS ごとの形だけ（Windows は `http://mcxpreview.localhost/`、ほかは `mcxpreview://localhost/`。Windows 以外の http の形はネットワークへ出る別のページになる）。
 - **専用の data directory（`media-preview-webview`）**: アカウントの Cookie を持たない。アカウントのデータを使わないので `browser_extensions_enabled` も付けない。
+- **閲覧したメディアのキャッシュを残さない**: Windows と macOS は `incognito(true)` で開く（wry 0.58.2 は WebView2 の InPrivate、WKWebView の `nonPersistentDataStore`。自動再生の指定は環境・設定側にあり影響しない読み）。Linux は使わない: incognito では wry が窓ごとに新しい `WebContext` を作る一方、tauri-runtime-wry 2.13.0 は保存先ごとの「独自プロトコル登録済み」の記録をアプリの終了まで保つため、窓を作り直すと `mcxpreview` が登録されない。代わりに起動時（拡大表示ウィンドウを作る前）に保存先を削除する。削除は全デスクトップ OS で行い（古い WebView2 ランタイムは incognito を無視する）、削除できるのはアプリのデータディレクトリ直下のこの保存先だけ（`cache::remove`）。macOS は data directory の指定が効かないため incognito が頼り。
 - **IPC 権限を与えない**: 独自プロトコルのページは Tauri の判定上ローカルなので、ラベル `media-preview` が capability の `windows` / `webviews`（ワイルドカードを含む）に一致すると権限が付く。`acl_contract.rs` の「拡大表示ウィンドウのラベルはどのcapabilityの対象にも一致しない」で固定している。指示は `eval`、結果は `document.title`（`on_document_title_changed`）で受ける。
-- **要求元の制限と URL 許可リスト**: コマンドを呼べるのは `column-` / `popup-` のラベルだけ。リモートの X のページから呼べるコマンドなので Rust でも値を検証する。URL は https・ホスト完全一致（画像は pbs.twimg.com、動画と GIF の再生用は video.twimg.com）・ポートとユーザー情報なし・2048 文字以下。座標・拡大率・大きさ・画素数の範囲と、文言の長さ（200 文字以下）も見る。描画の指示へは値を JSON にして埋め込む。
+- **要求元の制限と URL 許可リスト**: コマンドを呼べるのは `column-` / `popup-` のラベルだけ。リモートの X のページから呼べるコマンドなので Rust でも値を検証する。URL は https・ホスト完全一致（画像は pbs.twimg.com、動画と GIF の再生用は video.twimg.com）・ポートとユーザー情報なし・2048 文字以下。座標（±20000 CSS px）・拡大率・大きさ・画素数の範囲を見て、ポインタが元のメディアの矩形の上（端の誤差 4 CSS px まで）にあることを必須にする。描画の指示へは値を JSON にして埋め込む。
+- **文言は呼び出し元から受け取らない**: 拡大ページの文言は `ui_language.rs` の `ui_text` から、表示のたびに保存済みの表示言語で作る（切り替えは次の表示から反映）。
+- **実際のカーソルが要求元の上にあることを確かめる**: 要求の座標は呼び出し元の申告で、inject の判定を通らない呼び出しもありうる。表示の要求と表示中の監視で、`cursor_position()` が要求元の画面上の範囲（端の誤差 4px × 画面の拡大率まで）にある場合だけ出し続ける。範囲を調べられない場合は出さない。元のメディアの矩形は要求元の WebView の大きさに切り詰める。範囲は `source_area::observe` で調べる:
+  - Windows / macOS のカラム（子 WebView）: メインウィンドウの内側の位置 + 子 WebView の位置と大きさ（どれも物理ピクセル）。見えているのはメインウィンドウの内側と重なる部分だけなので、ダイアログの表示や横スクロールで外へ出たカラムは拒否される。
+  - ポップアップと Linux のカラム: そのウィンドウの内側の矩形。非表示のウィンドウ（画面外へ出た Linux のカラム）は直前の位置が残るため、`is_visible` が false なら範囲なしとする。
+  - macOS の tao はカーソル位置を主画面の拡大率で、ウィンドウの位置をそのウィンドウの拡大率で物理座標にするため、範囲に「主画面の拡大率 / ウィンドウの拡大率」を掛けて合わせる。
+- **要求の最小間隔**: 同じ要求元の表示は、直前に受け付けてから 300ms たつまで受け付けない（inject は 0.5 秒待ってから要求するので通常の操作は妨げない）。
+- **要求元ごとの記録**（閉じ済みの要求番号・直前の受付時刻・直前の配置）は、要求元の削除・作り直し・終了（`SourceGone`）で捨てる。作り直しの配置の基準は、直後に届く `SourceBounds` で取り直す。
 - **操作は 1 本のタスク（アクター）で直列に処理する**: 表示と閉じるの順序の競合を避ける。ウィンドウの操作は main スレッドの応答を待つため、main スレッド（`on_window_event` など）は送るだけで待たない。閉じる要求が表示要求より先に届く場合に備えて、要求元ごとに閉じ済みの要求番号を覚える。
 - **タイトル通知は累積にする**: `mcx:<世代>:<出来事を + でつないだもの>:<サムネの幅>:<高さ>:<本体の幅>:<高さ>:<連番>:<visibility>`。wry 0.58.2 の WebView2 のタイトル変更ハンドラは処理の時点の `DocumentTitle()` を読み直すため（コード読み。実機で取りこぼしは観測していない）、続けて変えた途中の値が失われうる。状態機械は出来事を種類ごとに一度だけ扱い、古い世代の通知は捨てる。
 - **窓は読み込めてから出す**: サムネイルか本体が読めた時点で配置して表示する。両方とも失敗したら閉じる。
@@ -90,7 +100,7 @@ Rust の側で閉じた場合は、要求元へ `window.__mcxMediaPreview.onClos
 
 ### 別ウィンドウ（Windows の WebView2、2026-12-05〜06、モニター 1 枚・96dpi）
 
-inject の実装前に、カラムの CDP からコマンドを直接呼んで確認した。
+inject の実装前に、カラムの CDP からコマンドを直接呼んで確認した。この確認の時点では incognito・要求元の範囲の確認・開ける URL の OS ごとの限定は入っていない。
 
 - 生成を伴う表示でも使い回しでも、前面ウィンドウ・フォーカス・入力中の文字は変わらず、`focus` / `blur` イベントも出ない。
 - 非表示で生成して `SetWindowPos` で表示したウィンドウは描画され、ページは `visibility=visible` になる。使い回しで大きさが変わる最初の 1 コマ（約 40ms 未満）は、広がった領域が未描画になることがある。
@@ -119,7 +129,8 @@ inject の実装前に、カラムの CDP からコマンドを直接呼んで�
 ## 未確認
 
 - **Linux**: CI（ubuntu）で Rust のビルド・clippy・テストが通ることまで。実機での表示、フォーカスを奪わないこと、マウス透過は未確認。ウィンドウマネージャがフォーカスの変化でメインウィンドウの移動・サイズ変更を出すと、拡大表示が閉じる可能性がある。
-- **macOS**: コンパイルも実機も未確認。
+- **macOS**: コンパイルも実機も未確認。拡大率の違う画面では、元のメディアの位置の計算（カーソル位置は主画面の拡大率、CSS px はそのウィンドウの拡大率）がずれる可能性がある。
+- Windows: incognito で開いた拡大ページの表示（独自プロトコル）・画像と動画の読み込み・音ありの自動再生・鍵アカウントの画像、起動時の保存先の削除、要求元の範囲の判定（拡大率 125% / 150%、拡大率の違う複数モニター、ポップアップ、横スクロールで一部だけ見えるカラム、端の画像。デバッグログの `show requested: cursor=… source_area=…` で比べる）。
 - Windows: inject を組み込んだ状態の一連の操作、拡大率の違う複数モニター、CDP を付けない通常起動での音ありの再生、250ms の確かめ直しで復帰直後の最初のホバーが出ること、実機のタイトル通知で再生開始が届くこと。
 - X の DOM: 閲覧の警告を表示ボタンで解除した後に祖先の `blur` が消えるか、写真や動画を開いた画面の動画、リンクカードの動画、右クリックメニューが閉じると DOM から消えること（コード上は `.remove()`）、拡大表示で元の動画を一時停止した直後に X が操作部品を出さないか（出てカーソルの下に来ると監視で閉じる）。
 
@@ -128,6 +139,8 @@ inject の実装前に、カラムの CDP からコマンドを直接呼んで�
 - ラベル `media-preview` を capability の `windows` / `webviews` に一致させない。ワイルドカードを足すときも同じ。
 - Windows で Win32 により表示した後は、tao のウィンドウ状態を変える API（`show` / `hide` / `set_ignore_cursor_events` / `set_always_on_top` / `set_focusable` など）を呼ばない。tao は非表示と認識しているので隠される。
 - Linux で未表示（未 realize）のウィンドウに tao の `set_ignore_cursor_events` を呼ばない。panic し、release は `panic = "abort"` なのでアプリが落ちる。
+- 要求元になれる WebView の形（子 WebView かウィンドウか）を増やしたら、`source_area::observe` が正しい範囲を返すことを確かめる。範囲が違うと拡大表示は出ない。
+- Linux の拡大表示ウィンドウに `incognito` を使わない。削除する保存先は `cache::is_removable` の判定を通るものだけにする。
 - 非表示のまま使い回すウィンドウなので、メインウィンドウの終了時に `destroy` する（`lib.rs` の `windows_to_close_on_main_exit`）。終了中は作り直さない（`MediaPreviewHandle::begin_exit`）。
 - builder には `on_new_window` と `disable_drag_drop_handler` を付ける（`commands/webview/mod.rs` の契約テストが `window.rs` も検査する）。ページの移動は拡大ページ自身だけ許可する。
 - カラムの作成・削除・配置変更の経路を増やしたら `media_preview::source_gone` / `source_bounds` を呼ぶ。

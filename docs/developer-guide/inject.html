@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="mcx-synced-commit" content="278f435f" />
+    <meta name="mcx-synced-commit" content="02253c7b" />
     <title>inject スクリプト | MCX 開発者ガイド</title>
     <link rel="stylesheet" href="assets/common.css" />
   </head>
@@ -619,7 +619,9 @@
             <code>media_preview_target</code> に分けています。表示するのは Rust
             の別ウィンドウで、そのページ（<code>media_preview_page</code>）は独自プロトコル
             <code>mcxpreview</code>
-            から読み込みます。設計判断と実 DOM の知見は
+            から読み込みます。ページの文言は inject から送らず Rust
+            が表示言語で作り、inject の判定にかかわらず Rust
+            が実際のカーソルの位置を確かめます。設計判断と実 DOM の知見は
             <a href="../development/media-preview-notes.md"
               >media-preview-notes.md</a
             >。

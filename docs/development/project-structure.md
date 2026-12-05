@@ -168,6 +168,8 @@ multi-column-x/
         │   ├── media_preview/        # メディアの拡大表示（デスクトップのみ。詳細: media-preview-notes.md）
         │   │   ├── mod.rs            #   コマンド 3 つと、カラム・ウィンドウの出来事の受け口
         │   │   ├── request.rs / url.rs  #   呼び出し元・要求の値・URL の検証
+        │   │   ├── source_area.rs    #   要求元の画面上の範囲の観測とカーソルの内外の判定
+        │   │   ├── cache.rs          #   拡大表示ウィンドウの保存先と、キャッシュを残さないための扱い
         │   │   ├── actor.rs          #   操作を直列に処理するタスク（状態機械の指示を実行）
         │   │   ├── state.rs / state_tests.rs  #   副作用の無い状態機械とそのテスト
         │   │   ├── layout.rs         #   大きさと位置の計算（純粋関数）
