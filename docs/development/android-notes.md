@@ -19,6 +19,70 @@ app モジュールの variant は universal フレーバー付きのため、`.
 
 gitignore 対象の Android 生成ファイル（`src-tauri/gen/android/tauri.settings.gradle`、`src-tauri/gen/android/app/tauri.build.gradle.kts`、`src-tauri/gen/android/app/tauri.properties`）は新しい git worktree には存在せず、`npm run format` の Kotlin 部や Android 単体テストが失敗する。元のリポジトリから同じパスへコピーすること。
 
+## プロジェクトと CARGO_HOME は同じドライブに置く
+
+- 症状: Windows でプロジェクトと `CARGO_HOME`（既定は `$env:USERPROFILE\.cargo`）のドライブが違うと、Android ビルドの Kotlin コンパイルで `this and base files have different roots` が出る（`Daemon compilation failed` / `Could not close incremental caches` を伴う）。Kotlin 2.3.10 はフォールバックでビルドが成功するが、2.3.20 以降はビルドが失敗する。
+- 原因: Tauri とプラグインの Android モジュールは cargo registry 内のソースを直接コンパイルする（参照先は生成物の `tauri.settings.gradle`）。Kotlin の増分コンパイルはソースとプロジェクトの相対パスを使うため、ドライブが違うと計算できない。
+- 対処: `CARGO_HOME` をプロジェクトと同じドライブへ移す。`RUSTUP_HOME`（ツールチェーン）は移さなくてよい。
+
+### CARGO_HOME の移行手順（Windows / PowerShell）
+
+以下は移行先を `D:\.cargo` とする例。ビルド中のプロセス、エディタ、Android Studio を終了してから行う（Gradle デーモンは `src-tauri\gen\android` で `.\gradlew.bat --stop`）。
+
+1. 既存のフォルダをコピーする（元は残す）。終了コードは 8 未満なら成功。
+
+   ```powershell
+   robocopy "$env:USERPROFILE\.cargo" D:\.cargo /E
+   ```
+
+   `bin` の `cargo.exe` などは `rustup.exe` へのシンボリックリンクになっていることがある。この `robocopy`（`/SL` なし）はリンクをリンク先の内容の実ファイルとしてコピーする。rustup のプロキシは実ファイルのコピーでも動作する。
+
+2. PATH の `.cargo\bin` を差し替える。ユーザー PATH とシステム PATH の両方に入っている場合は両方を直す（システム PATH が先に検索される）。次はレジストリの値の型と `%...%` 表記を保って置き換える。
+
+   ```powershell
+   # ユーザー PATH
+   $envKey = 'HKCU:\Environment'
+   $key = Get-Item $envKey
+   $path = $key.GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+   foreach ($old in "$env:USERPROFILE\.cargo\bin", '%USERPROFILE%\.cargo\bin') {
+     $path = $path -replace [regex]::Escape($old), 'D:\.cargo\bin'
+   }
+   Set-ItemProperty $envKey -Name Path -Value $path -Type $key.GetValueKind('Path')
+   ```
+
+   システム PATH は、管理者として開いた PowerShell で `$envKey = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment'` に変えて同じ内容を実行する。
+
+3. ユーザー環境変数 `CARGO_HOME` を設定する。
+
+   ```powershell
+   [Environment]::SetEnvironmentVariable('CARGO_HOME', 'D:\.cargo', 'User')
+   ```
+
+4. サインアウトしてサインインし直す（起動済みのアプリとそこから開くシェルは古い環境変数のままになる）。
+
+5. 旧フォルダの名前を変えてから、新しいシェルで確認する。名前を変えておくと、旧パスへの依存が残っていれば失敗して気付ける。
+
+   ```powershell
+   Rename-Item "$env:USERPROFILE\.cargo" .cargo.old
+   $env:CARGO_HOME            # D:\.cargo
+   (Get-Command cargo).Source # D:\.cargo\bin\cargo.exe
+   cargo -V
+
+   # リポジトリのルートで、旧パスを含むビルド生成物を消してから Android ビルド
+   cargo clean --manifest-path src-tauri/Cargo.toml
+   Remove-Item -Recurse -Force src-tauri\gen\android\app\build, src-tauri\gen\android\.kotlin -ErrorAction SilentlyContinue
+   npm run tauri:android:build:debug
+   Get-Content src-tauri\gen\android\tauri.settings.gradle # すべて D:\.cargo を指すこと
+   ```
+
+   `tauri.settings.gradle` は git worktree ごとに生成されるため、他の worktree も再ビルドする（またはコピーし直す）まで旧パスを参照する。
+
+6. 問題がなければ旧フォルダを削除する。PATH 以外に旧パスを直接書いている設定（エディタやフックなど）があれば、先に直す。
+
+   ```powershell
+   Remove-Item -Recurse -Force "$env:USERPROFILE\.cargo.old"
+   ```
+
 ## Android ProGuard keep ルールの同期
 
 `android_bridge.rs` が `env.call_method()` で文字列指定して呼び出す `MainActivity` のメソッドは、リリースビルドで R8 に難読化されると `NoSuchMethodException` が発生して WebView が作成されない。

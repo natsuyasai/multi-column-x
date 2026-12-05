@@ -101,7 +101,7 @@ The [User Guide](https://natsuyasai.github.io/multi-column-x/en/) covers how to 
 - [Rust](https://rustup.rs/) / Cargo
 - [Tauri prerequisites](https://tauri.app/start/prerequisites/) (WebView2, etc.)
 
-If Cargo is not found on Windows, add `%USERPROFILE%\.cargo\bin` to your PATH.
+If Cargo is not found on Windows, add `%USERPROFILE%\.cargo\bin` (or the `bin` folder under `CARGO_HOME` if you set it) to your PATH. To build the Android app on Windows, keep the project and `CARGO_HOME` on the same drive ([reason and migration steps, in Japanese](docs/development/android-notes.md#プロジェクトと-cargo_home-は同じドライブに置く)).
 
 ### Setup and launch
 
