@@ -436,6 +436,33 @@ fn 直前の位置が分からない場合は保存だけして閉じない() {
 }
 
 #[test]
+fn 同じ通知を重ねて受けても二重に処理しない() {
+    for event in [
+        PageEvent::Thumb((600.0, 400.0)),
+        PageEvent::Full((2000.0, 1000.0)),
+        PageEvent::Playing((1280.0, 720.0)),
+    ] {
+        let mut state = State::default();
+        let generation = generation_of(&show(&mut state, COLUMN, 1, PreviewKind::Video));
+        assert!(!page(&mut state, generation, event).is_empty(), "{event:?}");
+
+        let repeated = page(&mut state, generation, event);
+
+        assert!(repeated.is_empty(), "{event:?} {repeated:?}");
+    }
+}
+
+#[test]
+fn 次の拡大表示では同じ種類の通知を改めて処理する() {
+    let (mut state, _) = visible_preview();
+    let generation = generation_of(&show(&mut state, COLUMN, 2, PreviewKind::Photo));
+
+    let effects = page(&mut state, generation, PageEvent::Thumb((600.0, 400.0)));
+
+    assert!(is_placed_and_shown(&effects), "{effects:?}");
+}
+
+#[test]
 fn 前の拡大表示の通知は無視する() {
     let mut state = State::default();
     let old = generation_of(&show(&mut state, COLUMN, 1, PreviewKind::Photo));

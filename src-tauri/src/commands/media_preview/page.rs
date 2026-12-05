@@ -24,35 +24,47 @@ const MAX_MEDIA_PIXELS: f64 = 100_000.0;
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct PageNotice {
     pub generation: u64,
-    pub event: PageEvent,
+    /// この描画でそれまでに起きた出来事（起きた順）
+    pub events: Vec<PageEvent>,
     /// ページの `document.visibilityState`（不具合の切り分け用にログへ出す）
     pub visibility: String,
 }
 
-/// `mcx:<generation>:<event>:<width>:<height>:<seq>:<visibility>` を解析する。
+/// `mcx:<generation>:<events>:<thumbWidth>:<thumbHeight>:<sourceWidth>:<sourceHeight>:<seq>:<visibility>`
+/// を解析する。`<events>` はその描画でそれまでに起きた出来事を、起きた順に `+` でつないだもの。
+/// タイトルは処理の時点の値しか読めないため、ページは毎回すべてを知らせ直す。
 pub(super) fn parse_title(title: &str) -> Option<PageNotice> {
     let fields: Vec<&str> = title.split(':').collect();
-    let &[TITLE_PREFIX, generation, name, width, height, _sequence, visibility] = fields.as_slice()
+    let &[TITLE_PREFIX, generation, names, thumbnail_width, thumbnail_height, source_width, source_height, _sequence, visibility] =
+        fields.as_slice()
     else {
         return None;
     };
     let generation = generation.parse().ok()?;
-    let size = (parse_size(width)?, parse_size(height)?);
-    let event = match name {
-        "ready" => PageEvent::Ready,
-        "thumb" => PageEvent::Thumb(size),
-        "thumbError" => PageEvent::ThumbError,
-        "full" => PageEvent::Full(size),
-        "fullError" => PageEvent::FullError,
-        "playing" => PageEvent::Playing(size),
-        "playError" => PageEvent::PlayError,
-        _ => return None,
-    };
+    let thumbnail = (parse_size(thumbnail_width)?, parse_size(thumbnail_height)?);
+    let source = (parse_size(source_width)?, parse_size(source_height)?);
+    let events = names
+        .split('+')
+        .map(|name| parse_event(name, thumbnail, source))
+        .collect::<Option<Vec<_>>>()?;
     Some(PageNotice {
         generation,
-        event,
+        events,
         visibility: visibility.to_string(),
     })
+}
+
+fn parse_event(name: &str, thumbnail: (f64, f64), source: (f64, f64)) -> Option<PageEvent> {
+    match name {
+        "ready" => Some(PageEvent::Ready),
+        "thumb" => Some(PageEvent::Thumb(thumbnail)),
+        "thumbError" => Some(PageEvent::ThumbError),
+        "full" => Some(PageEvent::Full(source)),
+        "fullError" => Some(PageEvent::FullError),
+        "playing" => Some(PageEvent::Playing(source)),
+        "playError" => Some(PageEvent::PlayError),
+        _ => None,
+    }
 }
 
 fn parse_size(value: &str) -> Option<f64> {
@@ -144,24 +156,39 @@ mod tests {
     #[test]
     fn ページの通知から世代と出来事と画素数を読み取る() {
         assert_eq!(
-            parse_title("mcx:3:thumb:680:453:2:visible"),
+            parse_title("mcx:3:thumb:680:453:0:0:2:visible"),
             Some(PageNotice {
                 generation: 3,
-                event: PageEvent::Thumb((680.0, 453.0)),
+                events: vec![PageEvent::Thumb((680.0, 453.0))],
                 visibility: "visible".to_string(),
             })
         );
         for (name, expected) in [
             ("ready", PageEvent::Ready),
+            ("thumb", PageEvent::Thumb((1.0, 2.0))),
             ("thumbError", PageEvent::ThumbError),
-            ("full", PageEvent::Full((1.0, 2.0))),
+            ("full", PageEvent::Full((3.0, 4.0))),
             ("fullError", PageEvent::FullError),
-            ("playing", PageEvent::Playing((1.0, 2.0))),
+            ("playing", PageEvent::Playing((3.0, 4.0))),
             ("playError", PageEvent::PlayError),
         ] {
-            let notice = parse_title(&format!("mcx:1:{name}:1:2:9:hidden"));
-            assert_eq!(notice.map(|n| n.event), Some(expected), "{name}");
+            let notice = parse_title(&format!("mcx:1:{name}:1:2:3:4:9:hidden"));
+            assert_eq!(notice.map(|n| n.events), Some(vec![expected]), "{name}");
         }
+    }
+
+    #[test]
+    fn 累積の通知からそれまでに起きた出来事を起きた順に読み取る() {
+        let notice = parse_title("mcx:3:thumb+playing+playError:680:453:1280:720:5:visible");
+
+        assert_eq!(
+            notice.map(|n| n.events),
+            Some(vec![
+                PageEvent::Thumb((680.0, 453.0)),
+                PageEvent::Playing((1280.0, 720.0)),
+                PageEvent::PlayError,
+            ])
+        );
     }
 
     #[test]
@@ -169,17 +196,22 @@ mod tests {
         for title in [
             "",
             "http://mcxpreview.localhost/",
-            "other:1:thumb:1:2:0:visible",
-            "mcx:x:thumb:1:2:0:visible",
-            "mcx:-1:thumb:1:2:0:visible",
-            "mcx:1:unknown:1:2:0:visible",
-            "mcx:1:thumb:1:2:0",
-            "mcx:1:thumb:1:2:0:visible:extra",
-            "mcx:1:thumb:abc:2:0:visible",
-            "mcx:1:thumb:1:-2:0:visible",
-            "mcx:1:thumb:NaN:2:0:visible",
-            "mcx:1:thumb:inf:2:0:visible",
-            "mcx:1:thumb:100001:2:0:visible",
+            "other:1:thumb:1:2:0:0:0:visible",
+            "mcx:x:thumb:1:2:0:0:0:visible",
+            "mcx:-1:thumb:1:2:0:0:0:visible",
+            "mcx:1:unknown:1:2:0:0:0:visible",
+            "mcx:1::1:2:0:0:0:visible",
+            "mcx:1:thumb+unknown:1:2:0:0:0:visible",
+            "mcx:1:thumb+:1:2:0:0:0:visible",
+            "mcx:1:thumb:1:2:0:0:0",
+            "mcx:1:thumb:1:2:0:0:0:visible:extra",
+            "mcx:1:thumb:abc:2:0:0:0:visible",
+            "mcx:1:thumb:1:-2:0:0:0:visible",
+            "mcx:1:thumb:NaN:2:0:0:0:visible",
+            "mcx:1:thumb:inf:2:0:0:0:visible",
+            "mcx:1:thumb:100001:2:0:0:0:visible",
+            "mcx:1:full:1:2:abc:0:0:visible",
+            "mcx:1:full:1:2:0:100001:0:visible",
         ] {
             assert_eq!(parse_title(title), None, "{title}");
         }

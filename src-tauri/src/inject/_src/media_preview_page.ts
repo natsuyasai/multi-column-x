@@ -23,18 +23,34 @@ export interface McxPreviewPageApi {
   /** 同じ内容の通知でもタイトルが変わるように付ける連番。 */
   let sequence = 0;
 
+  type Size = [width: number, height: number];
+
+  /**
+   * 描画 1 回分で起きたこと。本体は処理の時点のタイトルしか読めず、続けて変えた途中の値は
+   * 失われうるため、毎回それまでの全部を知らせる。
+   */
+  interface McxPreviewPageReport {
+    events: string[];
+    thumbnailSize: Size;
+    sourceSize: Size;
+  }
+
+  function mcxPreviewPageEmptyReport(): McxPreviewPageReport {
+    return { events: [], thumbnailSize: [0, 0], sourceSize: [0, 0] };
+  }
+
   function mcxPreviewPageNotify(
     generation: number,
+    report: McxPreviewPageReport,
     event: string,
-    width = 0,
-    height = 0,
   ): void {
+    if (!report.events.includes(event)) report.events.push(event);
     document.title = [
       "mcx",
       generation,
-      event,
-      width,
-      height,
+      report.events.join("+"),
+      ...report.thumbnailSize,
+      ...report.sourceSize,
       sequence++,
       document.visibilityState,
     ].join(":");
@@ -65,8 +81,9 @@ export interface McxPreviewPageApi {
 
     const startedRevision = revision;
     const isCurrent = (): boolean => startedRevision === revision;
-    const notify = (event: string, width?: number, height?: number): void =>
-      mcxPreviewPageNotify(payload.generation, event, width, height);
+    const report = mcxPreviewPageEmptyReport();
+    const notify = (event: string): void =>
+      mcxPreviewPageNotify(payload.generation, report, event);
 
     const thumbnail = document.createElement("img");
     thumbnail.className = MEDIA_CLASS;
@@ -88,7 +105,8 @@ export interface McxPreviewPageApi {
 
     thumbnail.addEventListener("load", () => {
       if (!isCurrent()) return;
-      notify("thumb", thumbnail.naturalWidth, thumbnail.naturalHeight);
+      report.thumbnailSize = [thumbnail.naturalWidth, thumbnail.naturalHeight];
+      notify("thumb");
     });
     thumbnail.addEventListener("error", () => {
       if (!isCurrent()) return;
@@ -108,7 +126,8 @@ export interface McxPreviewPageApi {
         full.classList.remove(PENDING_CLASS);
         thumbnail.hidden = true;
         spinner.remove();
-        notify("full", full.naturalWidth, full.naturalHeight);
+        report.sourceSize = [full.naturalWidth, full.naturalHeight];
+        notify("full");
       });
       full.addEventListener("error", () => {
         if (!isCurrent()) return;
@@ -145,7 +164,8 @@ export interface McxPreviewPageApi {
         video.classList.remove(PENDING_CLASS);
         thumbnail.hidden = true;
         spinner.remove();
-        notify("playing", video.videoWidth, video.videoHeight);
+        report.sourceSize = [video.videoWidth, video.videoHeight];
+        notify("playing");
       });
       video.addEventListener("error", fail);
       video.src = sourceUrl;
@@ -165,5 +185,5 @@ export interface McxPreviewPageApi {
   }
 
   window.__mcxPreviewPage = { render, clear };
-  mcxPreviewPageNotify(0, "ready");
+  mcxPreviewPageNotify(0, mcxPreviewPageEmptyReport(), "ready");
 })();

@@ -166,15 +166,18 @@ impl Actor {
             Message::PageTitle(title) => {
                 if let Some(notice) = page::parse_title(&title) {
                     log::debug!(
-                        "[media-preview] page notice: generation={} event={:?} visibility={}",
+                        "[media-preview] page notice: generation={} events={:?} visibility={}",
                         notice.generation,
-                        notice.event,
+                        notice.events,
                         notice.visibility
                     );
-                    self.dispatch(Input::Page {
-                        generation: notice.generation,
-                        event: notice.event,
-                    });
+                    // 処理済みの出来事は状態機械が無視する
+                    for event in notice.events {
+                        self.dispatch(Input::Page {
+                            generation: notice.generation,
+                            event,
+                        });
+                    }
                 }
             }
             Message::SourceGone { source } => self.dispatch(Input::SourceGone { source }),

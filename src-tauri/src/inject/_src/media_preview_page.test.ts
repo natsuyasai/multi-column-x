@@ -93,9 +93,14 @@ function fail(element: Element): void {
   element.dispatchEvent(new Event("error"));
 }
 
-/** 本体への通知（世代・出来事・画素数）。連番と可視状態は除く。 */
+/** 本体への通知（世代・起きた出来事・サムネイルの画素数・本体の画素数）。連番と可視状態は除く。 */
 function notices(): string[] {
-  return titles.map((title) => title.split(":").slice(1, 5).join(":"));
+  return titles.map((title) => title.split(":").slice(1, 7).join(":"));
+}
+
+/** 最後の通知で伝えた、起きた出来事。 */
+function latestEvents(): string[] {
+  return (titles.at(-1)?.split(":")[2] ?? "").split("+");
 }
 
 describe("inject/media_preview_page", () => {
@@ -121,7 +126,9 @@ describe("inject/media_preview_page", () => {
   });
 
   it("起動すると準備ができたことを世代0で知らせる", () => {
-    expect(titles).toEqual([`mcx:0:ready:0:0:0:${document.visibilityState}`]);
+    expect(titles).toEqual([
+      `mcx:0:ready:0:0:0:0:0:${document.visibilityState}`,
+    ]);
   });
 
   describe("先にサムネイルが拡大され高解像度が読めたら差し替わる", () => {
@@ -133,7 +140,7 @@ describe("inject/media_preview_page", () => {
 
       loadImage(imageOf(THUMBNAIL), 680, 453);
 
-      expect(notices()).toContain("1:thumb:680:453");
+      expect(notices()).toContain("1:thumb:680:453:0:0");
       expect(spinner()).not.toBeNull();
     });
 
@@ -146,7 +153,7 @@ describe("inject/media_preview_page", () => {
       expect(visibleMedia()).toEqual([imageOf(LARGE)]);
       expect(spinner()).toBeNull();
       expect(message()).toBeNull();
-      expect(notices()).toContain("1:full:2048:1365");
+      expect(notices()).toContain("1:thumb+full:680:453:2048:1365");
     });
   });
 
@@ -159,7 +166,7 @@ describe("inject/media_preview_page", () => {
     expect(visibleMedia()).toEqual([imageOf(THUMBNAIL)]);
     expect(spinner()).toBeNull();
     expect(message()).toBe("読み込めませんでした");
-    expect(notices()).toContain("1:fullError:0:0");
+    expect(notices()).toContain("1:thumb+fullError:680:453:0:0");
   });
 
   it("サムネイルが表示できない場合は画像を隠して本体へ知らせる", () => {
@@ -168,7 +175,7 @@ describe("inject/media_preview_page", () => {
     fail(imageOf(THUMBNAIL));
 
     expect(imageOf(THUMBNAIL).hidden).toBe(true);
-    expect(notices()).toContain("1:thumbError:0:0");
+    expect(notices()).toContain("1:thumbError:0:0:0:0");
   });
 
   describe("再生できない動画はサムネイルの拡大表示のままになる", () => {
@@ -177,7 +184,9 @@ describe("inject/media_preview_page", () => {
       expect(document.querySelector("video")).toBeNull();
       expect(spinner()).toBeNull();
       expect(message()).toBe("再生できません");
-      expect(notices().filter((n) => n === "1:playError:0:0")).toHaveLength(1);
+      expect(
+        notices().filter((n) => n.split(":")[1].includes("playError")),
+      ).toHaveLength(1);
     }
 
     it("再生用データを取得できない", () => {
@@ -245,7 +254,7 @@ describe("inject/media_preview_page", () => {
       expect(visibleMedia()).toEqual([video()]);
       expect(spinner()).toBeNull();
       expect(notices().filter((n) => n.startsWith("1:playing"))).toEqual([
-        "1:playing:1280:720",
+        "1:playing:0:0:1280:720",
       ]);
     });
   });
@@ -318,6 +327,39 @@ describe("inject/media_preview_page", () => {
 
     expect(message()).toBe('<img src=x onerror="alert(1)">');
     expect(images()).toHaveLength(1);
+  });
+
+  describe("通知の途中が読まれなくても最新の通知だけで状況が分かる", () => {
+    it("通知にはその拡大表示でそれまでに起きたことが起きた順にすべて含まれる", () => {
+      render(videoPayload());
+      loadImage(imageOf(THUMBNAIL), 680, 453);
+      startPlaying(video(), 1280, 720);
+      fail(video());
+
+      expect(latestEvents()).toEqual(["thumb", "playing", "playError"]);
+      expect(notices().at(-1)).toBe(
+        "1:thumb+playing+playError:680:453:1280:720",
+      );
+    });
+
+    it("同じ出来事が重ねて起きても通知の出来事は増えない", () => {
+      render(payload());
+      loadImage(imageOf(THUMBNAIL), 680, 453);
+
+      imageOf(THUMBNAIL).dispatchEvent(new Event("load"));
+
+      expect(latestEvents()).toEqual(["thumb"]);
+    });
+
+    it("次の拡大表示の通知には前の拡大表示の出来事を含めない", () => {
+      render(payload());
+      loadImage(imageOf(THUMBNAIL), 680, 453);
+
+      render(payload({ generation: 2 }));
+      fail(imageOf(LARGE));
+
+      expect(notices().at(-1)).toBe("2:fullError:0:0:0:0");
+    });
   });
 
   it("同じ内容の通知でもタイトルが毎回変わる", () => {

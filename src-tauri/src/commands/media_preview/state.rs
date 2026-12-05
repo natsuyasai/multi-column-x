@@ -2,6 +2,7 @@
 //! 時刻は UNIX 時刻のミリ秒で入力に含める。
 
 use std::collections::HashMap;
+use std::mem::Discriminant;
 
 use super::layout::{place_preview, PlacementInput, Rect};
 use super::request::PreviewLabels;
@@ -141,7 +142,8 @@ struct Session {
     /// 高解像度画像か動画の読み込み・再生に失敗した
     source_failed: bool,
     visible: bool,
-    playing_notified: bool,
+    /// 処理済みの拡大ページの出来事。ページは起きたことをまとめて知らせ直すため、種類ごとに一度だけ扱う
+    handled: Vec<Discriminant<PageEvent>>,
     last_keep: u64,
     inactive_ticks: u32,
     outside_ticks: u32,
@@ -160,7 +162,7 @@ impl Session {
             source_loaded: false,
             source_failed: false,
             visible: false,
-            playing_notified: false,
+            handled: Vec::new(),
             last_keep: now,
             inactive_ticks: 0,
             outside_ticks: 0,
@@ -171,6 +173,16 @@ impl Session {
 
     fn matches(&self, source: &str, request_id: u64) -> bool {
         self.request.source == source && self.request.request_id == request_id
+    }
+
+    /// 初めて受けた種類の出来事なら記録して true を返す。
+    fn handle_once(&mut self, event: PageEvent) -> bool {
+        let kind = std::mem::discriminant(&event);
+        let is_new = !self.handled.contains(&kind);
+        if is_new {
+            self.handled.push(kind);
+        }
+        is_new
     }
 
     fn update_natural(&mut self, natural: (f64, f64)) {
@@ -440,7 +452,7 @@ impl State {
                 generation: session.generation,
             }];
         }
-        if generation != session.generation {
+        if generation != session.generation || !session.handle_once(event) {
             return Vec::new();
         }
         match event {
@@ -467,8 +479,7 @@ impl State {
                 let mut effects = session.present();
                 let is_video_playing = matches!(event, PageEvent::Playing(_))
                     && session.request.content.kind == PreviewKind::Video;
-                if is_video_playing && !session.playing_notified {
-                    session.playing_notified = true;
+                if is_video_playing {
                     effects.push(Effect::NotifyPlaying {
                         source: session.request.source.clone(),
                         request_id: session.request.request_id,
