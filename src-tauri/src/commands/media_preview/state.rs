@@ -383,7 +383,11 @@ impl State {
                 }
             }
             Input::SourceGone { source } => {
+                // 作り直した場合の記録は、この通知のあとに届く配置の通知から取り直す。
+                // 要求番号は時刻を元に増えるため、取り消しの記録が無くても新しいページと衝突しない
                 self.bounds.remove(&source);
+                self.cancelled.remove(&source);
+                self.shown_at.remove(&source);
                 self.close_if(|session| session.request.source == source)
             }
             Input::SourceBounds { source, bounds } => {

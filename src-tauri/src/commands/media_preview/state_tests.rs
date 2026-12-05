@@ -382,6 +382,54 @@ fn 元のカラムが読み込み直されると拡大表示が閉じる() {
     assert!(bounds(&mut state, COLUMN, BOUNDS).is_empty());
 }
 
+/// 閉じる要求・表示・配置の記録を残した状態にする。
+fn record_source(state: &mut State, source: &str) {
+    bounds(state, source, BOUNDS);
+    show(state, source, 1, PreviewKind::Photo);
+    state.handle(Input::Close {
+        source: source.to_string(),
+        request_id: 9,
+    });
+}
+
+#[test]
+fn 要求元が無くなるとその要求元の記録を残さない() {
+    let mut state = State::default();
+    record_source(&mut state, COLUMN);
+    record_source(&mut state, OTHER_COLUMN);
+
+    state.handle(Input::SourceGone {
+        source: COLUMN.to_string(),
+    });
+
+    let recorded = |source: &str| {
+        [
+            state.cancelled.contains_key(source),
+            state.shown_at.contains_key(source),
+            state.bounds.contains_key(source),
+        ]
+    };
+    assert_eq!(recorded(COLUMN), [false; 3]);
+    assert_eq!(recorded(OTHER_COLUMN), [true; 3]);
+}
+
+#[test]
+fn 作り直したカラムの最初の要求は受け付けその後の配置の変化で閉じる() {
+    let mut state = State::default();
+    record_source(&mut state, COLUMN);
+
+    // 作り直しは、削除の通知のあとに配置の通知が届く
+    state.handle(Input::SourceGone {
+        source: COLUMN.to_string(),
+    });
+    bounds(&mut state, COLUMN, BOUNDS);
+    show_at(&mut state, COLUMN, 2, PreviewKind::Photo, START + 1);
+
+    assert!(state.is_current(COLUMN, 2));
+    let moved = (BOUNDS.0 + 10.0, BOUNDS.1, BOUNDS.2, BOUNDS.3);
+    assert_eq!(bounds(&mut state, COLUMN, moved), closed(COLUMN, 2));
+}
+
 #[test]
 fn 元のカラムの位置や大きさが変わると拡大表示が閉じる() {
     for changed in [
