@@ -56,6 +56,20 @@ function createMediaArea(): HTMLElement {
   return area;
 }
 
+/**
+ * Android の拡大表示の構造を作り、メディア領域（swipe-to-dismiss）を返す。
+ * モーダルではなく全画面ページ（main）として描画され、aria-modal は付かない。
+ */
+function createFullPageMediaArea(): HTMLElement {
+  const main = document.createElement("main");
+  main.setAttribute("role", "main");
+  const area = document.createElement("div");
+  area.setAttribute("data-testid", "swipe-to-dismiss");
+  main.appendChild(area);
+  document.body.appendChild(main);
+  return area;
+}
+
 /** 拡大表示の裏に描画される投稿詳細ページ（main > article）を作り、article を返す。 */
 function createBackgroundArticle(): HTMLElement {
   const main = document.createElement("main");
@@ -566,6 +580,20 @@ describe("inject/popup_video_autoplay の自動再生挙動(共有ハブ非存�
 
     expect(modal.clickSpy).toHaveBeenCalledTimes(1);
     expect(background.clickSpy).not.toHaveBeenCalled();
+  });
+  it("aria-modal が無い全画面の拡大表示（Android）でも再生ボタンを押す", async () => {
+    window.__mcxTargetHref = VIDEO_HREF;
+    document.body.innerHTML = "";
+    const fullPageArea = createFullPageMediaArea();
+    const interstitial = document.createElement("div");
+    interstitial.setAttribute("data-testid", "previewInterstitial");
+    const target = createPlayButton();
+    interstitial.appendChild(target.button);
+    fullPageArea.appendChild(interstitial);
+
+    await importAutoplay();
+
+    expect(target.clickSpy).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -22,10 +22,10 @@ export function shouldAutoplay(targetHref: string | undefined): boolean {
   const attemptedVideos = new WeakSet<HTMLVideoElement>();
   const clickedButtons = new WeakSet<HTMLButtonElement>();
 
-  // 拡大表示（X のメディアモーダル）のメディア領域。ポップアップには裏の投稿詳細ページ（main）も
-  // 描画され、そちらの再生ボタンを押すと音声が二重になるため、対象はこの領域の中に限る。
-  const MEDIA_AREA_SELECTOR =
-    '[aria-modal="true"] [data-testid="swipe-to-dismiss"]';
+  // 拡大表示のメディア領域。デスクトップでは X のメディアモーダル（aria-modal）の中、Android では
+  // 全画面ページ（main）の中にある。デスクトップのポップアップには裏の投稿詳細ページ（main）も描画され、
+  // そちらの再生ボタンを押すと音声が二重になるため、対象はこの領域の中に限る。
+  const MEDIA_AREA_SELECTOR = '[data-testid="swipe-to-dismiss"]';
   const playButtonSelector = `${MEDIA_AREA_SELECTOR} button[data-testid="playButton"]`;
   const videoSelector = `${MEDIA_AREA_SELECTOR} video`;
 
