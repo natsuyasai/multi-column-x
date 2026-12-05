@@ -22,7 +22,12 @@ export function shouldAutoplay(targetHref: string | undefined): boolean {
   const attemptedVideos = new WeakSet<HTMLVideoElement>();
   const clickedButtons = new WeakSet<HTMLButtonElement>();
 
-  const playButtonSelector = 'button[data-testid="playButton"]';
+  // 拡大表示のメディア領域。デスクトップでは X のメディアモーダル（aria-modal）の中、Android では
+  // 全画面ページ（main）の中にある。デスクトップのポップアップには裏の投稿詳細ページ（main）も描画され、
+  // そちらの再生ボタンを押すと音声が二重になるため、対象はこの領域の中に限る。
+  const MEDIA_AREA_SELECTOR = '[data-testid="swipe-to-dismiss"]';
+  const playButtonSelector = `${MEDIA_AREA_SELECTOR} button[data-testid="playButton"]`;
+  const videoSelector = `${MEDIA_AREA_SELECTOR} video`;
 
   // GIF の表示ページでは、再生ボタンのクリックで video が現れて再生が始まった直後に
   // X が画面を再描画し、video が消えて再生ボタンが元に戻ることがある (Android 実測)。
@@ -55,7 +60,7 @@ export function shouldAutoplay(targetHref: string | undefined): boolean {
 
   // 再生済みなら true。再生操作が必要なものにだけ操作を行う。
   const tryPlay = (): boolean => {
-    const video = document.querySelector<HTMLVideoElement>("video");
+    const video = document.querySelector<HTMLVideoElement>(videoSelector);
     if (video && !video.paused) return true;
 
     if (video && !attemptedVideos.has(video)) {
@@ -73,7 +78,7 @@ export function shouldAutoplay(targetHref: string | undefined): boolean {
   // video が無く再生ボタンがあるときだけ押し直す。video が存在すれば、一時停止など
   // ユーザー操作を上書きしないよう何もしない。回数の上限で必ず終了する。
   const retryPlayButton = (): void => {
-    if (document.querySelector("video")) return;
+    if (document.querySelector(videoSelector)) return;
     document.querySelector<HTMLButtonElement>(playButtonSelector)?.click();
   };
 
