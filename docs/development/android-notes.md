@@ -83,6 +83,14 @@ gitignore 対象の Android 生成ファイル（`src-tauri/gen/android/tauri.se
    Remove-Item -Recurse -Force "$env:USERPROFILE\.cargo.old"
    ```
 
+## Kotlin の版と lint の指定
+
+- Kotlin（`build.gradle.kts` の `kotlin-gradle-plugin`）は 2.5.0。AGP 8.13.2 同梱の lint のままだと、release ビルドの lintVital で `Module was compiled with an incompatible version of Kotlin`（メタデータは 2.5.0、lint の期待は 2.2.0）が `e:` 行として出る。ビルドは止まらないため見落としやすい。
+- 対処: `gradle.properties` の `android.experimental.lint.version=9.5.3`（lint 本体は 32.5.3）で新しい lint を使う。構成時に experimental な指定である旨の警告が出る。AGP を 9.5.3 以上に上げたらこの指定を削除する。9.4.1 の指定は、Kotlin スクリプトの解析中に lint の内部エラー（`findFirCompiledSymbol`）で失敗した。
+- Kotlin か lint の版を変えたら、release ビルドの後に `src-tauri/gen/android` で `./gradlew.bat :app:lintVitalAnalyzeUniversalRelease --rerun :app:lintVitalUniversalRelease --rerun` を実行し、上記のエラーと lint の内部エラーが無いことを確認する。
+- R8 は AGP 同梱の 8.13.19。[Android の対応表](https://developer.android.com/build/kotlin-support)には 2026-12 の確認時点で Kotlin 2.5 の行が無く、2.4 は R8 9.1.29 を要求している。R8 の処理は成功するが公式の対応範囲としては確認できないため、署名付き release APK の実機確認を省略しない。
+- KGP は `org.jetbrains.kotlin.android` プラグインの非推奨警告を出す（解消には AGP 9 への移行が必要）。
+
 ## Android ProGuard keep ルールの同期
 
 `android_bridge.rs` が `env.call_method()` で文字列指定して呼び出す `MainActivity` のメソッドは、リリースビルドで R8 に難読化されると `NoSuchMethodException` が発生して WebView が作成されない。
