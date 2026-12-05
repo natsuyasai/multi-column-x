@@ -175,6 +175,8 @@ declare global {
     ) => () => void;
     __mcxLang?: string;
     __mcxI18n?: McxI18n;
+    /** 拡大表示ウィンドウのページが公開する操作。media_preview_page.ts が公開する。 */
+    __mcxPreviewPage?: import("./media_preview_page").McxPreviewPageApi;
   }
 }
 

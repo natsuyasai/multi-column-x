@@ -59,6 +59,11 @@ export const IPC_COMMANDS = {
   // 動画ダウンロード
   DOWNLOAD_VIDEO: "download_video",
 
+  // メディアの拡大表示（デスクトップ。inject から呼ぶ）
+  SHOW_MEDIA_PREVIEW: "show_media_preview",
+  CLOSE_MEDIA_PREVIEW: "close_media_preview",
+  KEEP_MEDIA_PREVIEW: "keep_media_preview",
+
   // モバイルスワイプバー（ネイティブオーバーレイ）
   UPDATE_MOBILE_SWIPE_BAR: "update_mobile_swipe_bar",
   FLASH_MOBILE_SWIPE_BAR: "flash_mobile_swipe_bar",

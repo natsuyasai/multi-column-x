@@ -374,6 +374,18 @@ impl State {
         self.session.is_some()
     }
 
+    /// 現在の拡大表示の要求元ラベル。
+    pub fn source(&self) -> Option<&str> {
+        self.session
+            .as_ref()
+            .map(|session| session.request.source.as_str())
+    }
+
+    /// 表示できなかった拡大表示を、通知せずに捨てる。
+    pub fn discard(&mut self) {
+        self.session = None;
+    }
+
     pub fn content(&self, generation: u64) -> Option<&PreviewContent> {
         self.session
             .as_ref()
@@ -511,6 +523,8 @@ fn has_moved(previous: (f64, f64, f64, f64), current: (f64, f64, f64, f64)) -> b
 
 /// ウィンドウのラベルを、前面の移り変わりを判定する単位にまとめる。
 /// 拡大表示のウィンドウ自身は数えない（None）。
+// Windows はメインとカラムが同じトップレベルウィンドウのため、ハンドルをそのまま比べる
+#[cfg_attr(windows, allow(dead_code))]
 pub fn front_group(label: &str) -> Option<&str> {
     if label == labels::MEDIA_PREVIEW {
         None

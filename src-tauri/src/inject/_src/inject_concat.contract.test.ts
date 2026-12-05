@@ -50,4 +50,11 @@ describe.skipIf(!hasBuilt)("注入スクリプトの連結", () => {
     // 構文チェックのみ（new Function は生成するだけで呼び出さない）
     expect(() => new Function(parts.join("\n"))).not.toThrow();
   });
+
+  it("拡大表示ウィンドウのページのスクリプトにはimportもexportも残らない", () => {
+    const source = built["../media_preview_page.js"];
+
+    expect(source, "media_preview_page.js がビルドされている").toBeDefined();
+    expect(source).not.toMatch(/^\s*(import|export)\b/m);
+  });
 });

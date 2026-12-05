@@ -633,3 +633,14 @@ fn アクティブのままのフォーカス移動では待ち中の要求を�
 
     assert!(accepts_wait_started_at(&mut state, 1, START + 100));
 }
+
+#[test]
+fn 表示できなかった拡大表示は通知せずに捨てる() {
+    let (mut state, _) = visible_preview();
+    assert_eq!(state.source(), Some(COLUMN));
+
+    state.discard();
+
+    assert!(!state.has_session());
+    assert_eq!(state.source(), None);
+}

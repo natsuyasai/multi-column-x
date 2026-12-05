@@ -1,0 +1,294 @@
+//! 拡大表示ウィンドウのページ（独自プロトコルの固定の内容）と、ページとのやり取り。
+//! ページには IPC 権限を与えないため、指示は eval で送り、結果は document.title で受け取る。
+
+use serde::Serialize;
+use tauri::http::{header, Response, StatusCode};
+use tauri::Url;
+
+use super::request::PreviewLabels;
+use super::state::{PageEvent, PreviewContent};
+use super::PreviewKind;
+
+pub(crate) const SCHEME: &str = "mcxpreview";
+pub(super) const PAGE_URL: &str = "mcxpreview://localhost/";
+/// Windows（WebView2）で独自プロトコルが置き換わった後の拡大ページの URL。
+const WINDOWS_PAGE_URL: &str = "http://mcxpreview.localhost/";
+/// 拡大ページだけに付ける CSP。X のメディア配信以外は何も読み込めない。
+const PAGE_CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src https://pbs.twimg.com; media-src https://video.twimg.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
+const TITLE_PREFIX: &str = "mcx";
+/// 通知される画像・動画の画素数の上限。
+const MAX_MEDIA_PIXELS: f64 = 100_000.0;
+
+/// 拡大ページからのタイトル通知。
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct PageNotice {
+    pub generation: u64,
+    pub event: PageEvent,
+    /// ページの `document.visibilityState`（不具合の切り分け用にログへ出す）
+    pub visibility: String,
+}
+
+/// `mcx:<generation>:<event>:<width>:<height>:<seq>:<visibility>` を解析する。
+pub(super) fn parse_title(title: &str) -> Option<PageNotice> {
+    let fields: Vec<&str> = title.split(':').collect();
+    let &[TITLE_PREFIX, generation, name, width, height, _sequence, visibility] = fields.as_slice()
+    else {
+        return None;
+    };
+    let generation = generation.parse().ok()?;
+    let size = (parse_size(width)?, parse_size(height)?);
+    let event = match name {
+        "ready" => PageEvent::Ready,
+        "thumb" => PageEvent::Thumb(size),
+        "thumbError" => PageEvent::ThumbError,
+        "full" => PageEvent::Full(size),
+        "fullError" => PageEvent::FullError,
+        "playing" => PageEvent::Playing(size),
+        "playError" => PageEvent::PlayError,
+        _ => return None,
+    };
+    Some(PageNotice {
+        generation,
+        event,
+        visibility: visibility.to_string(),
+    })
+}
+
+fn parse_size(value: &str) -> Option<f64> {
+    value
+        .parse::<f64>()
+        .ok()
+        .filter(|size| (0.0..=MAX_MEDIA_PIXELS).contains(size))
+}
+
+/// 独自プロトコルへのリクエストに、固定の内容を返す。リクエストで状態は変えない
+/// （X のページからもこの URL は要求できるため）。
+pub(crate) fn respond(path: &str) -> Response<Vec<u8>> {
+    match path {
+        "/" => content("text/html; charset=utf-8", include_str!("page.html")),
+        "/page.js" => content(
+            "text/javascript; charset=utf-8",
+            include_str!("../../inject/media_preview_page.js"),
+        ),
+        "/page.css" => content("text/css; charset=utf-8", include_str!("page.css")),
+        _ => not_found(),
+    }
+}
+
+fn not_found() -> Response<Vec<u8>> {
+    let mut response = Response::new(Vec::new());
+    *response.status_mut() = StatusCode::NOT_FOUND;
+    response
+}
+
+fn content(content_type: &str, body: &str) -> Response<Vec<u8>> {
+    let mut response = Response::new(body.as_bytes().to_vec());
+    let headers = response.headers_mut();
+    for (name, value) in [
+        (header::CONTENT_TYPE, content_type),
+        (header::CONTENT_SECURITY_POLICY, PAGE_CSP),
+        // このページの由来を動画・画像の配信元へ送らない
+        (header::REFERRER_POLICY, "no-referrer"),
+    ] {
+        if let Ok(value) = header::HeaderValue::from_str(value) {
+            headers.insert(name, value);
+        }
+    }
+    response
+}
+
+/// 拡大ウィンドウで開いてよい URL（拡大ページ自身）かを判定する。
+pub(super) fn is_preview_page_url(url: &Url) -> bool {
+    [PAGE_URL, WINDOWS_PAGE_URL].contains(&url.as_str())
+}
+
+/// ページの中身を消して音を止める指示。
+pub(super) const CLEAR_SCRIPT: &str = "window.__mcxPreviewPage&&window.__mcxPreviewPage.clear();";
+
+/// 内容を描画させる指示。値は JSON として埋め込み、文字列の組み立てに生の値を混ぜない。
+pub(super) fn render_script(generation: u64, content: &PreviewContent) -> Result<String, String> {
+    let payload = serde_json::to_string(&PagePayload {
+        generation,
+        kind: content.kind,
+        thumbnail_url: &content.thumbnail_url,
+        source_url: content.source_url.as_deref(),
+        labels: &content.labels,
+    })
+    .map_err(|e| e.to_string())?;
+    Ok(format!(
+        "window.__mcxPreviewPage&&window.__mcxPreviewPage.render({payload});"
+    ))
+}
+
+/// ページの `McxPreviewPagePayload` に対応する値。
+#[derive(Serialize)]
+struct PagePayload<'a> {
+    generation: u64,
+    kind: PreviewKind,
+    #[serde(rename = "thumbnailUrl")]
+    thumbnail_url: &'a str,
+    #[serde(rename = "sourceUrl")]
+    source_url: Option<&'a str>,
+    labels: &'a PreviewLabels,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn header_of<'a>(response: &'a Response<Vec<u8>>, name: &str) -> Option<&'a str> {
+        response.headers().get(name).and_then(|v| v.to_str().ok())
+    }
+
+    #[test]
+    fn ページの通知から世代と出来事と画素数を読み取る() {
+        assert_eq!(
+            parse_title("mcx:3:thumb:680:453:2:visible"),
+            Some(PageNotice {
+                generation: 3,
+                event: PageEvent::Thumb((680.0, 453.0)),
+                visibility: "visible".to_string(),
+            })
+        );
+        for (name, expected) in [
+            ("ready", PageEvent::Ready),
+            ("thumbError", PageEvent::ThumbError),
+            ("full", PageEvent::Full((1.0, 2.0))),
+            ("fullError", PageEvent::FullError),
+            ("playing", PageEvent::Playing((1.0, 2.0))),
+            ("playError", PageEvent::PlayError),
+        ] {
+            let notice = parse_title(&format!("mcx:1:{name}:1:2:9:hidden"));
+            assert_eq!(notice.map(|n| n.event), Some(expected), "{name}");
+        }
+    }
+
+    #[test]
+    fn 形式の違うタイトルや不正な値は通知として扱わない() {
+        for title in [
+            "",
+            "http://mcxpreview.localhost/",
+            "other:1:thumb:1:2:0:visible",
+            "mcx:x:thumb:1:2:0:visible",
+            "mcx:-1:thumb:1:2:0:visible",
+            "mcx:1:unknown:1:2:0:visible",
+            "mcx:1:thumb:1:2:0",
+            "mcx:1:thumb:1:2:0:visible:extra",
+            "mcx:1:thumb:abc:2:0:visible",
+            "mcx:1:thumb:1:-2:0:visible",
+            "mcx:1:thumb:NaN:2:0:visible",
+            "mcx:1:thumb:inf:2:0:visible",
+            "mcx:1:thumb:100001:2:0:visible",
+        ] {
+            assert_eq!(parse_title(title), None, "{title}");
+        }
+    }
+
+    #[test]
+    fn 拡大ページはx以外の読み込みを許さないcspつきのhtmlを返す() {
+        let response = respond("/");
+
+        assert_eq!(response.status(), 200);
+        assert_eq!(
+            header_of(&response, "content-type"),
+            Some("text/html; charset=utf-8")
+        );
+        let csp = header_of(&response, "content-security-policy").expect("CSP がある");
+        assert_eq!(csp, PAGE_CSP);
+        for directive in [
+            "default-src 'none'",
+            "script-src 'self'",
+            "style-src 'self'",
+            "img-src https://pbs.twimg.com",
+            "media-src https://video.twimg.com",
+        ] {
+            assert!(csp.split("; ").any(|d| d == directive), "{directive}");
+        }
+        assert_eq!(header_of(&response, "referrer-policy"), Some("no-referrer"));
+        let html = String::from_utf8(response.into_body()).unwrap();
+        assert!(html.contains(r#"<script src="/page.js" defer></script>"#));
+        assert!(html.contains(r#"<link rel="stylesheet" href="/page.css" />"#));
+        assert!(
+            !html.contains("<style"),
+            "インラインの style は CSP で使えない"
+        );
+    }
+
+    #[test]
+    fn 拡大ページのスクリプトとスタイルを返しほかのパスは404にする() {
+        for (path, content_type) in [
+            ("/page.js", "text/javascript; charset=utf-8"),
+            ("/page.css", "text/css; charset=utf-8"),
+        ] {
+            let response = respond(path);
+            assert_eq!(response.status(), 200, "{path}");
+            assert_eq!(header_of(&response, "content-type"), Some(content_type));
+            assert!(!response.body().is_empty(), "{path}");
+        }
+        let script = String::from_utf8(respond("/page.js").into_body()).unwrap();
+        assert!(script.contains("__mcxPreviewPage"));
+        for path in ["/other", "/page.html", "//", "/../page.js", ""] {
+            let response = respond(path);
+            assert_eq!(response.status(), 404, "{path}");
+            assert!(response.body().is_empty(), "{path}");
+        }
+    }
+
+    #[test]
+    fn 拡大ウィンドウは拡大ページ以外へ移動できない() {
+        let allowed = |url: &str| is_preview_page_url(&url.parse().expect("URL"));
+
+        assert!(allowed(PAGE_URL));
+        // Windows では独自プロトコルがこの形に置き換わる
+        assert!(allowed("http://mcxpreview.localhost/"));
+        for url in [
+            "https://x.com/home",
+            "https://mcxpreview.localhost/",
+            "http://mcxpreview.localhost/page.js",
+            "http://mcxpreview.localhost/?a=1",
+            "http://mcxpreview.localhost:8080/",
+            "http://mcxpreview.localhost.example.com/",
+            "mcxpreview://example.com/",
+            "about:blank",
+        ] {
+            assert!(!allowed(url), "{url}");
+        }
+    }
+
+    #[test]
+    fn 描画の指示は値をjsonとして埋め込む() {
+        let content = PreviewContent {
+            kind: PreviewKind::Gif,
+            thumbnail_url: "https://pbs.twimg.com/a\");alert(1);//".to_string(),
+            source_url: None,
+            labels: PreviewLabels {
+                loading: "読み込み中".to_string(),
+                load_failed: "</script>".to_string(),
+                play_failed: "\\".to_string(),
+            },
+        };
+
+        let script = render_script(7, &content).expect("組み立てられる");
+
+        let payload = script
+            .strip_prefix("window.__mcxPreviewPage&&window.__mcxPreviewPage.render(")
+            .and_then(|rest| rest.strip_suffix(");"))
+            .expect("render の呼び出し");
+        let value: serde_json::Value = serde_json::from_str(payload).expect("JSON");
+        assert_eq!(
+            value,
+            serde_json::json!({
+                "generation": 7,
+                "kind": "gif",
+                "thumbnailUrl": "https://pbs.twimg.com/a\");alert(1);//",
+                "sourceUrl": null,
+                "labels": {
+                    "loading": "読み込み中",
+                    "loadFailed": "</script>",
+                    "playFailed": "\\"
+                }
+            })
+        );
+    }
+}
