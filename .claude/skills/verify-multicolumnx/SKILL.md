@@ -75,7 +75,8 @@ node $V\ui.cjs shot "$run\evidence\x.png"
 - ダイアログが開いている間、`click` などは最前面のダイアログ内だけを探す
 - カラム（x.com）や外部サイトの中身は別の WebView。`node $S\cdp.cjs pages` / `cdp.cjs eval <accountId> "<式>"` で**読む**（クリックして X の状態を変えない）
 - OS の保存ダイアログは `$S\win-dialog.ps1`（`info` / `dump` / `save -Path` / `cancel`、`-ProcId` はアプリの PID）
-- `$S\col-close.cjs` は確認ダイアログを `[role=dialog]` で探すため、現行 UI（ネイティブ `<dialog>`）では `NG: 確認ダイアログが出ない` になる。`ui.cjs close-column` を使う。`col-add-ext.cjs` も同じ探し方をしている
+- `$S\col-add-ext.cjs` / `col-close.cjs` は DOM を直接操作する準備・後始末用。機能の証拠を取る操作は、実クリックになる `ui.cjs`（削除は `close-column`）で行う
+- アプリのモーダルはネイティブ `<dialog>` で `role` 属性が無い。式で探すときは `[role=dialog]` ではなく `dialog[open]` を使う
 - 子コマンドが返らないことに備え、各呼び出しにはツール側のタイムアウトを付ける
 
 ## Evidence
