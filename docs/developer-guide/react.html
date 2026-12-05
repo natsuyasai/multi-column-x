@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="mcx-synced-commit" content="5991674" />
+    <meta name="mcx-synced-commit" content="278f435f" />
     <title>React 層 | MCX 開発者ガイド</title>
     <link rel="stylesheet" href="assets/common.css" />
   </head>
@@ -511,7 +511,8 @@
 
           <h3 id="rebuild">設定の埋め込みと WebView の再構築</h3>
           <p>
-            画像ぼかし・カスタム CSS・広告非表示などは、WebView
+            画像ぼかし・カスタム
+            CSS・広告非表示・メディアの拡大表示などは、WebView
             <b>作成時</b>に初期化スクリプトへ埋め込まれます。eval
             や再読み込みでは変わりません。そこで WebView
             の作成成功時に「埋め込まれる項目だけから作った署名」を記録（<code>columnBuildRegistry</code>）し、現在の設定との差（<code>isColumnBuildStale</code>）で<b>古いカラムだけ</b>を再構築します。
