@@ -124,6 +124,23 @@ function extractLongPressVideoIdFromPlayer(
   return (props.videoId as Record<string, unknown>).id as string;
 }
 
+/** クリック位置にメニューを置き、はみ出す軸は反転する。反転しても収まらなければ表示域内へ寄せる。 */
+export function computeLongPressMenuPosition(
+  click: { x: number; y: number },
+  menu: { width: number; height: number },
+  viewport: { width: number; height: number },
+): { left: number; top: number } {
+  const place = (at: number, size: number, limit: number): number => {
+    if (at + size <= limit) return at;
+    if (at - size >= 0) return at - size;
+    return Math.max(0, limit - size);
+  };
+  return {
+    left: place(click.x, menu.width, viewport.width),
+    top: place(click.y, menu.height, viewport.height),
+  };
+}
+
 // --- 動画ポップアップ表示用の純粋関数（image_popup.ts のロジックを複製） ---
 
 /** href をそのまま絶対URLとして使うか、x.com を補って絶対URL化する。 */
@@ -524,7 +541,10 @@ export function shouldAutoDismissLongPressToast(
       "border: 1px solid #38444d",
       "border-radius: 6px",
       "padding: 4px 0",
-      "min-width: 200px",
+      "box-sizing: border-box",
+      "width: max-content",
+      "max-width: 100%",
+      "min-width: min(200px, 100%)",
       "box-shadow: 0 4px 16px rgba(0,0,0,0.5)",
       "font-family: sans-serif",
       "font-size: 14px",
@@ -533,11 +553,7 @@ export function shouldAutoDismissLongPressToast(
 
     const item = document.createElement("div");
     applyText(item, "videoMenu.download");
-    item.style.cssText = [
-      "padding: 8px 16px",
-      "cursor: pointer",
-      "white-space: nowrap",
-    ].join(";");
+    item.style.cssText = ["padding: 8px 16px", "cursor: pointer"].join(";");
     item.addEventListener("mouseenter", () => {
       item.style.background = "#1d9bf0";
     });
@@ -556,11 +572,9 @@ export function shouldAutoDismissLongPressToast(
     if (isLongPressVideoPopupEnabled()) {
       const popupItem = document.createElement("div");
       applyText(popupItem, "videoMenu.popup");
-      popupItem.style.cssText = [
-        "padding: 8px 16px",
-        "cursor: pointer",
-        "white-space: nowrap",
-      ].join(";");
+      popupItem.style.cssText = ["padding: 8px 16px", "cursor: pointer"].join(
+        ";",
+      );
       popupItem.addEventListener("mouseenter", () => {
         popupItem.style.background = "#1d9bf0";
       });
@@ -580,12 +594,17 @@ export function shouldAutoDismissLongPressToast(
     menu = el;
 
     const rect = el.getBoundingClientRect();
-    if (rect.right > window.innerWidth) {
-      el.style.left = `${x - rect.width}px`;
-    }
-    if (rect.bottom > window.innerHeight) {
-      el.style.top = `${y - rect.height}px`;
-    }
+    const { left, top } = computeLongPressMenuPosition(
+      { x, y },
+      { width: rect.width, height: rect.height },
+      {
+        // スクロールバーの下に隠れないよう clientWidth/Height を使う
+        width: document.documentElement.clientWidth || window.innerWidth,
+        height: document.documentElement.clientHeight || window.innerHeight,
+      },
+    );
+    el.style.left = `${left}px`;
+    el.style.top = `${top}px`;
   }
 
   document.addEventListener(

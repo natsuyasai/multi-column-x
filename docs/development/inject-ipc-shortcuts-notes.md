@@ -468,3 +468,10 @@ body:has([data-testid="BottomBar"] [role="navigation"])
 - 同じ `window` capture に先に登録された `return_to_last_read.ts` の写真リンク処理は、打ち消す `click` でも動く。
 
 x.com の実 DOM（2026-12-05 確認）: 画像の `tweetPhoto` は `a[href=/<user>/status/<id>/photo/N]` の内側にある。動画は `previewInterstitial` が `tweetPhoto` の内側にあり、同じぼかし対象を共有する。両方に長押し操作が付くため、動画では 1 回の長押しで 2 回切り替わり、ぼかしが解除されない（未修正）。
+
+## 右クリック・長押しメニューの配置（`context_menu.ts` / `video_long_press_menu.ts`）
+
+- 配置計算は `computeContextMenuPosition` と `computeLongPressMenuPosition` の複製（inject 間は import できないため）で、`context_menu_position.contract.test.ts` が一致を検査する。変更時は両方を揃える。
+- はみ出す軸は反転し、反転しても収まらなければ表示域内へ寄せる。
+- 表示域は `document.documentElement.clientWidth / clientHeight` を使う。Windows の WebView2 のカラムは 15px のスクロールバーを持つ（2026-12-05 実測: 幅 350px のカラムで `innerWidth` 350 / `clientWidth` 335）。
+- メニューは `width: max-content` と `max-width: 100%` を併用する。`width` が `auto` のままだと、`position: fixed` 要素の使える幅が「表示域 − left」に縮み、反転せずに折り返す。
