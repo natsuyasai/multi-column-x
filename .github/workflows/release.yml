@@ -239,7 +239,7 @@ jobs:
           sudo apt-get install -y libopenh264-7 gstreamer1.0-tools
           npm run build:inject && npx tauri build --bundles appimage -c '{"bundle":{"createUpdaterArtifacts":false}}'
           ./scripts/verify-appimage-media.sh "$(ls src-tauri/target/release/bundle/appimage/*.AppImage | head -n1)" /usr/lib/x86_64-linux-gnu
-      - uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0
+      - uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -260,6 +260,40 @@ jobs:
           path: |
             src-tauri/target/release/bundle/**/*
           if-no-files-found: warn
+
+  # tauri-action v1 の latest.json は url が api.github.com（未認証は 60回/時/IP の上限がある）になるため、
+  # github.com の releases/latest/download へ書き換える。想定外の内容ならここで失敗し、リリースは draft のまま残る。
+  rewrite-updater-json:
+    needs: [create-release, desktop]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Rewrite download URLs in latest.json
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          RELEASE_ID: ${{ needs.create-release.outputs.release_id }}
+        with:
+          script: |
+            const path = require("node:path");
+            const { pathToFileURL } = require("node:url");
+            const { rewriteReleaseUpdaterJson } = await import(
+              pathToFileURL(
+                path.join(process.env.GITHUB_WORKSPACE, "scripts", "updaterJson.mjs"),
+              ).href,
+            );
+            const result = await rewriteReleaseUpdaterJson({
+              github,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              releaseId: Number(process.env.RELEASE_ID),
+            });
+            console.log(JSON.stringify(
+              Object.fromEntries(
+                Object.entries(result.platforms).map(([key, value]) => [key, value.url]),
+              ),
+              null,
+              2,
+            ));
 
   android:
     needs: create-release
@@ -330,7 +364,7 @@ jobs:
           if-no-files-found: warn
 
   publish-release:
-    needs: [create-release, desktop, android]
+    needs: [create-release, desktop, android, rewrite-updater-json]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
