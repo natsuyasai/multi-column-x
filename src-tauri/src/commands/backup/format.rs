@@ -248,6 +248,8 @@ pub struct BackupGlobalSettings {
     pub image_popup_enabled: bool,
     #[serde(rename = "videoPopupEnabled")]
     pub video_popup_enabled: bool,
+    #[serde(rename = "mediaPreviewEnabled")]
+    pub media_preview_enabled: bool,
     #[serde(rename = "defaultShowCountdown")]
     pub default_show_countdown: bool,
     #[serde(rename = "defaultHideHeaderEnabled")]
@@ -314,6 +316,7 @@ impl From<&GlobalSettingsData> for BackupGlobalSettings {
             video_auto_play_stop_enabled: g.video_auto_play_stop_enabled,
             image_popup_enabled: g.image_popup_enabled,
             video_popup_enabled: g.video_popup_enabled,
+            media_preview_enabled: g.media_preview_enabled,
             default_show_countdown: g.default_show_countdown,
             default_hide_header_enabled: g.default_hide_header_enabled,
             default_hide_tweet_input_enabled: g.default_hide_tweet_input_enabled,
@@ -366,6 +369,7 @@ impl BackupGlobalSettings {
             video_auto_play_stop_enabled: self.video_auto_play_stop_enabled,
             image_popup_enabled: self.image_popup_enabled,
             video_popup_enabled: self.video_popup_enabled,
+            media_preview_enabled: self.media_preview_enabled,
             default_show_countdown: self.default_show_countdown,
             default_hide_header_enabled: self.default_hide_header_enabled,
             default_hide_tweet_input_enabled: self.default_hide_tweet_input_enabled,

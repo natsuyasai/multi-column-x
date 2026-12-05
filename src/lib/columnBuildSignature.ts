@@ -41,6 +41,7 @@ export function columnBuildSignature(
     globalApiRateLimitMonitorEnabled: global.apiRateLimitMonitorEnabled,
     globalImagePopupEnabled: global.imagePopupEnabled,
     globalVideoPopupEnabled: global.videoPopupEnabled,
+    globalMediaPreviewEnabled: global.mediaPreviewEnabled,
     globalNgWords: global.ngWords,
     globalRepostHiddenUserIds: global.repostHiddenUserIds ?? [],
     globalMobileSwipeAreaEnabled: global.mobileSwipeAreaEnabled,

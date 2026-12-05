@@ -81,6 +81,11 @@
       "video": "Open videos in a popup window",
       "mobileNote": "Applies only while multiple columns are shown. With a single column, media opens inside the column as before."
     },
+    "mediaPreview": {
+      "title": "Media preview",
+      "enable": "Enable media preview",
+      "hint": "Shows a larger preview when you hover over an image or video (desktop) or long-press it (Android). Videos play with sound."
+    },
     "video": {
       "title": "Video",
       "autoPlayStop": "Stop videos from autoplaying"

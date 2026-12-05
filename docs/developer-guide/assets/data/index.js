@@ -233,6 +233,12 @@ window.MCX_DATA.index.push(
     title: "ブラウザ拡張（Windows のみ）",
     level: 3,
   },
+  {
+    page: "rust",
+    id: "feature-media-preview",
+    title: "メディアの拡大表示（desktop）",
+    level: 3,
+  },
   { page: "rust", id: "feature-inject", title: "inject の組み立て", level: 3 },
   { page: "rust", id: "flows", title: "主要フロー", level: 2 },
   { page: "rust", id: "conventions", title: "規約とテスト", level: 2 },
@@ -441,6 +447,12 @@ window.MCX_DATA.index.push(
     level: 3,
   },
   { page: "inject", id: "detail-video", title: "動画関連", level: 3 },
+  {
+    page: "inject",
+    id: "detail-media-preview",
+    title: "media_preview：ホバーの拡大表示（desktop）",
+    level: 3,
+  },
   {
     page: "inject",
     id: "detail-ratelimit",

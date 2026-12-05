@@ -142,6 +142,7 @@ impl Default for GlobalSettingsData {
             video_auto_play_stop_enabled: true,
             image_popup_enabled: true,
             video_popup_enabled: true,
+            media_preview_enabled: false,
             small_image_enabled: false,
             small_image_width: "50%".to_string(),
             blur_image_enabled: false,
@@ -247,6 +248,8 @@ pub struct GlobalSettingsData {
     pub image_popup_enabled: bool,
     #[serde(rename = "videoPopupEnabled")]
     pub video_popup_enabled: bool,
+    #[serde(rename = "mediaPreviewEnabled")]
+    pub media_preview_enabled: bool,
     #[serde(rename = "defaultShowCountdown")]
     pub default_show_countdown: bool,
     #[serde(rename = "defaultHideHeaderEnabled")]
@@ -653,6 +656,14 @@ mod tests {
     fn global_settings_default_video_popup_enabled() {
         let gs = GlobalSettingsData::default();
         assert!(gs.video_popup_enabled);
+    }
+
+    #[test]
+    fn 設定の値がない状態で起動すると拡大表示はoffになる() {
+        let json = serde_json::json!({ "columnScale": "large" });
+        let gs: GlobalSettingsData = serde_json::from_value(json).unwrap();
+        assert!(!gs.media_preview_enabled);
+        assert!(!GlobalSettingsData::default().media_preview_enabled);
     }
 
     #[test]

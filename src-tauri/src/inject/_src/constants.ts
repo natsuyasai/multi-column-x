@@ -19,4 +19,10 @@ export const INJECT_COMMANDS = {
   SWITCH_POPUP_SESSION: "switch_popup_session",
   /** 横スクロール量をメインウィンドウに報告する */
   REPORT_WEBVIEW_SCROLL: "report_webview_scroll",
+  /** メディアの拡大表示を要求する */
+  SHOW_MEDIA_PREVIEW: "show_media_preview",
+  /** 拡大表示が続いているかを確かめつつ、呼び出し元の生存を知らせる */
+  KEEP_MEDIA_PREVIEW: "keep_media_preview",
+  /** 拡大表示を閉じる */
+  CLOSE_MEDIA_PREVIEW: "close_media_preview",
 } as const;

@@ -2,6 +2,8 @@
 #[cfg(desktop)]
 use super::external_link;
 use super::parse_url;
+#[cfg(desktop)]
+use crate::commands::media_preview;
 use crate::commands::settings::ColumnData;
 use crate::commands::settings_store::{column_script_settings_from, load_global_settings};
 use crate::inject::{build_init_script, InitScriptParams};
@@ -160,6 +162,7 @@ fn column_init_script_params<'a>(
         api_rate_limit_monitor_enabled: script_settings.api_rate_limit_monitor_enabled,
         image_popup_enabled: script_settings.image_popup_enabled,
         video_popup_enabled: script_settings.video_popup_enabled,
+        media_preview_enabled: script_settings.media_preview_enabled,
         custom_css: &column.settings.custom_css,
         visible_links: &column.settings.visible_links,
         ng_words: &column.settings.ng_words,
@@ -307,6 +310,9 @@ pub async fn create_column_webview(
     let url = resolve_url(&args.column);
     let label = webview_label(&args.column.id);
     let data_dir = PathBuf::from(&args.data_directory);
+    // 作り直し（再読み込み）は拡大表示を閉じる。以後の配置の変化を比べる基準も記録する
+    media_preview::source_gone(&app, &label);
+    media_preview::source_bounds(&app, &label, args.x, args.y, args.width, args.height);
 
     let init_script = build_column_init_script(&app, &args.column, false);
 
@@ -354,6 +360,7 @@ pub async fn create_column_webview(
         // フロントへ通知する。TS 側が当該カラムの WebView を再生成して復旧する。
         let crash_app = app.clone();
         let crash_column_id = args.column.id.clone();
+        let crash_label = label.clone();
         // カラム WebView が OS フォーカスを得たら column-webview-focused を emit する。
         // TS 側はこれを listen して、フォーカスが当たったカラムの未読バッジを自動的に消す。
         let focus_app = app.clone();
@@ -363,6 +370,7 @@ pub async fn create_column_webview(
             use webkit2gtk::WebViewExt;
             let webview = platform_webview.inner();
             webview.connect_web_process_terminated(move |_webview, _reason| {
+                media_preview::source_gone(&crash_app, &crash_label);
                 let _ = crash_app.emit(events::COLUMN_WEBVIEW_CRASHED, &crash_column_id);
             });
             webview.connect_focus_in_event(move |_widget, _event| {
@@ -505,6 +513,7 @@ pub async fn remove_column_webview(
 ) -> Result<(), String> {
     crate::commands::require_main_caller(&caller)?;
     let label = webview_label(&column_id);
+    media_preview::source_gone(&app, &label);
 
     // On Linux, column WebViews are WebviewWindows; on other platforms they are child Webviews.
     if let Some(window) = app.get_webview_window(&label) {
@@ -561,6 +570,15 @@ pub async fn resize_column_webview(
 ) -> Result<(), String> {
     crate::commands::require_main_caller(&caller)?;
     let label = webview_label(&bounds.column_id);
+    // ダイアログの表示・横スクロール・並べ替え・幅変更はすべてここを通る
+    media_preview::source_bounds(
+        &app,
+        &label,
+        bounds.x,
+        bounds.y,
+        bounds.width,
+        bounds.height,
+    );
 
     // On Linux, column WebViews are undecorated WebviewWindows. Reposition by computing
     // screen coordinates from the main window's current inner position each time,
@@ -1169,10 +1187,22 @@ mod tests {
             api_rate_limit_monitor_enabled: false,
             image_popup_enabled: false,
             video_popup_enabled: false,
+            media_preview_enabled: false,
             global_ng_words: vec![],
             global_repost_hidden_user_ids: vec![],
             mobile_swipe_area_enabled,
             mobile_swipe_area_height,
+        }
+    }
+
+    #[test]
+    fn 全体設定の拡大表示の値が起動スクリプトの設定へ伝わる() {
+        let home = column("home");
+        for enabled in [true, false] {
+            let mut settings = script_settings(true, 28);
+            settings.media_preview_enabled = enabled;
+            let params = column_init_script_params(&home, false, &settings, "ja");
+            assert_eq!(params.media_preview_enabled, enabled);
         }
     }
 

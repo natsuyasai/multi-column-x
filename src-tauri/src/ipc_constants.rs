@@ -62,6 +62,8 @@ pub mod labels {
     /// 拡張機能のポップアップ / オプションページ用ウィンドウのラベルプレフィックス（例: "extension-<uuid8>"）。
     /// capability の `windows` には含めない（リモートコンテンツに IPC を与えない）。
     pub const EXTENSION_PREFIX: &str = "extension-";
+    /// PC のメディア拡大表示ウィンドウ。どの capability にも含めず、TS からは参照しない。
+    pub const MEDIA_PREVIEW: &str = "media-preview";
 }
 
 /// inject スクリプトが参照する window グローバル変数名

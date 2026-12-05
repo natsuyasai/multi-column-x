@@ -20,6 +20,7 @@
 - [ui-design-principles-notes.md](ui-design-principles-notes.md) — UI デザイン原則のアプリ向け翻訳：余白 0.25rem 倍数・最小文字 12px・フォーカスリング・Android のみ 44px・契約テスト（全 `*.module.scss` を例外定数付きで検査）・共通トークン／ミキシン・Storybook の落とし穴
 - [ui-scale-notes.md](ui-scale-notes.md) — アプリUI表示サイズ（端末倍率への追従と設定での上書き）：`<html>` の font-size による倍率、UI 寸法の rem 規約、ネイティブ bounds 用の rem 定数、Android のパネル型ダイアログ全画面化
 - [external-link-new-window-notes.md](external-link-new-window-notes.md) — 外部リンクの新規ウィンドウ処理：`on_new_window` で http/https/mailto/tel を既定ブラウザで開き常に Deny する仕組み（iframe 内リンク対応）、`.disable_drag_drop_handler()`
+- [media-preview-notes.md](media-preview-notes.md) — メディアの拡大表示（PC のホバー）：inject からアクター・状態機械・別ウィンドウまでの構成、独自プロトコルのページと IPC 権限、OS ごとの表示と非アクティブ判定、閉じる経路、実機・X の実 DOM で確認した事実と未確認点、落とし穴
 - [settings-panel-navigation-notes.md](settings-panel-navigation-notes.md) — 設定画面のカテゴリ・タブ構成：アプリ設定のサイドナビ（Android は一覧→詳細）、カラム設定のタブ分割、キーボード移動、Android の端末の戻る操作（`useAndroidBackHandler`）、未適用変更の判定
 - [updater-test-notes.md](updater-test-notes.md) — アプリ更新の試験：`VITE_UPDATER_MOCK` による UI モックと、`scripts/updater-test/` のローカル配信（cargo feature `updater-test`）で本物の更新処理を試す手順
 

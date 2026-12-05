@@ -32,6 +32,7 @@ export interface SettingsDraft {
   hardwareVideoDecodeEnabled: boolean;
   imagePopupEnabled: boolean;
   videoPopupEnabled: boolean;
+  mediaPreviewEnabled: boolean;
   smallImageEnabled: boolean;
   smallImageWidth: string;
   blurImageEnabled: boolean;
@@ -87,6 +88,7 @@ export function createSettingsDraft(settings: GlobalSettings): SettingsDraft {
     hardwareVideoDecodeEnabled: settings.hardwareVideoDecodeEnabled,
     imagePopupEnabled: settings.imagePopupEnabled,
     videoPopupEnabled: settings.videoPopupEnabled,
+    mediaPreviewEnabled: settings.mediaPreviewEnabled ?? false,
     smallImageEnabled: settings.smallImageEnabled,
     smallImageWidth: settings.smallImageWidth,
     blurImageEnabled: settings.blurImageEnabled,
@@ -143,6 +145,7 @@ export function toGlobalSettingsPatch(
     hardwareVideoDecodeEnabled: draft.hardwareVideoDecodeEnabled,
     imagePopupEnabled: draft.imagePopupEnabled,
     videoPopupEnabled: draft.videoPopupEnabled,
+    mediaPreviewEnabled: draft.mediaPreviewEnabled,
     smallImageEnabled: draft.smallImageEnabled,
     smallImageWidth: draft.smallImageWidth,
     blurImageEnabled: draft.blurImageEnabled,

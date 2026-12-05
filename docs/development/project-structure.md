@@ -165,6 +165,18 @@ multi-column-x/
         │   │   ├── hresult.rs        #   WebView2 の Add 失敗 HRESULT を AppError コードへ変換
         │   │   ├── service.rs        #   状態操作・検証・reconcile を直列化するサービス層
         │   │   └── webview2.rs       #   WebView2 拡張機能 API への非同期ブリッジ（Windows 専用）
+        │   ├── media_preview/        # メディアの拡大表示（デスクトップのみ。詳細: media-preview-notes.md）
+        │   │   ├── mod.rs            #   コマンド 3 つと、カラム・ウィンドウの出来事の受け口
+        │   │   ├── request.rs / url.rs  #   呼び出し元・要求の値・URL の検証
+        │   │   ├── source_area.rs    #   要求元の画面上の範囲の観測とカーソルの内外の判定
+        │   │   ├── cache.rs          #   拡大表示ウィンドウの保存先と、キャッシュを残さないための扱い
+        │   │   ├── actor.rs          #   操作を直列に処理するタスク（状態機械の指示を実行）
+        │   │   ├── state.rs / state_tests.rs  #   副作用の無い状態機械とそのテスト
+        │   │   ├── layout.rs         #   大きさと位置の計算（純粋関数）
+        │   │   ├── window.rs         #   拡大表示ウィンドウの生成と OS ごとの表示・非表示
+        │   │   ├── activity.rs       #   アクティブ・前面・最小化の観測（OS ごと）
+        │   │   ├── window_events.rs  #   拡大表示に関係するウィンドウの出来事の判定
+        │   │   └── page.rs / page.html / page.css  #   独自プロトコル `mcxpreview` の固定ページとタイトル通知の解析
         │   ├── settings.rs           # 設定の保存・読み込み（tauri-plugin-store）
         │   ├── settings_file.rs      # settings.json の破損耐性（アトミック書き込み・起動時の検査と復旧・`.prev` 世代）
         │   ├── settings_store.rs     # Rust 側の設定読み出しヘルパー（store 直接参照）
@@ -196,6 +208,10 @@ multi-column-x/
             │   ├── i18n.ts           # inject の自前 UI 文言の ja/en 切替ハブ（window.__mcxI18n を公開）
             │   ├── image_popup.ts    # メディアリンクをポップアップで開く
             │   ├── keyboard_shortcut.ts # ショートカットキーを main へ転送
+            │   ├── media_preview.ts  # メディアの拡大表示（PC のホバー）のエントリ
+            │   ├── media_preview_desktop.ts / media_preview_hover_logic.ts / media_preview_target.ts / media_preview_source.ts / media_preview_video_hold.ts  # 配線・出し方の状態機械・対象判定・URL 抽出・動画の一時停止（media_preview.ts の配下だけが import）
+            │   ├── media_preview_page.ts # 拡大表示ウィンドウのページ専用（独自プロトコルで返す。X には注入しない）
+            │   ├── media_preview_test_dom.ts / media_preview_test_harness.ts  # 拡大表示のテスト用の部品
             │   ├── mediaviewer_autoplay.ts # モバイルの動画拡大表示（/mediaviewer）を開くたびに自動再生
             │   ├── mobile_area_hide.ts  # モバイル用の領域非表示
             │   ├── ng_word.ts / ng_word_matcher.ts  # NG ワードフィルタ

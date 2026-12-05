@@ -42,7 +42,7 @@ Object.assign(window.MCX_DATA.details, {
     layer: "rust",
     summary:
       "メディアやリンクを別窓で開くポップアップと、ツイート作成用の常駐ウィンドウ。",
-    body: "<p>カラムとは別の WebView として Rust が生成します。</p><ul><li><b>ポップアップ</b>（<code>popup-</code>）: 画像・動画・任意 URL を表示。ツールバーでアカウント切替が可能（<code>switch_popup_session</code>）</li><li><b>コンポーズ</b>（<code>compose-</code>）: 投稿画面。<code>prevent_close</code> + <code>hide</code> で常駐させ再利用するため、破棄には明示 <code>destroy()</code> が必要</li><li>いずれも新規ウィンドウ要求は <code>on_new_window</code> で既定ブラウザへ回す</li></ul><p>Android ではポップアップはネイティブ WebView、コンポーズは X 公式アプリを起動する Intent（<code>launch_compose_tweet_intent</code>）が中心です。</p>",
+    body: "<p>カラムとは別の WebView として Rust が生成します。</p><ul><li><b>ポップアップ</b>（<code>popup-</code>）: 画像・動画・任意 URL を表示。ツールバーでアカウント切替が可能（<code>switch_popup_session</code>）</li><li><b>コンポーズ</b>（<code>compose-</code>）: 投稿画面。<code>prevent_close</code> + <code>hide</code> で常駐させ再利用するため、破棄には明示 <code>destroy()</code> が必要</li><li>いずれも新規ウィンドウ要求は <code>on_new_window</code> で既定ブラウザへ回す</li></ul><p>デスクトップには、メディアの拡大表示の別ウィンドウ（<code>media-preview</code>。フォーカスを奪わず、IPC 権限を持たない）もあります。</p><p>Android ではポップアップはネイティブ WebView、コンポーズは X 公式アプリを起動する Intent（<code>launch_compose_tweet_intent</code>）が中心です。</p>",
     files: [
       "src-tauri/src/commands/webview/popup.rs",
       "src-tauri/src/commands/webview/compose.rs",
@@ -51,6 +51,7 @@ Object.assign(window.MCX_DATA.details, {
     docs: [
       "../development/compose-popup-topbar-notes.md",
       "../development/external-link-new-window-notes.md",
+      "../development/media-preview-notes.md",
     ],
     related: ["index.rust-commands"],
   },
@@ -1059,6 +1060,11 @@ Object.assign(window.MCX_DATA.catalogs, {
       {
         name: "browser-extensions-notes.md",
         summary: "ブラウザ拡張機能（Windows のみ）。",
+      },
+      {
+        name: "media-preview-notes.md",
+        summary:
+          "メディアの拡大表示（PC のホバー）の構成・設計判断・落とし穴。",
       },
       { name: "i18n-notes.md", summary: "多言語対応の規約と追加手順。" },
       {

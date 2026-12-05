@@ -142,8 +142,8 @@ Rust は**日本語・英語の文章を返さない**。ユーザーに見え�
 
 ### 2. Rust が直接使う文言: `ui_text`
 
-- ネイティブウィンドウのタイトルやファイルダイアログのフィルタ名は `src-tauri/src/commands/ui_language.rs` の `UiText` ＋ `ui_text(key, lang)`（ja／en の表。`match` で網羅）。
-- 表示言語は Rust 側で `resolve_ui_lang(設定 language, OS ロケール)`（TS の `resolveLanguage` と同じ規則）。`current_ui_text(app, key)` を使う。**ウィンドウを開くときに解決する**ため、既に開いているウィンドウのタイトルは言語切替では変わらない。
+- ネイティブウィンドウのタイトル、ファイルダイアログのフィルタ名、メディアの拡大表示のページの文言は `src-tauri/src/commands/ui_language.rs` の `UiText` ＋ `ui_text(key, lang)`（ja／en の表。`match` で網羅）。
+- 表示言語は Rust 側で `resolve_ui_lang(設定 language, OS ロケール)`（TS の `resolveLanguage` と同じ規則）。`current_ui_text(app, key)` を使う。**ウィンドウを開くときに解決する**ため、既に開いているウィンドウのタイトルは言語切替では変わらない。拡大表示の文言は表示のたびに解決するため、次の表示から切り替わる。
 - 新しい文言を足す: `UiText` にバリアントと ja／en を追加 → 既存のテスト（全バリアント×両言語）が検査する。
 
 ### 3. 開発者向けログ
