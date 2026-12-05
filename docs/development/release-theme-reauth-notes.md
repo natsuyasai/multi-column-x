@@ -10,7 +10,14 @@
 
 ## リリース CI / 自動更新
 
-- Windows/Linux の desktop ビルドジョブが同一 Release に更新用 JSON を書き込むため、両プラットフォーム分の情報が正しくマージされるかは構成変更のたびに要確認（ジョブの実行順序や生成方式次第で片方しか反映されない懸念がある）。
+- Windows/Linux の desktop ビルドジョブが同一 Release に更新用 JSON を書き込むため、両プラットフォーム分の情報が正しくマージされるかは構成変更のたびに要確認（ジョブの実行順序や生成方式次第で片方しか反映されない懸念がある）。片方が丸ごと欠けた場合は、後続の `rewrite-updater-json` ジョブが必須キーの欠落として失敗する。
+- **`latest.json` の URL 書き換え**: tauri-action v1 が作る `latest.json` の `url` は `api.github.com/repos/…/releases/assets/<id>` になり（無効化する input は無い）、利用者の更新ダウンロードが未認証 API の上限（60 回/時/IP）を消費する。この枠はアプリの新着情報取得や Android の更新確認とも共有する。そのため `release.yml` の `rewrite-updater-json` ジョブ（デスクトップの全ビルド後に 1 回）で `scripts/updaterJson.mjs` を実行し、`https://github.com/…/releases/latest/download/<ファイル名>` へ書き換える。
+  - **書き換え方式を選んだ理由**: `latest.json` を自前で生成すると、プラットフォームキーと署名の対応付けを保守し続けることになる（例: `linux-x86_64-deb` が欠けると deb 版は AppImage 用の `linux-x86_64` を参照する）。URL だけを書き換えれば、キーと署名は action が作ったものがそのまま通る。
+  - **失敗側に倒す**: 知らない形の URL、アセット一覧に無い ID、必須キー（`REQUIRED_PLATFORMS`。`tauri.conf.json` の `bundle.targets` に対応）の欠落はジョブを失敗させる。リリースは draft のまま残るので、利用者には届かない。tauri-action や `bundle.targets` を変えて失敗した場合は、生成内容を確認してから書き換え側を直す。
+  - **再実行**: 書き換え済みの URL はそのまま通る。削除と再アップロードの間で失敗して `latest.json` が無くなった場合は、`desktop` ジョブを Windows と Linux の両方とも再実行する（片方だけだと、もう片方の項目が無い `latest.json` になり必須キーの欠落で失敗する）。
+  - **アップロード時の content-type は `application/octet-stream`**: tauri-action は既存の `latest.json` を読み込んでマージするため、`application/json` で上げると `desktop` ジョブの再実行で読み込みに失敗する。
+  - **URL はタグ固定にしない**: `releases/latest/download/` は、下書き公開時にタグ名を変えても壊れない。その代わり、更新の確認からダウンロードまでの間に次のリリースを公開すると 404 になる。
+- `scripts/fixtures/latest-v0.9.3.json` は公開済みの実物で、書き換え結果の正解データとして使う。tauri-action v1 の入力側の形式はソースから読み取ったもので、実リリースでの確認は別途必要（`tauri-action-v1/integration-test.md`）。
 - Linux の自動更新対象は AppImage のみ（deb/rpm パッケージは Tauri updater 非対応）。
 - リリース CI のデスクトップビルドは Windows と Linux のみ（macOS は対象外）。Windows のコード署名は行わない方針（SmartScreen 等の警告は許容している）。
 

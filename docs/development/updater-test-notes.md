@@ -124,3 +124,4 @@ Windows と Linux の成果物は同じバージョンなら 1 つの `release.j
   - 平文 HTTP を許可していない
   - `updater-test` が既定で無効
   - `release.yml` がモック・取得先差し替え・feature・重ね設定のいずれも使わない
+- **CI の `latest.json` 書き換えは対象外**: ローカル配信は `latest.json` を `manifest.mjs` で作るため、リリース CI の URL 書き換え（`scripts/updaterJson.mjs`）は通らない。書き換えは単体テストと、`scripts/releaseWorkflow.contract.test.ts` のワークフロー検査で確認する。
