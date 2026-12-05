@@ -21,6 +21,7 @@
   - **アップロード時の content-type は `application/octet-stream`**: tauri-action は既存の `latest.json` を読み込んでマージするため、`application/json` で上げると `desktop` ジョブの再実行で読み込みに失敗する。
   - **URL はタグ固定にしない**: `releases/latest/download/` は、下書き公開時にタグ名を変えても壊れない。その代わり、更新の確認からダウンロードまでの間に次のリリースを公開すると 404 になる。
 - `scripts/fixtures/latest-v0.9.3.json` は公開済みの実物で、書き換え結果の正解データとして使う。tauri-action v1 の入力側の形式はソースから読み取ったもので、実リリースでの確認は別途必要（`tauri-action-v1/integration-test.md`）。
+- **Release ワークフローを試せるブランチ**: `release` 環境はデプロイを `main` / `develop` ブランチと `v*` タグに限っている。それ以外のブランチで手動実行すると、`create-release` はタグと下書きを作るが、`desktop` と `android` は開始前に拒否される。ワークフローの変更を実際に確かめるには `develop` に入れてから実行する。
 - Linux の自動更新対象は AppImage のみ（deb/rpm パッケージは Tauri updater 非対応）。
 - リリース CI のデスクトップビルドは Windows と Linux のみ（macOS は対象外）。Windows のコード署名は行わない方針（SmartScreen 等の警告は許容している）。
 
