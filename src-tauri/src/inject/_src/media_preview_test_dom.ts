@@ -1,5 +1,6 @@
 // 拡大表示のテストで使う、X の DOM の形を組み立てる部品（本番のコードからは import しない）。
 // 形は実際の画面を読み取って確認した構造（data-testid と入れ子）に合わせている。
+import { vi } from "vitest";
 
 export const PHOTO_THUMBNAIL =
   "https://pbs.twimg.com/media/PhotoA?format=jpg&name=small";
@@ -92,6 +93,38 @@ export function setVideoState(
   for (const [name, value] of Object.entries(values)) {
     Object.defineProperty(video, name, { configurable: true, value });
   }
+}
+
+/**
+ * 再生と一時停止ができる動画にする（jsdom の video は再生できない）。
+ * 戻り値で play / pause の呼び出しを確かめる。
+ */
+export function makePlayable(video: HTMLVideoElement, state: VideoState = {}) {
+  const values = { paused: false, muted: false, volume: 1, ...state };
+  let paused = values.paused;
+  Object.defineProperty(video, "paused", {
+    configurable: true,
+    get: () => paused,
+  });
+  Object.defineProperty(video, "muted", {
+    configurable: true,
+    value: values.muted,
+  });
+  Object.defineProperty(video, "volume", {
+    configurable: true,
+    value: values.volume,
+  });
+  const pause = vi.fn(() => {
+    paused = true;
+  });
+  const play = vi.fn(() => {
+    paused = false;
+    video.dispatchEvent(new Event("play"));
+    return Promise.resolve();
+  });
+  video.pause = pause;
+  video.play = play;
+  return { video, play, pause };
 }
 
 /** 再生部品に作り替わった動画。操作の帯は映像の下端に重なる。 */

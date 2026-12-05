@@ -323,6 +323,46 @@ describe("inject/auto_reload", () => {
     vi.useRealTimers();
   });
 
+  describe("拡大表示中は元のカラムの自動更新が持ち越される", () => {
+    afterEach(() => {
+      delete window.__mcxMediaPreviewHold;
+    });
+
+    /** 新着ボタンのあるフォロー中タブを用意し、ボタンのクリックを記録する。 */
+    function addTimelineWithNewPosts() {
+      addTab(true, true);
+      const clickSpy = vi.fn();
+      addNewPostsButton(addSection(), "新しいポストを見る").addEventListener(
+        "click",
+        clickSpy,
+      );
+      return clickSpy;
+    }
+
+    it("拡大表示中の自動更新の時刻では更新せず、閉じた後の次の周期で更新する", () => {
+      const clickSpy = addTimelineWithNewPosts();
+      window.__mcxMediaPreviewHold = true;
+
+      triggerReload();
+
+      expect(clickSpy).not.toHaveBeenCalled();
+
+      window.__mcxMediaPreviewHold = false;
+      triggerReload();
+
+      expect(clickSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it("手動の更新は拡大表示中でも止めない", () => {
+      const clickSpy = addTimelineWithNewPosts();
+      window.__mcxMediaPreviewHold = true;
+
+      triggerReload(true);
+
+      expect(clickSpy).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it("スクロール中は監視自体を開始しない", () => {
     setScrolling(100);
     const tab = addTab(true, false);

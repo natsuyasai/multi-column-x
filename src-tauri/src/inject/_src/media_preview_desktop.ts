@@ -12,6 +12,7 @@ import {
   mcxPreviewFindTarget,
   type McxPreviewTarget,
 } from "./media_preview_target";
+import { mcxPreviewHoldVideos } from "./media_preview_video_hold";
 
 // コマンド名定数の一覧は constants.ts を参照
 const MCX_PREVIEW_SHOW_COMMAND = "show_media_preview";
@@ -30,6 +31,8 @@ interface McxPreviewRequest {
   /** 要求した時点の元のメディアの位置と大きさ */
   rect: DOMRect;
   accepted: boolean;
+  /** 拡大表示の再生中に一時停止した動画を再開する */
+  resumeVideos: (() => void) | null;
 }
 
 export function mcxPreviewStartDesktop(): void {
@@ -102,8 +105,10 @@ export function mcxPreviewStartDesktop(): void {
   /** 要求の後始末。本体の側で閉じた場合は閉じる要求を送らない。 */
   function finishRequest(sendClose: boolean): void {
     if (!current) return;
-    const { requestId } = current;
+    const { requestId, resumeVideos } = current;
     current = null;
+    // クリックで閉じる場合に、元の画面がクリックを受ける時点で再生中に戻しておく
+    resumeVideos?.();
     if (monitorTimer !== null) clearInterval(monitorTimer);
     monitorTimer = null;
     window.__mcxMediaPreviewHold = false;
@@ -154,7 +159,13 @@ export function mcxPreviewStartDesktop(): void {
     // ページを読み込み直しても番号が戻らないようにする
     lastRequestId = Math.max(lastRequestId + 1, Date.now());
     const requestId = lastRequestId;
-    current = { requestId, target, rect, accepted: false };
+    current = {
+      requestId,
+      target,
+      rect,
+      accepted: false,
+      resumeVideos: null,
+    };
     window.__mcxMediaPreviewHold = true;
     monitorTimer = setInterval(monitor, MCX_PREVIEW_MONITOR_MS);
     const request = {
@@ -189,6 +200,18 @@ export function mcxPreviewStartDesktop(): void {
       },
       () => end(requestId),
     );
+  }
+
+  /** 拡大表示で再生が始まった。GIF は無音なので元の画面の動画を止めない。 */
+  function holdVideos(requestId: number): void {
+    if (
+      current?.requestId !== requestId ||
+      current.target.kind !== "video" ||
+      current.resumeVideos
+    ) {
+      return;
+    }
+    current.resumeVideos = mcxPreviewHoldVideos(current.target.element);
   }
 
   function isSamePlace(a: DOMRect, b: DOMRect): boolean {
@@ -284,7 +307,7 @@ export function mcxPreviewStartDesktop(): void {
     // ビルド後の起動スクリプトに拡大表示が含まれるかを見分ける目印
     id: "mcx-media-preview-hover",
     onClosed: end,
-    onPlaying: () => {},
+    onPlaying: holdVideos,
     dispose() {
       for (const [type, listener] of listeners) {
         window.removeEventListener(type, listener, options);

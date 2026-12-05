@@ -9,6 +9,7 @@ import {
   article,
   attachFiber,
   element,
+  makePlayable,
   photo,
   postPhoto,
   postPlayingVideo,
@@ -891,6 +892,141 @@ describe("inject/media_preview_desktop", () => {
 
     moveTo(document.body, 600, 600);
     expect(window.__mcxMediaPreviewHold).toBe(false);
+  });
+
+  describe("拡大表示の再生中の元の画面の動画", () => {
+    /** 動画の上でカーソルを止めて、拡大表示を要求した状態にする。 */
+    async function showVideo(
+      thumbnail = VIDEO_THUMBNAIL,
+      state: { paused?: boolean } = {},
+    ) {
+      const media = place(postPlayingVideo(thumbnail));
+      const player = makePlayable(media.video, { muted: true, ...state });
+      await load();
+      hoverOver(media.surface);
+      await wait(500);
+      return { ...media, ...player, requestId: showRequests()[0].requestId };
+    }
+
+    /** 同じ画面で音ありの別の動画を再生している状態を作る。 */
+    function addOtherVideoWithSound() {
+      const other = postPlayingVideo(
+        "https://pbs.twimg.com/amplify_video_thumb/2/img/Other.jpg",
+      );
+      return makePlayable(other.video);
+    }
+
+    it("拡大表示で動画を再生するとカラムの同じ動画が一時停止し閉じると再開する", async () => {
+      const { video, play, requestId } = await showVideo();
+      expect(video.paused).toBe(false);
+
+      window.__mcxMediaPreview?.onPlaying(requestId);
+
+      expect(video.paused).toBe(true);
+      await wait(1000);
+      expect(closedIds()).toHaveLength(0);
+      moveTo(document.body, 600, 600);
+      expect(video.paused).toBe(false);
+      expect(play).toHaveBeenCalledTimes(1);
+    });
+
+    it("拡大表示の再生中は同じカラムの音が出ているほかの動画が一時停止する", async () => {
+      const other = addOtherVideoWithSound();
+      const { requestId } = await showVideo();
+
+      window.__mcxMediaPreview?.onPlaying(requestId);
+      expect(other.video.paused).toBe(true);
+
+      moveTo(document.body, 600, 600);
+      expect(other.video.paused).toBe(false);
+    });
+
+    it("GIFの拡大表示ではカラムの音ありの動画は止まらない", async () => {
+      const other = addOtherVideoWithSound();
+      const { requestId, pause } = await showVideo(GIF_THUMBNAIL);
+
+      window.__mcxMediaPreview?.onPlaying(requestId);
+
+      expect(other.video.paused).toBe(false);
+      expect(other.pause).not.toHaveBeenCalled();
+      expect(pause).not.toHaveBeenCalled();
+    });
+
+    it("停止していた動画は拡大表示を閉じても再生されない", async () => {
+      const { video, play, requestId } = await showVideo(VIDEO_THUMBNAIL, {
+        paused: true,
+      });
+      window.__mcxMediaPreview?.onPlaying(requestId);
+
+      moveTo(document.body, 600, 600);
+
+      expect(video.paused).toBe(true);
+      expect(play).not.toHaveBeenCalled();
+    });
+
+    it("拡大表示の再生が始まらなければ何も止めない", async () => {
+      const { pause, play } = await showVideo();
+
+      moveTo(document.body, 600, 600);
+
+      expect(pause).not.toHaveBeenCalled();
+      expect(play).not.toHaveBeenCalled();
+    });
+
+    it("ほかの要求の再生の開始では止めない", async () => {
+      const { pause, requestId } = await showVideo();
+
+      window.__mcxMediaPreview?.onPlaying(requestId - 1);
+
+      expect(pause).not.toHaveBeenCalled();
+    });
+
+    it("再生の開始が重ねて知らされても一度だけ止めて一度だけ再開する", async () => {
+      const { pause, play, requestId } = await showVideo();
+
+      window.__mcxMediaPreview?.onPlaying(requestId);
+      window.__mcxMediaPreview?.onPlaying(requestId);
+      moveTo(document.body, 600, 600);
+
+      expect(pause).toHaveBeenCalledTimes(1);
+      expect(play).toHaveBeenCalledTimes(1);
+    });
+
+    it("クリックで閉じる場合は元の画面がクリックを受ける時点で再生中に戻っている", async () => {
+      const { video, surface, requestId } = await showVideo();
+      window.__mcxMediaPreview?.onPlaying(requestId);
+      let pausedAtClick: boolean | null = null;
+      surface.addEventListener("click", () => {
+        pausedAtClick = video.paused;
+      });
+
+      pointer("pointerdown", surface);
+      pointer("click", surface);
+
+      expect(pausedAtClick).toBe(false);
+    });
+
+    it("本体の側で閉じた場合も再開する", async () => {
+      const { video, requestId } = await showVideo();
+      window.__mcxMediaPreview?.onPlaying(requestId);
+
+      window.__mcxMediaPreview?.onClosed(requestId);
+
+      expect(video.paused).toBe(false);
+    });
+
+    it("再描画で動画が作り直された後の再生の開始は新しい動画を止める", async () => {
+      const media = await showVideo();
+      const replaced = place(postPlayingVideo());
+      const next = makePlayable(replaced.video, { muted: true });
+      media.tweetPhoto.remove();
+      placeUnderPointer(replaced.surface);
+      await wait(200);
+
+      window.__mcxMediaPreview?.onPlaying(media.requestId);
+
+      expect(next.video.paused).toBe(true);
+    });
   });
 
   it.each([
