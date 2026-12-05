@@ -91,7 +91,7 @@ dependencies {
   implementation("androidx.appcompat:appcompat:1.8.0")
   implementation("androidx.activity:activity-ktx:1.13.0")
   implementation("com.google.android.material:material:1.14.0")
-  implementation("androidx.lifecycle:lifecycle-process:2.11.0")
+  implementation("androidx.lifecycle:lifecycle-process:2.11.1")
   testImplementation("junit:junit:4.13.2")
   // BridgeMessages.kt が org.json.JSONObject を使う。android.jar の org.json はスタブ
   // （unitTests.isReturnDefaultValues 下でもメソッド本体が空）で JVM 単体テストでは動かないため、
@@ -101,7 +101,7 @@ dependencies {
   // mockito-core は Java 21 ランタイム対応のため 5.x へ上書き
   // （5.x は inline mock maker が既定で、MotionEvent 等の final クラスをモックできる）。
   testImplementation("org.mockito.kotlin:mockito-kotlin:4.1.0")
-  testImplementation("org.mockito:mockito-core:5.24.0")
+  testImplementation("org.mockito:mockito-core:5.25.0")
   // プロパティベーステスト。kotest 5.x は jvmTarget 1.8 互換。JUnit4 の @Test 内から
   // runBlocking 経由で forAll/checkAll を呼ぶ（kotest のテストランナーは使わない）。
   testImplementation("io.kotest:kotest-property:5.9.1")
