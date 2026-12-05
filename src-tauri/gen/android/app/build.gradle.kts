@@ -74,11 +74,16 @@ android {
     // unit test で android.util.Log 等の android.jar スタブを no-op として扱う
     unitTests.isReturnDefaultValues = true
   }
+  compileOptions {
+    // kotlin の jvmTarget と一致させる（食い違うと Gradle がビルドを失敗させる）
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+  }
 }
 
 kotlin {
   compilerOptions {
-    jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_1_8)
+    jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
   }
 }
 
@@ -97,14 +102,13 @@ dependencies {
   // （unitTests.isReturnDefaultValues 下でもメソッド本体が空）で JVM 単体テストでは動かないため、
   // 実装を持つ org.json:json を testImplementation で追加しテストクラスパス上で優先させる。
   testImplementation("org.json:json:20260814")
-  // mockito-kotlin 5.x は JVM 11 ビルドのため、jvmTarget 1.8 と互換の 4.x を使う。
-  // mockito-core は Java 21 ランタイム対応のため 5.x へ上書き
+  // mockito-core は mockito-kotlin が推移的に要求する版より新しい版を明示する
   // （5.x は inline mock maker が既定で、MotionEvent 等の final クラスをモックできる）。
-  testImplementation("org.mockito.kotlin:mockito-kotlin:4.1.0")
+  testImplementation("org.mockito.kotlin:mockito-kotlin:6.4.0")
   testImplementation("org.mockito:mockito-core:5.25.0")
-  // プロパティベーステスト。kotest 5.x は jvmTarget 1.8 互換。JUnit4 の @Test 内から
+  // プロパティベーステスト。JUnit4 の @Test 内から
   // runBlocking 経由で forAll/checkAll を呼ぶ（kotest のテストランナーは使わない）。
-  testImplementation("io.kotest:kotest-property:5.9.1")
+  testImplementation("io.kotest:kotest-property:6.2.7")
   androidTestImplementation("androidx.test.ext:junit:1.3.0")
   androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
 }
