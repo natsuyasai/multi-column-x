@@ -208,7 +208,7 @@ describe("対象外の画像は拡大表示しない", () => {
       expect(find(image)).not.toBeNull();
     });
 
-    it("メディアの内側に掛かるモザイクは警告として扱わない", () => {
+    it("メディアの内側に掛かる画像ぼかしは警告として扱わない", () => {
       const { image, background } = postPhoto();
       background.style.filter = "blur(10px)";
 
@@ -219,8 +219,8 @@ describe("対象外の画像は拡大表示しない", () => {
   });
 });
 
-describe("モザイクがかかっているメディア", () => {
-  it("モザイクが有効でぼかされている間は対象にしない", () => {
+describe("ぼかしがかかっているメディア", () => {
+  it("画像ぼかしが有効でぼかされている間は対象にしない", () => {
     const { image, background } = postPhoto();
     background.style.filter = "blur(10px)";
 
@@ -280,7 +280,7 @@ describe("視聴を邪魔する場面では拡大表示を出さない", () => {
     expect(find(image)).not.toBeNull();
   });
 
-  it("モザイク切替ボタン", () => {
+  it("ぼかし切替ボタン", () => {
     const { box } = postPhoto();
     const face = element("span");
     box.append(element("button", { "data-mcx-blur-toggle": "" }, face));

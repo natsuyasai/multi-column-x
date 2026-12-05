@@ -1,5 +1,5 @@
 // PC のホバーの拡大表示の配線（イベント、待ち時間、本体への要求と監視、閉じ方）を検証する。
-// モザイク、画像のポップアップ、右クリックのメニューは実際の inject を import して組み合わせる。
+// 画像ぼかし、画像のポップアップ、右クリックのメニューは実際の inject を import して組み合わせる。
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
   GIF_THUMBNAIL,
@@ -285,10 +285,10 @@ describe("inject/media_preview_desktop", () => {
     expect(showRequests()[0].mediaX).toBe(200);
   });
 
-  describe("モザイク", () => {
+  describe("ぼかし", () => {
     const BLUR = { blurImageEnabled: true, blurImageAmount: "10px" };
 
-    it("PCではモザイクがかかっている間は拡大表示が出ない", async () => {
+    it("PCではぼかしがかかっている間は拡大表示が出ない", async () => {
       const media = place(postPhoto());
       await load({ config: BLUR, scripts: ["blur_image"] });
       expect(media.background.style.filter).toBe("blur(10px)");
@@ -299,7 +299,7 @@ describe("inject/media_preview_desktop", () => {
       expect(showRequests()).toHaveLength(0);
     });
 
-    it("PCでもモザイクを解除した画像は拡大表示が出る", async () => {
+    it("PCでもぼかしを解除した画像は拡大表示が出る", async () => {
       const media = place(postPhoto());
       await load({ config: BLUR, scripts: ["blur_image"] });
       const toggle = document.querySelector("[data-mcx-blur-toggle]")!;
@@ -542,7 +542,7 @@ describe("inject/media_preview_desktop", () => {
       await expectNoPreview(media.playButton);
     });
 
-    it("モザイク切替ボタン", async () => {
+    it("ぼかし切替ボタン", async () => {
       const media = place(postPhoto());
       const toggle = element("button", { "data-mcx-blur-toggle": "" });
       media.box.append(toggle);
@@ -641,7 +641,7 @@ describe("inject/media_preview_desktop", () => {
       expect(keptIds()).toHaveLength(kept);
     });
 
-    it.each(["動画の再生コントロール", "モザイク切替ボタン"])(
+    it.each(["動画の再生コントロール", "ぼかし切替ボタン"])(
       "表示中に%sの上へ移ると閉じる",
       async (part) => {
         const video = place(postPlayingVideo(VIDEO_THUMBNAIL, { muted: true }));
@@ -652,7 +652,7 @@ describe("inject/media_preview_desktop", () => {
         await wait(500);
 
         moveTo(
-          part === "モザイク切替ボタン" ? toggle : video.playPause,
+          part === "ぼかし切替ボタン" ? toggle : video.playPause,
           160,
           160,
         );

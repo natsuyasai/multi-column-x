@@ -139,7 +139,7 @@ function mcxPreviewThumbnailCandidates(box: Element): string[] {
 
 /**
  * 閲覧の警告で隠されているか。警告は箱の祖先にぼかしを掛ける。
- * モザイク（blur_image）のぼかしは箱の内側の要素に付くため、ここでは数えない。
+ * 画像ぼかし（blur_image）の blur は箱の内側の要素に付くため、ここでは数えない。
  */
 function mcxPreviewIsHiddenByWarning(box: Element): boolean {
   let current = box.parentElement;
@@ -151,7 +151,7 @@ function mcxPreviewIsHiddenByWarning(box: Element): boolean {
   return false;
 }
 
-/** モザイクがかかっているか（解除すると inline の filter は空になる）。 */
+/** ぼかしがかかっているか（解除すると inline の filter は空になる）。 */
 function mcxPreviewIsMosaicked(box: Element): boolean {
   return mcxPreviewSelectIn(box, "div").some(
     (element) =>
