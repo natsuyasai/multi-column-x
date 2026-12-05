@@ -262,7 +262,8 @@ jobs:
           if-no-files-found: warn
 
   # tauri-action v1 の latest.json は url が api.github.com（未認証は 60回/時/IP の上限がある）になるため、
-  # github.com の releases/latest/download へ書き換える。想定外の内容ならここで失敗し、リリースは draft のまま残る。
+  # github.com の releases/latest/download へ書き換える。想定外の内容ならここで失敗する。
+  # リリースは常に draft で手動公開だが、公開操作は止められないので、このジョブが成功するまで公開しないこと。
   rewrite-updater-json:
     needs: [create-release, desktop]
     runs-on: ubuntu-latest

@@ -104,6 +104,7 @@ gh workflow run release.yml --ref main
 - `release.yml` は `workflow_dispatch` に対応しており、`tauri.conf.json` のバージョンからタグ (`v<version>`) を自動作成してリリースを開始する
 - 実行後、`gh run list --workflow=release.yml --limit 1` で起動を確認する
 - ビルド完了まで待つ必要はない（デスクトップ/Android のビルドには時間がかかる）。起動確認ができたら完了報告してよい
+- 完了報告には「下書きリリースは `rewrite-updater-json` ジョブが成功するまで公開しない（失敗した下書きは `latest.json` が無い場合があり、公開すると全利用者の更新確認が失敗する）」を必ず含める
 
 ## 完了条件
 
