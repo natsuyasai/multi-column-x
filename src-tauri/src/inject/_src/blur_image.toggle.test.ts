@@ -1,4 +1,4 @@
-// 各メディア右上のモザイク切替ボタンと、長押しがぼかしを切り替えないことを検証する。
+// 各メディア右上のぼかし切替ボタンと、長押しがぼかしを切り替えないことを検証する。
 // ボタンの click が他の inject へ届かないことは、image_popup.ts（document の capture）も
 // 実際に import し、ポップアップ要求（open_popup_window の invoke）の有無で判定する。
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -210,7 +210,7 @@ async function flushRescan(): Promise<void> {
   await vi.advanceTimersByTimeAsync(100);
 }
 
-describe("inject/blur_image のモザイク切替ボタン", () => {
+describe("inject/blur_image のぼかし切替ボタン", () => {
   beforeEach(() => {
     document.body.innerHTML = "";
     invokeMock.mockClear();
@@ -230,7 +230,7 @@ describe("inject/blur_image のモザイク切替ボタン", () => {
     delete window.__mcxLang;
   });
 
-  describe("モザイクが有効なカラムでは各メディアに切替ボタンが1つ表示される", () => {
+  describe("ぼかしが有効なカラムでは各メディアに切替ボタンが1つ表示される", () => {
     it("画像に切替ボタンが1つ表示される", async () => {
       const { wrapper, bgDiv } = addPhoto();
 
@@ -284,7 +284,7 @@ describe("inject/blur_image のモザイク切替ボタン", () => {
     });
   });
 
-  describe("切替ボタンを押すとモザイクが解除され、もう一度押すとかかる", () => {
+  describe("切替ボタンを押すとぼかしが解除され、もう一度押すとかかる", () => {
     it("押すたびに解除と再適用が切り替わる", async () => {
       const { bgDiv } = addPhoto();
       await importScripts();
@@ -418,7 +418,7 @@ describe("inject/blur_image のモザイク切替ボタン", () => {
       expect(reachedPage).toHaveBeenCalledTimes(3);
     });
 
-    it("切替ボタンの中クリックでは写真やリンクが開かず、モザイクも切り替わらない", async () => {
+    it("切替ボタンの中クリックでは写真やリンクが開かず、ぼかしも切り替わらない", async () => {
       const { anchor, bgDiv } = addPhoto();
       await importScripts();
       const reachedLink = watchEvents(anchor, ["auxclick"]);
@@ -510,7 +510,7 @@ describe("inject/blur_image のモザイク切替ボタン", () => {
   });
 
   it.each(LONG_PRESSES)(
-    "長押しではモザイクが切り替わらない（%s）",
+    "長押しではぼかしが切り替わらない（%s）",
     async (_label, longPress) => {
       const { img, bgDiv } = addPhoto();
       await importScripts();
@@ -525,7 +525,7 @@ describe("inject/blur_image のモザイク切替ボタン", () => {
   );
 
   it.each(LONG_PRESSES)(
-    "モザイクの上で長く押して離しても何も開かない（%s）",
+    "ぼかしたメディアの上で長く押して離しても何も開かない（%s）",
     async (_label, longPress) => {
       const { img } = addPhoto();
       await importScripts();
@@ -539,7 +539,7 @@ describe("inject/blur_image のモザイク切替ボタン", () => {
   );
 
   it.each(LONG_PRESSES)(
-    "モザイクを解除したメディアを長く押して離すと今までどおり開く（%s）",
+    "ぼかしを解除したメディアを長く押して離すと今までどおり開く（%s）",
     async (_label, longPress) => {
       const { img, bgDiv } = addPhoto();
       await importScripts();
@@ -577,8 +577,8 @@ describe("inject/blur_image のモザイク切替ボタン", () => {
       const face = button.firstElementChild as HTMLElement;
       expect(button.tagName).toBe("BUTTON");
       expect(button.type).toBe("button");
-      expect(button.getAttribute("aria-label")).toBe("モザイクを解除");
-      expect(face.getAttribute("title")).toBe("モザイクを解除");
+      expect(button.getAttribute("aria-label")).toBe("ぼかしを解除");
+      expect(face.getAttribute("title")).toBe("ぼかしを解除");
       expect(button.querySelector("svg")?.getAttribute("aria-hidden")).toBe(
         "true",
       );
@@ -586,8 +586,8 @@ describe("inject/blur_image のモザイク切替ボタン", () => {
       button.click();
 
       expect(bgDiv.style.filter).toBe("");
-      expect(button.getAttribute("aria-label")).toBe("モザイクをかける");
-      expect(face.getAttribute("title")).toBe("モザイクをかける");
+      expect(button.getAttribute("aria-label")).toBe("ぼかしをかける");
+      expect(face.getAttribute("title")).toBe("ぼかしをかける");
     });
 
     it("解除中と、ぼかし中では絵が変わる", async () => {
@@ -633,7 +633,7 @@ describe("inject/blur_image のモザイク切替ボタン", () => {
   });
 
   it.each([
-    ["ja", "モザイクを解除", "モザイクをかける"],
+    ["ja", "ぼかしを解除", "ぼかしをかける"],
     ["en", "Remove blur", "Apply blur"],
   ])(
     "切替ボタンの名前は表示言語に従う（%s）",
@@ -711,7 +711,7 @@ describe("inject/blur_image のモザイク切替ボタン", () => {
     expect(bgDiv.style.filter).toBe("");
   });
 
-  it("モザイクが無効なカラムには切替ボタンがない", async () => {
+  it("ぼかしが無効なカラムには切替ボタンがない", async () => {
     setConfig({ blurImageEnabled: false });
     addPhoto();
 

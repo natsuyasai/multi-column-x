@@ -1145,7 +1145,7 @@ describe("更新操作のクリック判定 (isRefreshClickTarget)", () => {
     expect(isRefreshClickTarget(section.querySelector("#like"))).toBe(false);
   });
 
-  it("モザイク切替ボタンのクリックは更新操作と判定されない", () => {
+  it("ぼかし切替ボタンのクリックは更新操作と判定されない", () => {
     const section = buildCell(
       '<div><button type="button" data-mcx-blur-toggle><span></span></button></div>',
     );

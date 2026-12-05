@@ -1230,7 +1230,7 @@ describe("inject/return_to_last_read", () => {
       expect(getToast()).toBeNull();
     }, 15000);
 
-    it("モザイク切替ボタンを押しただけでは写真閲覧後の復元対象が記録されない", async () => {
+    it("ぼかし切替ボタンを押しただけでは写真閲覧後の復元対象が記録されない", async () => {
       preventLinkNavigation();
       const tablist = addTablist(53);
       addTab(tablist, "おすすめ", true);
