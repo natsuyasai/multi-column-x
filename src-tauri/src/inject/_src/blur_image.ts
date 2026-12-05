@@ -3,8 +3,12 @@
   if (!config?.blurImageEnabled) return;
   const BLUR_AMOUNT = config.blurImageAmount || "10px";
 
+  // ボタンや指を離してから、長押しに伴う click を待つ時間
+  const CLICK_SUPPRESS_RELEASE_MS = 400;
+
   const unblurredKeys = new Set<string>();
   const processed = new WeakSet<Element>();
+  let disarmClickSuppression: (() => void) | null = null;
 
   function getBlurTargets(root: HTMLElement): HTMLElement[] {
     const candidates = root.querySelectorAll<HTMLElement>("div");
@@ -59,6 +63,56 @@
     });
   }
 
+  // 長押しを離すと click が発生する。image_popup.ts などは document の capture で
+  // click を拾うため、それより先に実行される window の capture で打ち消す。
+  function suppressNextClickOn(root: HTMLElement): void {
+    disarmClickSuppression?.();
+    let releaseTimer: ReturnType<typeof setTimeout> | null = null;
+
+    function suppressClick(e: Event): void {
+      const target = e.target;
+      if (!(target instanceof Node)) return;
+      // 画像の外で離した場合、click は画像を含む祖先要素に発生する
+      if (!root.contains(target) && !target.contains(root)) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      disarm();
+    }
+
+    function disarmAfterRelease(): void {
+      if (releaseTimer !== null) clearTimeout(releaseTimer);
+      releaseTimer = setTimeout(disarm, CLICK_SUPPRESS_RELEASE_MS);
+    }
+
+    function disarmAfterMouseUp(e: MouseEvent): void {
+      if (e.button === 0) disarmAfterRelease();
+    }
+
+    function disarm(): void {
+      if (releaseTimer !== null) clearTimeout(releaseTimer);
+      window.removeEventListener("click", suppressClick, true);
+      window.removeEventListener("pointerdown", disarm, true);
+      window.removeEventListener("mouseup", disarmAfterMouseUp, true);
+      window.removeEventListener("touchend", disarmAfterRelease, true);
+      window.removeEventListener("touchcancel", disarmAfterRelease, true);
+      window.removeEventListener("pointercancel", disarmAfterRelease, true);
+      disarmClickSuppression = null;
+    }
+
+    window.addEventListener("click", suppressClick, true);
+    window.addEventListener("pointerdown", disarm, true);
+    window.addEventListener("mouseup", disarmAfterMouseUp, true);
+    window.addEventListener("touchend", disarmAfterRelease, true);
+    window.addEventListener("touchcancel", disarmAfterRelease, true);
+    window.addEventListener("pointercancel", disarmAfterRelease, true);
+    disarmClickSuppression = disarm;
+  }
+
+  function handleLongPress(root: HTMLElement): void {
+    toggleBlur(root);
+    suppressNextClickOn(root);
+  }
+
   function attachInteraction(root: HTMLElement): void {
     root.querySelectorAll("img").forEach((img) => {
       img.draggable = false;
@@ -68,13 +122,10 @@
     root.addEventListener("contextmenu", (e) => e.preventDefault());
 
     let mouseLongPressTimer: ReturnType<typeof setTimeout> | null = null;
-    let mouseLongPressFired = false;
     root.addEventListener("mousedown", (e) => {
       if (e.button !== 0) return;
-      mouseLongPressFired = false;
       mouseLongPressTimer = setTimeout(() => {
-        toggleBlur(root);
-        mouseLongPressFired = true;
+        handleLongPress(root);
         mouseLongPressTimer = null;
       }, 500);
     });
@@ -86,28 +137,20 @@
     };
     root.addEventListener("mouseup", (e) => {
       if (e.button !== 0) return;
-      if (mouseLongPressFired) {
-        e.preventDefault();
-        e.stopPropagation();
-        mouseLongPressFired = false;
-      }
       cancelMouseLongPress();
     });
     root.addEventListener("mouseleave", cancelMouseLongPress);
 
     let longPressTimer: ReturnType<typeof setTimeout> | null = null;
-    let longPressFired = false;
     let startX = 0;
     let startY = 0;
     root.addEventListener(
       "touchstart",
       (e) => {
-        longPressFired = false;
         startX = e.touches[0].clientX;
         startY = e.touches[0].clientY;
         longPressTimer = setTimeout(() => {
-          toggleBlur(root);
-          longPressFired = true;
+          handleLongPress(root);
           longPressTimer = null;
         }, 500);
       },
@@ -119,29 +162,12 @@
         longPressTimer = null;
       }
     };
-    root.addEventListener("touchend", () => {
-      if (longPressFired) {
-        // touchend.preventDefault() は passive な touchstart の後では
-        // Android WebView のジェスチャー追跡を壊す場合があるため使わない。
-        // 代わりに capture フェーズで click を一度だけ吸収する。
-        root.addEventListener(
-          "click",
-          (e) => {
-            e.stopImmediatePropagation();
-            e.preventDefault();
-          },
-          { once: true, capture: true },
-        );
-        longPressFired = false;
-      }
-      cancelLongPress();
-    });
-    // touchcancel: Android の長押し検出自体が ~500ms で touchcancel を発火するため
-    // cancelLongPress() を呼ぶとタイマーが正規の長押し判定前にキャンセルされてしまう。
-    // スワイプは touchmove の 10px 判定で保護されているため、ここはフラグのリセットのみ行う。
-    root.addEventListener("touchcancel", () => {
-      longPressFired = false;
-    });
+    // touchend.preventDefault() は passive な touchstart の後では
+    // Android WebView のジェスチャー追跡を壊す場合があるため使わない。
+    root.addEventListener("touchend", cancelLongPress);
+    // touchcancel ではタイマーをキャンセルしない。Android の長押し検出自体が ~500ms で
+    // touchcancel を発火するため、正規の長押し判定前にキャンセルされてしまう。
+    // スワイプは touchmove の 10px 判定で保護されている。
     root.addEventListener(
       "touchmove",
       (e) => {
