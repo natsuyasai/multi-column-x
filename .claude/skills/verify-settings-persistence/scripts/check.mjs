@@ -119,7 +119,8 @@ function staleFiles() {
     const out = execFileSync(
       "git",
       ["diff", "--name-only", coverage.syncCommit, "--", ...coverage.files],
-      { encoding: "utf8" },
+      // files はリポジトリルートからの相対パス。実行場所に依存させない
+      { encoding: "utf8", cwd: path.resolve(skillDir, "..", "..", "..") },
     );
     return out.split("\n").filter(Boolean);
   } catch (e) {
@@ -195,6 +196,8 @@ for (const scenario of selected) {
     { cwd: dir, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
   );
   if (run.error) fail(`java を実行できません: ${run.error.message}`);
+  // 状態の保存先は大きくなるので残さない（spec / cfg / tlc.out は /statechart 用に残す）
+  fs.rmSync(path.join(dir, "states"), { recursive: true, force: true });
   const output = run.stdout + run.stderr;
   fs.writeFileSync(path.join(dir, "tlc.out"), output);
   const violated = (output.match(/Invariant (\w+) is violated/) || [])[1];

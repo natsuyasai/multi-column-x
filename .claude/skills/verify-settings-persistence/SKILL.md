@@ -78,6 +78,8 @@ TLC の結果は、毎回 pstack の `/statechart` で読む。違反は最短�
 3. **P4 / ウィンドウ位置の保存がユーザーの設定を巻き戻す**（`finding-bounds-reverts-user`）
    `save_window_bounds` が `appSettings` を読む → `save_settings` が新しい設定をストアへ入れる → `save_window_bounds` が読んだ古い設定にウィンドウ位置を足して書き戻す。設定を変えた直後にウィンドウを閉じると起こりうる。
 
+当てはまる OS: `finding-stale-ext` は Windows だけ（拡張機能の保存は Windows でしか動かない）。`finding-stale-bounds` と `finding-bounds-reverts-user` はデスクトップだけで、メインウィンドウを閉じるとき（`CloseRequested`）に限る。Android の書き手はユーザー設定の保存だけをこのモデルで扱っており、3 件とも当てはまらない。P1・P2 は全 OS が対象。
+
 `hypothetical-fix` は、「`entries()` を `SAVE_LOCK` の中で取る」と「`appSettings` の読み取りと書き戻しを不可分にする」の 2 つを仮定すると P1〜P4 がすべて成立することを確かめる。指摘の原因がこの 2 点であることの確認で、製品コードは変えていない。直したら、`Entries` / `Lock` / `BoundsStoreSet` を新しいコードに合わせ、該当する `finding-*` の `expect` を `null` にする。
 
 ## 本物の不具合かモデルの誤りか
