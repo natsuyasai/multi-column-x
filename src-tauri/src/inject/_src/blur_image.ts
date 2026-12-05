@@ -194,6 +194,11 @@
       event.stopImmediatePropagation();
       if (button.parentElement) toggleHost(button.parentElement);
     });
+    // ボタンは写真やリンクの a の内側にあるため、中クリックで開かないようにする。切替はしない
+    listenOnToggle("auxclick", (event) => {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    });
     listenOnToggle("contextmenu", (event) => {
       event.preventDefault();
       event.stopPropagation();
@@ -202,7 +207,11 @@
     // 離したときに、メディア側の長押しタイマーを取り消せなくなる。
     const stop = (event: Event) => event.stopPropagation();
     listenOnToggle("pointerdown", stop);
-    listenOnToggle("mousedown", stop);
+    listenOnToggle("mousedown", (event) => {
+      event.stopPropagation();
+      // 中ボタンは押した時点の既定動作（オートスクロールやリンクを開く操作）も打ち消す
+      if ((event as MouseEvent).button === 1) event.preventDefault();
+    });
     listenOnToggle("touchstart", stop, { passive: true });
     listenOnToggle("dblclick", stop);
     // preventDefault はしない。ボタン標準の click を発生させる

@@ -418,6 +418,50 @@ describe("inject/blur_image のモザイク切替ボタン", () => {
       expect(reachedPage).toHaveBeenCalledTimes(3);
     });
 
+    it("切替ボタンの中クリックでは写真やリンクが開かず、モザイクも切り替わらない", async () => {
+      const { anchor, bgDiv } = addPhoto();
+      await importScripts();
+      const reachedLink = watchEvents(anchor, ["auxclick"]);
+      const reachedPage = watchEvents(document, ["auxclick"]);
+
+      const event = fire(toggleOf(bgDiv), "auxclick", 1);
+
+      expect(event.defaultPrevented).toBe(true);
+      expect(reachedLink).not.toHaveBeenCalled();
+      expect(reachedPage).not.toHaveBeenCalled();
+      expect(popupRequests()).toHaveLength(0);
+      expect(bgDiv.style.filter).toBe(BLURRED);
+    });
+
+    it("切替ボタンの上で中ボタンを押しても既定の動作は起きない", async () => {
+      const { bgDiv } = addPhoto();
+      await importScripts();
+
+      const event = fire(toggleOf(bgDiv), "mousedown", 1);
+
+      expect(event.defaultPrevented).toBe(true);
+    });
+
+    it("切替ボタンの上で左ボタンを押したときの既定の動作は打ち消さない", async () => {
+      const { bgDiv } = addPhoto();
+      await importScripts();
+
+      const event = fire(toggleOf(bgDiv), "mousedown", 0);
+
+      expect(event.defaultPrevented).toBe(false);
+    });
+
+    it("ボタン以外の中ボタンの操作は変えない", async () => {
+      const { img } = addPhoto();
+      await importScripts();
+
+      const down = fire(img, "mousedown", 1);
+      const click = fire(img, "auxclick", 1);
+
+      expect(down.defaultPrevented).toBe(false);
+      expect(click.defaultPrevented).toBe(false);
+    });
+
     it("ボタン以外のクリックは変えない", async () => {
       const { img } = addPhoto();
       await importScripts();
