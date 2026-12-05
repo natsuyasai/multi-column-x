@@ -135,10 +135,6 @@ export function mcxPreviewStartDesktop(): void {
     };
   }
 
-  function text(key: string): string {
-    return window.__mcxI18n?.t(key) ?? key;
-  }
-
   function show(key: string): void {
     // 待っている間に下の内容が変わっていないかを確かめる
     const target = targetUnderPointer();
@@ -185,11 +181,6 @@ export function mcxPreviewStartDesktop(): void {
       devicePixelRatio: window.devicePixelRatio,
       naturalWidth: target.naturalWidth,
       naturalHeight: target.naturalHeight,
-      labels: {
-        loading: text("mediaPreview.loading"),
-        loadFailed: text("mediaPreview.loadFailed"),
-        playFailed: text("mediaPreview.playFailed"),
-      },
       waitStartedAt,
     };
     invoke(MCX_PREVIEW_SHOW_COMMAND, { request }).then(

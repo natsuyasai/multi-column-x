@@ -5,9 +5,9 @@ use serde::Serialize;
 use tauri::http::{header, Response, StatusCode};
 use tauri::Url;
 
-use super::request::PreviewLabels;
 use super::state::{PageEvent, PreviewContent};
 use super::PreviewKind;
+use crate::commands::ui_language::{ui_text, UiLang, UiText};
 
 pub(crate) const SCHEME: &str = "mcxpreview";
 pub(super) const PAGE_URL: &str = "mcxpreview://localhost/";
@@ -19,6 +19,25 @@ const PAGE_CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self';
 const TITLE_PREFIX: &str = "mcx";
 /// 通知される画像・動画の画素数の上限。
 const MAX_MEDIA_PIXELS: f64 = 100_000.0;
+
+/// 拡大ページに表示する文言。
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PreviewLabels {
+    pub loading: &'static str,
+    #[serde(rename = "loadFailed")]
+    pub load_failed: &'static str,
+    #[serde(rename = "playFailed")]
+    pub play_failed: &'static str,
+}
+
+/// 表示言語の拡大ページの文言。呼び出し元（X のページ）からは受け取らない。
+pub(super) fn preview_labels(lang: UiLang) -> PreviewLabels {
+    PreviewLabels {
+        loading: ui_text(UiText::MediaPreviewLoading, lang),
+        load_failed: ui_text(UiText::MediaPreviewLoadFailed, lang),
+        play_failed: ui_text(UiText::MediaPreviewPlayFailed, lang),
+    }
+}
 
 /// 拡大ページからのタイトル通知。
 #[derive(Debug, Clone, PartialEq)]
@@ -218,6 +237,26 @@ mod tests {
     }
 
     #[test]
+    fn 拡大ページの文言は表示言語に従う() {
+        assert_eq!(
+            preview_labels(UiLang::Ja),
+            PreviewLabels {
+                loading: "読み込み中",
+                load_failed: "読み込めませんでした",
+                play_failed: "再生できません",
+            }
+        );
+        assert_eq!(
+            preview_labels(UiLang::En),
+            PreviewLabels {
+                loading: "Loading",
+                load_failed: "Couldn’t load",
+                play_failed: "Can’t play this video",
+            }
+        );
+    }
+
+    #[test]
     fn 拡大ページはx以外の読み込みを許さないcspつきのhtmlを返す() {
         let response = respond("/");
 
@@ -295,9 +334,9 @@ mod tests {
             thumbnail_url: "https://pbs.twimg.com/a\");alert(1);//".to_string(),
             source_url: None,
             labels: PreviewLabels {
-                loading: "読み込み中".to_string(),
-                load_failed: "</script>".to_string(),
-                play_failed: "\\".to_string(),
+                loading: "読み込み中",
+                load_failed: "</script>",
+                play_failed: "\\",
             },
         };
 

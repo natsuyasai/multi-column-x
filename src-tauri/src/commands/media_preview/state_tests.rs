@@ -23,9 +23,9 @@ fn session(source: &str, request_id: u64, kind: PreviewKind) -> Box<NewSession> 
             thumbnail_url: "https://pbs.twimg.com/media/a?name=small".to_string(),
             source_url: None,
             labels: PreviewLabels {
-                loading: "loading".to_string(),
-                load_failed: "load failed".to_string(),
-                play_failed: "play failed".to_string(),
+                loading: "loading",
+                load_failed: "load failed",
+                play_failed: "play failed",
             },
         },
         media: MEDIA,

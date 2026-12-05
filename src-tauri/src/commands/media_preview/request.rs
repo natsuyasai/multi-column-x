@@ -2,7 +2,7 @@
 
 use std::ops::RangeInclusive;
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 use super::layout::Rect;
 use super::{url, PreviewKind};
@@ -16,18 +16,6 @@ const DEVICE_PIXEL_RATIO_RANGE: RangeInclusive<f64> = 0.25..=8.0;
 const MEDIA_SIZE_RANGE: RangeInclusive<f64> = 1.0..=20000.0;
 /// 0 は画素数が分からないことを表す。
 const NATURAL_SIZE_RANGE: RangeInclusive<f64> = 0.0..=20000.0;
-
-const MAX_LABEL_CHARS: usize = 200;
-
-/// 拡大ページに表示する文言（呼び出し元が表示言語で用意する）。
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct PreviewLabels {
-    pub loading: String,
-    #[serde(rename = "loadFailed")]
-    pub load_failed: String,
-    #[serde(rename = "playFailed")]
-    pub play_failed: String,
-}
 
 /// `show_media_preview` の要求。座標と大きさは呼び出し元ページの CSS px。
 #[derive(Debug, Clone, Deserialize)]
@@ -59,7 +47,6 @@ pub struct ShowMediaPreviewRequest {
     pub natural_width: f64,
     #[serde(rename = "naturalHeight")]
     pub natural_height: f64,
-    pub labels: PreviewLabels,
     /// 表示の待ち時間を数え始めた時刻（UNIX 時刻のミリ秒）
     #[serde(rename = "waitStartedAt")]
     pub wait_started_at: u64,
@@ -99,13 +86,6 @@ pub(super) fn validate_request(request: &ShowMediaPreviewRequest) -> Result<(), 
             .iter()
             .all(|size| NATURAL_SIZE_RANGE.contains(size)),
         "natural size is out of range",
-    )?;
-    let labels = &request.labels;
-    ensure(
-        [&labels.loading, &labels.load_failed, &labels.play_failed]
-            .iter()
-            .all(|label| label.chars().count() <= MAX_LABEL_CHARS),
-        "label is too long",
     )?;
     url::validate_media_urls(
         request.kind,
@@ -189,7 +169,6 @@ mod tests {
             "devicePixelRatio": 1.5,
             "naturalWidth": 680,
             "naturalHeight": 340,
-            "labels": { "loading": "読み込み中", "loadFailed": "失敗", "playFailed": "不可" },
             "waitStartedAt": 1_700_000_000_000_u64,
         }))
         .expect("inject の送る形の要求を受け取れる")
@@ -316,14 +295,6 @@ mod tests {
                 "{value}"
             );
         }
-    }
-
-    #[test]
-    fn 文言は200文字まで受け付け超えると拒否する() {
-        assert!(!rejects(|r| r.labels.loading = "あ".repeat(200)));
-        assert!(rejects(|r| r.labels.loading = "あ".repeat(201)));
-        assert!(rejects(|r| r.labels.load_failed = "a".repeat(201)));
-        assert!(rejects(|r| r.labels.play_failed = "a".repeat(201)));
     }
 
     #[test]

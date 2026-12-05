@@ -50,7 +50,6 @@ interface LoadOptions {
   config?: Partial<MultiColumnXConfig>;
   /** 一緒に読み込む inject（連結順に先） */
   scripts?: (keyof typeof SCRIPTS)[];
-  lang?: string;
 }
 
 const SCRIPTS = {
@@ -64,9 +63,7 @@ async function load(options: LoadOptions = {}): Promise<void> {
     mediaPreviewEnabled: true,
     ...options.config,
   } as MultiColumnXConfig;
-  if (options.lang) window.__mcxLang = options.lang;
   vi.resetModules();
-  if (options.lang) await import("./i18n");
   for (const name of options.scripts ?? []) await SCRIPTS[name]();
   await import("./media_preview");
 }
@@ -119,7 +116,7 @@ describe("inject/media_preview_desktop", () => {
       const media = place(postPhoto());
       Object.defineProperty(media.image, "naturalWidth", { value: 680 });
       Object.defineProperty(media.image, "naturalHeight", { value: 453 });
-      await load({ lang: "ja" });
+      await load();
 
       hoverOver(media.image, 150, 170);
       await wait(499);
@@ -141,11 +138,6 @@ describe("inject/media_preview_desktop", () => {
           devicePixelRatio: window.devicePixelRatio,
           naturalWidth: 680,
           naturalHeight: 453,
-          labels: {
-            loading: "読み込み中",
-            loadFailed: "読み込めませんでした",
-            playFailed: "再生できません",
-          },
           waitStartedAt: NOW,
         },
       ]);
@@ -1027,32 +1019,5 @@ describe("inject/media_preview_desktop", () => {
 
       expect(next.video.paused).toBe(true);
     });
-  });
-
-  it.each([
-    [
-      "en",
-      {
-        loading: "Loading",
-        loadFailed: "Couldn’t load",
-        playFailed: "Can’t play this video",
-      },
-    ],
-    [
-      "ja",
-      {
-        loading: "読み込み中",
-        loadFailed: "読み込めませんでした",
-        playFailed: "再生できません",
-      },
-    ],
-  ])("文言は表示言語に従う（%s）", async (lang, labels) => {
-    const media = place(postPhoto());
-    await load({ lang });
-
-    hoverOver(media.image);
-    await wait(500);
-
-    expect(showRequests()[0].labels).toEqual(labels);
   });
 });

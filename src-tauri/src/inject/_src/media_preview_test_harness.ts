@@ -19,7 +19,6 @@ export interface SentRequest {
   devicePixelRatio: number;
   naturalWidth: number;
   naturalHeight: number;
-  labels: { loading: string; loadFailed: string; playFailed: string };
   waitStartedAt: number;
 }
 
@@ -164,8 +163,6 @@ export function disposeMediaPreview(): void {
   delete window.__mcxMediaPreviewHold;
   delete window.__mcxMediaPreviewEnabled;
   delete window.__multiColumnXConfig;
-  delete window.__mcxI18n;
-  delete window.__mcxLang;
   // __TAURI__ はテストの共通設定が削除できない形で定義するため、値だけを消す
   window.__TAURI__ = undefined;
 }

@@ -14,6 +14,7 @@ use super::layout::{monitor_for_point, MonitorArea, Rect};
 use super::request::ShowMediaPreviewRequest;
 use super::state::{Effect, Input, NewSession, PreviewContent, State};
 use super::{activity, page, source_area, window};
+use crate::commands::ui_language::current_ui_lang;
 
 /// 表示中の監視の間隔。
 const TICK_INTERVAL: Duration = Duration::from_millis(100);
@@ -245,7 +246,7 @@ impl Actor {
                 kind: request.kind,
                 thumbnail_url: request.thumbnail_url,
                 source_url: request.source_url,
-                labels: request.labels,
+                labels: page::preview_labels(current_ui_lang(&self.app)),
             },
         };
         let effects = self.state.handle(Input::Show {

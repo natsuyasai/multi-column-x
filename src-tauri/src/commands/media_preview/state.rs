@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::mem::Discriminant;
 
 use super::layout::{place_preview, PlacementInput, Rect};
-use super::request::PreviewLabels;
+use super::page::PreviewLabels;
 use super::source_area::SourceArea;
 use super::PreviewKind;
 use crate::ipc_constants::labels;
