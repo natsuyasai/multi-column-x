@@ -464,10 +464,17 @@ body:has([data-testid="BottomBar"] [role="navigation"])
 
 - 打ち消すのは長押しした画像要素に関係する `click` だけ（`root.contains(t) || t.contains(root)`。後者は画像の外で離して共通祖先に `click` が出る場合）。自動更新などのプログラム `click` は通し、打ち消しを消費しない。
 - 解除は、対象の `click` を打ち消したとき、次の `pointerdown`、または離してから（`mouseup`（左ボタン）/ `touchend` / `touchcancel` / `pointercancel`）400ms 後。
-- 打ち消しの状態は IIFE 全体で 1 つだけ持つ。画像要素が入れ子だと長押し 1 回で 2 回登録されるため。
+- 打ち消しの状態は IIFE 全体で 1 つだけ持ち、同時に有効な打ち消しは 1 つだけにする（次の長押しが成立したら、前の打ち消しを解除してから登録する）。
 - 同じ `window` capture に先に登録された `return_to_last_read.ts` の写真リンク処理は、打ち消す `click` でも動く。
 
-x.com の実 DOM（2026-12-05 確認）: 画像の `tweetPhoto` は `a[href=/<user>/status/<id>/photo/N]` の内側にある。動画は `previewInterstitial` が `tweetPhoto` の内側にあり、同じぼかし対象を共有する。両方に長押し操作が付くため、動画では 1 回の長押しで 2 回切り替わり、ぼかしが解除されない（未修正）。
+x.com の実 DOM（2026-12-05 確認）: 画像の `tweetPhoto` は `a[href=/<user>/status/<id>/photo/N]` の内側にある。`previewInterstitial` は、投稿の動画では `tweetPhoto` の内側、リンクカードの動画では `card.wrapper` の内側にあり、内側と外側が同じぼかし対象を共有する。
+
+Android（エミュレータ横向き 2 列、2026-12-05 実機 CDP、デバッグビルド）のタイムライン動画でも `tweetPhoto` > `previewInterstitial` の入れ子で、両方が同じぼかし対象を含んでいた。`tweetPhoto` に包まれず自身がぼかし対象を持つ `previewInterstitial` は未観測。動画の長押しで観測したイベントは `touchstart` → `contextmenu` → `touchend` で、`touchcancel` を伴う経路は画像でのみ観測した。
+
+入れ子では両方の要素に長押し操作が付く。1 回の押下（`mousedown` / `touchstart` イベント）は、伝播で最初に受け取る最も内側の要素だけが長押しとして受け付ける（受付済みのイベントを `WeakSet<Event>` で覚える）。両方が受け付けると 1 回の長押しで 2 回切り替わり、ぼかしが解除されない。
+
+- 「祖先にぼかし要素がある要素には操作を付けない」方法は採らない。`card.wrapper` 側にも操作を残したまま、操作を付ける順序に依存せずに済むため。
+- 内側の要素から外側の要素へポインターが出ると、内側の `mouseleave` で長押しが打ち消される。外側はその押下を受け付けていないため、長押しは成立しない。
 
 ## 右クリック・長押しメニューの配置（`context_menu.ts` / `video_long_press_menu.ts`）
 

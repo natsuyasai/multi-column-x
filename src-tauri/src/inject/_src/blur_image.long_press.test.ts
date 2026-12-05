@@ -52,23 +52,46 @@ function addPhoto() {
   return { article, anchor, photoRoot, bgDiv, img };
 }
 
-function addVideo() {
+function createInterstitial() {
+  const interstitial = document.createElement("div");
+  interstitial.dataset.testid = "previewInterstitial";
+  const { wrapper, bgDiv } = createBlurWrapper();
+  const playButton = document.createElement("button");
+  playButton.dataset.testid = "playButton";
+  interstitial.append(wrapper, playButton);
+  return { interstitial, bgDiv, playButton };
+}
+
+function addArticle(content: HTMLElement): void {
   const article = document.createElement("article");
   const permalink = document.createElement("a");
   permalink.setAttribute("href", "/user/status/1");
   permalink.appendChild(document.createElement("time"));
-  const photoRoot = document.createElement("div");
-  photoRoot.dataset.testid = "tweetPhoto";
-  const interstitial = document.createElement("div");
-  interstitial.dataset.testid = "previewInterstitial";
-  const { wrapper } = createBlurWrapper();
-  const playButton = document.createElement("button");
-  playButton.dataset.testid = "playButton";
-  interstitial.append(wrapper, playButton);
-  photoRoot.appendChild(interstitial);
-  article.append(permalink, photoRoot);
+  article.append(permalink, content);
   document.body.appendChild(article);
-  return { playButton };
+}
+
+function addVideoIn(containerTestId: string) {
+  const container = document.createElement("div");
+  container.dataset.testid = containerTestId;
+  const video = createInterstitial();
+  container.appendChild(video.interstitial);
+  addArticle(container);
+  return video;
+}
+
+function addVideo() {
+  return addVideoIn("tweetPhoto");
+}
+
+function addCardVideo() {
+  return addVideoIn("card.wrapper");
+}
+
+function addStandaloneVideo() {
+  const video = createInterstitial();
+  addArticle(video.interstitial);
+  return video;
 }
 
 type ListenerCall = Parameters<typeof window.addEventListener>;
@@ -144,6 +167,13 @@ function pressTouch(target: Element): void {
   fireTouch(target, "touchstart");
 }
 
+function longPressTouchAndRelease(target: Element): void {
+  pressTouch(target);
+  vi.advanceTimersByTime(LONG_PRESS_MS);
+  fireTouch(target, "touchend");
+  fire(target, "click");
+}
+
 function tap(target: Element): MouseEvent {
   pressTouch(target);
   fireTouch(target, "touchend");
@@ -194,6 +224,7 @@ describe("inject/blur_image の長押しとクリック", () => {
     const { img, bgDiv } = addPhoto();
     await importScripts();
     longPressAndRelease(img);
+    expect(bgDiv.style.filter).toBe("");
     vi.advanceTimersByTime(1000);
     invokeMock.mockClear();
 
@@ -297,6 +328,72 @@ describe("inject/blur_image の長押しとクリック", () => {
 
     expect(popupRequests()).toHaveLength(0);
     expect(reachedPage).not.toHaveBeenCalled();
+  });
+
+  it("投稿の動画をマウスで長押しするとぼかしが解除される", async () => {
+    const { playButton, bgDiv } = addVideo();
+    await importScripts();
+    const reachedPage = watchClicksReachingPage();
+
+    longPressAndRelease(playButton);
+
+    expect(bgDiv.style.filter).toBe("");
+    expect(popupRequests()).toHaveLength(0);
+    expect(reachedPage).not.toHaveBeenCalled();
+  });
+
+  it("ぼかしを解除した動画をもう一度長押しすると再びぼかされる", async () => {
+    const { playButton, bgDiv } = addVideo();
+    await importScripts();
+    const reachedPage = watchClicksReachingPage();
+    longPressAndRelease(playButton);
+    expect(bgDiv.style.filter).toBe("");
+    vi.advanceTimersByTime(1000);
+
+    longPressAndRelease(playButton);
+
+    expect(bgDiv.style.filter).toBe(BLURRED);
+    expect(popupRequests()).toHaveLength(0);
+    expect(reachedPage).not.toHaveBeenCalled();
+  });
+
+  it("投稿の動画をタッチで長押しするたびにぼかしが1回ずつ切り替わる", async () => {
+    const { playButton, bgDiv } = addVideo();
+    await importScripts();
+    const reachedPage = watchClicksReachingPage();
+
+    longPressTouchAndRelease(playButton);
+    expect(bgDiv.style.filter).toBe("");
+    vi.advanceTimersByTime(1000);
+    longPressTouchAndRelease(playButton);
+
+    expect(bgDiv.style.filter).toBe(BLURRED);
+    expect(popupRequests()).toHaveLength(0);
+    expect(reachedPage).not.toHaveBeenCalled();
+  });
+
+  it("リンクカード内の動画を長押しするたびにぼかしが1回ずつ切り替わる", async () => {
+    const { playButton, bgDiv } = addCardVideo();
+    await importScripts();
+    const reachedPage = watchClicksReachingPage();
+
+    longPressAndRelease(playButton);
+    expect(bgDiv.style.filter).toBe("");
+    vi.advanceTimersByTime(1000);
+    longPressAndRelease(playButton);
+
+    expect(bgDiv.style.filter).toBe(BLURRED);
+    expect(popupRequests()).toHaveLength(0);
+    expect(reachedPage).not.toHaveBeenCalled();
+  });
+
+  it("投稿の枠に包まれていない動画も長押しでぼかしが切り替わる", async () => {
+    const { playButton, bgDiv } = addStandaloneVideo();
+    await importScripts();
+
+    longPressAndRelease(playButton);
+
+    expect(bgDiv.style.filter).toBe("");
   });
 
   it("タッチの長押しで解除して指を離してもポップアップが開かない", async () => {

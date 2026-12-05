@@ -9,6 +9,14 @@
   const unblurredKeys = new Set<string>();
   const processed = new WeakSet<Element>();
   let disarmClickSuppression: (() => void) | null = null;
+  const claimedPresses = new WeakSet<Event>();
+
+  // 入れ子のぼかし対象は同じ画像を共有するため、1回の押下は最も内側の要素だけが長押しとして扱う
+  function claimPress(press: Event): boolean {
+    if (claimedPresses.has(press)) return false;
+    claimedPresses.add(press);
+    return true;
+  }
 
   function getBlurTargets(root: HTMLElement): HTMLElement[] {
     const candidates = root.querySelectorAll<HTMLElement>("div");
@@ -123,7 +131,7 @@
 
     let mouseLongPressTimer: ReturnType<typeof setTimeout> | null = null;
     root.addEventListener("mousedown", (e) => {
-      if (e.button !== 0) return;
+      if (e.button !== 0 || !claimPress(e)) return;
       mouseLongPressTimer = setTimeout(() => {
         handleLongPress(root);
         mouseLongPressTimer = null;
@@ -147,6 +155,7 @@
     root.addEventListener(
       "touchstart",
       (e) => {
+        if (!claimPress(e)) return;
         startX = e.touches[0].clientX;
         startY = e.touches[0].clientY;
         longPressTimer = setTimeout(() => {
