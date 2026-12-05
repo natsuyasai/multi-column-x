@@ -135,7 +135,18 @@ fn content(content_type: &str, body: &str) -> Response<Vec<u8>> {
 
 /// 拡大ウィンドウで開いてよい URL（拡大ページ自身）かを判定する。
 pub(super) fn is_preview_page_url(url: &Url) -> bool {
-    [PAGE_URL, WINDOWS_PAGE_URL].contains(&url.as_str())
+    is_page_url_for(url, cfg!(windows))
+}
+
+/// Windows ではない OS で `http://mcxpreview.localhost/` はネットワーク上の別のページになるため、
+/// OS ごとに使われる形だけを許可する。
+fn is_page_url_for(url: &Url, is_windows: bool) -> bool {
+    let page_url = if is_windows {
+        WINDOWS_PAGE_URL
+    } else {
+        PAGE_URL
+    };
+    url.as_str() == page_url
 }
 
 /// ページの中身を消して音を止める指示。
@@ -331,12 +342,20 @@ mod tests {
     }
 
     #[test]
-    fn 拡大ウィンドウは拡大ページ以外へ移動できない() {
-        let allowed = |url: &str| is_preview_page_url(&url.parse().expect("URL"));
+    fn 拡大ページのurlはそのosで使われる形だけを許可する() {
+        let allowed =
+            |url: &str, is_windows: bool| is_page_url_for(&url.parse().expect("URL"), is_windows);
 
-        assert!(allowed(PAGE_URL));
-        // Windows では独自プロトコルがこの形に置き換わる
-        assert!(allowed("http://mcxpreview.localhost/"));
+        // Windows の WebView2 では独自プロトコルが http の形に置き換わる
+        assert!(allowed("http://mcxpreview.localhost/", true));
+        assert!(!allowed("mcxpreview://localhost/", true));
+        // ほかの OS の http の形はネットワークへ出る別のページになる
+        assert!(allowed("mcxpreview://localhost/", false));
+        assert!(!allowed("http://mcxpreview.localhost/", false));
+    }
+
+    #[test]
+    fn 拡大ウィンドウは拡大ページ以外へ移動できない() {
         for url in [
             "https://x.com/home",
             "https://mcxpreview.localhost/",
@@ -344,11 +363,20 @@ mod tests {
             "http://mcxpreview.localhost/?a=1",
             "http://mcxpreview.localhost:8080/",
             "http://mcxpreview.localhost.example.com/",
+            "mcxpreview://localhost/page.js",
             "mcxpreview://example.com/",
             "about:blank",
         ] {
-            assert!(!allowed(url), "{url}");
+            let url: Url = url.parse().expect("URL");
+            assert!(!is_page_url_for(&url, true), "{url}");
+            assert!(!is_page_url_for(&url, false), "{url}");
         }
+        let own = if cfg!(windows) {
+            WINDOWS_PAGE_URL
+        } else {
+            PAGE_URL
+        };
+        assert!(is_preview_page_url(&own.parse().expect("URL")));
     }
 
     #[test]
