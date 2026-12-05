@@ -1,5 +1,5 @@
 //! 拡大表示の WebView の保存先と、閲覧したメディアのキャッシュを残さないための扱い。
-//! 保存先を持たないモードで開き、使えない OS や以前の実行の残りは起動時に保存先ごと削除する。
+//! 閲覧内容をディスクに残さないモードで開き、使えない OS では起動時に保存先ごと削除する。
 
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -21,16 +21,24 @@ pub(super) fn uses_incognito(is_linux: bool) -> bool {
     !is_linux
 }
 
-/// 起動時に保存先を削除する。拡大表示ウィンドウを作る前に呼ぶこと。失敗してもアプリは続ける。
+/// 起動時の後始末。拡大表示ウィンドウを作る前に呼ぶこと。失敗してもアプリは続ける。
 pub(crate) fn clear(app: &AppHandle) {
     let result = app
         .path()
         .app_data_dir()
         .map_err(|e| e.to_string())
-        .and_then(|app_data| remove(&app_data, &directory(&app_data)));
+        .and_then(|app_data| clear_in(&app_data, cfg!(target_os = "linux")));
     if let Err(e) = result {
         log::warn!("[media-preview] failed to remove the cached data: {e}");
     }
+}
+
+/// 閲覧内容を残さないモードを使えない OS では保存先を削除する。削除したら true。
+fn clear_in(app_data: &Path, is_linux: bool) -> Result<bool, String> {
+    if uses_incognito(is_linux) {
+        return Ok(false);
+    }
+    remove(app_data, &directory(app_data))
 }
 
 /// 削除してよいのは、アプリのデータディレクトリ直下の拡大表示の保存先そのものだけ。
@@ -137,6 +145,20 @@ mod tests {
         assert!(remove(&app_data, &app_data).is_err());
 
         assert!(account.exists());
+    }
+
+    #[test]
+    fn 起動時の削除は閲覧内容を残さないモードを使えないlinuxだけで行う() {
+        let temp = tempfile::tempdir().expect("一時ディレクトリ");
+        let app_data = temp.path().to_path_buf();
+        std::fs::create_dir_all(directory(&app_data)).expect("作成");
+
+        // ほかの OS は保存先に残らず、同時に起動した別の実行が使っている可能性もある
+        assert_eq!(clear_in(&app_data, false), Ok(false));
+        assert!(directory(&app_data).exists());
+
+        assert_eq!(clear_in(&app_data, true), Ok(true));
+        assert!(!directory(&app_data).exists());
     }
 
     #[test]
