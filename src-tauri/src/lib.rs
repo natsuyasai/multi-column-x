@@ -258,10 +258,12 @@ pub fn run() {
 
     // 拡大表示ウィンドウのページ。固定の内容を返すだけで、アプリ全体の CSP は広げない。
     #[cfg(desktop)]
-    let builder = builder
-        .register_uri_scheme_protocol(commands::media_preview::SCHEME, |_context, request| {
-            commands::media_preview::respond(request.uri().path())
-        });
+    let builder = builder.register_uri_scheme_protocol(
+        commands::media_preview::SCHEME,
+        |context, request| {
+            commands::media_preview::respond(context.webview_label(), request.uri().path())
+        },
+    );
 
     #[cfg(desktop)]
     let builder = builder.on_window_event(|window, event| {

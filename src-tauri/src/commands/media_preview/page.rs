@@ -8,6 +8,7 @@ use tauri::Url;
 use super::state::{PageEvent, PreviewContent};
 use super::PreviewKind;
 use crate::commands::ui_language::{ui_text, UiLang, UiText};
+use crate::ipc_constants::labels;
 
 pub(crate) const SCHEME: &str = "mcxpreview";
 pub(super) const PAGE_URL: &str = "mcxpreview://localhost/";
@@ -93,9 +94,12 @@ fn parse_size(value: &str) -> Option<f64> {
         .filter(|size| (0.0..=MAX_MEDIA_PIXELS).contains(size))
 }
 
-/// 独自プロトコルへのリクエストに、固定の内容を返す。リクエストで状態は変えない
-/// （X のページからもこの URL は要求できるため）。
-pub(crate) fn respond(path: &str) -> Response<Vec<u8>> {
+/// 独自プロトコルへのリクエストに応える。独自プロトコルはすべての WebView に登録されるため、
+/// 固定の内容は拡大表示ウィンドウからの要求にだけ返す。リクエストで状態は変えない。
+pub(crate) fn respond(webview_label: &str, path: &str) -> Response<Vec<u8>> {
+    if webview_label != labels::MEDIA_PREVIEW {
+        return not_found();
+    }
     match path {
         "/" => content("text/html; charset=utf-8", include_str!("page.html")),
         "/page.js" => content(
@@ -258,7 +262,7 @@ mod tests {
 
     #[test]
     fn 拡大ページはx以外の読み込みを許さないcspつきのhtmlを返す() {
-        let response = respond("/");
+        let response = respond(labels::MEDIA_PREVIEW, "/");
 
         assert_eq!(response.status(), 200);
         assert_eq!(
@@ -292,17 +296,37 @@ mod tests {
             ("/page.js", "text/javascript; charset=utf-8"),
             ("/page.css", "text/css; charset=utf-8"),
         ] {
-            let response = respond(path);
+            let response = respond(labels::MEDIA_PREVIEW, path);
             assert_eq!(response.status(), 200, "{path}");
             assert_eq!(header_of(&response, "content-type"), Some(content_type));
             assert!(!response.body().is_empty(), "{path}");
         }
-        let script = String::from_utf8(respond("/page.js").into_body()).unwrap();
+        let page_script = respond(labels::MEDIA_PREVIEW, "/page.js");
+        let script = String::from_utf8(page_script.into_body()).unwrap();
         assert!(script.contains("__mcxPreviewPage"));
         for path in ["/other", "/page.html", "//", "/../page.js", ""] {
-            let response = respond(path);
+            let response = respond(labels::MEDIA_PREVIEW, path);
             assert_eq!(response.status(), 404, "{path}");
             assert!(response.body().is_empty(), "{path}");
+        }
+    }
+
+    #[test]
+    fn 拡大ページの内容は拡大表示ウィンドウからの要求にだけ返す() {
+        for label in [
+            "main",
+            "column-a",
+            "popup-a",
+            "compose-a",
+            "media-preview2",
+            "",
+        ] {
+            for path in ["/", "/page.js", "/page.css"] {
+                let response = respond(label, path);
+
+                assert_eq!(response.status(), 404, "{label} {path}");
+                assert!(response.body().is_empty(), "{label} {path}");
+            }
         }
     }
 
