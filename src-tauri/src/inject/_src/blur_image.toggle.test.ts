@@ -703,6 +703,8 @@ describe("inject/blur_image のモザイク切替ボタン", () => {
     setConfig({ mediaPreviewEnabled: false });
     const { bgDiv } = addPhoto();
     await importScripts();
+    await import("./media_preview");
+    expect(window.__mcxMediaPreview).toBeUndefined();
 
     clickWithMouse(toggleOf(bgDiv));
 

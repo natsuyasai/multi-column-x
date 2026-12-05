@@ -60,6 +60,10 @@
 
     "blurToggle.show": "モザイクを解除",
     "blurToggle.hide": "モザイクをかける",
+
+    "mediaPreview.loading": "読み込み中",
+    "mediaPreview.loadFailed": "読み込めませんでした",
+    "mediaPreview.playFailed": "再生できません",
   };
 
   const en: Dict = {
@@ -103,6 +107,10 @@
 
     "blurToggle.show": "Remove blur",
     "blurToggle.hide": "Apply blur",
+
+    "mediaPreview.loading": "Loading",
+    "mediaPreview.loadFailed": "Couldn’t load",
+    "mediaPreview.playFailed": "Can’t play this video",
   };
 
   const dictionaries: Record<string, Dict> = { ja, en };

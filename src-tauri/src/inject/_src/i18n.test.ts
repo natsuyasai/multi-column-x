@@ -51,6 +51,9 @@ const JA_EXPECTED: Record<string, string> = {
   "videoMenu.popup": "動画をポップアップで表示",
   "blurToggle.show": "モザイクを解除",
   "blurToggle.hide": "モザイクをかける",
+  "mediaPreview.loading": "読み込み中",
+  "mediaPreview.loadFailed": "読み込めませんでした",
+  "mediaPreview.playFailed": "再生できません",
 };
 
 describe("inject/i18n", () => {

@@ -147,7 +147,6 @@ pub(crate) fn load_popup_esc_close_enabled(app: &AppHandle) -> bool {
 }
 
 /// メディアの拡大表示が有効かを、呼び出しのたびに保存済みの設定から読む。
-#[cfg(desktop)]
 pub(crate) fn load_media_preview_enabled(app: &AppHandle) -> bool {
     bool_flag(
         &load_global_settings(app),

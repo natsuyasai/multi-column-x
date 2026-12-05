@@ -34,6 +34,7 @@ const plainEntries = [
   "compose_only",
   "video_long_press_menu",
   "api_rate_limit_monitor",
+  "media_preview",
   // 拡大表示ウィンドウのページ専用（X のページには注入しない）
   "media_preview_page",
 ];

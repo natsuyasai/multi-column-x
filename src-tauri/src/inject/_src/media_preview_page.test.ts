@@ -100,7 +100,7 @@ function notices(): string[] {
 
 /** 最後の通知で伝えた、起きた出来事。 */
 function latestEvents(): string[] {
-  return (titles.at(-1)?.split(":")[2] ?? "").split("+");
+  return (titles[titles.length - 1]?.split(":")[2] ?? "").split("+");
 }
 
 describe("inject/media_preview_page", () => {
@@ -337,7 +337,7 @@ describe("inject/media_preview_page", () => {
       fail(video());
 
       expect(latestEvents()).toEqual(["thumb", "playing", "playError"]);
-      expect(notices().at(-1)).toBe(
+      expect(notices()[notices().length - 1]).toBe(
         "1:thumb+playing+playError:680:453:1280:720",
       );
     });
@@ -358,7 +358,7 @@ describe("inject/media_preview_page", () => {
       render(payload({ generation: 2 }));
       fail(imageOf(LARGE));
 
-      expect(notices().at(-1)).toBe("2:fullError:0:0:0:0");
+      expect(notices()[notices().length - 1]).toBe("2:fullError:0:0:0:0");
     });
   });
 

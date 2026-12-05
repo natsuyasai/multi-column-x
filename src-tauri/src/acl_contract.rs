@@ -167,8 +167,8 @@ mod tests {
     fn x上のページ向けcapabilityにはinjectが使うコマンドだけが許可されている() {
         // src-tauri/src/inject/_src/ 配下で invoke() されているコマンドのみを列挙する。
         // （context_menu.ts / image_popup.ts / popup_toolbar.ts / video_long_press_menu.ts /
-        //   scroll_event.ts / auto_reload.ts / keyboard_shortcut.ts / api_rate_limit_monitor.ts を
-        //   grep して確認済み）
+        //   scroll_event.ts / auto_reload.ts / keyboard_shortcut.ts / api_rate_limit_monitor.ts /
+        //   media_preview_desktop.ts を grep して確認済み）
         let expected_commands = [
             "open_popup_window",
             "open_link_popup_window",

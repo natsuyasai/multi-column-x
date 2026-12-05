@@ -29,7 +29,18 @@ const CONCAT_TARGETS = [
   "notification_header_hide",
   "compose_only",
   "video_long_press_menu",
+  "media_preview",
   "api_rate_limit_monitor",
+];
+
+// mod.rs の build_popup_init_script と popup_media_preview_script が連結する対象
+const POPUP_CONCAT_TARGETS = [
+  "dom_observer",
+  "i18n",
+  "popup_toolbar_space",
+  "popup_toolbar",
+  "popup_video_autoplay",
+  "media_preview",
 ];
 
 const built = import.meta.glob("../*.js", {
@@ -51,10 +62,39 @@ describe.skipIf(!hasBuilt)("注入スクリプトの連結", () => {
     expect(() => new Function(parts.join("\n"))).not.toThrow();
   });
 
-  it("拡大表示ウィンドウのページのスクリプトにはimportもexportも残らない", () => {
-    const source = built["../media_preview_page.js"];
+  it.each(["media_preview", "media_preview_page"])(
+    "%s のスクリプトにはimportもexportも残らない",
+    (name) => {
+      const source = built[`../${name}.js`];
 
-    expect(source, "media_preview_page.js がビルドされている").toBeDefined();
-    expect(source).not.toMatch(/^\s*(import|export)\b/m);
+      expect(source, `${name}.js がビルドされている`).toBeDefined();
+      expect(source).not.toMatch(/^\s*(import|export)\b/m);
+    },
+  );
+
+  it("ポップアップの連結でもimportもexportも残らずトップレベル宣言が衝突しない", () => {
+    const joined = POPUP_CONCAT_TARGETS.map(
+      (name) => built[`../${name}.js`],
+    ).join("\n");
+
+    expect(joined).not.toMatch(/^\s*(import|export)\b/m);
+    expect(() => new Function(joined)).not.toThrow();
+  });
+
+  // function の重複は構文エラーにならず後勝ちで上書きされるため、名前の接頭辞で衝突を防ぐ
+  it("拡大表示のスクリプトのトップレベル名にはすべて専用の接頭辞が付いている", () => {
+    const declarations = Array.from(
+      built["../media_preview.js"].matchAll(
+        /^(?:async\s+)?(?:function\*?|const|let|var|class)\s+([A-Za-z0-9_$]+)/gm,
+      ),
+      (match) => match[1],
+    );
+
+    expect(declarations.length).toBeGreaterThan(0);
+    expect(
+      declarations.filter(
+        (name) => !/^(mcxPreview|McxPreview|MCX_PREVIEW_)/.test(name),
+      ),
+    ).toEqual([]);
   });
 });
