@@ -17,6 +17,8 @@ use super::{activity, page, window};
 
 /// 表示中の監視の間隔。
 const TICK_INTERVAL: Duration = Duration::from_millis(100);
+/// 非アクティブを観測している間に、アクティブになったかを確かめ直す間隔。
+const ACTIVATION_CHECK_INTERVAL: Duration = Duration::from_millis(250);
 /// フォーカスを失った直後は、次のウィンドウがまだ前面になっていないことがあるため待つ時間。
 const FOCUS_LOST_CHECK_DELAY: Duration = Duration::from_millis(100);
 
@@ -122,6 +124,8 @@ impl Actor {
     async fn run(mut self, mut receiver: mpsc::UnboundedReceiver<Message>) {
         let mut ticker = tokio::time::interval(TICK_INTERVAL);
         ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        let mut activation_check = tokio::time::interval(ACTIVATION_CHECK_INTERVAL);
+        activation_check.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
             tokio::select! {
                 message = receiver.recv() => {
@@ -132,6 +136,9 @@ impl Actor {
                 }
                 // 監視は表示中だけ動かす
                 _ = ticker.tick(), if self.state.has_session() => self.tick(),
+                _ = activation_check.tick(), if self.state.awaits_activation() => {
+                    self.recheck_activation();
+                }
             }
         }
     }
@@ -264,6 +271,18 @@ impl Actor {
             front: focus.front,
             minimized: activity::is_minimized(&self.app, &source),
             cursor,
+        });
+    }
+
+    /// アクティブになっていたら記録する。
+    fn recheck_activation(&mut self) {
+        if !activity::snapshot(&self.app).active {
+            return;
+        }
+        log::debug!("[media-preview] the app became active again");
+        self.dispatch(Input::Activity {
+            active: true,
+            now: unix_millis(),
         });
     }
 

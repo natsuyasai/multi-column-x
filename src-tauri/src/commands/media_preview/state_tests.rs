@@ -662,6 +662,45 @@ fn アクティブのままのフォーカス移動では待ち中の要求を�
 }
 
 #[test]
+fn 非アクティブを観測している間だけアクティブになったかを確かめ直す() {
+    let mut state = State::default();
+    assert!(!state.awaits_activation());
+
+    activity(&mut state, false, START);
+    assert!(state.awaits_activation());
+    activity(&mut state, false, START + 250);
+    assert!(state.awaits_activation());
+
+    activity(&mut state, true, START + 500);
+    assert!(!state.awaits_activation());
+}
+
+#[test]
+fn 拡大表示が無くても非アクティブを理由に拒否した後は確かめ直す() {
+    let mut state = State::default();
+
+    state.handle(Input::Show {
+        new: session(COLUMN, 1, PreviewKind::Photo),
+        app_active: false,
+        front: None,
+        now: START,
+    });
+
+    assert!(!state.has_session());
+    assert!(state.awaits_activation());
+}
+
+#[test]
+fn 確かめ直しでアクティブを観測すればその後に待ち始めた最初の要求を受け付ける() {
+    let mut state = State::default();
+    activity(&mut state, false, START);
+    // アクティブになった通知は届かず、確かめ直しが START + 250 に観測する
+    activity(&mut state, true, START + 250);
+
+    assert!(accepts_wait_started_at(&mut state, 1, START + 251));
+}
+
+#[test]
 fn 表示できなかった拡大表示は通知せずに捨てる() {
     let (mut state, _) = visible_preview();
     assert_eq!(state.source(), Some(COLUMN));

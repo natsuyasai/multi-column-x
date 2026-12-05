@@ -382,6 +382,12 @@ impl State {
             .is_some_and(|session| session.matches(source, request_id))
     }
 
+    /// 非アクティブを観測したままかを返す。この間はアクティブになったかを自分で確かめ直すこと
+    /// （復帰がウィンドウの出来事として届かない場合があり、気付かないと次の要求を拒否する）。
+    pub fn awaits_activation(&self) -> bool {
+        self.activation.was_inactive
+    }
+
     pub fn has_session(&self) -> bool {
         self.session.is_some()
     }
