@@ -1016,3 +1016,120 @@ describe("inject/video_long_press_menu のAndroidでのポップアップメニ�
     expect(popupBridgeMock).not.toHaveBeenCalled();
   });
 });
+
+const MENU_WIDTH = 230;
+const MENU_HEIGHT = 40;
+
+/** jsdom はレイアウトしないため、表示域とメニューの大きさをスタブする */
+function stubViewport(width: number, height: number): void {
+  vi.stubGlobal("innerWidth", width);
+  vi.stubGlobal("innerHeight", height);
+  const original = Element.prototype.getBoundingClientRect;
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
+    function (this: Element) {
+      if (this.id !== "tv-video-long-press-menu") return original.call(this);
+      const { style } = this as HTMLElement;
+      return new DOMRect(
+        parseFloat(style.left),
+        parseFloat(style.top),
+        MENU_WIDTH,
+        MENU_HEIGHT,
+      );
+    },
+  );
+}
+
+async function openMenuAt(x: number, y: number): Promise<HTMLElement> {
+  await importLongPressMenu();
+  dispatchContextMenu(createVideoComponent(), { clientX: x, clientY: y });
+  const menu = getMenu();
+  if (!menu) throw new Error("menu not found");
+  return menu;
+}
+
+function expectInside(menu: HTMLElement, width: number, height: number): void {
+  const left = parseFloat(menu.style.left);
+  const top = parseFloat(menu.style.top);
+  expect(left).toBeGreaterThanOrEqual(0);
+  expect(left + MENU_WIDTH).toBeLessThanOrEqual(width);
+  expect(top).toBeGreaterThanOrEqual(0);
+  expect(top + MENU_HEIGHT).toBeLessThanOrEqual(height);
+}
+
+describe("inject/video_long_press_menu のメニュー位置", () => {
+  beforeEach(() => {
+    document.body.innerHTML = "";
+  });
+
+  afterEach(() => {
+    document
+      .querySelectorAll("#tv-video-long-press-menu")
+      .forEach((el) => el.remove());
+    document.body.innerHTML = "";
+    delete window.__mcxVideoDownloadBridge;
+    delete window.__multiColumnXConfig;
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    Reflect.deleteProperty(document.documentElement, "clientWidth");
+    Reflect.deleteProperty(document.documentElement, "clientHeight");
+  });
+
+  it("動画のメニューは左右どちらにも収まらないときも表示域内に出る", async () => {
+    stubViewport(350, 600);
+
+    const menu = await openMenuAt(175, 100);
+
+    expect(menu.style.left).toBe("120px");
+    expectInside(menu, 350, 600);
+  });
+
+  it("動画のメニューは上下どちらにも収まらないときも表示域内に出る", async () => {
+    stubViewport(350, 60);
+
+    const menu = await openMenuAt(10, 30);
+
+    expect(menu.style.top).toBe("20px");
+    expectInside(menu, 350, 60);
+  });
+
+  it("動画のメニューはスクロールバーを除いた表示域に収まる", async () => {
+    stubViewport(350, 600);
+    Object.defineProperty(document.documentElement, "clientWidth", {
+      configurable: true,
+      get: () => 335,
+    });
+
+    const menu = await openMenuAt(110, 100);
+
+    expect(menu.style.left).toBe("105px");
+  });
+
+  it("動画のメニューは横スクロールバーを除いた表示域に収まる", async () => {
+    stubViewport(350, 600);
+    Object.defineProperty(document.documentElement, "clientHeight", {
+      configurable: true,
+      get: () => 585,
+    });
+
+    const menu = await openMenuAt(10, 550);
+
+    expect(menu.style.top).toBe("510px");
+  });
+
+  it("メニューは表示域より広くならず項目の文言は折り返せる", async () => {
+    setConfig({ videoPopupEnabled: true });
+    window.__mcxVideoDownloadBridge = { postMessage: postMessageMock };
+
+    const menu = await openMenuAt(10, 10);
+
+    expect(menu.style.maxWidth).toBe("100%");
+    expect(menu.style.boxSizing).toBe("border-box");
+    expect(menu.style.width).toBe("max-content");
+    expect(menu.style.minWidth).toBe("min(200px, 100%)");
+    const items = Array.from(menu.children) as HTMLElement[];
+    expect(items).toHaveLength(2);
+    for (const item of items) {
+      expect(item.style.whiteSpace).not.toBe("nowrap");
+    }
+  });
+});

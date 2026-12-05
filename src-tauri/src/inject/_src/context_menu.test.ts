@@ -9,7 +9,13 @@ function containsJapanese(text: string): boolean {
   return /[぀-ヿ一-鿿]/.test(text);
 }
 
-function openMenu(): HTMLElement {
+beforeAll(async () => {
+  // リスナーが二重登録されないよう、このファイルでは一度だけ import する
+  vi.resetModules();
+  await import("./context_menu");
+});
+
+function openMenu(x = 10, y = 10): HTMLElement {
   const link = document.createElement("a");
   link.setAttribute("href", "/example/status/1");
   document.body.appendChild(link);
@@ -17,8 +23,8 @@ function openMenu(): HTMLElement {
     new MouseEvent("contextmenu", {
       bubbles: true,
       cancelable: true,
-      clientX: 10,
-      clientY: 10,
+      clientX: x,
+      clientY: y,
     }),
   );
   const menu = document.getElementById("tv-context-menu");
@@ -27,12 +33,6 @@ function openMenu(): HTMLElement {
 }
 
 describe("inject/context_menu の表示言語", () => {
-  beforeAll(async () => {
-    // リスナーが二重登録されないよう、このファイルでは一度だけ import する
-    vi.resetModules();
-    await import("./context_menu");
-  });
-
   afterEach(() => {
     document.getElementById("tv-context-menu")?.remove();
     document.body.innerHTML = "";
@@ -59,5 +59,113 @@ describe("inject/context_menu の表示言語", () => {
     window.__mcxI18n?.setLang("en");
 
     expect(menu.textContent).toBe("Open in popup window");
+  });
+});
+
+const MENU_WIDTH = 230;
+const MENU_HEIGHT = 40;
+
+/** jsdom はレイアウトしないため、表示域とメニューの大きさをスタブする */
+function stubViewport(width: number, height: number): void {
+  vi.stubGlobal("innerWidth", width);
+  vi.stubGlobal("innerHeight", height);
+  const original = Element.prototype.getBoundingClientRect;
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
+    function (this: Element) {
+      if (this.id !== "tv-context-menu") return original.call(this);
+      const { style } = this as HTMLElement;
+      return new DOMRect(
+        parseFloat(style.left),
+        parseFloat(style.top),
+        MENU_WIDTH,
+        MENU_HEIGHT,
+      );
+    },
+  );
+}
+
+/** スクロールバーを除く表示域の大きさをスタブする（afterEach で削除して復元する） */
+function stubClientSize(
+  property: "clientWidth" | "clientHeight",
+  value: number,
+): void {
+  Object.defineProperty(document.documentElement, property, {
+    configurable: true,
+    get: () => value,
+  });
+}
+
+function expectInside(menu: HTMLElement, width: number, height: number): void {
+  const left = parseFloat(menu.style.left);
+  const top = parseFloat(menu.style.top);
+  expect(left).toBeGreaterThanOrEqual(0);
+  expect(left + MENU_WIDTH).toBeLessThanOrEqual(width);
+  expect(top).toBeGreaterThanOrEqual(0);
+  expect(top + MENU_HEIGHT).toBeLessThanOrEqual(height);
+}
+
+describe("inject/context_menu のメニュー位置", () => {
+  afterEach(() => {
+    document.getElementById("tv-context-menu")?.remove();
+    document.body.innerHTML = "";
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    Reflect.deleteProperty(document.documentElement, "clientWidth");
+    Reflect.deleteProperty(document.documentElement, "clientHeight");
+  });
+
+  it.each([
+    { x: 10, left: 10 },
+    { x: 175, left: 120 },
+    { x: 340, left: 110 },
+  ])(
+    "リンクの右クリックメニューは横位置によらず表示域内に出る（横位置 $x）",
+    ({ x, left }) => {
+      stubViewport(350, 600);
+
+      const menu = openMenu(x, 100);
+
+      expect(menu.style.left).toBe(`${left}px`);
+      expectInside(menu, 350, 600);
+    },
+  );
+
+  it("リンクの右クリックメニューは上下どちらにも収まらないときも表示域内に出る", () => {
+    stubViewport(350, 60);
+
+    const menu = openMenu(10, 30);
+
+    expect(menu.style.top).toBe("20px");
+    expectInside(menu, 350, 60);
+  });
+
+  it("リンクの右クリックメニューはスクロールバーを除いた表示域に収まる", () => {
+    stubViewport(350, 600);
+    stubClientSize("clientWidth", 335);
+
+    const menu = openMenu(110, 100);
+
+    expect(menu.style.left).toBe("105px");
+  });
+
+  it("リンクの右クリックメニューは横スクロールバーを除いた表示域に収まる", () => {
+    stubViewport(350, 600);
+    stubClientSize("clientHeight", 585);
+
+    const menu = openMenu(10, 550);
+
+    expect(menu.style.top).toBe("510px");
+  });
+
+  it("メニューは表示域より広くならず項目の文言は折り返せる", () => {
+    const menu = openMenu();
+
+    expect(menu.style.maxWidth).toBe("100%");
+    expect(menu.style.boxSizing).toBe("border-box");
+    expect(menu.style.width).toBe("max-content");
+    expect(menu.style.minWidth).toBe("min(200px, 100%)");
+    expect((menu.firstElementChild as HTMLElement).style.whiteSpace).not.toBe(
+      "nowrap",
+    );
   });
 });

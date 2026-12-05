@@ -475,3 +475,10 @@ Android（エミュレータ横向き 2 列、2026-12-05 実機 CDP、デバッ�
 
 - 「祖先にぼかし要素がある要素には操作を付けない」方法は採らない。`card.wrapper` 側にも操作を残したまま、操作を付ける順序に依存せずに済むため。
 - 内側の要素から外側の要素へポインターが出ると、内側の `mouseleave` で長押しが打ち消される。外側はその押下を受け付けていないため、長押しは成立しない。
+
+## 右クリック・長押しメニューの配置（`context_menu.ts` / `video_long_press_menu.ts`）
+
+- 配置計算は `computeContextMenuPosition` と `computeLongPressMenuPosition` の複製（inject 間は import できないため）で、`context_menu_position.contract.test.ts` が一致を検査する。変更時は両方を揃える。
+- はみ出す軸は反転し、反転しても収まらなければ表示域内へ寄せる。
+- 表示域は `document.documentElement.clientWidth / clientHeight` を使う。Windows の WebView2 のカラムは 15px のスクロールバーを持つ（2026-12-05 実測: 幅 350px のカラムで `innerWidth` 350 / `clientWidth` 335）。
+- メニューは `width: max-content` と `max-width: 100%` を併用する。`width` が `auto` のままだと、`position: fixed` 要素の使える幅が「表示域 − left」に縮み、反転せずに折り返す。
