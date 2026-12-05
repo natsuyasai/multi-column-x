@@ -29,7 +29,8 @@ const PREFIX = "mcxtest-";
           }),
         );
       };
-      if (!document.querySelector("[role=dialog]")) {
+      // モーダルはネイティブ <dialog>（role 属性が付かない）なので要素名で探す
+      if (!document.querySelector("dialog[open]")) {
         const add = document.querySelector(
           'button[aria-label^="カラムを追加"]',
         );
@@ -37,7 +38,7 @@ const PREFIX = "mcxtest-";
         add.click();
         await sleep(600);
       }
-      const d = document.querySelector("[role=dialog]");
+      const d = document.querySelector("dialog[open]");
       if (!d) return "NG: 追加ダイアログが開かない";
       setV(
         d.querySelector("select[id$=page-type]"),
@@ -56,7 +57,7 @@ const PREFIX = "mcxtest-";
       await sleep(300);
       d.querySelector("button[type=submit]").click();
       await sleep(1500);
-      return document.querySelector("[role=dialog]")
+      return document.querySelector("dialog[open]")
         ? "ダイアログが残っている（入力エラーの可能性。画面を確認）"
         : "OK: 追加を送信した";
     },

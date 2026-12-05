@@ -29,7 +29,8 @@ const PREFIX = "mcxtest-";
       return `NG: 一致する閉じるボタンが ${hit.length} 個（1 個のときだけ実行）`;
     hit[0].click();
     await sleep(700);
-    const d = document.querySelector("[role=dialog],[role=alertdialog]");
+    // 確認ダイアログはネイティブ <dialog>（role 属性が付かない）なので要素名で探す
+    const d = document.querySelector("dialog[open]");
     if (!d) return "NG: 確認ダイアログが出ない";
     if (!d.textContent.includes(label))
       return "NG: 確認ダイアログの本文にラベルが無いため中止";

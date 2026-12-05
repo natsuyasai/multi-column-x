@@ -1,0 +1,118 @@
+---
+name: verify-settings-persistence
+description: settings.json の永続化（アトミック書き込み・直前世代 .prev・起動時の復旧・並行保存）を TLA+ モデルで形式検証する。settings_file.rs / settings.rs / lib.rs の setup と save_window_bounds / backup / extensions の保存、useAppStore の saveChain を変更するとき、または設定が消える・古い値に戻る不具合を調べるときに使う。
+---
+
+# verify-settings-persistence
+
+道具は TLA+ のモデル検査器 TLC（1.7.4、SHA-256 固定）。調べたいのが「悪い順番で処理や強制終了が起きるか」なので、コードの手順を写した小さなモデルの全順序を調べる。必要なのは Java 11 以上と Node だけ。
+
+## 守りたい約束
+
+| ID  | 性質                  | 約束                                                                  | 破れたときの害                             | 現状     |
+| --- | --------------------- | --------------------------------------------------------------------- | ------------------------------------------ | -------- |
+| P1  | `BootKeepsSettings`   | 起動時に、最後に完了した保存が読める（外的破損のあとは 1 世代前まで） | アカウント・カラム・設定が初期状態に戻る   | 成立     |
+| P2  | `KillNeverBreaksMain` | 強制終了だけでは `settings.json` は壊れない                           | 起動のたびに復旧に頼ることになる           | 成立     |
+| P3  | `NoStaleDisk`         | 保存がすべて終わったら、ディスクはメモリのストアと一致する            | 完了したはずの変更が、次の起動で消えている | **違反** |
+| P4  | `UserSaveKept`        | 保存を受け付けたユーザーの設定は、別の書き手に巻き戻されない          | 直前の設定変更が元に戻る                   | **違反** |
+
+## 実行
+
+リポジトリルートで:
+
+```sh
+node .claude/skills/verify-settings-persistence/scripts/check.mjs            # 全シナリオ（15 秒程度）
+node .claude/skills/verify-settings-persistence/scripts/check.mjs crash-safety
+```
+
+初回は `tla2tools.jar` をリポジトリ外のキャッシュ（Windows は `%LOCALAPPDATA%\mcx-tla`、他は `~/.cache/mcx-tla`）へダウンロードする。
+
+| 終了コード | 意味                                                       |
+| ---------- | ---------------------------------------------------------- |
+| 0          | すべて記録どおり（P1・P2 は成立、P3・P4 は記録済みの違反） |
+| 1          | `UNEXPECTED`。記録と違う結果がある                         |
+| 2          | 実行できない（Java・ダウンロード・モデルの文法）           |
+| 3          | 記録どおりだが `STALE`。対象コードが変わったので確認が必要 |
+
+**終了コード 0 は「コードが正しい」ではない。** P3・P4 は破れたままである。
+
+TLC の結果は、毎回 pstack の `/statechart` で読む。違反は最短の経路が平易な言葉で示され、成立した場合は状態の移り変わりが図になる。入力に使う spec / cfg と TLC の jar の場所は、`check.mjs` の出力の末尾に出る。
+
+## 自分の変更が対象か
+
+`coverage.json` の `files` を変えたら対象。`check.mjs` は `syncCommit` からの差分（未コミットを含む）を `STALE` として出す。**モデルはコードを読まない。** STALE が出たら、下の対応表で今のコードとモデルを突き合わせる。突き合わせずに「成立」と報告しない。
+
+1. `git diff <syncCommit> -- <STALE のファイル>` を読む
+2. 対応表の関数が変わっていなければ、モデルは変えなくてよい
+3. 手順の追加・削除・順序・ロックの範囲・条件が変わっていれば、`model/SettingsPersistence.tla` のアクションを**今のコードどおりに**直す。新しい書き手が増えたら `Writers` に足す
+4. `check.mjs` を実行し、結果を `/statechart` で読む
+5. 突き合わせと実行が済んでから、コードをコミットし、`coverage.json` の `syncCommit` をそのコミットへ進める。確認していないコミットへは進めない
+
+## コードとモデルの対応
+
+| コード（関数）                                                  | アクション                            |
+| --------------------------------------------------------------- | ------------------------------------- |
+| `settings.rs` `save_settings` の `store.set`                    | `UserStoreSet`                        |
+| `src/store/useAppStore.ts` `saveSettings` の `saveChain`        | `user` の書き手が 1 つだけであること  |
+| `extensions/store.rs` `save` の `store.set`                     | `ExtStoreSet`                         |
+| `lib.rs` `save_window_bounds` の `store.get`                    | `BoundsStoreGet`                      |
+| `lib.rs` `save_window_bounds` の `merge_window_bounds` と `set` | `BoundsStoreSet`                      |
+| `settings_file.rs` `save_store_atomically` の `store.entries()` | `Entries`（`SAVE_LOCK` の**前**）     |
+| 同 `SAVE_LOCK.lock()`                                           | `Lock`（解放は `Commit`）             |
+| `write_settings_atomically` の `is_valid_settings_bytes`        | `CheckMain`                           |
+| 同 `fs::copy(main, prev)`                                       | `CopyPrevTruncate` → `CopyPrevFinish` |
+| `atomic_write_with` の作成・書き込み・`sync_all`                | `WriteTmp`                            |
+| 同 `fs::rename`                                                 | `Rename`                              |
+| `recover_settings_file` の検査                                  | `Inspect`                             |
+| 同 `fs::copy(prev, main)`                                       | `RestoreTruncate` → `RestoreFinish`   |
+| `lib.rs` `setup`（復旧 → ストア生成）と `load_settings`         | `BuildStore`                          |
+
+## 記録済みの指摘（現在のコードの違反）
+
+順序はモデル上で到達できることを示したもの。作成時に一時テストで、順序を手で固定して実関数（`write_settings_atomically`、`merge_window_bounds`。ストアは JSON 値で代用）を呼び、古い内容がディスクに残ること・ユーザーの設定が戻ることを再現した。実機では再現しておらず、起きる頻度も測っていない。書き手は別々のスレッドで動きうる（`save_settings` と拡張機能の保存は async コマンド、`save_window_bounds` はウィンドウイベント）。
+
+1. **P3 / 拡張機能の保存と通常の保存**（`finding-stale-ext`）
+   `save_settings` がストアの写し（`entries()`）を取る → 拡張機能の保存が値を入れ、写しを取り、ロックしてファイルを書く → `save_settings` があとからロックし、古い写しで上書きする。拡張機能の変更がディスクから消える。
+2. **P3 / ウィンドウ位置の保存と通常の保存**（`finding-stale-bounds`）
+   同じ形で、`save_window_bounds` の書いた内容が古い写しで上書きされる。
+3. **P4 / ウィンドウ位置の保存がユーザーの設定を巻き戻す**（`finding-bounds-reverts-user`）
+   `save_window_bounds` が `appSettings` を読む → `save_settings` が新しい設定をストアへ入れる → `save_window_bounds` が読んだ古い設定にウィンドウ位置を足して書き戻す。設定を変えた直後にウィンドウを閉じると起こりうる。
+
+当てはまる OS: `finding-stale-ext` は Windows だけ（拡張機能の保存は Windows でしか動かない）。`finding-stale-bounds` と `finding-bounds-reverts-user` はデスクトップだけで、メインウィンドウを閉じるとき（`CloseRequested`）に限る。Android の書き手はユーザー設定の保存だけをこのモデルで扱っており、3 件とも当てはまらない。P1・P2 は全 OS が対象。
+
+`hypothetical-fix` は、「`entries()` を `SAVE_LOCK` の中で取る」と「`appSettings` の読み取りと書き戻しを不可分にする」の 2 つを仮定すると P1〜P4 がすべて成立することを確かめる。指摘の原因がこの 2 点であることの確認で、製品コードは変えていない。直したら、`Entries` / `Lock` / `BoundsStoreSet` を新しいコードに合わせ、該当する `finding-*` の `expect` を `null` にする。
+
+## 本物の不具合かモデルの誤りか
+
+- `UNEXPECTED` が出たら、`check.mjs` が出す手順を対応表で関数に読み替え、**1 手ずつコード上で可能か**を確かめる
+- ある手がコードでは起こせない（同じロックの中、同じスレッド、呼ばれる順が固定）なら、モデルの誤り。モデルをコードに合わせる
+- すべての手が可能なら不具合。強制的にその順で実関数を呼ぶ一時テストか実機で再現し、経路をそのまま報告する
+- 通すために性質を弱めたり、前提を足したり、定数を小さくしたりしない
+
+## 検査できることを確かめる壊し
+
+`mutation-*` は、コードの守りを外した版で違反が出ることを毎回確かめる。
+
+| シナリオ                    | 外した守り                                    | 違反 |
+| --------------------------- | --------------------------------------------- | ---- |
+| `mutation-skip-valid-check` | `prev` へコピーする前の main の正常性チェック | P1   |
+| `mutation-direct-write`     | tmp + rename（main へ直接書く）               | P2   |
+| `mutation-no-prev-restore`  | 復旧での `prev` からのコピー                  | P1   |
+
+## 範囲と前提
+
+調べた範囲: ユーザー設定の保存 3 回（直列）、拡張機能の保存 1 回、ウィンドウ位置の保存 1 回、強制終了 2 回、外的破損 1 回のあらゆる順序。`finding-*` はより小さい定数。成立はこの範囲のモデルについての結果。
+
+前提:
+
+- `fs::rename` は不可分。ファイルシステムの実挙動は確認していない
+- 電源断は扱わない（プロセスの強制終了だけ）
+- 書き込み・コピーはエラーにならない（容量不足などは扱わない）
+- 外的破損は、`prev` が無事で保存の最中でないときだけ起きる。破損と強制終了が重なって両方失う場合は扱わない
+
+含まないもの:
+
+- `apply_restore`（保存失敗時のメモリの巻き戻しを含む）、`extensions::store::load` の破損値退避
+- `backup_broken_file` の退避ファイル、スキーマが合わないときの `backup_invalid_settings`、`settingsSaveBlocked`
+- `save_settings` がフロントの持つ古い `windowBounds` を書き戻す順序（P4 はユーザーの設定だけを見る）
+- Android の Kotlin 側
