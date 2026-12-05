@@ -357,7 +357,7 @@ describe("inject/auto_reload", () => {
     expect(clickSpy).toHaveBeenCalledTimes(1);
   });
 
-  it("投稿を含まないセル内のモザイク切替ボタンは新着ボタンとして押されない", async () => {
+  it("投稿を含まないセル内のぼかし切替ボタンは新着ボタンとして押されない", async () => {
     addTab(true, true);
     const section = addSection();
     const toggle = addNewPostsButton(section, "");

@@ -220,7 +220,7 @@ export function collectMaxNotificationTimeMs(section: Element): number | null {
     const cells = section.querySelectorAll('[data-testid="cellInnerDiv"]');
     for (const cell of cells) {
       if (cell.querySelector("article")) continue;
-      // モザイク切替ボタン（blur_image.ts）は新着の読み込みボタンではない
+      // ぼかし切替ボタン（blur_image.ts）は新着の読み込みボタンではない
       const btn = cell.querySelector<HTMLButtonElement>(
         'button[type="button"]:not([data-mcx-blur-toggle])',
       );
