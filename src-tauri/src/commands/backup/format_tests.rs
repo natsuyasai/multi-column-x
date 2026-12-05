@@ -434,6 +434,41 @@ fn grokボタンを非表示にする設定はバックアップに含まれ復�
 }
 
 #[test]
+fn 拡大表示の設定はバックアップから復元される() {
+    let mut settings = sample_settings();
+    settings.global_settings.media_preview_enabled = true;
+
+    let file = build_export(&settings, "1.0.0", "2026-01-01T00:00:00Z");
+    let out: Value = serde_json::to_value(&file).unwrap();
+    assert_eq!(out["globalSettings"]["mediaPreviewEnabled"], json!(true));
+
+    let bytes = serde_json::to_vec(&file).unwrap();
+    let parsed = parse_backup(&bytes).expect("読み込める");
+    let current = GlobalSettingsData {
+        media_preview_enabled: false,
+        ..GlobalSettingsData::default()
+    };
+    let restored = parsed.global_settings.apply_onto(&current);
+    assert!(restored.media_preview_enabled);
+}
+
+#[test]
+fn 拡大表示の値がない古いバックアップを復元するとoffになる() {
+    let mut v = envelope(vec![]);
+    v["globalSettings"] = json!({ "theme": "dark" });
+    let bytes = serde_json::to_vec(&v).unwrap();
+    let parsed = parse_backup(&bytes).expect("読み込める");
+
+    let current = GlobalSettingsData {
+        media_preview_enabled: true,
+        ..GlobalSettingsData::default()
+    };
+    let restored = parsed.global_settings.apply_onto(&current);
+
+    assert!(!restored.media_preview_enabled);
+}
+
+#[test]
 fn エクスポートしたファイルはそのまま読み込める() {
     let file = build_export(&sample_settings(), "1.0.0", "2026-01-01T00:00:00Z");
     let bytes = serde_json::to_vec_pretty(&file).unwrap();

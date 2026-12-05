@@ -160,6 +160,7 @@ fn column_init_script_params<'a>(
         api_rate_limit_monitor_enabled: script_settings.api_rate_limit_monitor_enabled,
         image_popup_enabled: script_settings.image_popup_enabled,
         video_popup_enabled: script_settings.video_popup_enabled,
+        media_preview_enabled: script_settings.media_preview_enabled,
         custom_css: &column.settings.custom_css,
         visible_links: &column.settings.visible_links,
         ng_words: &column.settings.ng_words,
@@ -1169,10 +1170,22 @@ mod tests {
             api_rate_limit_monitor_enabled: false,
             image_popup_enabled: false,
             video_popup_enabled: false,
+            media_preview_enabled: false,
             global_ng_words: vec![],
             global_repost_hidden_user_ids: vec![],
             mobile_swipe_area_enabled,
             mobile_swipe_area_height,
+        }
+    }
+
+    #[test]
+    fn 全体設定の拡大表示の値が起動スクリプトの設定へ伝わる() {
+        let home = column("home");
+        for enabled in [true, false] {
+            let mut settings = script_settings(true, 28);
+            settings.media_preview_enabled = enabled;
+            let params = column_init_script_params(&home, false, &settings, "ja");
+            assert_eq!(params.media_preview_enabled, enabled);
         }
     }
 

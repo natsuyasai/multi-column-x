@@ -27,6 +27,7 @@ pub struct InitScriptParams<'a> {
     pub api_rate_limit_monitor_enabled: bool,
     pub image_popup_enabled: bool,
     pub video_popup_enabled: bool,
+    pub media_preview_enabled: bool,
     pub custom_css: &'a str,
     pub visible_links: &'a [String],
     pub ng_words: &'a [String],
@@ -83,7 +84,7 @@ fn json_array(values: &[String]) -> String {
 /// キーの順序・区切り・空白は既存の出力と完全に同一にすること。
 fn config_script(params: &InitScriptParams) -> String {
     let effective_show_custom_menu = params.hide_header_enabled && params.show_custom_menu;
-    let entries: [(&str, String); 22] = [
+    let entries: [(&str, String); 23] = [
         ("hideHeaderEnabled", params.hide_header_enabled.to_string()),
         (
             "hideTweetInputEnabled",
@@ -129,6 +130,10 @@ fn config_script(params: &InitScriptParams) -> String {
         (
             "hideGrokButtonEnabled",
             params.hide_grok_button_enabled.to_string(),
+        ),
+        (
+            "mediaPreviewEnabled",
+            params.media_preview_enabled.to_string(),
         ),
     ];
     let mut body = entries
@@ -318,6 +323,7 @@ mod tests {
             api_rate_limit_monitor_enabled: true,
             image_popup_enabled: true,
             video_popup_enabled: true,
+            media_preview_enabled: false,
             custom_css: "",
             visible_links: &[],
             ng_words: &[],
@@ -628,6 +634,16 @@ mod tests {
     #[test]
     fn デスクトップのconfigにはmediapopuprequiresmulticolumnが含まれない() {
         assert!(!config_script(&default_params()).contains("mediaPopupRequiresMultiColumn"));
+    }
+
+    #[test]
+    fn 拡大表示の設定がconfigに埋め込まれる() {
+        for enabled in [true, false] {
+            let mut params = default_params();
+            params.media_preview_enabled = enabled;
+            let config = config_script(&params);
+            assert!(config.contains(&format!("mediaPreviewEnabled: {enabled}")));
+        }
     }
 
     #[test]

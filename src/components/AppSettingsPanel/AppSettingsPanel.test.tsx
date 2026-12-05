@@ -64,6 +64,7 @@ const baseGlobalSettings: GlobalSettings = {
   videoAutoPlayStopEnabled: true,
   imagePopupEnabled: true,
   videoPopupEnabled: true,
+  mediaPreviewEnabled: false,
   smallImageEnabled: false,
   smallImageWidth: "50%",
   blurImageEnabled: false,
@@ -832,6 +833,70 @@ describe("AppSettingsPanel ポップアップウィンドウ", () => {
   });
 });
 
+describe("AppSettingsPanel メディアの拡大表示", () => {
+  it("拡大表示の設定には出し方と音の説明がある", () => {
+    render(<AppSettingsPanel {...defaultProps} />);
+    openCategory("メディア");
+
+    expect(
+      screen.getByRole("heading", { name: "メディアの拡大表示" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "PC は画像や動画にカーソルを乗せると、Android は長押しすると拡大表示します。動画は音ありで再生します。",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("拡大表示の設定の説明は表示言語が英語なら英語で表示される", async () => {
+    await i18n.changeLanguage("en");
+    try {
+      render(<AppSettingsPanel {...defaultProps} />);
+      openCategory("Media");
+
+      expect(
+        screen.getByText(
+          "Shows a larger preview when you hover over an image or video (desktop) or long-press it (Android). Videos play with sound.",
+        ),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("checkbox", { name: "Enable media preview" }),
+      ).toBeInTheDocument();
+    } finally {
+      await i18n.changeLanguage("ja");
+    }
+  });
+
+  it.each([
+    [false, true],
+    [true, false],
+  ])(
+    "拡大表示の設定が%sのときに切り替えて適用すると%sが渡される",
+    (initial, applied) => {
+      const onApply = vi.fn();
+      render(
+        <AppSettingsPanel
+          {...defaultProps}
+          settings={{ ...baseGlobalSettings, mediaPreviewEnabled: initial }}
+          onApply={onApply}
+        />,
+      );
+      openCategory("メディア");
+      const checkbox = screen.getByRole("checkbox", {
+        name: "メディアの拡大表示を有効にする",
+      });
+      expect(checkbox).toHaveProperty("checked", initial);
+
+      fireEvent.click(checkbox);
+      fireEvent.click(screen.getByRole("button", { name: "適用" }));
+
+      expect(onApply).toHaveBeenCalledWith(
+        expect.objectContaining({ mediaPreviewEnabled: applied }),
+      );
+    },
+  );
+});
+
 describe("AppSettingsPanel カラム既定値 - 表示", () => {
   it("ヘッダーを非表示にするチェックボックスが表示される", () => {
     render(<AppSettingsPanel {...defaultProps} />);
@@ -1183,6 +1248,7 @@ describe("AppSettingsPanel 設定パッチの全項目反映", () => {
     videoAutoPlayStopEnabled: false,
     imagePopupEnabled: false,
     videoPopupEnabled: false,
+    mediaPreviewEnabled: true,
     smallImageEnabled: true,
     smallImageWidth: "70%",
     blurImageEnabled: true,
@@ -1225,6 +1291,7 @@ describe("AppSettingsPanel 設定パッチの全項目反映", () => {
       hardwareVideoDecodeEnabled: true,
       imagePopupEnabled: false,
       videoPopupEnabled: false,
+      mediaPreviewEnabled: true,
       smallImageEnabled: true,
       smallImageWidth: "70%",
       blurImageEnabled: true,
@@ -1859,7 +1926,11 @@ describe("AppSettingsPanel カテゴリ構成", () => {
   it("デスクトップのメディアカテゴリに動画とポップアップウィンドウが表示される", () => {
     render(<AppSettingsPanel {...defaultProps} />);
     openCategory("メディア");
-    expect(sectionHeadings()).toEqual(["動画", "ポップアップウィンドウ"]);
+    expect(sectionHeadings()).toEqual([
+      "動画",
+      "ポップアップウィンドウ",
+      "メディアの拡大表示",
+    ]);
   });
 
   it("Linuxデスクトップのメディアカテゴリには動画再生(Linux)も表示される", () => {
@@ -1869,6 +1940,7 @@ describe("AppSettingsPanel カテゴリ構成", () => {
     expect(sectionHeadings()).toEqual([
       "動画",
       "ポップアップウィンドウ",
+      "メディアの拡大表示",
       "動画再生（Linux）",
     ]);
   });
@@ -1877,7 +1949,11 @@ describe("AppSettingsPanel カテゴリ構成", () => {
     mockStoreState.isMobile = true;
     render(<AppSettingsPanel {...defaultProps} isLinux />);
     openCategory("メディア");
-    expect(sectionHeadings()).toEqual(["動画", "ポップアップウィンドウ"]);
+    expect(sectionHeadings()).toEqual([
+      "動画",
+      "ポップアップウィンドウ",
+      "メディアの拡大表示",
+    ]);
     expect(
       screen.getByRole("checkbox", {
         name: "画像をポップアップウィンドウで開く",

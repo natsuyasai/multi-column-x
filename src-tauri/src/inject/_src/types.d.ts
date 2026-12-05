@@ -44,6 +44,7 @@ declare global {
     apiRateLimitMonitorEnabled?: boolean;
     imagePopupEnabled?: boolean;
     videoPopupEnabled?: boolean;
+    mediaPreviewEnabled?: boolean;
     /** Android（mobile）の init script でだけ true。複数カラム表示中のみポップアップ傍受する。 */
     mediaPopupRequiresMultiColumn?: boolean;
     ngWords?: string[];

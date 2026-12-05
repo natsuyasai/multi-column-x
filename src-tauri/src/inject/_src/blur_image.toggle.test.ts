@@ -699,6 +699,16 @@ describe("inject/blur_image のモザイク切替ボタン", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it("拡大表示がOFFでも切替ボタンは使える", async () => {
+    setConfig({ mediaPreviewEnabled: false });
+    const { bgDiv } = addPhoto();
+    await importScripts();
+
+    clickWithMouse(toggleOf(bgDiv));
+
+    expect(bgDiv.style.filter).toBe("");
+  });
+
   it("モザイクが無効なカラムには切替ボタンがない", async () => {
     setConfig({ blurImageEnabled: false });
     addPhoto();
