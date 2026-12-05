@@ -152,6 +152,7 @@ export function isLoadingRefreshClickTarget(
   const button = target.closest<HTMLButtonElement>('button[type="button"]');
   if (!button) return false;
   if (button.getAttribute("data-testid") === "UserCell") return false;
+  if (button.hasAttribute("data-mcx-blur-toggle")) return false;
   const cell = button.closest('[data-testid="cellInnerDiv"]');
   if (!cell || cell.querySelector("article")) return false;
   return cell.closest("section[aria-labelledby]") !== null;

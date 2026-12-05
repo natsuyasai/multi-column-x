@@ -1230,6 +1230,33 @@ describe("inject/return_to_last_read", () => {
       expect(getToast()).toBeNull();
     }, 15000);
 
+    it("ぼかし切替ボタンを押しただけでは写真閲覧後の復元対象が記録されない", async () => {
+      preventLinkNavigation();
+      const tablist = addTablist(53);
+      addTab(tablist, "おすすめ", true);
+      const section = addSection();
+      setTimeline(section, ["3", "4", "5"]);
+      const link = addPhotoLink(section, "5");
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.setAttribute("data-mcx-blur-toggle", "");
+      link.appendChild(toggle);
+
+      await importReturnToLastRead({ scrollPosRestoreEnabled: true });
+      toggle.click();
+      history.pushState(null, "", "/u/status/5/photo/1");
+
+      const writes: number[] = [];
+      setHookedScrollingElement(400, (v) => writes.push(v));
+      setTimeline(section, ["901"]);
+
+      returnHome();
+      await vi.advanceTimersByTimeAsync(6000);
+
+      expect(writes).toEqual([]);
+      expect(getToast()).toBeNull();
+    }, 15000);
+
     it("復元探索は前回の続きへ戻るボタンの表示状態に影響しない", async () => {
       preventLinkNavigation();
       const tablist = addTablist(53);
