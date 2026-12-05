@@ -481,6 +481,8 @@ function tr(key: string, params?: Record<string, string | number>): string {
     if (!isPhotoRestoreEnabled() || !isHomePath()) return;
     const target = event.target;
     if (!(target instanceof Element)) return;
+    // モザイク切替ボタンは写真リンクの内側にあるが、押しても写真は開かない
+    if (target.closest("[data-mcx-blur-toggle]")) return;
     const link = target.closest("a");
     if (!link || link.origin !== location.origin) return;
     if (!isPhotoPath(link.pathname)) return;

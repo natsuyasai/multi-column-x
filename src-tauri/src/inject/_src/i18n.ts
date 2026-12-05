@@ -57,6 +57,9 @@
 
     "videoMenu.download": "動画をダウンロード",
     "videoMenu.popup": "動画をポップアップで表示",
+
+    "blurToggle.show": "モザイクを解除",
+    "blurToggle.hide": "モザイクをかける",
   };
 
   const en: Dict = {
@@ -97,6 +100,9 @@
 
     "videoMenu.download": "Download video",
     "videoMenu.popup": "Show video in popup",
+
+    "blurToggle.show": "Remove blur",
+    "blurToggle.hide": "Apply blur",
   };
 
   const dictionaries: Record<string, Dict> = { ja, en };

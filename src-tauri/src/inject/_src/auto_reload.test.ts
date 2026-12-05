@@ -357,6 +357,24 @@ describe("inject/auto_reload", () => {
     expect(clickSpy).toHaveBeenCalledTimes(1);
   });
 
+  it("投稿を含まないセル内のモザイク切替ボタンは新着ボタンとして押されない", async () => {
+    addTab(true, true);
+    const section = addSection();
+    const toggle = addNewPostsButton(section, "");
+    toggle.setAttribute("data-mcx-blur-toggle", "");
+    const toggleSpy = vi.fn();
+    toggle.addEventListener("click", toggleSpy);
+    const btn = addNewPostsButton(section, "新しいポストを見る");
+    const clickSpy = vi.fn();
+    btn.addEventListener("click", clickSpy);
+
+    triggerReload();
+    await vi.runAllTimersAsync();
+
+    expect(toggleSpy).not.toHaveBeenCalled();
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+  });
+
   it("フォロー中タブがアクティブで新着ボタンクリック後に tweetText が変化しない場合は報告されない", async () => {
     addTab(true, true);
     const section = addSection();

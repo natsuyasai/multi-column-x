@@ -208,32 +208,6 @@ describe("inject/blur_image の長押しとクリック", () => {
     delete window.__multiColumnXConfig;
   });
 
-  it("左ボタンの長押しで解除して離してもポップアップが開かない", async () => {
-    const { img, bgDiv } = addPhoto();
-    await importScripts();
-    const reachedPage = watchClicksReachingPage();
-
-    longPressAndRelease(img);
-
-    expect(bgDiv.style.filter).toBe("");
-    expect(popupRequests()).toHaveLength(0);
-    expect(reachedPage).not.toHaveBeenCalled();
-  });
-
-  it("解除済みの画像を長押しして再ぼかしして離してもポップアップが開かない", async () => {
-    const { img, bgDiv } = addPhoto();
-    await importScripts();
-    longPressAndRelease(img);
-    expect(bgDiv.style.filter).toBe("");
-    vi.advanceTimersByTime(1000);
-    invokeMock.mockClear();
-
-    longPressAndRelease(img);
-
-    expect(bgDiv.style.filter).toBe(BLURRED);
-    expect(popupRequests()).toHaveLength(0);
-  });
-
   it("短いクリックではこれまで通りポップアップが開く", async () => {
     const { img, bgDiv } = addPhoto();
     await importScripts();
@@ -244,7 +218,7 @@ describe("inject/blur_image の長押しとクリック", () => {
     expect(bgDiv.style.filter).toBe(BLURRED);
   });
 
-  it("長押し解除の次のクリックはこれまで通り効く", async () => {
+  it("長押しの次のクリックはこれまで通り効く", async () => {
     const { img } = addPhoto();
     await importScripts();
     longPressAndRelease(img);
@@ -330,84 +304,27 @@ describe("inject/blur_image の長押しとクリック", () => {
     expect(reachedPage).not.toHaveBeenCalled();
   });
 
-  it("投稿の動画をマウスで長押しするとぼかしが解除される", async () => {
-    const { playButton, bgDiv } = addVideo();
-    await importScripts();
-    const reachedPage = watchClicksReachingPage();
+  it.each([
+    ["投稿の動画", addVideo],
+    ["リンクカード内の動画", addCardVideo],
+    ["投稿の枠に包まれていない動画", addStandaloneVideo],
+  ])(
+    "%sを長押ししてもぼかしは変わらず再生やポップアップも始まらない",
+    async (_label, add) => {
+      const { playButton, bgDiv } = add();
+      await importScripts();
+      const reachedPage = watchClicksReachingPage();
 
-    longPressAndRelease(playButton);
+      longPressAndRelease(playButton);
+      expect(bgDiv.style.filter).toBe(BLURRED);
+      vi.advanceTimersByTime(1000);
+      longPressTouchAndRelease(playButton);
 
-    expect(bgDiv.style.filter).toBe("");
-    expect(popupRequests()).toHaveLength(0);
-    expect(reachedPage).not.toHaveBeenCalled();
-  });
-
-  it("ぼかしを解除した動画をもう一度長押しすると再びぼかされる", async () => {
-    const { playButton, bgDiv } = addVideo();
-    await importScripts();
-    const reachedPage = watchClicksReachingPage();
-    longPressAndRelease(playButton);
-    expect(bgDiv.style.filter).toBe("");
-    vi.advanceTimersByTime(1000);
-
-    longPressAndRelease(playButton);
-
-    expect(bgDiv.style.filter).toBe(BLURRED);
-    expect(popupRequests()).toHaveLength(0);
-    expect(reachedPage).not.toHaveBeenCalled();
-  });
-
-  it("投稿の動画をタッチで長押しするたびにぼかしが1回ずつ切り替わる", async () => {
-    const { playButton, bgDiv } = addVideo();
-    await importScripts();
-    const reachedPage = watchClicksReachingPage();
-
-    longPressTouchAndRelease(playButton);
-    expect(bgDiv.style.filter).toBe("");
-    vi.advanceTimersByTime(1000);
-    longPressTouchAndRelease(playButton);
-
-    expect(bgDiv.style.filter).toBe(BLURRED);
-    expect(popupRequests()).toHaveLength(0);
-    expect(reachedPage).not.toHaveBeenCalled();
-  });
-
-  it("リンクカード内の動画を長押しするたびにぼかしが1回ずつ切り替わる", async () => {
-    const { playButton, bgDiv } = addCardVideo();
-    await importScripts();
-    const reachedPage = watchClicksReachingPage();
-
-    longPressAndRelease(playButton);
-    expect(bgDiv.style.filter).toBe("");
-    vi.advanceTimersByTime(1000);
-    longPressAndRelease(playButton);
-
-    expect(bgDiv.style.filter).toBe(BLURRED);
-    expect(popupRequests()).toHaveLength(0);
-    expect(reachedPage).not.toHaveBeenCalled();
-  });
-
-  it("投稿の枠に包まれていない動画も長押しでぼかしが切り替わる", async () => {
-    const { playButton, bgDiv } = addStandaloneVideo();
-    await importScripts();
-
-    longPressAndRelease(playButton);
-
-    expect(bgDiv.style.filter).toBe("");
-  });
-
-  it("タッチの長押しで解除して指を離してもポップアップが開かない", async () => {
-    const { img, bgDiv } = addPhoto();
-    await importScripts();
-
-    pressTouch(img);
-    vi.advanceTimersByTime(LONG_PRESS_MS);
-    fireTouch(img, "touchend");
-    fire(img, "click");
-
-    expect(bgDiv.style.filter).toBe("");
-    expect(popupRequests()).toHaveLength(0);
-  });
+      expect(bgDiv.style.filter).toBe(BLURRED);
+      expect(popupRequests()).toHaveLength(0);
+      expect(reachedPage).not.toHaveBeenCalled();
+    },
+  );
 
   it("ポップアップ無効時はタッチの長押し後にクリックが発生しなくても次のタップは打ち消されない", async () => {
     setConfig({ imagePopupEnabled: false });
@@ -421,7 +338,7 @@ describe("inject/blur_image の長押しとクリック", () => {
     pressTouch(img);
     vi.advanceTimersByTime(LONG_PRESS_MS);
     fireTouch(img, "touchend");
-    expect(bgDiv.style.filter).toBe("");
+    expect(bgDiv.style.filter).toBe(BLURRED);
 
     tap(img);
 
