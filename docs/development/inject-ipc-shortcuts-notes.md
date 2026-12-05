@@ -308,9 +308,10 @@ X の XHR ラッパーは `timeout` の既定が 0（無制限）で固定のタ
 ### ポップアップの裏ページと二重再生（2026-12-05、WebView2 + CDP で確認）
 
 - ポップアップ（`/status/<id>/video/<n>`）には、X のメディアモーダル（`#layers` 内の `[aria-modal="true"]`）と、その裏の投稿詳細ページ（`main`）の両方が描画される。拡大表示のメディアは `[aria-modal="true"] [data-testid="swipe-to-dismiss"]` の中。モーダルの返信欄（広告カードなど）と裏ページの `article` にも再生ボタンがある。
-- 自動再生が文書全体の先頭の再生ボタンを押していたため、モーダルの video の生成直後に裏ページの再生ボタンを押し、X が裏の動画を音ありで再生して音声が二重になった（実機 8 回中 7 回）。対象はメディア領域の子孫に限定している。
+- 自動再生が文書全体の先頭の再生ボタンを押していたため、モーダルの video の生成直後に裏ページの再生ボタンを押し、X が裏の動画を音ありで再生して音声が二重になった（実機 8 回中 7 回）。対象は `[data-testid="swipe-to-dismiss"]`（拡大表示のメディア領域）の子孫に限定している。`aria-modal` は条件にしない（下記の Android の構造のため）。
 - X 自身は裏ページの動画を自動再生しない。モーダルのメディア領域は 1〜2 秒で描画される（10 秒の打ち切り内）。
-- 未確認: GIF・カルーセル・Android の WebView でのモーダル構造。
+- Windows の GIF・カルーセルのポップアップも `aria-modal` 内の `swipe-to-dismiss` に再生ボタンがある（2026-12-05 実機）。
+- Android（エミュレータ Pixel 9 横向き、ポップアップ幅 923px、2026-12-05 CDP）ではポップアップがモーダルではなく全画面ページとして描画され、`main > [data-testid="swipe-to-dismiss"] > [data-testid="previewInterstitial"] > playButton`。`aria-modal` も裏の投稿ページも無い。当初 `aria-modal` を条件に含めたら Android で自動再生が止まった。
 
 ### モバイルの動画拡大表示（`mediaviewer_autoplay.ts`）
 
