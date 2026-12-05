@@ -458,9 +458,27 @@ body:has([data-testid="BottomBar"] [role="navigation"])
   - 設定（`/settings/content_you_see`）: 余白ありの 1354 が、無しで 1314。投稿ウィンドウと同じく、40px の余分なスクロールが増えるだけだった。
   - `/ja/tos`: 余白ありの 21586 が、無しで 21546。X 上でも通常の流れのページで余白が効いていたが、X は一律で外した。余白を外した後も、末尾まで送った最下部の文字（下端 1266px）はバー（上端 1274px）より上だった。投稿ウィンドウ（580px）と設定は余分なスクロールが無くなった。
 
-## 画像ぼかしの長押しと click の打ち消し（`blur_image.ts`）
+## 画像ぼかしの切替ボタンと長押し（`blur_image.ts`）
 
-長押しでぼかしを解除した後は、指やボタンを離すと `click` が発生する。`mouseup` / `touchend` の抑止では止まらず、`image_popup.ts` は `document` の capture で `click` を拾うため、画像要素側のリスナーでも打ち消せない。長押し成立時に `window` の capture で打ち消す。
+ぼかしの解除・再適用は、各メディア右上の切替ボタンで行う。長押しでは切り替えない（Android の長押しを拡大表示に使うため）。
+
+### 切替ボタン
+
+- ボタンは **ぼかし対象の親要素（host）1 つにつき 1 つ**。`tweetPhoto > previewInterstitial` や `card.wrapper > previewInterstitial` の入れ子は同じ host を指すので、host 単位にすると重複しない。押した host の対象だけを切り替え、同じ画像（`background-image` が同じ）は他の場所も状態が揃う。
+- `click` は `window` の capture で受けて `preventDefault` + `stopImmediatePropagation` する。`image_popup.ts` / `video_control.ts` は `document` の capture で `click` を拾うため、ボタン側のリスナーでは止められない。中クリックは `auxclick` と中ボタンの `mousedown` を打ち消す（ボタンは写真やリンクの `a` の内側にある）。
+- `mouseup` / `pointerup` / `touchend` は止めない。メディアで押してボタンの上で離したときに、メディア側の長押しタイマーを取り消せなくなる。
+- ボタンは `button[type="button"]` で、`article` の無いセルにあると「新着を読み込むボタン」の判定に当たりうる。該当する判定（`auto_reload.ts` / `refresh_loading_logic.ts` / `return_to_last_read_logic.ts`）と、写真閲覧の記録（`return_to_last_read.ts`。同じ `window` capture に先に登録されるため `stopImmediatePropagation` で止まらない）は `data-mcx-blur-toggle` を除外する。**ぼかし対象の中にボタンや `a` を判定する処理を足すときは、このボタンを除外すること。**
+- ボタンの中身は状態が変わったときだけ書き換える。毎回差し替えると、自身の `childList` の変化で再走査が続く。
+
+x.com の実 DOM（2026-12-05、PC の Chrome）:
+
+- ぼかし対象の親要素は `position: absolute` でメディアと同じ大きさ（投稿の画像、引用内の 99px 角の画像、大きいリンクカード、再生前の動画）。右上に X 側の要素は無かった。
+- 動画は再生ボタンを押すと `videoPlayer > videoComponent`（`<video>`）に作り替えられ、ぼかし対象と親は別の要素になる。**再生が始まるとぼかし対象は DOM から削除され、一時停止しても戻らない**。このため削除の変化でも再走査し、対象が無くなった host のボタンを取り除く。
+- 未確認: Android の実 DOM、画像が左にある小さいリンクカード、GIF の自動再生中、閲覧警告で隠れたメディア。
+
+### 長押し後の click の打ち消し
+
+ぼかしたメディアを 0.5 秒以上押して離しても、ポップアップ・画面遷移・再生が起きないようにする。指やボタンを離すと `click` が発生し、`mouseup` / `touchend` の抑止では止まらず、`image_popup.ts` は `document` の capture で `click` を拾うため、長押し成立時に `window` の capture で打ち消す。解除済みのメディアでは打ち消さない。
 
 - 打ち消すのは長押しした画像要素に関係する `click` だけ（`root.contains(t) || t.contains(root)`。後者は画像の外で離して共通祖先に `click` が出る場合）。自動更新などのプログラム `click` は通し、打ち消しを消費しない。
 - 解除は、対象の `click` を打ち消したとき、次の `pointerdown`、または離してから（`mouseup`（左ボタン）/ `touchend` / `touchcancel` / `pointercancel`）400ms 後。
@@ -471,10 +489,7 @@ x.com の実 DOM（2026-12-05 確認）: 画像の `tweetPhoto` は `a[href=/<us
 
 Android（エミュレータ横向き 2 列、2026-12-05 実機 CDP、デバッグビルド）のタイムライン動画でも `tweetPhoto` > `previewInterstitial` の入れ子で、両方が同じぼかし対象を含んでいた。`tweetPhoto` に包まれず自身がぼかし対象を持つ `previewInterstitial` は未観測。動画の長押しで観測したイベントは `touchstart` → `contextmenu` → `touchend` で、`touchcancel` を伴う経路は画像でのみ観測した。
 
-入れ子では両方の要素に長押し操作が付く。1 回の押下（`mousedown` / `touchstart` イベント）は、伝播で最初に受け取る最も内側の要素だけが長押しとして受け付ける（受付済みのイベントを `WeakSet<Event>` で覚える）。両方が受け付けると 1 回の長押しで 2 回切り替わり、ぼかしが解除されない。
-
-- 「祖先にぼかし要素がある要素には操作を付けない」方法は採らない。`card.wrapper` 側にも操作を残したまま、操作を付ける順序に依存せずに済むため。
-- 内側の要素から外側の要素へポインターが出ると、内側の `mouseleave` で長押しが打ち消される。外側はその押下を受け付けていないため、長押しは成立しない。
+入れ子では両方の要素に長押し操作が付く。1 回の押下（`mousedown` / `touchstart` イベント）は、伝播で最初に受け取る最も内側の要素だけが長押しとして受け付ける（受付済みのイベントを `WeakSet<Event>` で覚える）。内側の要素から外側の要素へポインターが出ると、内側の `mouseleave` で長押しが打ち消され、外側はその押下を受け付けていないため成立しない。
 
 ## 右クリック・長押しメニューの配置（`context_menu.ts` / `video_long_press_menu.ts`）
 
