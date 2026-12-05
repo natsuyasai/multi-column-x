@@ -56,6 +56,15 @@ function createMediaArea(): HTMLElement {
   return area;
 }
 
+/** 拡大表示の裏に描画される投稿詳細ページ（main > article）を作り、article を返す。 */
+function createBackgroundArticle(): HTMLElement {
+  const main = document.createElement("main");
+  const article = document.createElement("article");
+  main.appendChild(article);
+  document.body.appendChild(main);
+  return article;
+}
+
 function removeOwnProperty(name: "documentElement" | "body"): void {
   delete (document as unknown as Record<string, unknown>)[name];
 }
@@ -444,6 +453,119 @@ describe("inject/popup_video_autoplay の自動再生挙動(共有ハブ非存�
     await flushMicrotasks();
 
     expect(playMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("拡大表示の動画が再生前のとき、裏の投稿ページの再生ボタンを押さない", async () => {
+    window.__mcxTargetHref = VIDEO_HREF;
+    const modal = createPlayButton();
+    mediaArea.appendChild(modal.button);
+    const background = createPlayButton();
+    createBackgroundArticle().appendChild(background.button);
+
+    await importAutoplay();
+    expect(modal.clickSpy).toHaveBeenCalledTimes(1);
+
+    // 拡大表示の再生ボタンが動画に置き換わる（再生前の一時停止状態）
+    modal.button.remove();
+    const video = document.createElement("video");
+    setPaused(video, true);
+    mediaArea.appendChild(video);
+    await flushMicrotasks();
+
+    expect(playMock.mock.contexts).toHaveLength(1);
+    expect(playMock.mock.contexts[0]).toBe(video);
+    expect(background.clickSpy).not.toHaveBeenCalled();
+  });
+
+  it("裏の投稿ページが先に描画されても押さず、後から描画された拡大表示の再生ボタンだけを押す", async () => {
+    window.__mcxTargetHref = VIDEO_HREF;
+    const background = createPlayButton();
+    createBackgroundArticle().appendChild(background.button);
+
+    await importAutoplay();
+    expect(background.clickSpy).not.toHaveBeenCalled();
+
+    const modal = createPlayButton();
+    mediaArea.appendChild(modal.button);
+    await flushMicrotasks();
+
+    expect(modal.clickSpy).toHaveBeenCalledTimes(1);
+    expect(background.clickSpy).not.toHaveBeenCalled();
+  });
+
+  it("拡大表示の外にある video は再生しない", async () => {
+    window.__mcxTargetHref = VIDEO_HREF;
+    const backgroundVideo = document.createElement("video");
+    setPaused(backgroundVideo, true);
+    const backgroundArticle = createBackgroundArticle();
+    backgroundArticle.appendChild(backgroundVideo);
+    // 裏の投稿ページを文書順で拡大表示より先に置く
+    document.body.prepend(backgroundArticle.parentElement as HTMLElement);
+    const modalVideo = document.createElement("video");
+    setPaused(modalVideo, true);
+    mediaArea.appendChild(modalVideo);
+
+    await importAutoplay();
+    await flushMicrotasks();
+
+    expect(playMock.mock.contexts).toHaveLength(1);
+    expect(playMock.mock.contexts[0]).toBe(modalVideo);
+  });
+
+  it("拡大表示の返信欄にある再生ボタンは押さない", async () => {
+    window.__mcxTargetHref = VIDEO_HREF;
+    const reply = createPlayButton();
+    const replyArticle = document.createElement("article");
+    replyArticle.appendChild(reply.button);
+    // 拡大表示の中だがメディア領域（swipe-to-dismiss）の外
+    mediaArea.parentElement?.appendChild(replyArticle);
+
+    await importAutoplay();
+    await flushMicrotasks();
+    vi.advanceTimersByTime(1000);
+
+    expect(reply.clickSpy).not.toHaveBeenCalled();
+  });
+
+  it("再試行でも拡大表示の外の再生ボタンは押さない", async () => {
+    window.__mcxTargetHref = VIDEO_HREF;
+    const background = createPlayButton();
+    createBackgroundArticle().appendChild(background.button);
+
+    await importAutoplay();
+    vi.advanceTimersByTime(3000);
+
+    expect(background.clickSpy).not.toHaveBeenCalled();
+  });
+
+  it("拡大表示が現れないまま10秒経つと、裏の投稿ページに触れずに終了する", async () => {
+    window.__mcxTargetHref = VIDEO_HREF;
+    const background = createPlayButton();
+    const backgroundVideo = document.createElement("video");
+    setPaused(backgroundVideo, true);
+    const article = createBackgroundArticle();
+    article.appendChild(background.button);
+    article.appendChild(backgroundVideo);
+
+    await importAutoplay();
+    vi.advanceTimersByTime(10000);
+    await flushMicrotasks();
+
+    expect(background.clickSpy).not.toHaveBeenCalled();
+    expect(playMock).not.toHaveBeenCalled();
+  });
+
+  it("拡大表示の再生ボタンは従来どおり自動で押される", async () => {
+    window.__mcxTargetHref = VIDEO_HREF;
+    const modal = createPlayButton();
+    mediaArea.appendChild(modal.button);
+    const background = createPlayButton();
+    createBackgroundArticle().appendChild(background.button);
+
+    await importAutoplay();
+
+    expect(modal.clickSpy).toHaveBeenCalledTimes(1);
+    expect(background.clickSpy).not.toHaveBeenCalled();
   });
 });
 
