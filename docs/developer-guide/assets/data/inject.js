@@ -523,13 +523,17 @@ Object.assign(window.MCX_DATA.catalogs, {
       },
       {
         name: "blur_image.ts",
-        summary: "画像にぼかしを掛け、クリックで解除/再ぼかし。",
+        summary: "画像にぼかしを掛け、長押しで解除/再ぼかし。",
         enable: "blurImageEnabled（量は blurImageAmount）",
         target: "カラム",
         platform: "共通",
         test: "あり",
         kind: "メディア",
-        files: [INJ + "blur_image.ts", INJ + "blur_image.test.ts"],
+        files: [
+          INJ + "blur_image.ts",
+          INJ + "blur_image.test.ts",
+          INJ + "blur_image.long_press.test.ts",
+        ],
       },
       {
         name: "hide_ad.ts",

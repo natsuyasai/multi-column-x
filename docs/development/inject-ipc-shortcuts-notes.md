@@ -457,3 +457,14 @@ body:has([data-testid="BottomBar"] [role="navigation"])
   - ツイート詳細: `scrollHeight` は余白の有無にかかわらず 2218。X は `body` がビューポート高に固定されていて、余白が末尾の表示に効かない。
   - 設定（`/settings/content_you_see`）: 余白ありの 1354 が、無しで 1314。投稿ウィンドウと同じく、40px の余分なスクロールが増えるだけだった。
   - `/ja/tos`: 余白ありの 21586 が、無しで 21546。X 上でも通常の流れのページで余白が効いていたが、X は一律で外した。余白を外した後も、末尾まで送った最下部の文字（下端 1266px）はバー（上端 1274px）より上だった。投稿ウィンドウ（580px）と設定は余分なスクロールが無くなった。
+
+## 画像ぼかしの長押しと click の打ち消し（`blur_image.ts`）
+
+長押しでぼかしを解除した後は、指やボタンを離すと `click` が発生する。`mouseup` / `touchend` の抑止では止まらず、`image_popup.ts` は `document` の capture で `click` を拾うため、画像要素側のリスナーでも打ち消せない。長押し成立時に `window` の capture で打ち消す。
+
+- 打ち消すのは長押しした画像要素に関係する `click` だけ（`root.contains(t) || t.contains(root)`。後者は画像の外で離して共通祖先に `click` が出る場合）。自動更新などのプログラム `click` は通し、打ち消しを消費しない。
+- 解除は、対象の `click` を打ち消したとき、次の `pointerdown`、または離してから（`mouseup`（左ボタン）/ `touchend` / `touchcancel` / `pointercancel`）400ms 後。
+- 打ち消しの状態は IIFE 全体で 1 つだけ持つ。画像要素が入れ子だと長押し 1 回で 2 回登録されるため。
+- 同じ `window` capture に先に登録された `return_to_last_read.ts` の写真リンク処理は、打ち消す `click` でも動く。
+
+x.com の実 DOM（2026-12-05 確認）: 画像の `tweetPhoto` は `a[href=/<user>/status/<id>/photo/N]` の内側にある。動画は `previewInterstitial` が `tweetPhoto` の内側にあり、同じぼかし対象を共有する。両方に長押し操作が付くため、動画では 1 回の長押しで 2 回切り替わり、ぼかしが解除されない（未修正）。
