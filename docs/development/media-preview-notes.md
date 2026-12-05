@@ -69,7 +69,7 @@ Rust の側で閉じた場合は、要求元へ `window.__mcxMediaPreview.onClos
 
 - **独自プロトコル `mcxpreview` の固定ページ**: アプリ全体の CSP を広げず、このページだけに厳しい CSP ヘッダ（画像は pbs.twimg.com、動画は video.twimg.com、スクリプトとスタイルは自身だけ）と `Referrer-Policy: no-referrer` を付ける。独自プロトコルはすべての WebView に登録されるため、`page::respond` は要求元のラベルが `media-preview` の場合だけ固定の内容を返し、ほかは 404 にする（状態は変えない）。拡大ウィンドウが開ける URL は OS ごとの形だけ（Windows は `http://mcxpreview.localhost/`、ほかは `mcxpreview://localhost/`。Windows 以外の http の形はネットワークへ出る別のページになる）。
 - **専用の data directory（`media-preview-webview`）**: アカウントの Cookie を持たない。アカウントのデータを使わないので `browser_extensions_enabled` も付けない。
-- **閲覧したメディアのキャッシュを残さない**: Windows と macOS は `incognito(true)` で開く（wry 0.58.2 は WebView2 の InPrivate、WKWebView の `nonPersistentDataStore`。自動再生の指定は環境・設定側にあり影響しない読み）。Linux は使わない: incognito では wry が窓ごとに新しい `WebContext` を作る一方、tauri-runtime-wry 2.13.0 は保存先ごとの「独自プロトコル登録済み」の記録をアプリの終了まで保つため、窓を作り直すと `mcxpreview` が登録されない。代わりに起動時（拡大表示ウィンドウを作る前）に保存先を削除する。削除は全デスクトップ OS で行い（古い WebView2 ランタイムは incognito を無視する）、削除できるのはアプリのデータディレクトリ直下のこの保存先だけ（`cache::remove`）。macOS は data directory の指定が効かないため incognito が頼り。
+- **閲覧したメディアのキャッシュを残さない**: Windows と macOS は `incognito(true)` で開く（wry 0.58.2 は WebView2 の InPrivate、WKWebView の `nonPersistentDataStore`。自動再生の指定は環境・設定側にあり影響しない読み）。Linux は使わない: incognito では wry が窓ごとに新しい `WebContext` を作る一方、tauri-runtime-wry 2.13.0 は保存先ごとの「独自プロトコル登録済み」の記録をアプリの終了まで保つため、窓を作り直すと `mcxpreview` が登録されない。代わりに Linux だけ、起動時（拡大表示ウィンドウを作る前）に保存先を削除する。削除できるのはアプリのデータディレクトリ直下のこの保存先だけ（`cache::remove`）。ほかの OS では削除しない（同時に起動した別の実行が使っている可能性がある）。WebView2 ランタイム 101.0.1210.39 未満は incognito を無視する。macOS は data directory の指定が効かないため incognito が頼り。
 - **IPC 権限を与えない**: 独自プロトコルのページは Tauri の判定上ローカルなので、ラベル `media-preview` が capability の `windows` / `webviews`（ワイルドカードを含む）に一致すると権限が付く。`acl_contract.rs` の「拡大表示ウィンドウのラベルはどのcapabilityの対象にも一致しない」で固定している。指示は `eval`、結果は `document.title`（`on_document_title_changed`）で受ける。
 - **要求元の制限と URL 許可リスト**: コマンドを呼べるのは `column-` / `popup-` のラベルだけ。リモートの X のページから呼べるコマンドなので Rust でも値を検証する。URL は https・ホスト完全一致（画像は pbs.twimg.com、動画と GIF の再生用は video.twimg.com）・ポートとユーザー情報なし・2048 文字以下。座標（±20000 CSS px）・拡大率・大きさ・画素数の範囲を見て、ポインタが元のメディアの矩形の上（端の誤差 4 CSS px まで）にあることを必須にする。描画の指示へは値を JSON にして埋め込む。
 - **文言は呼び出し元から受け取らない**: 拡大ページの文言は `ui_language.rs` の `ui_text` から、表示のたびに保存済みの表示言語で作る（切り替えは次の表示から反映）。
@@ -130,7 +130,7 @@ inject の実装前に、カラムの CDP からコマンドを直接呼んで�
 
 - **Linux**: CI（ubuntu）で Rust のビルド・clippy・テストが通ることまで。実機での表示、フォーカスを奪わないこと、マウス透過は未確認。ウィンドウマネージャがフォーカスの変化でメインウィンドウの移動・サイズ変更を出すと、拡大表示が閉じる可能性がある。
 - **macOS**: コンパイルも実機も未確認。拡大率の違う画面では、元のメディアの位置の計算（カーソル位置は主画面の拡大率、CSS px はそのウィンドウの拡大率）がずれる可能性がある。
-- Windows: incognito で開いた拡大ページの表示（独自プロトコル）・画像と動画の読み込み・音ありの自動再生・鍵アカウントの画像、起動時の保存先の削除、要求元の範囲の判定（拡大率 125% / 150%、拡大率の違う複数モニター、ポップアップ、横スクロールで一部だけ見えるカラム、端の画像。デバッグログの `show requested: cursor=… source_area=…` で比べる）。
+- Windows: incognito で開いた拡大ページの表示（独自プロトコル）・画像と動画の読み込み・音ありの自動再生・鍵アカウントの画像、要求元の範囲の判定（拡大率 125% / 150%、拡大率の違う複数モニター、ポップアップ、横スクロールで一部だけ見えるカラム、端の画像。デバッグログの `show requested: cursor=… source_area=…` で比べる）。
 - Windows: inject を組み込んだ状態の一連の操作、拡大率の違う複数モニター、CDP を付けない通常起動での音ありの再生、250ms の確かめ直しで復帰直後の最初のホバーが出ること、実機のタイトル通知で再生開始が届くこと。
 - X の DOM: 閲覧の警告を表示ボタンで解除した後に祖先の `blur` が消えるか、写真や動画を開いた画面の動画、リンクカードの動画、右クリックメニューが閉じると DOM から消えること（コード上は `.remove()`）、拡大表示で元の動画を一時停止した直後に X が操作部品を出さないか（出てカーソルの下に来ると監視で閉じる）。
 

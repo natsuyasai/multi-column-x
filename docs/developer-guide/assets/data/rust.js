@@ -1134,7 +1134,7 @@ Object.assign(window.MCX_DATA.details, {
     layer: "rust",
     summary:
       "エントリポイントとアプリ組み立て。プラグイン・State・setup・ウィンドウイベント・コマンド登録を担う。",
-    body: "<p><code>main.rs</code> は <code>run()</code> を呼ぶだけ。<code>lib.rs::run()</code> が Builder にプラグイン（opener/os/store/notification/log、desktop は updater/process/dialog）と State を登録し、<code>setup</code> で設定復旧とストア登録、<code>on_window_event</code>（desktop）で終了時処理、<code>generate_handler!</code> でコマンドを登録する。</p><ul><li>メイン CloseRequested: windowBounds 保存（最小化中は保存しない）→ 公式設定ポップアップ追跡停止 → 常駐コンポーズの destroy → Linux はカラム/ポップアップを close</li><li>popup- の CloseRequested: 公式設定ポップアップの閉じを検出して emit</li><li>desktop はメディアの拡大表示の保存先を削除してからアクターを起動し、独自プロトコル <code>mcxpreview</code> を登録し、ウィンドウの出来事を <code>media_preview::window_event</code> へ渡す。メイン終了時は拡大表示ウィンドウを destroy する</li></ul>",
+    body: "<p><code>main.rs</code> は <code>run()</code> を呼ぶだけ。<code>lib.rs::run()</code> が Builder にプラグイン（opener/os/store/notification/log、desktop は updater/process/dialog）と State を登録し、<code>setup</code> で設定復旧とストア登録、<code>on_window_event</code>（desktop）で終了時処理、<code>generate_handler!</code> でコマンドを登録する。</p><ul><li>メイン CloseRequested: windowBounds 保存（最小化中は保存しない）→ 公式設定ポップアップ追跡停止 → 常駐コンポーズの destroy → Linux はカラム/ポップアップを close</li><li>popup- の CloseRequested: 公式設定ポップアップの閉じを検出して emit</li><li>desktop はメディアの拡大表示の後始末（Linux は保存先の削除）をしてからアクターを起動し、独自プロトコル <code>mcxpreview</code> を登録し、ウィンドウの出来事を <code>media_preview::window_event</code> へ渡す。メイン終了時は拡大表示ウィンドウを destroy する</li></ul>",
     files: ["src-tauri/src/main.rs", "src-tauri/src/lib.rs"],
     related: ["rust.settings", "rust.acl"],
   },
@@ -1225,7 +1225,7 @@ Object.assign(window.MCX_DATA.details, {
     layer: "rust",
     summary:
       "カーソルを乗せたメディアを、フォーカスを奪わずマウスを通す別ウィンドウに表示する。",
-    body: "<p>mod.rs（コマンドと出来事の受け口）、request.rs / url.rs（呼び出し元・値・URL の検証）、source_area.rs（要求元の画面上の範囲と実際のカーソルの内外）、cache.rs（保存先と起動時の削除）、actor.rs（操作を直列に処理）、state.rs（副作用の無い状態機械）、layout.rs（配置計算）、window.rs / activity.rs（OS ごとの表示と非アクティブ判定）、window_events.rs、page.rs（独自プロトコル <code>mcxpreview</code> の固定ページ）。</p><ul><li>拡大ウィンドウ（<code>media-preview</code>）は IPC 権限を持たず、Rust からの指示は eval、ページからの結果は document.title の累積の通知。</li><li>Cookie を持たない専用の data directory を使い、CSP はこのページの応答ヘッダにだけ付ける。ページの内容は <code>media-preview</code> からの要求にだけ返し、文言は表示言語で Rust が作る。</li><li>閲覧したメディアを残さないため Windows / macOS は incognito で開き、起動時に保存先を削除する（Linux は incognito を使わない。独自プロトコルが作り直した窓に登録されないため）。</li><li>要求の座標は申告値なので、表示の要求と監視の両方で実際のカーソルが要求元の上にあることを確かめる。</li><li>Windows は Win32 で表示し、以後 tao のウィンドウ状態を変える API を呼ばない。Linux は GTK を直接操作する（tao のマウス透過は未表示の窓で panic する）。</li></ul>",
+    body: "<p>mod.rs（コマンドと出来事の受け口）、request.rs / url.rs（呼び出し元・値・URL の検証）、source_area.rs（要求元の画面上の範囲と実際のカーソルの内外）、cache.rs（保存先とキャッシュの扱い）、actor.rs（操作を直列に処理）、state.rs（副作用の無い状態機械）、layout.rs（配置計算）、window.rs / activity.rs（OS ごとの表示と非アクティブ判定）、window_events.rs、page.rs（独自プロトコル <code>mcxpreview</code> の固定ページ）。</p><ul><li>拡大ウィンドウ（<code>media-preview</code>）は IPC 権限を持たず、Rust からの指示は eval、ページからの結果は document.title の累積の通知。</li><li>Cookie を持たない専用の data directory を使い、CSP はこのページの応答ヘッダにだけ付ける。ページの内容は <code>media-preview</code> からの要求にだけ返し、文言は表示言語で Rust が作る。</li><li>閲覧したメディアを残さないため Windows / macOS は incognito で開く。Linux は incognito を使うと作り直した窓に独自プロトコルが登録されないため、代わりに起動時に保存先を削除する。</li><li>要求の座標は申告値なので、表示の要求と監視の両方で実際のカーソルが要求元の上にあることを確かめる。</li><li>Windows は Win32 で表示し、以後 tao のウィンドウ状態を変える API を呼ばない。Linux は GTK を直接操作する（tao のマウス透過は未表示の窓で panic する）。</li></ul>",
     files: [
       "src-tauri/src/commands/media_preview/mod.rs",
       "src-tauri/src/commands/media_preview/request.rs",
