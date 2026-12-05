@@ -177,7 +177,7 @@ Windows の WebView2 に Chrome 拡張を読み込む機能。`src-tauri/src/com
   - 既存コード由来の a11y 等は段階解消のため **warn**。新規コードでは警告を残さないこと。
 - **import エイリアス**: `@/*` → `src/*`（tsconfig / vite / vitest に設定）。新規コードは `@/` を使う。
 - **Storybook**（`.storybook/`）はコンポーネントと**同じディレクトリ**に `<Name>.stories.tsx` をコロケーション配置する。バレル（`index.ts`）は作らない。play function は `npm run test:story` で chromium ブラウザ実行される。テーマは `document.documentElement` の `data-theme` で切り替える（`MobileTabBar.stories.tsx` 参照）。
-- **プロパティテスト**: TS=`fast-check`（`<name>.property.test.ts`）/ Rust=`proptest`（`#[cfg(test)]` 内に `mod properties`）/ Kotlin=`kotest-property`。kotest は jvmTarget 1.8 互換の **5.x** を使う（6.x は JVM 11 のため上げない）。配置・書き方は `.claude/skills/property-based-testing` を参照。
+- **プロパティテスト**: TS=`fast-check`（`<name>.property.test.ts`）/ Rust=`proptest`（`#[cfg(test)]` 内に `mod properties`）/ Kotlin=`kotest-property`（app の jvmTarget は 17）。配置・書き方は `.claude/skills/property-based-testing` を参照。
 - 開発フロー全体は `.claude/skills/feature-development-flow` を参照。
 
 ## ビルドコマンド早見表

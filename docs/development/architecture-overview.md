@@ -24,7 +24,7 @@ x.com などの外部 URL を表示するカラム / ポップアップ WebView 
 
 更新の配信・適用は改ざんを前提に多層で検証する。
 
-- **デスクトップ**: `tauri-plugin-updater` が `tauri.conf.json` の `pubkey`（minisign 公開鍵）で `latest.json` と成果物の署名を検証してから適用する。エンドポイントは自リポジトリの GitHub Releases（HTTPS）に固定。
+- **デスクトップ**: `tauri-plugin-updater` が `tauri.conf.json` の `pubkey`（minisign 公開鍵）で `latest.json` と成果物の署名を検証してから適用する。エンドポイントは自リポジトリの GitHub Releases（HTTPS）に固定。`latest.json` 内のダウンロード URL は、CI で `github.com` の `releases/latest/download/` 形式にそろえる（`release-theme-reauth-notes.md`「リリース CI / 自動更新」）。
 - **Android（APK 自己更新）**: `install_apk_update` コマンドを 3 層で検証する。
   1. **呼び出し元制限**: 純関数 `validate_install_request`（`commands/update.rs`）が呼び出し元ウィンドウを `main` に限定する。x.com を表示するカラム/ポップアップ WebView（remote capability で IPC が注入される）からの invoke を拒否する。
   2. **URL 許可リスト**: ダウンロード URL は自リポジトリの GitHub Releases（`https://github.com/natsuyasai/multi-column-x/releases/download/` プレフィックス）配下の `.apk` のみ許可。`..` / `\` / `?` / `#` / `@` / 空白などパストラバーサル・リダイレクト誘導・userinfo トリックに使われる文字を拒否する。

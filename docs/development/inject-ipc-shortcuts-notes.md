@@ -34,7 +34,7 @@ inject スクリプトは X(twitter.com) の実 DOM 構造に依存する。X �
 ### 既知の警告（対応不要）: X ページの DevTools に出る `ipc.localhost` の CSP 違反
 
 - 現象: カラム等の X ページの DevTools コンソールに、`http://ipc.localhost`（macOS / Linux は `ipc://localhost`）への接続が CSP の `connect-src` 違反で拒否された旨の警告が、ページごとに 1 回出る。機能への影響は無い。
-- 原因: X ページ自身の CSP に ipc 宛てが含まれない。Tauri の IPC（tauri クレート `2.12.7` 内の `scripts/ipc-protocol.js` 37-72 行付近。リポジトリには無い）は、初回の `fetch`（37 行）が失敗すると `console.warn` を出して `customProtocolIpcFailed = true` にし、`postMessage` 方式へフォールバックする（59-68 行）。設計どおりの挙動で、以降は `postMessage` で通信する。
+- 原因: X ページ自身の CSP に ipc 宛てが含まれない。Tauri の IPC（tauri クレート `2.13.0` 内の `scripts/ipc-protocol.js` 37-72 行付近。リポジトリには無い）は、初回の `fetch`（37 行）が失敗すると `console.warn` を出して `customProtocolIpcFailed = true` にし、`postMessage` 方式へフォールバックする（59-68 行）。設計どおりの挙動で、以降は `postMessage` で通信する。
 - 不採用にした案（再検討する場合の記録）:
   - B: inject で ipc 宛ての `fetch` だけ即 reject するラップ。CSP のログは消えるが、Tauri 側の `console.warn` は残り、リスクの割に得が小さい。
   - C: `postMessage` 側の差し替え。値が `defineProperty` で固定されているため不可。

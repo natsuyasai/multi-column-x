@@ -102,7 +102,7 @@
 - [Rust](https://rustup.rs/) / Cargo
 - [Tauri の前提条件](https://tauri.app/start/prerequisites/)（WebView2 など）
 
-Windows で Cargo が見つからない場合は、PATH に `%USERPROFILE%\.cargo\bin` を追加してください。
+Windows で Cargo が見つからない場合は、PATH に `%USERPROFILE%\.cargo\bin`（`CARGO_HOME` を設定している場合はその `bin`）を追加してください。Windows で Android 版をビルドする場合は、プロジェクトと `CARGO_HOME` を同じドライブに置いてください（[理由と移行手順](docs/development/android-notes.md#プロジェクトと-cargo_home-は同じドライブに置く)）。
 
 ### セットアップと起動
 

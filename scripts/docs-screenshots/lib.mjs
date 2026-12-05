@@ -5,7 +5,7 @@ export function buildStoryUrl(baseUrl, storyId) {
   return `${baseUrl}/iframe.html?id=${encodeURIComponent(storyId)}&viewMode=story`;
 }
 
-/** index.json（Storybook 10 の entries 形式）から story の ID 集合を得る。 */
+/** index.json（Storybook の entries 形式）から story の ID 集合を得る。 */
 export function collectStoryIds(indexJson) {
   const entries = indexJson?.entries ?? indexJson?.stories ?? {};
   return new Set(

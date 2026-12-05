@@ -664,9 +664,8 @@
               では app のテストが実行されない。
             </li>
             <li>
-              プロパティテストは <code>kotest-property</code> の
-              <b>5.x</b>（jvmTarget 1.8 互換）。6.x は JVM 11 なので上げない。
-              JUnit4 の <code>@Test</code> 内から
+              プロパティテストは <code>kotest-property</code>（app の jvmTarget
+              は 17）。JUnit4 の <code>@Test</code> 内から
               <code>runBlocking</code> 経由で呼ぶ。
             </li>
             <li>
