@@ -119,7 +119,7 @@ Object.assign(window.MCX_DATA.flows, {
         to: "act",
         label: "Message::Show",
         detail:
-          "<p>アプリが非アクティブ、取り消し済み、非アクティブ中に数え始めた待ち、同じ要求元の直前の受付から 300ms 未満は受け付けない。実際のカーソルが要求元の画面上の範囲（<code>source_area.rs</code>）に無ければ出さず、元のメディアは要求元の大きさに切り詰める。表示は同時に 1 つで、前のものは閉じる。</p>",
+          "<p>アプリが非アクティブ、取り消し済み、非アクティブ中に数え始めた待ち、同じ要求元の直前の受付から 300ms 未満は受け付けない。実際のカーソルが要求元の画面上の範囲（<code>source_area.rs</code>）に無ければ出さず、元のメディアは要求元の大きさに切り詰める。表示は同時に 1 つで、前のものは閉じる。最大サイズ（<code>mediaPreviewMaxSize</code>）は要求に含めず、呼び出しのたびに保存済みの設定から読んで <code>NewSession</code> に載せ、Show の時点で固定する。</p>",
         files: [
           "src-tauri/src/commands/media_preview/actor.rs",
           "src-tauri/src/commands/media_preview/state.rs",
@@ -142,7 +142,7 @@ Object.assign(window.MCX_DATA.flows, {
         label: "document.title（thumb / full / playing …）",
         kind: "return",
         detail:
-          "<p>読み込めた時点で配置して表示する。通知はそれまでの出来事の累積で、状態機械は種類ごとに一度だけ扱う。</p>",
+          "<p>読み込めた時点で配置して表示する（大きさの上限は、設定の最大サイズの割合 × 作業領域と、画素数の 2 倍）。通知はそれまでの出来事の累積で、状態機械は種類ごとに一度だけ扱う。</p>",
         files: [
           "src-tauri/src/commands/media_preview/page.rs",
           "src-tauri/src/commands/media_preview/layout.rs",
@@ -1225,7 +1225,7 @@ Object.assign(window.MCX_DATA.details, {
     layer: "rust",
     summary:
       "カーソルを乗せたメディアを、フォーカスを奪わずマウスを通す別ウィンドウに表示する。",
-    body: "<p>mod.rs（コマンドと出来事の受け口）、request.rs（呼び出し元・値の検証。URL の検証は全 OS 向けの preview_media/url.rs）、source_area.rs（要求元の画面上の範囲と実際のカーソルの内外）、cache.rs（保存先とキャッシュの扱い）、actor.rs（操作を直列に処理）、state.rs（副作用の無い状態機械）、layout.rs（配置計算）、window.rs / activity.rs（OS ごとの表示と非アクティブ判定）、window_events.rs、page.rs（独自プロトコル <code>mcxpreview</code> の固定ページ）。</p><ul><li>拡大ウィンドウ（<code>media-preview</code>）は IPC 権限を持たず、Rust からの指示は eval、ページからの結果は document.title の累積の通知。</li><li>Cookie を持たない専用の data directory を使い、CSP はこのページの応答ヘッダにだけ付ける。ページの内容は <code>media-preview</code> からの要求にだけ返し、文言は表示言語で Rust が作る。</li><li>閲覧したメディアを残さないため Windows / macOS は incognito で開く。Linux は incognito を使うと作り直した窓に独自プロトコルが登録されないため、代わりに起動時に保存先を削除する。</li><li>要求の座標は申告値なので、表示の要求と監視の両方で実際のカーソルが要求元の上にあることを確かめる。</li><li>Windows は Win32 で表示し、以後 tao のウィンドウ状態を変える API を呼ばない。Linux は GTK を直接操作する（tao のマウス透過は未表示の窓で panic する）。</li></ul><p>ここまでは desktop。Android は <code>media_layer.rs</code> が長押しの要求（送信元ラベル・設定・URL・表示の仕方・ダウンロードとポップアップの項目）を検証し、文言を足した内容を JNI でネイティブの重ね表示へ返す（Tauri コマンドは無い）。</p>",
+    body: "<p>mod.rs（コマンドと出来事の受け口）、request.rs（呼び出し元・値の検証。URL の検証は全 OS 向けの preview_media/url.rs）、source_area.rs（要求元の画面上の範囲と実際のカーソルの内外）、cache.rs（保存先とキャッシュの扱い）、actor.rs（操作を直列に処理）、state.rs（副作用の無い状態機械）、layout.rs（配置計算）、window.rs / activity.rs（OS ごとの表示と非アクティブ判定）、window_events.rs、page.rs（独自プロトコル <code>mcxpreview</code> の固定ページ）。</p><ul><li>拡大ウィンドウ（<code>media-preview</code>）は IPC 権限を持たず、Rust からの指示は eval、ページからの結果は document.title の累積の通知。</li><li>Cookie を持たない専用の data directory を使い、CSP はこのページの応答ヘッダにだけ付ける。ページの内容は <code>media-preview</code> からの要求にだけ返し、文言は表示言語で Rust が作る。</li><li>閲覧したメディアを残さないため Windows / macOS は incognito で開く。Linux は incognito を使うと作り直した窓に独自プロトコルが登録されないため、代わりに起動時に保存先を削除する。</li><li>要求の座標は申告値なので、表示の要求と監視の両方で実際のカーソルが要求元の上にあることを確かめる。</li><li>大きさの上限（作業領域の 40 / 60 / 80%）は設定 <code>mediaPreviewMaxSize</code>（既定は大）。起動スクリプトには埋め込まず、<code>show_media_preview</code> のたびに保存済みの設定から読み、Show の時点で固定する。割合は Rust の <code>MediaPreviewMaxSize::ratio()</code> と TS の <code>mediaPreviewMaxSize.ts</code> の 2 か所にある。</li><li>Windows は Win32 で表示し、以後 tao のウィンドウ状態を変える API を呼ばない。Linux は GTK を直接操作する（tao のマウス透過は未表示の窓で panic する）。</li></ul><p>ここまでは desktop。Android は <code>media_layer.rs</code> が長押しの要求（送信元ラベル・設定・URL・表示の仕方・ダウンロードとポップアップの項目）を検証し、文言を足した内容を JNI でネイティブの重ね表示へ返す（Tauri コマンドは無い）。</p>",
     files: [
       "src-tauri/src/commands/media_preview/mod.rs",
       "src-tauri/src/commands/media_preview/request.rs",

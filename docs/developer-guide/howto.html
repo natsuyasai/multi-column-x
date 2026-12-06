@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="mcx-synced-commit" content="e0f2c482" />
+    <meta name="mcx-synced-commit" content="50598718" />
     <title>機能追加ハウツー | MCX 開発者ガイド</title>
     <link rel="stylesheet" href="assets/common.css" />
   </head>
@@ -370,6 +370,20 @@
               <code>column.settings.*</code> から直接
               <code>InitScriptParams</code> へ渡ります（この場合は
               <code>settings_store.rs</code> の手順は不要）。
+            </p>
+          </div>
+          <div class="callout note">
+            <b>起動スクリプトに埋め込まず、使うたびに Rust が読む設定</b>
+            <p>
+              設定を変えてもカラムを作り直したくない（次の使用から効けばよい）場合は、
+              <code>InitScriptParams</code> に渡さず、コマンドの中で
+              <code>settings_store.rs</code> の <code>load_*</code>
+              を呼んで保存済みの設定を読みます（前例:
+              <code>show_media_preview</code> が読む
+              <code>mediaPreviewEnabled</code> の OFF と
+              <code>mediaPreviewMaxSize</code>）。この場合、
+              <code>columnBuildSignature</code>
+              にも足しません（足すと変えるたびにカラムが再構築されます）。
             </p>
           </div>
 

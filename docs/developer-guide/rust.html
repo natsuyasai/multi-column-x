@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="mcx-synced-commit" content="e0f2c482" />
+    <meta name="mcx-synced-commit" content="50598718" />
     <title>Rust 層 | MCX 開発者ガイド</title>
     <link rel="stylesheet" href="assets/common.css" />
   </head>
@@ -731,7 +731,11 @@
             権限を与えない。要求の座標は申告値なので、実際のカーソルが要求元の
             WebView の画面上の範囲にある場合だけ表示する。閉じる条件は inject の
             要求のほか、生存通知の途絶、非アクティブ、カーソルの離脱、ウィンドウやカラムの移動・削除。
-            Linux の実機と macOS は未確認。詳細は
+            大きさの上限は設定 <code>mediaPreviewMaxSize</code>（作業領域の 40 /
+            60 / 80%、既定は 80%）で、起動スクリプトには埋め込まず
+            <code>show_media_preview</code>
+            のたびに保存済みの設定から読み、表示を始めた時点で固定する。 Linux
+            の実機と macOS は未確認。詳細は
             <a href="../development/media-preview-notes.md"
               >media-preview-notes.md</a
             >。
