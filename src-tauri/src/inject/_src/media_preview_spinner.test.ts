@@ -86,7 +86,9 @@ describe("inject/media_preview_spinner", () => {
       spinner.show(150, 150);
 
       expect(isShown()).toBe(true);
-      expect(spinnerElement()?.style.transform).toBe("translate(166px, 166px)");
+      expect(spinnerElement()?.style.left).toBe("166px");
+      expect(spinnerElement()?.style.top).toBe("166px");
+      expect(spinnerElement()?.style.transform).toBe("");
       expect(
         document.getElementById(MCX_PREVIEW_SPINNER_STYLE_ID)?.textContent,
       ).toContain("width: 20px; height: 20px");
@@ -97,9 +99,37 @@ describe("inject/media_preview_spinner", () => {
 
       spinner.show(window.innerWidth - 2, window.innerHeight - 2);
 
-      expect(spinnerElement()?.style.transform).toBe(
-        `translate(${window.innerWidth - 20}px, ${window.innerHeight - 20}px)`,
-      );
+      expect(spinnerElement()?.style.left).toBe(`${window.innerWidth - 20}px`);
+      expect(spinnerElement()?.style.top).toBe(`${window.innerHeight - 20}px`);
+    });
+
+    it("カーソルを動かすと left と top が変わり、transform は空のままである", () => {
+      const spinner = mcxPreviewCreateSpinner();
+      spinner.show(150, 150);
+      spinner.show(300, 400);
+
+      expect(spinnerElement()?.style.left).toBe("316px");
+      expect(spinnerElement()?.style.top).toBe("416px");
+      expect(spinnerElement()?.style.transform).toBe("");
+    });
+
+    // jsdom は keyframes を計算しないため、CSS テキストを文字列で検査する
+    it("回転は個別プロパティ rotate で行い、CSS に transform と translate を使わない", () => {
+      mcxPreviewCreateSpinner().show(150, 150);
+      const css =
+        document.getElementById(MCX_PREVIEW_SPINNER_STYLE_ID)?.textContent ??
+        "";
+      const keyframes =
+        css.match(/@keyframes[^{]+\{[\s\S]*?\}\s*\}/)?.[0] ?? "";
+      const idRule =
+        css.match(
+          new RegExp(`#${MCX_PREVIEW_SPINNER_ID}\\s*\\{[^}]*\\}`),
+        )?.[0] ?? "";
+
+      expect(keyframes).toMatch(/rotate:/);
+      expect(css).not.toMatch(/transform/);
+      expect(css).not.toMatch(/translate/);
+      expect(idRule).not.toMatch(/transform|translate/);
     });
 
     it("消すと同期で見えなくなる", () => {
@@ -130,7 +160,8 @@ describe("inject/media_preview_spinner", () => {
       observer.disconnect();
 
       expect(spinnerElement()).toBe(first);
-      expect(first?.style.transform).toBe("translate(316px, 416px)");
+      expect(first?.style.left).toBe("316px");
+      expect(first?.style.top).toBe("416px");
       expect(records.some((r) => r.oldValue?.includes("display: none"))).toBe(
         false,
       );

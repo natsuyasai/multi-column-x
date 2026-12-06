@@ -58,7 +58,8 @@ function isShown(): boolean {
 }
 
 function position(): string | undefined {
-  return spinner()?.style.transform;
+  const found = spinner();
+  return found ? `${found.style.left}, ${found.style.top}` : undefined;
 }
 
 describe("inject/media_preview_desktop の待ち時間中のスピナー", () => {
@@ -100,7 +101,7 @@ describe("inject/media_preview_desktop の待ち時間中のスピナー", () =>
     hoverOver(media.image, 150, 170);
 
     expect(isShown()).toBe(true);
-    expect(position()).toBe("translate(166px, 186px)");
+    expect(position()).toBe("166px, 186px");
   });
 
   it("画面の右端に近いメディアの上ではスピナーが画面内に収まる", async () => {
@@ -109,7 +110,7 @@ describe("inject/media_preview_desktop の待ち時間中のスピナー", () =>
 
     hoverOver(media.image, window.innerWidth - 3, 150);
 
-    expect(position()).toBe(`translate(${window.innerWidth - 20}px, 166px)`);
+    expect(position()).toBe(`${window.innerWidth - 20}px, 166px`);
   });
 
   it("画面の下端に近いメディアの上ではスピナーが画面内に収まる", async () => {
@@ -118,7 +119,7 @@ describe("inject/media_preview_desktop の待ち時間中のスピナー", () =>
 
     hoverOver(media.image, 150, window.innerHeight - 3);
 
-    expect(position()).toBe(`translate(166px, ${window.innerHeight - 20}px)`);
+    expect(position()).toBe(`166px, ${window.innerHeight - 20}px`);
   });
 
   it("待ちの間は0.4秒たってもスピナーは表示されたままである", async () => {
@@ -150,7 +151,7 @@ describe("inject/media_preview_desktop の待ち時間中のスピナー", () =>
     observer.disconnect();
 
     expect(spinner()).toBe(before);
-    expect(position()).toBe("translate(216px, 196px)");
+    expect(position()).toBe("216px, 196px");
     expect(records.some((r) => r.oldValue?.includes("display: none"))).toBe(
       false,
     );
@@ -191,7 +192,7 @@ describe("inject/media_preview_desktop の待ち時間中のスピナー", () =>
 
     expect(a.image).not.toBe(b.image);
     expect(spinner()).toBe(before);
-    expect(position()).toBe("translate(616px, 236px)");
+    expect(position()).toBe("616px, 236px");
     expect(records.some((r) => r.oldValue?.includes("display: none"))).toBe(
       false,
     );
@@ -309,7 +310,7 @@ describe("inject/media_preview_desktop の待ち時間中のスピナー", () =>
     hoverOver(media.image, 150, 150);
 
     expect(isShown()).toBe(true);
-    expect(position()).toBe("translate(166px, 166px)");
+    expect(position()).toBe("166px, 166px");
   });
 
   it("スピナー上の操作は下の要素に届く", async () => {
