@@ -52,6 +52,7 @@ const globalSettings: GlobalSettings = {
   videoPopupEnabled: true,
   mediaPreviewEnabled: false,
   mediaPreviewMaxSize: "large",
+  mediaPreviewWhileInactive: false,
   smallImageEnabled: false,
   smallImageWidth: "50%",
   blurImageEnabled: false,
@@ -727,6 +728,7 @@ export const MediaPreviewMaxSizeDesktop: Story = {
       ...globalSettings,
       mediaPreviewEnabled: true,
       mediaPreviewMaxSize: "large",
+      mediaPreviewWhileInactive: false,
     },
   },
   play: async ({ canvasElement }) => {
@@ -759,6 +761,27 @@ export const MediaPreviewMaxSizeDesktop: Story = {
     await expect(
       canvas.queryByRole("group", { name: "最大サイズ" }),
     ).not.toBeInTheDocument();
+  },
+};
+
+export const MediaPreviewWhileInactiveDesktop: Story = {
+  name: "メディア: 非アクティブでも拡大表示するトグルは拡大表示が無効の間は操作できない",
+  args: {
+    settings: { ...globalSettings, mediaPreviewEnabled: false },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await openCategory(canvas, "メディア");
+    const toggle = canvas.getByRole("checkbox", {
+      name: "アプリが非アクティブでも拡大表示する",
+    });
+    await expect(toggle).toBeDisabled();
+    await userEvent.click(
+      canvas.getByRole("checkbox", { name: "メディアの拡大表示を有効にする" }),
+    );
+    await expect(toggle).toBeEnabled();
+    await userEvent.click(toggle);
+    await expect(toggle).toBeChecked();
   },
 };
 

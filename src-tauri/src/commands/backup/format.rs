@@ -254,6 +254,8 @@ pub struct BackupGlobalSettings {
     /// 不正な値のバックアップは拒否せず「大」に丸める（`MediaPreviewMaxSize` の寛容な読み込み）。
     #[serde(rename = "mediaPreviewMaxSize")]
     pub media_preview_max_size: MediaPreviewMaxSize,
+    #[serde(rename = "mediaPreviewWhileInactive")]
+    pub media_preview_while_inactive: bool,
     #[serde(rename = "defaultShowCountdown")]
     pub default_show_countdown: bool,
     #[serde(rename = "defaultHideHeaderEnabled")]
@@ -322,6 +324,7 @@ impl From<&GlobalSettingsData> for BackupGlobalSettings {
             video_popup_enabled: g.video_popup_enabled,
             media_preview_enabled: g.media_preview_enabled,
             media_preview_max_size: g.media_preview_max_size,
+            media_preview_while_inactive: g.media_preview_while_inactive,
             default_show_countdown: g.default_show_countdown,
             default_hide_header_enabled: g.default_hide_header_enabled,
             default_hide_tweet_input_enabled: g.default_hide_tweet_input_enabled,
@@ -376,6 +379,7 @@ impl BackupGlobalSettings {
             video_popup_enabled: self.video_popup_enabled,
             media_preview_enabled: self.media_preview_enabled,
             media_preview_max_size: self.media_preview_max_size,
+            media_preview_while_inactive: self.media_preview_while_inactive,
             default_show_countdown: self.default_show_countdown,
             default_hide_header_enabled: self.default_hide_header_enabled,
             default_hide_tweet_input_enabled: self.default_hide_tweet_input_enabled,

@@ -47,6 +47,11 @@ describe("TS/Rust デフォルト設定の契約", () => {
     expect(fixture.globalSettings.mediaPreviewMaxSize).toBe("large");
   });
 
+  it("設定の値がない状態で起動すると非アクティブでも拡大表示する設定はOFFになる", () => {
+    expect(DEFAULT_GLOBAL_SETTINGS.mediaPreviewWhileInactive).toBe(false);
+    expect(fixture.globalSettings.mediaPreviewWhileInactive).toBe(false);
+  });
+
   it("fixtureのaccounts/columnsは空配列である", () => {
     expect(fixture.accounts).toEqual([]);
     expect(fixture.columns).toEqual([]);

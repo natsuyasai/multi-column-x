@@ -119,7 +119,7 @@ Object.assign(window.MCX_DATA.flows, {
         to: "act",
         label: "Message::Show",
         detail:
-          "<p>アプリが非アクティブ、取り消し済み、非アクティブ中に数え始めた待ち、同じ要求元の直前の受付から 300ms 未満は受け付けない。実際のカーソルが要求元の画面上の範囲（<code>source_area.rs</code>）に無ければ出さず、元のメディアは要求元の大きさに切り詰める。表示は同時に 1 つで、前のものは閉じる。最大サイズ（<code>mediaPreviewMaxSize</code>）は要求に含めず、呼び出しのたびに保存済みの設定から読んで <code>NewSession</code> に載せ、Show の時点で固定する。</p>",
+          "<p>アプリが非アクティブ、取り消し済み、非アクティブ中に数え始めた待ち、同じ要求元の直前の受付から 300ms 未満は受け付けない。実際のカーソルが要求元の画面上の範囲（<code>source_area.rs</code>）に無ければ出さず、元のメディアは要求元の大きさに切り詰める。表示は同時に 1 つで、前のものは閉じる。最大サイズ（<code>mediaPreviewMaxSize</code>）は要求に含めず、呼び出しのたびに保存済みの設定から読んで <code>NewSession</code> に載せ、Show の時点で固定する。設定 <code>mediaPreviewWhileInactive</code>（既定 OFF）も同じ経路で <code>NewSession.allow_inactive</code> に載せ、ON なら非アクティブでも受け付け、表示中に非アクティブが続いても閉じない（最小化・カーソルの離脱などは不変）。</p>",
         files: [
           "src-tauri/src/commands/media_preview/actor.rs",
           "src-tauri/src/commands/media_preview/state.rs",

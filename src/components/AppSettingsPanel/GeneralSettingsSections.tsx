@@ -77,7 +77,8 @@ export const PopupSettingsSection: React.FC<
 
 /**
  * メディアの拡大表示の設定セクション。
- * 最大サイズは PC のホバーの拡大表示にだけ効くため、PC かつ拡大表示が有効（保存前の下書き）のときだけ出す
+ * 最大サイズは PC のホバーの拡大表示にだけ効くため、PC かつ拡大表示が有効（保存前の下書き）のときだけ出す。
+ * 「非アクティブでも拡大表示する」も PC のみで、拡大表示が無効の間は無効表示にする
  */
 export const MediaPreviewSettingsSection: React.FC<
   SectionProps & { isMobile: boolean }
@@ -125,6 +126,24 @@ export const MediaPreviewSettingsSection: React.FC<
           </div>
           <p className={styles.hint}>
             {t("settings:general.mediaPreview.maxSize.hint")}
+          </p>
+        </>
+      )}
+      {!isMobile && (
+        <>
+          <label className={styles.checkLabel}>
+            <input
+              type="checkbox"
+              checked={draft.mediaPreviewWhileInactive}
+              disabled={!draft.mediaPreviewEnabled}
+              onChange={(e) =>
+                set("mediaPreviewWhileInactive", e.target.checked)
+              }
+            />
+            {t("settings:general.mediaPreview.whileInactive.label")}
+          </label>
+          <p className={styles.hint}>
+            {t("settings:general.mediaPreview.whileInactive.hint")}
           </p>
         </>
       )}

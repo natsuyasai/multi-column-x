@@ -98,6 +98,7 @@ export const DRAFT_KEY_CATEGORY: Record<keyof SettingsDraft, DraftCategoryId> =
     videoPopupEnabled: "media",
     mediaPreviewEnabled: "media",
     mediaPreviewMaxSize: "media",
+    mediaPreviewWhileInactive: "media",
     defaultAutoReloadEnabled: "columnDefaults",
     defaultAutoReloadInterval: "columnDefaults",
     defaultShowCountdown: "columnDefaults",

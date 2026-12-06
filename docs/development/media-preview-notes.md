@@ -36,18 +36,22 @@ media_preview_desktop.ts ──show / keep / close──▶ mod.rs → request.r
 - ポップアップ: `popup_media_preview_script` が `window.__mcxMediaPreviewEnabled=true` と `media_preview.js` を `popup-` の起動スクリプトにだけ足す（同じ `build_popup_init` を使う投稿ウィンドウには足さない）。Android ではあわせて目印 `window.__mcxMediaPreviewAndroid=true` を足す。
 - OFF は開いているポップアップにもすぐ効く（`show_media_preview` が呼び出しのたびに保存済みの設定を読む）。ON はポップアップを開き直したときから効く。
 - **最大サイズ**（設定 `mediaPreviewMaxSize`: `small` / `medium` / `large`、既定は `large`。アプリ設定の「一般 > メディア」で、PC かつ「メディアの拡大表示」が ON（保存前の下書きで判定）のときだけ選べる）は PC のホバーの拡大表示にだけ効く。OFF の `mediaPreviewEnabled` と同じ経路で、`show_media_preview` が呼び出しのたびに `load_media_preview_max_size`（`settings_store.rs`）で保存済みの設定から読み、`Message::Show` → `NewSession` に載せる。**起動スクリプトには埋め込まず、`columnBuildSignature` にも含めない**（変えてもカラムは作り直さず、開いているポップアップも開き直さずに、次の拡大表示から反映される）。`ShowMediaPreviewRequest`（inject からの要求）にも含めない（ページに申告させない）。保存値が 3 値以外（未知の文字列・数値・null など）でも設定全体の読み込みは失敗させず `large` として扱い、バックアップの復元も拒否せず `large` に丸める。
+- **非アクティブでも拡大表示する**（設定 `mediaPreviewWhileInactive`、既定 `false`。アプリ設定の「一般 > メディア」。PC のみで、「メディアの拡大表示」が OFF の間は無効表示）。ON のときだけ、アプリが非アクティブ（他のアプリが前面）でも表示を受け付け、表示中に非アクティブが続いても閉じない。最大サイズと同じ経路で、`show_media_preview` が呼び出しのたびに `load_media_preview_while_inactive`（`settings_store.rs`）で読み、`Message::Show` → `NewSession.allow_inactive` に載せる（起動スクリプト・`columnBuildSignature`・`ShowMediaPreviewRequest` には含めない。バックアップの対象に含む）。値は受け付け時点で固定し、表示中に設定を変えてもその表示には効かない。
+  - **`state.rs` の扱い**: `State::show` は `app_active || allow_inactive` を実効値にし、`is_after_activation`（非アクティブ中に数え始めた待ちを弾く）は `allow_inactive` のときスキップする。非アクティブを許す設定なら、非アクティブ中の要求も、復帰直後に非アクティブ中から数えていた待ちの要求も出すのが目的のため（スキップしないと、`Activity` で `was_inactive` になった後は `activated_at` が現在時刻になり、待ち始めがそれ以前の要求が全て弾かれる）。`Input::Tick` は、セッションの `allow_inactive` が true なら `app_active` を true として扱う（`inactive_ticks` の数えと、前面ウィンドウの変化の判定の両方）。最小化・カーソルが対象から離れた 2 回・生存通知の途絶・カラムの移動などの閉じ条件は変えない。
+  - 他のアプリが前面のとき `activity::snapshot` は `front = None` を返すため、前面ウィンドウの変化では閉じない。ただしホバーで出るだけで、クリックやキー入力は前面のアプリに届く（拡大ウィンドウはフォーカスを奪わない）。
+  - 手動確認: 他のアプリを前面にしたままカラムの画像にカーソルを置いて 0.5 秒止めると出る（`docs/release/pre-release-checklist.md` の W-54）。
 
 ## Android との共有部分と違い
 
-| 共有するもの                  | 内容                                                                                                                                                                                     |
-| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 設定と起動の経路              | `mediaPreviewEnabled`、`media_preview.js` のエントリ、`columnBuildSignature` による作り直し（最大サイズ `mediaPreviewMaxSize` は PC のみで、起動スクリプトに埋め込まず署名にも含めない） |
-| `media_preview_target.ts`     | 対象の判定。長押しは `allowPlaying` を指定する                                                                                                                                           |
-| `media_preview_source.ts`     | 高解像度画像の URL と、fiber からの動画のデータ（`mcxPreviewVideoData`: variants・mp4・投稿の id）                                                                                       |
-| `media_preview_video_hold.ts` | 拡大表示で再生している間の、元の画面の動画の一時停止と再開                                                                                                                               |
-| `__mcxMediaPreviewHold`       | `auto_reload.ts` の自動更新の持ち越し（PC は要求から閉じるまで。Android は応答待ちの時間切れがある）                                                                                     |
-| `commands/preview_media/`     | `PreviewKind` と URL の検証                                                                                                                                                              |
-| `ui_language.rs` の `UiText`  | 読み込み中・失敗の文言（Android はメニューの項目と「閉じる」を追加）                                                                                                                     |
+| 共有するもの                  | 内容                                                                                                                                                                                                                    |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 設定と起動の経路              | `mediaPreviewEnabled`、`media_preview.js` のエントリ、`columnBuildSignature` による作り直し（最大サイズ `mediaPreviewMaxSize` と `mediaPreviewWhileInactive` は PC のみで、起動スクリプトに埋め込まず署名にも含めない） |
+| `media_preview_target.ts`     | 対象の判定。長押しは `allowPlaying` を指定する                                                                                                                                                                          |
+| `media_preview_source.ts`     | 高解像度画像の URL と、fiber からの動画のデータ（`mcxPreviewVideoData`: variants・mp4・投稿の id）                                                                                                                      |
+| `media_preview_video_hold.ts` | 拡大表示で再生している間の、元の画面の動画の一時停止と再開                                                                                                                                                              |
+| `__mcxMediaPreviewHold`       | `auto_reload.ts` の自動更新の持ち越し（PC は要求から閉じるまで。Android は応答待ちの時間切れがある）                                                                                                                    |
+| `commands/preview_media/`     | `PreviewKind` と URL の検証                                                                                                                                                                                             |
+| `ui_language.rs` の `UiText`  | 読み込み中・失敗の文言（Android はメニューの項目と「閉じる」を追加）                                                                                                                                                    |
 
 | 違い                   | PC（このノート）                                                       | Android                                                            |
 | ---------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------ |
@@ -182,7 +186,7 @@ inject の実装前に、カラムの CDP からコマンドを直接呼んで�
 - カラムの作成・削除・配置変更の経路を増やしたら `media_preview::source_gone` / `source_bounds` を呼ぶ。
 - `media_preview_target.ts` / `media_preview_source.ts` / `media_preview_video_hold.ts` と `media_preview.ts` の変更は Android の長押しにも効く。PC だけ・Android だけの条件は `allowPlaying` のように呼び出し側から指定し、両方のテストを通す。
 - inject の `media_preview_*.ts` を import してよいのは `media_preview` エントリの配下だけ（2 つ以上のエントリから import すると Rollup が共有チャンクに分け、`include_str!` の連結が壊れる）。トップレベル名には `mcxPreview` / `McxPreview` / `MCX_PREVIEW_` の接頭辞を付ける（`function` の重複は黙って上書きされる。`inject_concat.contract.test.ts` が検査する）。`media_preview_page.ts` は何も import しない。
-- カラムに埋め込む設定を増やすときは `columnBuildSignature` にも足す。逆に、`show_media_preview` のたびに Rust が読む設定（`mediaPreviewEnabled` の OFF と `mediaPreviewMaxSize`）は起動スクリプトに埋め込まず、署名にも足さない（足すと、変えるたびにカラムが無駄に作り直される）。
+- カラムに埋め込む設定を増やすときは `columnBuildSignature` にも足す。逆に、`show_media_preview` のたびに Rust が読む設定（`mediaPreviewEnabled` の OFF と `mediaPreviewMaxSize`、`mediaPreviewWhileInactive`）は起動スクリプトに埋め込まず、署名にも足さない（足すと、変えるたびにカラムが無駄に作り直される）。
 - 最大サイズの割合（小 40% / 中 60% / 大 80%）は Rust の `MediaPreviewMaxSize::ratio()`（`src-tauri/src/commands/settings.rs`）と TS の `src/lib/mediaPreviewMaxSize.ts`（`MEDIA_PREVIEW_MAX_SIZE_PERCENT`）の 2 か所にあり、ずれを検出する契約テストは無い。割合を変えるときは Rust と TS の両方を揃え、辞書（`src/locales/{ja,en}/settings.json` の `general.mediaPreview.maxSize`）の割合の表示（`{{percent}}` に TS の値を入れている）と、ユーザーガイド・このノートの数値も確かめる。
 - 最大サイズは PC のホバーの拡大表示にだけ効く。Android の拡大表示と、クリックで開くポップアップウィンドウの大きさは変わらない（設定画面の説明文もそう書いてあるので、対象を広げるときは辞書の文言も直す）。
 

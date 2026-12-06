@@ -734,8 +734,12 @@
             大きさの上限は設定 <code>mediaPreviewMaxSize</code>（作業領域の 40 /
             60 / 80%、既定は 80%）で、起動スクリプトには埋め込まず
             <code>show_media_preview</code>
-            のたびに保存済みの設定から読み、表示を始めた時点で固定する。 Linux
-            の実機と macOS は未確認。詳細は
+            のたびに保存済みの設定から読み、表示を始めた時点で固定する。設定
+            <code>mediaPreviewWhileInactive</code>（既定 OFF）も同じ経路で
+            <code>NewSession.allow_inactive</code>
+            に載せ、ON
+            なら非アクティブでも受け付け、表示中に非アクティブが続いても閉じない。
+            Linux の実機と macOS は未確認。詳細は
             <a href="../development/media-preview-notes.md"
               >media-preview-notes.md</a
             >。
