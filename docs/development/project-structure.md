@@ -240,7 +240,7 @@ Kotlin 層（Android）:
 
 ```
 src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/
-├── MainActivity.kt                  # カラム/ポップアップ WebView 管理・バックボタン処理（ポップアップ→メイン画面へ問い合わせ→カラム履歴→バックグラウンド）
+├── MainActivity.kt                  # カラム/ポップアップ WebView 管理・バックボタン処理（拡大表示・長押しメニュー→ポップアップ→メイン画面へ問い合わせ→カラム履歴→バックグラウンド）
 ├── MainPageBack.kt                  # メイン画面への「戻る操作」問い合わせ JS と結果判定（純粋関数）
 ├── AddAccount.kt                    # ログイン用 Activity（センチネルファイル書き込みで完了通知）
 ├── ApiRateLimitBridge.kt            # APIレート制限ヘッダの JS ブリッジ

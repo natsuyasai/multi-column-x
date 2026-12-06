@@ -59,7 +59,7 @@ media_preview_desktop.ts ──show / keep / close──▶ mod.rs → request.r
 | 大きさ                 | 作業領域の 80% 以内、画素数の 2 倍まで   | 画面に収まる大きさまで（2 倍の上限なし）             |
 | マウス・タッチ         | 下の画面に届く                           | 重ね表示が受け、タップか戻る操作で閉じる             |
 
-上の「動き」「設計判断」「落とし穴」は、断りが無ければ PC の仕組みの説明。
+以降の「動き」「設計判断」「落とし穴」は、断りが無ければ PC の仕組みの説明。Android の要求の検証（`commands/media_layer.rs`）とネイティブの重ね表示の構成は [android-notes.md](android-notes.md)「メディアの拡大表示（長押し）」。
 
 ## 動き
 

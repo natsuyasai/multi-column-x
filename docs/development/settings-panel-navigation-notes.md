@@ -73,9 +73,10 @@ Android では「プリセット」、デスクトップでは「Android専用�
 
 ### 処理順（`MainActivity.handleOnBackPressed`）
 
-1. ポップアップが開いていれば最前面を閉じる（画面側への問い合わせより前）
-2. メイン画面（React）に問い合わせる: `window.__mcxHandleBack()` を `evaluateJavascript`（`MAIN_PAGE_BACK_SCRIPT`）で呼び、結果が `"true"` なら画面側で処理済みとして終了
-3. 処理されなければ従来処理（`handleNativeBack`）: アクティブカラムの履歴を戻る → それも無ければ `moveTaskToBack(true)`（バックグラウンドへ）
+1. メディアの拡大表示か長押しメニューが出ていれば閉じる（`android-notes.md`「メディアの拡大表示（長押し）」）
+2. ポップアップが開いていれば最前面を閉じる（画面側への問い合わせより前）
+3. メイン画面（React）に問い合わせる: `window.__mcxHandleBack()` を `evaluateJavascript`（`MAIN_PAGE_BACK_SCRIPT`）で呼び、結果が `"true"` なら画面側で処理済みとして終了
+4. 処理されなければ従来処理（`handleNativeBack`）: アクティブカラムの履歴を戻る → それも無ければ `moveTaskToBack(true)`（バックグラウンドへ）
 
 ダイアログ（`ModalDialog`）もポップオーバーも開いていないときは、画面側のハンドラが登録されていないので `false` が返り、従来処理になる。`mainWebView` がまだ無いとき（起動直後）も従来処理にする。
 
