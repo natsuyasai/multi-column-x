@@ -554,7 +554,7 @@ describe("SettingsPanel pageTypeがexternalの場合", () => {
     renderView(<SettingsPanel {...defaultProps} />);
 
     expect(
-      screen.getByText("各メディア右上のボタンでブラーを解除・再適用できます"),
+      screen.getByText("各メディア左上のボタンでブラーを解除・再適用できます"),
     ).toBeInTheDocument();
     expect(screen.queryByText(/長押し/)).not.toBeInTheDocument();
   });

@@ -1,4 +1,4 @@
-// 各メディア右上のぼかし切替ボタンと、長押しがぼかしを切り替えないことを検証する。
+// 各メディア左上のぼかし切替ボタンと、長押しがぼかしを切り替えないことを検証する。
 // ボタンの click が他の inject へ届かないことは、image_popup.ts（document の capture）も
 // 実際に import し、ポップアップ要求（open_popup_window の invoke）の有無で判定する。
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -238,6 +238,17 @@ describe("inject/blur_image のぼかし切替ボタン", () => {
 
       expect(toggles()).toHaveLength(1);
       expect(toggleOf(bgDiv).parentElement).toBe(wrapper);
+    });
+
+    it("切替ボタンはX公式のセンシティブ表示の非表示ボタンと重ならないよう左上に置く", async () => {
+      addPhoto();
+
+      await importScripts();
+
+      const css = document.getElementById(STYLE_ID)?.textContent ?? "";
+      expect(css).toMatch(/top: 4px; left: 4px;/);
+      expect(css).toMatch(/top: 0; left: 0;/);
+      expect(css).not.toMatch(/right:/);
     });
 
     it("複数の画像にはそれぞれ切替ボタンが1つ表示される", async () => {

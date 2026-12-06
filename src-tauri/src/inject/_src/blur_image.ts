@@ -14,13 +14,13 @@
   // 見た目の円（span）は明るい画像でも暗い画像でも見分けられる配色にする。
   // Android は円の大きさを変えず、押せる範囲（button）だけを広げる。
   const TOGGLE_CSS = `
-[${TOGGLE_ATTR}] { position: absolute; top: 4px; right: 4px; z-index: 10; width: 28px; height: 28px; margin: 0; padding: 0; border: 0; background: transparent; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+[${TOGGLE_ATTR}] { position: absolute; top: 4px; left: 4px; z-index: 10; width: 28px; height: 28px; margin: 0; padding: 0; border: 0; background: transparent; display: flex; align-items: center; justify-content: center; cursor: pointer; }
 [${TOGGLE_ATTR}] > span { width: 28px; height: 28px; box-sizing: border-box; border-radius: 50%; border: 1px solid #fff; background: rgba(0, 0, 0, 0.75); color: #fff; display: flex; align-items: center; justify-content: center; }
 [${TOGGLE_ATTR}]:hover > span { background: rgba(0, 0, 0, 0.9); }
 [${TOGGLE_ATTR}]:active > span { background: #000; }
 [${TOGGLE_ATTR}]:focus-visible { outline: none; }
 [${TOGGLE_ATTR}]:focus-visible > span { outline: 2px solid #1d9bf0; outline-offset: 1px; }
-[${TOGGLE_ATTR}][${TOGGLE_TOUCH_ATTR}] { width: 44px; height: 44px; top: 0; right: 0; }
+[${TOGGLE_ATTR}][${TOGGLE_TOUCH_ATTR}] { width: 44px; height: 44px; top: 0; left: 0; }
 `;
   const SVG_NS = "http://www.w3.org/2000/svg";
   // Android の init script にだけ付く設定。指で押せる大きさのボタンにする

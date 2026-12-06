@@ -524,7 +524,7 @@ Object.assign(window.MCX_DATA.catalogs, {
       {
         name: "blur_image.ts",
         summary:
-          "画像にぼかしを掛け、各メディア右上の切替ボタンで解除/再ぼかし。",
+          "画像にぼかしを掛け、各メディア左上の切替ボタンで解除/再ぼかし。",
         enable: "blurImageEnabled（量は blurImageAmount）",
         target: "カラム",
         platform: "共通",
