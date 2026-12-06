@@ -107,4 +107,18 @@ class BridgeMessagesTest {
     assertNull(parseBridgeMessage("""{"type":"openMediaPopup"}"""))
     assertNull(parseBridgeMessage("""{"type":"openMediaPopup","url":""}"""))
   }
+
+  @Test
+  fun `openmediapreviewを正しく解釈する`() {
+    val message =
+      parseBridgeMessage("""{"type":"openMediaPreview","payload":"{\"requestId\":1}"}""")
+
+    assertEquals(BridgeMessage.OpenMediaPreview("""{"requestId":1}"""), message)
+  }
+
+  @Test
+  fun `openmediapreviewでpayloadが欠落または空文字の場合はnullを返す`() {
+    assertNull(parseBridgeMessage("""{"type":"openMediaPreview"}"""))
+    assertNull(parseBridgeMessage("""{"type":"openMediaPreview","payload":""}"""))
+  }
 }

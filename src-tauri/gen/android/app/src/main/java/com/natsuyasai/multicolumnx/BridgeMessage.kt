@@ -31,6 +31,10 @@ sealed class BridgeMessage {
   data class OpenMediaPopup(
     val url: String,
   ) : BridgeMessage()
+
+  data class OpenMediaPreview(
+    val payloadJson: String,
+  ) : BridgeMessage()
 }
 
 private const val TYPE_SWITCH_POPUP_SESSION = "switchPopupSession"
@@ -39,6 +43,7 @@ private const val TYPE_CLOSE_POPUP = "closePopup"
 private const val TYPE_DOWNLOAD_VIDEO = "downloadVideo"
 private const val TYPE_REPORT_API_RATE_LIMIT = "reportApiRateLimit"
 private const val TYPE_OPEN_MEDIA_POPUP = "openMediaPopup"
+private const val TYPE_OPEN_MEDIA_PREVIEW = "openMediaPreview"
 
 /**
  * postMessage で受け取った JSON 文字列を [BridgeMessage] にパースする。
@@ -84,6 +89,10 @@ fun parseBridgeMessage(raw: String): BridgeMessage? {
     TYPE_OPEN_MEDIA_POPUP -> {
       val url = json.optString("url", "")
       if (url.isEmpty()) null else BridgeMessage.OpenMediaPopup(url)
+    }
+    TYPE_OPEN_MEDIA_PREVIEW -> {
+      val payload = json.optString("payload", "")
+      if (payload.isEmpty()) null else BridgeMessage.OpenMediaPreview(payload)
     }
     else -> null
   }
