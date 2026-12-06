@@ -146,6 +146,16 @@ declare global {
     dispose: () => void;
   }
 
+  interface McxMediaPreviewTouchApi {
+    /** ビルド後の起動スクリプトに長押しの拡大表示が含まれるかを見分ける目印 */
+    id: string;
+    onPlaying(requestId: number): void;
+    onClosed(requestId: number): void;
+    onPopupSelected(requestId: number): void;
+    /** 全リスナーを外す（テストの後始末用）。 */
+    dispose(): void;
+  }
+
   interface Window {
     __multiColumnX: MultiColumnXAPI;
     __multiColumnXConfig?: MultiColumnXConfig;
@@ -191,6 +201,12 @@ declare global {
     __mcxMediaPreviewHold?: boolean;
     /** 動画の長押しメニューの情報。video_long_press_menu.ts が公開する。 */
     __mcxVideoMenuInfo?: { popupUrl: (element: Element) => string | null };
+    /** Android のポップアップの起動スクリプトが、拡大表示を長押しで動かす目印。 */
+    __mcxMediaPreviewAndroid?: boolean;
+    /** Android のネイティブブリッジ（Kotlin の MEDIA_PREVIEW_BRIDGE_JS_NAME と一致させる）。 */
+    __mcxMediaPreviewBridge?: { postMessage: (message: string) => void };
+    /** 長押しの拡大表示が公開する操作。onPlaying / onClosed / onPopupSelected はネイティブが呼ぶ。 */
+    __mcxMediaPreviewTouch?: McxMediaPreviewTouchApi;
     /** 拡大表示ウィンドウのページが公開する操作。media_preview_page.ts が公開する。 */
     __mcxPreviewPage?: import("./media_preview_page").McxPreviewPageApi;
   }

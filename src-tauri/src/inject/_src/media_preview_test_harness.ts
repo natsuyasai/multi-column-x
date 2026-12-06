@@ -162,6 +162,11 @@ export function disposeMediaPreview(): void {
   delete window.__mcxMediaPreview;
   delete window.__mcxMediaPreviewHold;
   delete window.__mcxMediaPreviewEnabled;
+  window.__mcxMediaPreviewTouch?.dispose();
+  delete window.__mcxMediaPreviewTouch;
+  delete window.__mcxMediaPreviewAndroid;
+  delete window.__mcxMediaPreviewBridge;
+  delete window.__mcxVideoMenuInfo;
   delete window.__multiColumnXConfig;
   // __TAURI__ はテストの共通設定が削除できない形で定義するため、値だけを消す
   window.__TAURI__ = undefined;
