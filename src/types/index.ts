@@ -88,6 +88,8 @@ export interface GlobalSettings {
   mediaPreviewEnabled: boolean;
   /** PC のホバーの拡大表示の最大サイズ（作業領域の幅・高さに対する上限）。Android の拡大表示とクリックで開くポップアップウィンドウの大きさには効かない */
   mediaPreviewMaxSize: MediaPreviewMaxSize;
+  /** PC のホバーの拡大表示を、アプリが非アクティブ（他のアプリが前面）でも出す。既定は OFF。Android には効かない */
+  mediaPreviewWhileInactive: boolean;
   smallImageEnabled: boolean;
   smallImageWidth: string;
   blurImageEnabled: boolean;
@@ -235,6 +237,7 @@ export const DEFAULT_GLOBAL_SETTINGS: GlobalSettings = {
   videoPopupEnabled: true,
   mediaPreviewEnabled: false,
   mediaPreviewMaxSize: "large",
+  mediaPreviewWhileInactive: false,
   smallImageEnabled: false,
   smallImageWidth: "50%",
   blurImageEnabled: false,

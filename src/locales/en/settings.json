@@ -93,6 +93,10 @@
           "large": "Large ({{percent}}% of the work area)"
         },
         "hint": "Applies only to the preview shown when you hover the cursor on desktop. The size of the Android preview and of popup windows opened by clicking does not change. A change takes effect from the next preview."
+      },
+      "whileInactive": {
+        "label": "Show previews even when the app is inactive",
+        "hint": "Desktop only. The preview may appear just by hovering, without clicking, while you are using another app. A change takes effect from the next preview."
       }
     },
     "video": {

@@ -66,6 +66,7 @@ const baseGlobalSettings: GlobalSettings = {
   videoPopupEnabled: true,
   mediaPreviewEnabled: false,
   mediaPreviewMaxSize: "large",
+  mediaPreviewWhileInactive: false,
   smallImageEnabled: false,
   smallImageWidth: "50%",
   blurImageEnabled: false,
@@ -1495,6 +1496,7 @@ describe("AppSettingsPanel 設定パッチの全項目反映", () => {
       videoPopupEnabled: false,
       mediaPreviewEnabled: true,
       mediaPreviewMaxSize: "small",
+      mediaPreviewWhileInactive: false,
       smallImageEnabled: true,
       smallImageWidth: "70%",
       blurImageEnabled: true,
@@ -3834,5 +3836,119 @@ describe("AppSettingsPanel 未適用の変更があるときの確認メッセ�
 
     expect(確認メッセージ()).toBeInTheDocument();
     expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+describe("AppSettingsPanel 非アクティブでも拡大表示する設定", () => {
+  const label = "アプリが非アクティブでも拡大表示する";
+  const enabledSettings: GlobalSettings = {
+    ...baseGlobalSettings,
+    mediaPreviewEnabled: true,
+  };
+
+  it("拡大表示が有効なPCでは操作できるトグルが既定でOFFのまま表示される", () => {
+    render(<AppSettingsPanel {...defaultProps} settings={enabledSettings} />);
+    openCategory("メディア");
+
+    const toggle = screen.getByRole("checkbox", { name: label });
+    expect(toggle).toBeEnabled();
+    expect(toggle).not.toBeChecked();
+  });
+
+  it("拡大表示を使うがOFFのときはトグルが無効表示になる", () => {
+    render(
+      <AppSettingsPanel
+        {...defaultProps}
+        settings={{ ...baseGlobalSettings, mediaPreviewEnabled: false }}
+      />,
+    );
+    openCategory("メディア");
+
+    expect(screen.getByRole("checkbox", { name: label })).toBeDisabled();
+  });
+
+  it("拡大表示を使うを切り替えるとトグルの有効と無効が切り替わる", () => {
+    render(
+      <AppSettingsPanel
+        {...defaultProps}
+        settings={{ ...baseGlobalSettings, mediaPreviewEnabled: false }}
+      />,
+    );
+    openCategory("メディア");
+
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "メディアの拡大表示を有効にする" }),
+    );
+
+    expect(screen.getByRole("checkbox", { name: label })).toBeEnabled();
+  });
+
+  it("トグルをONにして適用すると設定が保存される", () => {
+    const onApply = vi.fn();
+    render(
+      <AppSettingsPanel
+        {...defaultProps}
+        settings={enabledSettings}
+        onApply={onApply}
+      />,
+    );
+    openCategory("メディア");
+
+    fireEvent.click(screen.getByRole("checkbox", { name: label }));
+    fireEvent.click(screen.getByRole("button", { name: "適用" }));
+
+    expect(onApply).toHaveBeenCalledWith(
+      expect.objectContaining({ mediaPreviewWhileInactive: true }),
+    );
+  });
+
+  it("拡大表示を無効にして適用してもトグルの値は保持される", () => {
+    const onApply = vi.fn();
+    render(
+      <AppSettingsPanel
+        {...defaultProps}
+        settings={{ ...enabledSettings, mediaPreviewWhileInactive: true }}
+        onApply={onApply}
+      />,
+    );
+    openCategory("メディア");
+
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "メディアの拡大表示を有効にする" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "適用" }));
+
+    expect(onApply).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mediaPreviewEnabled: false,
+        mediaPreviewWhileInactive: true,
+      }),
+    );
+  });
+
+  it("Androidのアプリ設定にはトグルが表示されない", () => {
+    mockStoreState.isMobile = true;
+    render(<AppSettingsPanel {...defaultProps} settings={enabledSettings} />);
+    openCategory("メディア");
+
+    expect(
+      screen.queryByRole("checkbox", { name: label }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("表示言語が英語ならトグルも英語で表示される", async () => {
+    await i18n.changeLanguage("en");
+    try {
+      render(<AppSettingsPanel {...defaultProps} settings={enabledSettings} />);
+      openCategory("Media");
+
+      expect(
+        screen.getByRole("checkbox", {
+          name: "Show previews even when the app is inactive",
+        }),
+      ).toBeInTheDocument();
+    } finally {
+      await i18n.changeLanguage("ja");
+    }
   });
 });

@@ -88,6 +88,7 @@ describe("useAppStore", () => {
         videoPopupEnabled: true,
         mediaPreviewEnabled: false,
         mediaPreviewMaxSize: "large",
+        mediaPreviewWhileInactive: false,
         smallImageEnabled: false,
         smallImageWidth: "50%",
         blurImageEnabled: false,
