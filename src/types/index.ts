@@ -1,5 +1,6 @@
 import type { AppTFunction } from "@/i18n/types";
 import type { LanguageSetting } from "@/lib/language";
+import type { MediaPreviewMaxSize } from "@/lib/mediaPreviewMaxSize";
 
 export type PageType =
   | "home"
@@ -85,6 +86,8 @@ export interface GlobalSettings {
   videoPopupEnabled: boolean;
   /** カーソル（PC）や長押し（Android）でメディアを拡大表示する */
   mediaPreviewEnabled: boolean;
+  /** PC のホバーの拡大表示の最大サイズ（作業領域の幅・高さに対する上限）。Android の拡大表示とクリックで開くポップアップウィンドウの大きさには効かない */
+  mediaPreviewMaxSize: MediaPreviewMaxSize;
   smallImageEnabled: boolean;
   smallImageWidth: string;
   blurImageEnabled: boolean;
@@ -231,6 +234,7 @@ export const DEFAULT_GLOBAL_SETTINGS: GlobalSettings = {
   imagePopupEnabled: true,
   videoPopupEnabled: true,
   mediaPreviewEnabled: false,
+  mediaPreviewMaxSize: "large",
   smallImageEnabled: false,
   smallImageWidth: "50%",
   blurImageEnabled: false,
