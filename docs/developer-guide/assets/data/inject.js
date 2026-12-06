@@ -542,18 +542,20 @@ Object.assign(window.MCX_DATA.catalogs, {
       {
         name: "media_preview.ts",
         summary:
-          "画像・動画・GIF にカーソルを止めると、別ウィンドウへの拡大表示を要求する。",
+          "画像・動画・GIF の拡大表示を要求する。PC はカーソルを止めると別ウィンドウ、Android は長押しでネイティブの重ね表示。",
         enable: "mediaPreviewEnabled（グローバル設定、既定 OFF）",
         target: "カラム / ポップアップ",
-        platform: "desktop のみ",
+        platform: "共通（PC はホバー、Android は長押し）",
         test: "あり（+ プロパティ）",
         kind: "メディア",
         detail:
-          "<p>配下の media_preview_desktop（配線）/ _hover_logic（出す・閉じるの状態機械）/ _target（対象判定）/ _source（高解像度画像と React fiber の mp4）/ _video_hold（再生中の元の動画を一時停止）を import するのはこのエントリだけ。連結後に衝突しないようトップレベル名には mcxPreview の接頭辞を付ける。</p>",
+          "<p>配下の media_preview_desktop（PC の配線）/ _hover_logic（出す・閉じるの状態機械）/ _touch（Android の配線）/ _touch_logic（長押しの状態機械）/ _target（対象判定）/ _source（高解像度画像と React fiber の mp4）/ _video_hold（再生中の元の動画を一時停止）を import するのはこのエントリだけ。連結後に衝突しないようトップレベル名には mcxPreview の接頭辞を付ける。</p>",
         files: [
           INJ + "media_preview.ts",
           INJ + "media_preview_desktop.ts",
           INJ + "media_preview_hover_logic.ts",
+          INJ + "media_preview_touch.ts",
+          INJ + "media_preview_touch_logic.ts",
           INJ + "media_preview_target.ts",
           INJ + "media_preview_source.ts",
           INJ + "media_preview_video_hold.ts",
@@ -747,6 +749,8 @@ Object.assign(window.MCX_DATA.catalogs, {
         platform: "共通（ダウンロードは Android）",
         test: "あり",
         kind: "メディア",
+        detail:
+          "<p><code>window.__mcxVideoMenuInfo.popupUrl</code> で、Android の長押しの拡大表示へ動画の表示ページの URL を渡す。拡大表示が ON の Android では、対象のメディアの長押しは拡大表示の側が受け、このメニューは出ない。</p>",
         files: [
           INJ + "video_long_press_menu.ts",
           INJ + "video_long_press_menu.test.ts",
@@ -889,19 +893,22 @@ Object.assign(window.MCX_DATA.catalogs, {
         name: "show_media_preview",
         from: "media_preview_desktop.ts",
         summary: "メディアの拡大表示を要求",
-        android: "拡大表示のスクリプトは desktop のみ",
+        android:
+          "コマンドは desktop のみ。Android の長押しは __mcxMediaPreviewBridge",
       },
       {
         name: "keep_media_preview",
         from: "media_preview_desktop.ts",
         summary: "生存を知らせ、表示が続いているかを確認",
-        android: "拡大表示のスクリプトは desktop のみ",
+        android:
+          "コマンドは desktop のみ。Android の長押しは __mcxMediaPreviewBridge",
       },
       {
         name: "close_media_preview",
         from: "media_preview_desktop.ts",
         summary: "拡大表示を閉じる",
-        android: "拡大表示のスクリプトは desktop のみ",
+        android:
+          "コマンドは desktop のみ。Android の長押しは __mcxMediaPreviewBridge",
       },
     ],
   },
@@ -1079,20 +1086,25 @@ Object.assign(window.MCX_DATA.details, {
     related: ["inject.android-bridge"],
   },
   "inject.mediapreview": {
-    title: "media_preview（PC のメディア拡大表示）",
+    title: "media_preview（メディアの拡大表示）",
     layer: "inject",
     summary:
-      "ホバーを数えて対象を判定し、Rust に別ウィンドウの表示を要求する。",
-    body: "<p>5px を超えて動かず 0.5 秒で要求し、表示中は 200ms ごとに対象を確かめて生存を知らせます。要求の座標は申告値として扱われ、実際のカーソルが要求元の上にあるかは Rust が確かめます。ページの文言も Rust が作ります。ぼかし中・閲覧の警告で隠れたメディア・音ありで再生中の動画・動画の操作部分・写真を開いた画面の表示中メディア・ダイレクトメッセージでは出しません。</p><p>動画の URL は DOM に無いため React Fiber をたどって mp4 を取ります（リポスト・引用・再生前で位置が違う）。拡大表示で再生している間は同じ画面の動画を一時停止し、閉じると再開します。</p>",
+      "PC はホバー、Android は長押しで対象を判定し、拡大表示を要求する。",
+    body: "<p><b>PC</b>: 5px を超えて動かず 0.5 秒で要求し、表示中は 200ms ごとに対象を確かめて生存を知らせます。要求の座標は申告値として扱われ、実際のカーソルが要求元の上にあるかは Rust が確かめます。ページの文言も Rust が作ります。ぼかし中・閲覧の警告で隠れたメディア・音ありで再生中の動画・動画の操作部分・写真を開いた画面の表示中メディア・ダイレクトメッセージでは出しません。</p><p>動画の URL は DOM に無いため React Fiber をたどって mp4 を取ります（リポスト・引用・再生前で位置が違う）。拡大表示で再生している間は同じ画面の動画を一時停止し、閉じると再開します。</p><p><b>Android</b>: システムの長押し（<code>contextmenu</code>）をきっかけに、<code>__mcxMediaPreviewBridge</code> でネイティブへ要求します。対象の判定と URL の抽出は PC と共有し、ぼかし中のメディア・再生中の動画・操作部分も対象にして、動画の全画面の一覧（<code>vss-scroll-view</code>）は除きます。要求から閉じた通知まで自動更新を持ち越します。</p>",
     files: [
       "src-tauri/src/inject/_src/media_preview_desktop.ts",
       "src-tauri/src/inject/_src/media_preview_hover_logic.ts",
+      "src-tauri/src/inject/_src/media_preview_touch.ts",
+      "src-tauri/src/inject/_src/media_preview_touch_logic.ts",
       "src-tauri/src/inject/_src/media_preview_target.ts",
       "src-tauri/src/inject/_src/media_preview_source.ts",
       "src-tauri/src/inject/_src/media_preview_page.ts",
     ],
-    docs: ["../development/media-preview-notes.md"],
-    related: ["inject.tauri-ipc", "inject.autoreload"],
+    docs: [
+      "../development/media-preview-notes.md",
+      "../development/android-notes.md",
+    ],
+    related: ["inject.tauri-ipc", "inject.android-bridge", "inject.autoreload"],
   },
   "inject.ratelimit": {
     title: "api_rate_limit_monitor",
@@ -1122,7 +1134,7 @@ Object.assign(window.MCX_DATA.details, {
     layer: "android",
     summary:
       "Android のカラム/ポップアップは Tauri IPC が無いため、ネイティブが公開する postMessage ブリッジを使う。",
-    body: "<p>公開名: <code>__mcxPopupBridge</code>（ポップアップのアカウント切替・閉じる・公式設定）、<code>__mcxVideoDownloadBridge</code>（動画ダウンロード）、<code>__mcxApiRateLimitBridge</code>（レート制限）、<code>__mcxMediaPopupBridge</code>（複数カラム表示中のメディアのポップアップ要求）。JS は <code>postMessage(JSON.stringify({ type, … }))</code> を送ります。</p><p>セキュリティ: <code>addJavascriptInterface</code> はオリジン制約が無く任意のオリジンから呼べるため使わず、オリジンを x.com / twitter.com 系に限定できる <code>addWebMessageListener</code> を使います（メインフレームのみ、コールバック内でもオリジンを二重チェック。端末が非対応ならブリッジ自体を公開しない）。</p>",
+    body: "<p>公開名: <code>__mcxPopupBridge</code>（ポップアップのアカウント切替・閉じる・公式設定）、<code>__mcxVideoDownloadBridge</code>（動画ダウンロード）、<code>__mcxApiRateLimitBridge</code>（レート制限）、<code>__mcxMediaPopupBridge</code>（複数カラム表示中のメディアのポップアップ要求）、<code>__mcxMediaPreviewBridge</code>（長押しの拡大表示の要求。ポップアップにも公開し、指の記録で確認する）。JS は <code>postMessage(JSON.stringify({ type, … }))</code> を送ります。</p><p>セキュリティ: <code>addJavascriptInterface</code> はオリジン制約が無く任意のオリジンから呼べるため使わず、オリジンを x.com / twitter.com 系に限定できる <code>addWebMessageListener</code> を使います（メインフレームのみ、コールバック内でもオリジンを二重チェック。端末が非対応ならブリッジ自体を公開しない）。</p>",
     files: [
       "src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/MainActivity.kt",
       "src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/BridgeOrigins.kt",
@@ -1130,6 +1142,7 @@ Object.assign(window.MCX_DATA.details, {
       "src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/VideoDownloadRequestBridge.kt",
       "src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/ApiRateLimitBridge.kt",
       "src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/MediaPopupBridge.kt",
+      "src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/MediaPreviewBridge.kt",
     ],
     docs: ["../development/android-notes.md"],
     related: ["inject.tauri-ipc"],

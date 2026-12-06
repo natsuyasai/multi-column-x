@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="mcx-synced-commit" content="f19bef73" />
+    <meta name="mcx-synced-commit" content="52b6a908" />
     <title>Rust 層 | MCX 開発者ガイド</title>
     <link rel="stylesheet" href="assets/common.css" />
   </head>
@@ -720,7 +720,7 @@
             >。
           </p>
 
-          <h3 id="feature-media-preview">メディアの拡大表示（desktop）</h3>
+          <h3 id="feature-media-preview">メディアの拡大表示</h3>
           <p>
             <code>commands/media_preview/</code>
             は、カラム/ポップアップの inject
@@ -735,6 +735,16 @@
             <a href="../development/media-preview-notes.md"
               >media-preview-notes.md</a
             >。
+          </p>
+          <p>
+            Android はコマンドを使わず、JNI で届く長押しの要求を
+            <code>commands/media_layer.rs</code>
+            が検証して表示言語の文言を足し、ネイティブの重ね表示へ返す。メディアの種類と
+            URL の検証は
+            <code>commands/preview_media/</code>
+            を PC と共有する（<a href="android.html#media-preview"
+              >Android ページ</a
+            >）。
           </p>
           <div class="flow" data-flow="rust.media-preview"></div>
 

@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="mcx-synced-commit" content="f19bef73" />
+    <meta name="mcx-synced-commit" content="52b6a908" />
     <title>inject スクリプト | MCX 開発者ガイド</title>
     <link rel="stylesheet" href="assets/common.css" />
   </head>
@@ -183,8 +183,10 @@
                   <code>__mcxAccounts</code> /
                   <code>__mcxCurrentAccountId</code> /
                   <code>__mcxTargetHref</code> /
-                  <code>__mcxEscCloseEnabled</code>（拡大表示が ON の desktop は
-                  <code>__mcxMediaPreviewEnabled</code> も）。
+                  <code>__mcxEscCloseEnabled</code>（拡大表示が ON の
+                  <code>popup-</code> は
+                  <code>__mcxMediaPreviewEnabled</code>、Android はさらに
+                  <code>__mcxMediaPreviewAndroid</code> も）。
                 </td>
               </tr>
               <tr>
@@ -219,7 +221,13 @@
                   <code>window.__mcxMediaPreview.onClosed / onPlaying</code>
                   を eval する。拡大表示のページへは
                   <code>window.__mcxPreviewPage.render / clear</code> を eval
-                  し、 読み込みの結果はページのタイトルで受け取る。
+                  し、 読み込みの結果はページのタイトルで受け取る。Android
+                  はネイティブの重ね表示が
+                  <code
+                    >window.__mcxMediaPreviewTouch.onPlaying / onClosed /
+                    onPopupSelected</code
+                  >
+                  を呼ぶ。
                 </td>
               </tr>
               <tr>
@@ -251,7 +259,8 @@
                   <code>__mcxPopupBridge</code> /
                   <code>__mcxVideoDownloadBridge</code> /
                   <code>__mcxApiRateLimitBridge</code> /
-                  <code>__mcxMediaPopupBridge</code>（オリジンを x.com /
+                  <code>__mcxMediaPopupBridge</code> /
+                  <code>__mcxMediaPreviewBridge</code>（オリジンを x.com /
                   twitter.com 系に限定）。
                 </td>
               </tr>
@@ -303,8 +312,10 @@
             </div>
             <div class="tab" data-tab="mobile" data-label="Android">
               <p>
-                <code>is_mobile = true</code> のとき上の 4 つと media_preview
-                は除外され、mobile_area_hide が含まれます。Rust→JS は
+                <code>is_mobile = true</code> のとき context_menu / scroll_event
+                / keyboard_shortcut は除外され、mobile_area_hide
+                が含まれます。media_preview は Android でも設定 ON
+                なら含まれ、長押しで動きます。Rust→JS は
                 <code>eval_in_webview</code> が
                 <code>android_bridge::eval_in_column_webview</code>
                 経由で評価。JS→Rust は上述のブリッジ。
@@ -391,7 +402,7 @@
                 popup_toolbar
               </button>
               <button class="dg-node" data-detail="inject.mediapreview">
-                media_preview（desktop）
+                media_preview
               </button>
               <button class="dg-node" data-detail="inject.ratelimit">
                 api_rate_limit_monitor
@@ -426,11 +437,11 @@
               </li>
               <li>
                 small_image → blur_image → hide_ad → hide_grok_button → ng_word
-                → custom_css → image_popup / context_menu / scroll_event /
+                → custom_css → image_popup → context_menu / scroll_event /
                 keyboard_shortcut（desktop）→ sidebar_hide →
                 mobile_area_hide（mobile）→ notification_header_hide →
                 compose_only（compose のみ）→ video_long_press_menu →
-                media_preview（desktop で設定 ON のみ）→ api_rate_limit_monitor
+                media_preview（設定 ON のみ）→ api_rate_limit_monitor
               </li>
               <li>
                 最後に値があれば <code>applyCustomCSS(...)</code> 呼び出し
@@ -440,10 +451,9 @@
               ポップアップ／コンポーズ窓は
               <code>build_popup_init_script</code>：dom_observer → 言語 → i18n →
               アカウント等の window 変数 → popup_toolbar_space → popup_toolbar →
-              popup_video_autoplay →（<code>popup-</code> で拡大表示が ON の
-              desktop のみ）
-              media_preview。<code>minimal_injection</code>（external カラム）は
-              custom_css のみ。
+              popup_video_autoplay →（<code>popup-</code> で拡大表示が ON
+              のみ）media_preview。<code>minimal_injection</code>（external
+              カラム）は custom_css のみ。
             </p>
           </details>
 
@@ -609,7 +619,7 @@
           </p>
 
           <h3 id="detail-media-preview">
-            media_preview：ホバーの拡大表示（desktop）
+            media_preview：拡大表示（PC はホバー、Android は長押し）
           </h3>
           <p>
             カラムとポップアップで、画像・動画・GIF の上にカーソルを止めて 0.5
@@ -621,10 +631,15 @@
             <code>mcxpreview</code>
             から読み込みます。ページの文言は inject から送らず Rust
             が表示言語で作り、inject の判定にかかわらず Rust
-            が実際のカーソルの位置を確かめます。設計判断と実 DOM の知見は
+            が実際のカーソルの位置を確かめます。Android では同じ対象の判定と URL
+            の抽出を使い、<code>media_preview_touch</code>
+            がシステムの長押しでネイティブの重ね表示を要求します（状態機械は
+            <code>media_preview_touch_logic</code>）。設計判断と実 DOM の知見は
             <a href="../development/media-preview-notes.md"
               >media-preview-notes.md</a
-            >。
+            >
+            と
+            <a href="../development/android-notes.md">android-notes.md</a>。
           </p>
 
           <h3 id="detail-ratelimit">

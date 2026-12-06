@@ -236,7 +236,7 @@ window.MCX_DATA.index.push(
   {
     page: "rust",
     id: "feature-media-preview",
-    title: "メディアの拡大表示（desktop）",
+    title: "メディアの拡大表示",
     level: 3,
   },
   { page: "rust", id: "feature-inject", title: "inject の組み立て", level: 3 },
@@ -326,6 +326,12 @@ window.MCX_DATA.index.push(
   { page: "android", id: "backup", title: "バックアップ", level: 3 },
   {
     page: "android",
+    id: "media-preview",
+    title: "メディアの拡大表示（長押し）",
+    level: 2,
+  },
+  {
+    page: "android",
     id: "security",
     title: "セキュリティ（ブリッジのオリジン検証）",
     level: 2,
@@ -342,6 +348,12 @@ window.MCX_DATA.index.push(
     page: "android",
     id: "flow-video",
     title: "動画ダウンロード要求→Foreground Service",
+    level: 3,
+  },
+  {
+    page: "android",
+    id: "flow-media-preview",
+    title: "長押しから拡大表示を閉じるまで",
     level: 3,
   },
   {
@@ -450,7 +462,7 @@ window.MCX_DATA.index.push(
   {
     page: "inject",
     id: "detail-media-preview",
-    title: "media_preview：ホバーの拡大表示（desktop）",
+    title: "media_preview：拡大表示（PC はホバー、Android は長押し）",
     level: 3,
   },
   {

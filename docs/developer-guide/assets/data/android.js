@@ -151,6 +151,78 @@ Object.assign(window.MCX_DATA.flows, {
     ],
   },
 
+  "android.media-preview": {
+    title: "長押しから拡大表示を閉じるまで（Android）",
+    description:
+      "inject の要求を指の記録と Rust で確かめ、ネイティブの重ね表示を出して、閉じたらページへ知らせる",
+    actors: [
+      { id: "js", label: "media_preview_touch（inject）", layer: "inject" },
+      { id: "br", label: "MediaPreviewBridge", layer: "android" },
+      { id: "rs", label: "Rust media_layer.rs", layer: "rust" },
+      { id: "main", label: "MainActivity / MediaLayer", layer: "android" },
+    ],
+    steps: [
+      {
+        from: "js",
+        to: "br",
+        label: "__mcxMediaPreviewBridge.postMessage({type:'openMediaPreview'})",
+        kind: "call",
+        detail:
+          "<p>システムの長押し（<code>contextmenu</code>）で要求する。指が 10px を超えて動いた、2 本指、スクロールを止めた接触では出さない。要求と同時に自動更新の持ち越しを始める。</p>",
+        files: ["src-tauri/src/inject/_src/media_preview_touch.ts"],
+      },
+      {
+        from: "br",
+        to: "rs",
+        label: "JNI: AppBridge.onMediaPreviewRequest(label, payload)",
+        kind: "call",
+        detail:
+          "<p>長さ・間隔・指の記録（<code>MediaGestureGate</code>）を確かめた要求だけを渡す。送信元は閉包の id。</p>",
+        files: [
+          ANDROID_DIR + "MediaPreviewBridge.kt",
+          ANDROID_DIR + "MediaGestureGate.kt",
+          "src-tauri/src/android_bridge.rs",
+        ],
+      },
+      {
+        from: "rs",
+        to: "main",
+        label: "showMediaLayer(sourceId, spec)",
+        kind: "call",
+        detail:
+          "<p>設定が ON か、URL のホスト、項目の内容を検証し、表示言語の文言を足す。</p>",
+        files: [
+          "src-tauri/src/commands/media_layer.rs",
+          ANDROID_DIR + "MainActivity.kt",
+        ],
+      },
+      {
+        from: "main",
+        to: "js",
+        label: "ACTION_CANCEL（長押し中の操作を取り消す）",
+        detail:
+          "<p>重ね表示を出したら、残りの指の操作で下の画面がスクロールしないようにする。</p>",
+        files: [ANDROID_DIR + "MainActivity.kt"],
+      },
+      {
+        from: "main",
+        to: "js",
+        label: "evaluateJavascript: onPlaying(requestId)",
+        detail:
+          "<p>動画の再生が始まった場合（GIF では送らない）。同じカラムの対象の動画と、音が出ているほかの動画を一時停止する。</p>",
+        files: [ANDROID_DIR + "MediaLayerController.kt"],
+      },
+      {
+        from: "main",
+        to: "js",
+        label: "evaluateJavascript: onClosed / onPopupSelected",
+        detail:
+          "<p>タップ・戻る・回転などで閉じたら知らせ、動画の再開と持ち越しの解除をする。バックグラウンドで閉じた場合はアプリに戻ってから送る。</p>",
+        files: [ANDROID_DIR + "MediaLayerController.kt"],
+      },
+    ],
+  },
+
   "android.video-download": {
     title: "動画ダウンロード（inject → Rust → Foreground Service → SAF）",
     description:
@@ -503,6 +575,84 @@ Object.assign(window.MCX_DATA.catalogs, {
         files: [ANDROID_DIR + "MediaPopupFlagSync.kt"],
       },
       {
+        name: "MediaPreviewBridge.kt",
+        role: "openMediaPreview の長さ・間隔・指の記録を確かめて AppBridge.onMediaPreviewRequest へ。送信元は閉包の id",
+        caller: "inject media_preview_touch.ts → Rust media_layer.rs",
+        kind: "ブリッジ",
+        files: [
+          ANDROID_DIR + "MediaPreviewBridge.kt",
+          "src-tauri/src/inject/_src/media_preview_touch.ts",
+        ],
+      },
+      {
+        name: "MediaGestureGate.kt",
+        role: "WebView ごとの指の記録。要求が長押し中の 1 本指から来たかの確認と、メニューを置く位置",
+        caller: "MainActivity の OnTouchListener / MediaPreviewBridge",
+        kind: "状態",
+        files: [ANDROID_DIR + "MediaGestureGate.kt"],
+      },
+      {
+        name: "MediaLayerController.kt",
+        role: "拡大表示と長押しメニューの状態と操作、ページへの通知（View に依存しない）",
+        caller: "MainActivity / MediaLayer",
+        kind: "状態",
+        files: [ANDROID_DIR + "MediaLayerController.kt"],
+      },
+      {
+        name: "MediaLayer.kt / MediaLayerView.kt",
+        role: "重ね表示の画面側。長押しメニューと、画像・動画の拡大表示のネイティブ View",
+        caller: "MainActivity.showMediaLayer",
+        kind: "UI",
+        files: [
+          ANDROID_DIR + "MediaLayer.kt",
+          ANDROID_DIR + "MediaLayerView.kt",
+        ],
+      },
+      {
+        name: "MediaLayerSpec.kt / MediaLayerUrls.kt",
+        role: "Rust が作った表示内容の読み取りと、URL のホストの再検証（純粋関数）",
+        caller: "MainActivity.showMediaLayer",
+        kind: "共通",
+        files: [
+          ANDROID_DIR + "MediaLayerSpec.kt",
+          ANDROID_DIR + "MediaLayerUrls.kt",
+        ],
+      },
+      {
+        name: "MediaMenu.kt / MediaPreviewLoad.kt",
+        role: "長押しメニューの項目と位置、拡大表示の読み込みの状態（純粋関数）",
+        caller: "MediaLayerController / MediaLayerView",
+        kind: "状態",
+        files: [
+          ANDROID_DIR + "MediaMenu.kt",
+          ANDROID_DIR + "MediaPreviewLoad.kt",
+        ],
+      },
+      {
+        name: "MediaImageLoader.kt",
+        role: "拡大表示の画像の読み込み。ディスクに書かず、キャッシュ・Cookie を使わず、リダイレクトを追わない",
+        caller: "MediaLayer",
+        kind: "UI",
+        files: [ANDROID_DIR + "MediaImageLoader.kt"],
+      },
+      {
+        name: "LayerTapDetector.kt / MenuDismissDetector.kt",
+        role: "重ね表示を閉じるタップ・外の操作の判定。画面の端からの接触は指を離した時だけメニューを閉じる",
+        caller: "MediaLayerView",
+        kind: "状態",
+        files: [
+          ANDROID_DIR + "LayerTapDetector.kt",
+          ANDROID_DIR + "MenuDismissDetector.kt",
+        ],
+      },
+      {
+        name: "ScreenShape.kt",
+        role: "画面の向きと大きさ。変わったら重ね表示を閉じる",
+        caller: "MainActivity.onConfigurationChanged",
+        kind: "状態",
+        files: [ANDROID_DIR + "ScreenShape.kt"],
+      },
+      {
         name: "PopupSessionBridge.kt",
         role: "switchPopupSession / reportOfficialSettings / closePopup / downloadVideo の振り分け",
         caller: "inject popup_toolbar.ts",
@@ -767,6 +917,13 @@ Object.assign(window.MCX_DATA.catalogs, {
         area: "メディアのポップアップ",
       },
       {
+        name: "showMediaLayer",
+        summary:
+          "検証済みの内容で拡大表示か長押しメニューを出す（表示中のカラムか最前面のポップアップ、アプリが前面の場合）",
+        rsfn: "show_media_layer",
+        area: "拡大表示",
+      },
+      {
         name: "downloadAndInstallApk",
         summary: "APK を DL・検証・インストーラ起動",
         rsfn: "download_and_install_apk",
@@ -880,6 +1037,12 @@ Object.assign(window.MCX_DATA.catalogs, {
         caller: "MediaPopupBridge",
       },
       {
+        name: "onMediaPreviewRequest",
+        summary:
+          "長押しの拡大表示の要求（label, payload）を通知。Rust が検証して showMediaLayer を呼び返す",
+        caller: "MediaPreviewBridge",
+      },
+      {
         name: "onColumnTouched",
         summary:
           "指で操作されたカラム（label）を通知。Rust がカラム ID を取り出して mobile-column-touched を emit",
@@ -940,6 +1103,16 @@ Object.assign(window.MCX_DATA.catalogs, {
         files: [
           "src-tauri/src/inject/_src/image_popup.ts",
           ANDROID_DIR + "MediaPopupBridge.kt",
+        ],
+      },
+      {
+        jsname: "__mcxMediaPreviewBridge",
+        types: "openMediaPreview",
+        where: "カラム / ポップアップ（投稿ウィンドウを除く）",
+        handler: "MediaPreviewBridge",
+        files: [
+          "src-tauri/src/inject/_src/media_preview_touch.ts",
+          ANDROID_DIR + "MediaPreviewBridge.kt",
         ],
       },
       {
@@ -1027,7 +1200,7 @@ Object.assign(window.MCX_DATA.details, {
     summary:
       "Tauri の WryActivity/TauriActivity を継承し、全 WebView と各種 SAF ランチャを管理する",
     body:
-      "<p>メイン UI（React）の WebView は Tauri が管理し、その上に<b>カラム・ポップアップ・スワイプバー</b>をネイティブ View として重ねる。Z 順は <code>restoreOverlayOrder()</code> に集約（popup &gt; スワイプバー &gt; カラム &gt; メイン）。<code>registerForActivityResult</code> はプロパティ初期化子で登録する制約がある。</p>" +
+      "<p>メイン UI（React）の WebView は Tauri が管理し、その上に<b>カラム・ポップアップ・スワイプバー</b>をネイティブ View として重ねる。Z 順は <code>restoreOverlayOrder()</code> に集約（拡大表示 &gt; popup &gt; スワイプバー &gt; カラム &gt; メイン）。<code>registerForActivityResult</code> はプロパティ初期化子で登録する制約がある。</p>" +
       "<p>メソッドは Rust から文字列指定で呼ばれるため、シグネチャ変更は <code>proguard-rules.pro</code> と同時更新が必須。</p>",
     files: [
       ANDROID_DIR + "MainActivity.kt",
@@ -1062,8 +1235,25 @@ Object.assign(window.MCX_DATA.details, {
       ANDROID_DIR + "ApiRateLimitBridge.kt",
       ANDROID_DIR + "VideoDownloadRequestBridge.kt",
       ANDROID_DIR + "MediaPopupBridge.kt",
+      ANDROID_DIR + "MediaPreviewBridge.kt",
     ],
     related: ["android.appbridge"],
+  },
+  "android.medialayer": {
+    title: "拡大表示の重ね表示（MediaLayer）",
+    layer: "android",
+    summary:
+      "長押しメニューと画像・動画の拡大表示を、画面全体のネイティブ View で出す",
+    body: "<p>状態は <code>MediaLayerController</code>、View は <code>MediaLayer</code> / <code>MediaLayerView</code>。WebView を使わず、同時に 1 つだけ。触れた操作はすべて受けて下へ渡さない。</p><p>出すときは長押し中の WebView の操作を合成した <code>ACTION_CANCEL</code> で取り消し、残りの指の操作を渡さない。WebView を外す経路では <code>forgetMediaSource</code> を呼ぶ（<code>hideColumnWebView</code> は指の記録を捨てるだけで閉じない）。</p>",
+    files: [
+      ANDROID_DIR + "MediaLayer.kt",
+      ANDROID_DIR + "MediaLayerView.kt",
+      ANDROID_DIR + "MediaLayerController.kt",
+      ANDROID_DIR + "MainActivity.kt",
+      "src-tauri/src/commands/media_layer.rs",
+    ],
+    docs: ["../development/android-notes.md"],
+    related: ["android.mainactivity", "android.bridges"],
   },
   "android.addaccount": {
     title: "AddAccount Activity",
