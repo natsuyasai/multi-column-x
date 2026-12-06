@@ -1,5 +1,6 @@
 package com.natsuyasai.multicolumnx
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -77,5 +78,10 @@ class MediaLayerUrlsTest {
 
     assertTrue(isAllowedMediaImageUrl(longest))
     assertFalse(isAllowedMediaImageUrl(longest + "a"))
+  }
+
+  @Test
+  fun `動画の読み込みには別のドメインへのリダイレクトを許可しないヘッダを付ける`() {
+    assertEquals(mapOf("android-allow-cross-domain-redirect" to "0"), MEDIA_VIDEO_REQUEST_HEADERS)
   }
 }

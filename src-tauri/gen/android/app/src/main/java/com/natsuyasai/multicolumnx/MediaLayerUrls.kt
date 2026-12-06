@@ -15,6 +15,13 @@ fun isAllowedMediaImageUrl(url: String): Boolean = isAllowedMediaUrl(url, IMAGE_
 fun isAllowedMediaVideoUrl(url: String): Boolean = isAllowedMediaUrl(url, VIDEO_HOST)
 
 /**
+ * 動画の読み込みに付けるヘッダ。MediaPlayer に別のドメインへのリダイレクトを辿らせない
+ * （許可したホストの URL がほかのホストへ転送されても、そこへは取りに行かない）。
+ * 端末の MediaPlayer が解釈しない場合は効かないが、害はない。
+ */
+val MEDIA_VIDEO_REQUEST_HEADERS: Map<String, String> = mapOf("android-allow-cross-domain-redirect" to "0")
+
+/**
  * https で、権限部分が指定ホストだけ（ポート・ユーザー情報・大文字・サブドメインなし）の URL か。
  * 解釈の揺れる文字（空白・制御文字・非 ASCII・バックスラッシュ）を含むものは読まずに拒否する。
  */

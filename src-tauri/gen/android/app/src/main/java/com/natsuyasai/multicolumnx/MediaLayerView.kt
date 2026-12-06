@@ -253,7 +253,7 @@ class MediaPreviewLayerView(
       // OS のエラーダイアログを出さない
       true
     }
-    player.setVideoURI(Uri.parse(url))
+    player.setVideoURI(Uri.parse(url), MEDIA_VIDEO_REQUEST_HEADERS)
   }
 
   fun render(
