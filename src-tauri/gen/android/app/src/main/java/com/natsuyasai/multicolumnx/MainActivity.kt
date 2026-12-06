@@ -4,10 +4,12 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Message
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import android.view.MotionEvent
@@ -73,6 +75,17 @@ class MainActivity : TauriActivity() {
 
   // 指で操作されたカラムを選択中にするかの判定（全カラムで共有）。UI スレッドからのみアクセスする。
   private val columnTouchResolver = ColumnTouchResolver()
+
+  // 拡大表示の要求が長押し中の指から来たかを確かめる指の記録。UI スレッドからのみアクセスする。
+  private val mediaGestureGate = MediaGestureGate()
+
+  // 拡大表示と長押しメニューの重ね表示。UI スレッドからのみアクセスする。
+  private val mediaLayer by lazy { MediaLayer(this) }
+
+  // 重ね表示を出すときに操作を取り消した WebView。指が離れるまで、残りの操作を渡さない。
+  private val cancelledGestures = HashSet<String>()
+
+  private var isInForeground = false
 
   // saveDownloadedVideo の保存要求を要求順に 1 件ずつ SAF 保存ダイアログへ流すキュー。
   // HLS の動画は映像と音声の要求が続けて届くため、1 件だけ保持すると後の要求が前を上書きしてしまう。
@@ -241,9 +254,11 @@ class MainActivity : TauriActivity() {
       this,
       object : OnBackPressedCallback(true) {
         override fun handleOnBackPressed() {
-          // 1. ポップアップが開いていれば最前面を閉じる
+          // 1. 拡大表示か長押しメニューが出ていれば閉じる
+          if (mediaLayer.controller.handleBack()) return
+          // 2. ポップアップが開いていれば最前面を閉じる
           if (closeTopPopupWebView()) return
-          // 2. メイン画面（アプリ設定の詳細画面など）が戻る操作を処理するか問い合わせる
+          // 3. メイン画面（アプリ設定の詳細画面など）が戻る操作を処理するか問い合わせる
           val main = mainWebView
           if (main == null) {
             handleNativeBack()
@@ -255,6 +270,25 @@ class MainActivity : TauriActivity() {
         }
       },
     )
+  }
+
+  // バックグラウンドになったら拡大表示を閉じて音を止める。ページへの通知は戻ってから送る。
+  override fun onPause() {
+    isInForeground = false
+    mediaLayer.controller.background()
+    super.onPause()
+  }
+
+  override fun onResume() {
+    super.onResume()
+    isInForeground = true
+    mediaLayer.controller.foreground()
+  }
+
+  // 回転や画面の大きさの変化では Activity は作り直されないため、ここで拡大表示を閉じる。
+  override fun onConfigurationChanged(newConfig: Configuration) {
+    super.onConfigurationChanged(newConfig)
+    mediaLayer.configurationChanged(newConfig)
   }
 
   // メイン画面が戻る操作を処理しなかったときの従来の戻る処理
@@ -532,6 +566,8 @@ class MainActivity : TauriActivity() {
               val parsed = parseBridgeMessage(data) ?: return@addWebMessageListener
               popupBridge.handle(parsed)
             }
+            // 投稿ウィンドウは拡大表示の対象外
+            if (!id.startsWith(COMPOSE_LABEL_PREFIX)) exposeMediaPreviewBridge(wv, id)
           } else {
             Log.w(TAG, "WEB_MESSAGE_LISTENER unsupported; popup native bridge disabled ($id)")
           }
@@ -547,6 +583,7 @@ class MainActivity : TauriActivity() {
       // overlay の方が手前に来てしまい「popup > overlay」の不変条件が崩れる）。
       popupWebViews.addLast(Pair(id, webView))
       restoreOverlayOrder()
+      attachPopupTouchListener(id, webView)
       loadUrlForAccount(webView, url, accountId, profileApplied)
     }
   }
@@ -558,6 +595,7 @@ class MainActivity : TauriActivity() {
     runOnUiThreadSync {
       val idx = popupWebViews.indexOfFirst { it.first == id }
       if (idx >= 0) {
+        forgetMediaSource(id)
         val wv = popupWebViews.removeAt(idx).second
         contentRoot.removeView(wv)
         wv.destroy()
@@ -568,6 +606,7 @@ class MainActivity : TauriActivity() {
         return@runOnUiThreadSync
       }
       persistentComposeWebView?.takeIf { it.first == id }?.let { pair ->
+        forgetMediaSource(id)
         contentRoot.removeView(pair.second)
         pair.second.destroy()
         persistentComposeWebView = null
@@ -586,6 +625,7 @@ class MainActivity : TauriActivity() {
     val idx = popupWebViews.indexOfFirst { it.first == id }
     if (idx < 0) return
     val pair = popupWebViews.removeAt(idx)
+    forgetMediaSource(id)
     pair.second.onPause() // 非表示中の JS タイマー・API コールを抑制
     pair.second.visibility = View.GONE
     // 旧退避分が残っていれば destroy してから置き換える（リーク防止）
@@ -606,6 +646,7 @@ class MainActivity : TauriActivity() {
       hidePopupWebViewInternal(id)
       return true
     }
+    forgetMediaSource(id)
     val wv = popupWebViews.removeLast().second
     contentRoot.removeView(wv)
     wv.destroy()
@@ -723,6 +764,7 @@ class MainActivity : TauriActivity() {
               val parsed = parseBridgeMessage(data) ?: return@addWebMessageListener
               mediaPopupBridge.handle(parsed)
             }
+            exposeMediaPreviewBridge(wv, id)
           } else {
             Log.w(TAG, "WEB_MESSAGE_LISTENER unsupported; column native bridge disabled ($id)")
           }
@@ -746,8 +788,111 @@ class MainActivity : TauriActivity() {
     }
   }
 
+  // 拡大表示の要求を受けるブリッジ。送信元は JS の申告でなく、閉包に持つ id を使う。
+  // WEB_MESSAGE_LISTENER の対応は呼び出し側（shouldExposeBridge）が確認する。
+  @SuppressLint("RequiresFeature")
+  private fun exposeMediaPreviewBridge(
+    webView: WebView,
+    id: String,
+  ) {
+    val bridge =
+      MediaPreviewBridge(id, mediaGestureGate, onRequest = { source, payload ->
+        AppBridge.onMediaPreviewRequest(source, payload)
+      })
+    WebViewCompat.addWebMessageListener(
+      webView,
+      MEDIA_PREVIEW_BRIDGE_JS_NAME,
+      BRIDGE_ALLOWED_ORIGIN_RULES,
+    ) { _, message, sourceOrigin, isMainFrame, _ ->
+      if (!acceptBridgeMessage(isMainFrame, sourceOrigin.toString())) return@addWebMessageListener
+      val data = message.data ?: return@addWebMessageListener
+      val parsed = parseBridgeMessage(data) ?: return@addWebMessageListener
+      bridge.handle(parsed)
+    }
+  }
+
+  // 指の操作を記録する。重ね表示を出すときに取り消した操作の残りは、true を返して WebView へ渡さない
+  // （渡すと下の画面がスクロールする）。それ以外は必ず false。
+  private fun recordMediaGesture(
+    id: String,
+    event: MotionEvent,
+  ): Boolean {
+    when (event.actionMasked) {
+      MotionEvent.ACTION_DOWN -> {
+        cancelledGestures.remove(id)
+        mediaGestureGate.onDown(id, event.eventTime, event.rawX, event.rawY)
+      }
+      MotionEvent.ACTION_POINTER_DOWN -> mediaGestureGate.onPointerDown(id)
+      MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> mediaGestureGate.onUp(id, event.eventTime)
+    }
+    return event.actionMasked != MotionEvent.ACTION_DOWN && id in cancelledGestures
+  }
+
+  @SuppressLint("ClickableViewAccessibility")
+  private fun attachPopupTouchListener(
+    id: String,
+    webView: WebView,
+  ) {
+    webView.setOnTouchListener { _, event -> recordMediaGesture(id, event) }
+  }
+
+  // 重ね表示を出した長押しの操作を WebView から取り消す（ページには touchcancel が届く）。
+  private fun cancelSourceGesture(
+    id: String,
+    webView: WebView,
+  ) {
+    if (!mediaGestureGate.isPressing(id)) return
+    val now = SystemClock.uptimeMillis()
+    val cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0f, 0f, 0)
+    webView.onTouchEvent(cancel)
+    cancel.recycle()
+    cancelledGestures.add(id)
+  }
+
+  // 拡大表示の要求元になれる WebView。表示中のカラムか、最前面のポップアップ。
+  private fun visibleSourceWebView(id: String): WebView? =
+    columnWebViews[id]?.takeIf { it.visibility == View.VISIBLE }
+      ?: popupWebViews.lastOrNull()?.takeIf { it.first == id }?.second
+
+  // 要求元のカラムかポップアップの WebView で JavaScript を評価する。UI スレッドから呼ぶ。
+  internal fun evalInSourceWebView(
+    id: String,
+    script: String,
+  ) {
+    val webView = columnWebViews[id] ?: popupWebViews.firstOrNull { it.first == id }?.second
+    webView?.evaluateJavascript(script, null)
+  }
+
+  // 要求元の WebView が無くなる、または隠れるときの拡大表示の後始末。
+  private fun forgetMediaSource(id: String) {
+    mediaLayer.controller.sourceRemoved(id)
+    forgetMediaGesture(id)
+  }
+
+  private fun forgetMediaGesture(id: String) {
+    mediaGestureGate.forget(id)
+    cancelledGestures.remove(id)
+  }
+
+  // Rust が検証と文言を済ませた内容で重ね表示を出す。JNI スレッドから呼ばれる。
+  fun showMediaLayer(
+    sourceId: String,
+    specJson: String,
+  ) {
+    runOnUiThread {
+      val spec = parseMediaLayerSpec(specJson) ?: return@runOnUiThread
+      val source = visibleSourceWebView(sourceId) ?: return@runOnUiThread
+      if (!isInForeground) return@runOnUiThread
+      val anchor = mediaGestureGate.anchor(sourceId)
+      if (mediaLayer.show(sourceId, spec, mediaPopupFlagSync.active, anchor)) {
+        cancelSourceGesture(sourceId, source)
+      }
+    }
+  }
+
   // カラム WebView への指の操作を観測して、操作されたカラムを Rust へ通知する。
-  // スクロール・タップ・長押しは WebView が処理するため、リスナーは常に false を返す。
+  // スクロール・タップ・長押しは WebView が処理するため、取り消した操作の残り（recordMediaGesture）を
+  // 除き、リスナーは false を返す。
   // id はカラムのラベル（column-<カラムID>）で、activeColumnWebViewId と同じ形式。
   // activeColumnWebViewId はここでは書き換えない（選択中カラムを決めるのは React で、
   // 切り替わった場合は showColumnWebView で更新される）。
@@ -757,6 +902,7 @@ class MainActivity : TauriActivity() {
     webView: WebView,
   ) {
     webView.setOnTouchListener { view, event ->
+      val consumed = recordMediaGesture(id, event)
       val touched =
         when (event.actionMasked) {
           MotionEvent.ACTION_DOWN -> onColumnTouchDown(id, view, event.x)
@@ -768,7 +914,7 @@ class MainActivity : TauriActivity() {
           else -> null
         }
       touched?.let { AppBridge.onColumnTouched(it) }
-      false
+      consumed
     }
   }
 
@@ -796,6 +942,7 @@ class MainActivity : TauriActivity() {
   fun removeColumnWebView(id: String) {
     runOnUiThreadSync {
       columnTouchResolver.forget(id)
+      forgetMediaSource(id)
       mediaPopupFlagSync.unregisterColumn(id)
       columnWebViews[id]?.let { wv ->
         contentRoot.removeView(wv)
@@ -838,6 +985,7 @@ class MainActivity : TauriActivity() {
   // onPause() で JS タイマーを停止し、非表示中のバックグラウンド API コールを抑制する。
   fun hideColumnWebView(id: String) {
     runOnUiThread {
+      forgetMediaGesture(id)
       columnWebViews[id]?.let { wv ->
         wv.onPause()
         wv.visibility = View.GONE
@@ -902,15 +1050,16 @@ class MainActivity : TauriActivity() {
     }
   }
 
-  // View の重なり順（Z順）の不変条件「popup > overlay(スワイプバー) > column > main」を
+  // View の重なり順（Z順）の不変条件「拡大表示 > popup > overlay(スワイプバー) > column > main」を
   // ここに集約する。bringToFront() は呼ぶたびにその View を最前面に動かすため、
   // 最後に呼んだものが最終的に最前面になる（popup 群を最後に呼ぶことで overlay より手前にする）。
   // createColumnWebView / createPopupWebView の両方（contentRoot.addView 直後）から呼ぶことで、
   // recreateAllWebviews 等で新しい View が追加された場合も不変条件を保つ。
-  private fun restoreOverlayOrder() {
+  internal fun restoreOverlayOrder() {
     swipeBarOverlay?.bringToFront()
     popupWebViews.forEach { it.second.bringToFront() }
     persistentComposeWebView?.second?.bringToFront()
+    mediaLayer.bringToFront()
   }
 
   // カラム WebView で JavaScript を評価する。
@@ -1163,6 +1312,9 @@ class MainActivity : TauriActivity() {
 
     // image_popup.ts / video_long_press_menu.ts が参照する window.__mcxMediaPopupBridge と一致させること。
     private const val MEDIA_POPUP_BRIDGE_JS_NAME = "__mcxMediaPopupBridge"
+
+    // media_preview_touch.ts が参照する window.__mcxMediaPreviewBridge と一致させること。
+    private const val MEDIA_PREVIEW_BRIDGE_JS_NAME = "__mcxMediaPreviewBridge"
 
     // 常駐コンポーズ WebView のラベルプレフィックス。Rust 側 labels::COMPOSE_PREFIX と一致させること。
     private const val COMPOSE_LABEL_PREFIX = "compose-"

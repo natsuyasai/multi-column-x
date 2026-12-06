@@ -75,6 +75,17 @@ object AppBridge {
   )
 
   /**
+   * カラム / ポップアップの長押しの拡大表示（media_preview_touch.ts）の要求が、指の記録の確認を
+   * 通ったときに MediaPreviewBridge から呼ぶ。Rust が検証して文言を足し、
+   * MainActivity.showMediaLayer を呼び返す。label は送信元の WebView のラベル。
+   */
+  @JvmStatic
+  external fun onMediaPreviewRequest(
+    label: String,
+    payload: String,
+  )
+
+  /**
    * ポップアップ内の popup_toolbar.ts から、公式設定スナップショットが
    * 届いたときに PopupSessionBridge から呼ぶ。
    */
