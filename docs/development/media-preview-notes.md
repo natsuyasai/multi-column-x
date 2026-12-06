@@ -38,15 +38,15 @@ media_preview_desktop.ts ──show / keep / close──▶ mod.rs → request.r
 
 ## Android との共有部分と違い
 
-| 共有するもの                  | 内容                                                                                               |
-| ----------------------------- | -------------------------------------------------------------------------------------------------- |
-| 設定と起動の経路              | `mediaPreviewEnabled`、`media_preview.js` のエントリ、`columnBuildSignature` による作り直し        |
-| `media_preview_target.ts`     | 対象の判定。長押しは `allowPlaying` を指定する                                                     |
-| `media_preview_source.ts`     | 高解像度画像の URL と、fiber からの動画のデータ（`mcxPreviewVideoData`: variants・mp4・投稿の id） |
-| `media_preview_video_hold.ts` | 拡大表示で再生している間の、元の画面の動画の一時停止と再開                                         |
-| `__mcxMediaPreviewHold`       | `auto_reload.ts` の自動更新の持ち越し                                                              |
-| `commands/preview_media/`     | `PreviewKind` と URL の検証                                                                        |
-| `ui_language.rs` の `UiText`  | 読み込み中・失敗の文言（Android はメニューの項目と「閉じる」を追加）                               |
+| 共有するもの                  | 内容                                                                                                 |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------- |
+| 設定と起動の経路              | `mediaPreviewEnabled`、`media_preview.js` のエントリ、`columnBuildSignature` による作り直し          |
+| `media_preview_target.ts`     | 対象の判定。長押しは `allowPlaying` を指定する                                                       |
+| `media_preview_source.ts`     | 高解像度画像の URL と、fiber からの動画のデータ（`mcxPreviewVideoData`: variants・mp4・投稿の id）   |
+| `media_preview_video_hold.ts` | 拡大表示で再生している間の、元の画面の動画の一時停止と再開                                           |
+| `__mcxMediaPreviewHold`       | `auto_reload.ts` の自動更新の持ち越し（PC は要求から閉じるまで。Android は応答待ちの時間切れがある） |
+| `commands/preview_media/`     | `PreviewKind` と URL の検証                                                                          |
+| `ui_language.rs` の `UiText`  | 読み込み中・失敗の文言（Android はメニューの項目と「閉じる」を追加）                                 |
 
 | 違い                   | PC（このノート）                         | Android                                              |
 | ---------------------- | ---------------------------------------- | ---------------------------------------------------- |
@@ -58,6 +58,7 @@ media_preview_desktop.ts ──show / keep / close──▶ mod.rs → request.r
 | 表示先                 | 別ウィンドウの固定ページ（`mcxpreview`） | 画面全体のネイティブの View                          |
 | 大きさ                 | 作業領域の 80% 以内、画素数の 2 倍まで   | 画面に収まる大きさまで（2 倍の上限なし）             |
 | マウス・タッチ         | 下の画面に届く                           | 重ね表示が受け、タップか戻る操作で閉じる             |
+| 持ち越しの解除         | 閉じた通知（要求は捨てられない）         | 表示の通知（`onShown`）が無い要求は 2000ms で解除    |
 
 以降の「動き」「設計判断」「落とし穴」は、断りが無ければ PC の仕組みの説明。Android の要求の検証（`commands/media_layer.rs`）とネイティブの重ね表示の構成は [android-notes.md](android-notes.md)「メディアの拡大表示（長押し）」。
 
