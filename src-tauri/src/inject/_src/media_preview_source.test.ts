@@ -1,7 +1,11 @@
 // 拡大表示で読み込む高解像度の画像と動画の URL を、サムネイルの URL と
 // X の React の内部データ（fiber）から取り出せることを検証する。
 import { describe, it, expect, beforeEach } from "vitest";
-import { mcxPreviewImageUrl, mcxPreviewVideoUrl } from "./media_preview_source";
+import {
+  mcxPreviewImageUrl,
+  mcxPreviewVideoData,
+  mcxPreviewVideoUrl,
+} from "./media_preview_source";
 import {
   mcxPreviewFindTarget,
   type McxPreviewTarget,
@@ -189,6 +193,108 @@ describe("対象メディアは拡大表示できる（動画のURL）", () => {
     attachFiber(video.component, { 5: { variants: playerVariants(MP4_LOW) } });
 
     expect(mcxPreviewVideoUrl(targetOf(video.surface))).toBe(MP4_LOW);
+  });
+});
+
+describe("動画の再生とダウンロードに使うデータ", () => {
+  const THUMBNAIL =
+    "https://pbs.twimg.com/amplify_video_thumb/100/img/VideoA.jpg";
+  const HLS_VARIANT = {
+    contentType: "application/x-mpegURL",
+    url: HLS_ONLY[0].url,
+    bitrate: 0,
+  };
+
+  it("投稿のデータのvariants全体と再生に使うmp4と投稿のidを返す", () => {
+    const { image, tweetPhoto } = postVideo();
+    attachFiber(tweetPhoto, {
+      31: { tweet: { ...tweetMedia(), id_str: "123" } },
+    });
+
+    const data = mcxPreviewVideoData(targetOf(image));
+
+    expect(data.variants.map((v) => v.url)).toEqual([
+      HLS_ONLY[0].url,
+      MP4_LOW,
+      MP4_HIGH,
+    ]);
+    expect(data.url).toBe(MP4_HIGH);
+    expect(data.statusId).toBe("123");
+  });
+
+  it("投稿のidはメディアを持つ側の投稿のものを使う", () => {
+    const { image, tweetPhoto } = postVideo();
+    attachFiber(tweetPhoto, {
+      31: {
+        tweet: {
+          id_str: "1",
+          quoted_status: { ...tweetMedia(), id_str: "2" },
+        },
+      },
+    });
+
+    expect(mcxPreviewVideoData(targetOf(image)).statusId).toBe("2");
+  });
+
+  it.each([
+    ["数字でない", "12a"],
+    ["空", ""],
+    ["文字列でない", 12],
+  ])("投稿のidが%sなら空にする", (_name, id) => {
+    const { image, tweetPhoto } = postVideo();
+    attachFiber(tweetPhoto, {
+      31: { tweet: { ...tweetMedia(), id_str: id } },
+    });
+
+    expect(mcxPreviewVideoData(targetOf(image)).statusId).toBe("");
+  });
+
+  it("HLS形式だけの場合はvariantsを返し再生に使うmp4は無い", () => {
+    const { image, tweetPhoto } = postVideo();
+    attachFiber(tweetPhoto, {
+      31: { tweet: tweetMedia(THUMBNAIL, HLS_ONLY) },
+    });
+
+    const data = mcxPreviewVideoData(targetOf(image));
+
+    expect(data.variants).toEqual([HLS_VARIANT]);
+    expect(data.url).toBeNull();
+  });
+
+  it("投稿のデータがHLSだけでも再生部品のmp4があればそちらを使う", () => {
+    const video = postPlayingVideo(VIDEO_THUMBNAIL, { paused: true });
+    attachFiber(video.tweetPhoto, {
+      31: { tweet: tweetMedia(THUMBNAIL, HLS_ONLY) },
+    });
+    attachFiber(video.component, { 3: { variants: playerVariants() } });
+
+    expect(mcxPreviewVideoData(targetOf(video.surface)).url).toBe(MP4_HIGH);
+  });
+
+  it("GIFでデータが見つからなければ名前から組み立てたmp4だけをvariantsにする", () => {
+    const { image } = postVideo(GIF_THUMBNAIL);
+
+    expect(mcxPreviewVideoData(targetOf(image))).toEqual({
+      variants: [
+        {
+          contentType: "video/mp4",
+          url: "https://video.twimg.com/tweet_video/GifA.mp4",
+          bitrate: 0,
+        },
+      ],
+      url: "https://video.twimg.com/tweet_video/GifA.mp4",
+      statusId: "",
+    });
+  });
+
+  it("動画のデータが見つからなければ空になる", () => {
+    const { image } = postVideo();
+
+    expect(mcxPreviewVideoData(targetOf(image))).toEqual({
+      variants: [],
+      url: null,
+      statusId: "",
+    });
   });
 });
 

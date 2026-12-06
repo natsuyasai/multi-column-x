@@ -79,6 +79,30 @@ export function postVideo(url = VIDEO_THUMBNAIL) {
   return created;
 }
 
+export const ANDROID_VIDEO_THUMBNAIL =
+  "https://pbs.twimg.com/media/VideoB?format=jpg&name=small";
+
+/** Android のタイムラインの再生前の動画。tweetPhoto に包まれず、サムネイルは画像と同じパス。 */
+export function androidVideo(url = ANDROID_VIDEO_THUMBNAIL) {
+  const parts = imageParts(url);
+  const playButton = element("button", { "data-testid": "playButton" });
+  const interstitial = testid("previewInterstitial", parts.box, playButton);
+  return { interstitial, playButton, ...parts };
+}
+
+export function postAndroidVideo(url = ANDROID_VIDEO_THUMBNAIL) {
+  const created = androidVideo(url);
+  article(created.interstitial);
+  return created;
+}
+
+/** Android で動画を開いた全画面の一覧。 */
+export function videoViewer(...children: Node[]): HTMLElement {
+  const created = testid("vss-scroll-view", ...children);
+  document.body.append(created);
+  return created;
+}
+
 export interface VideoState {
   paused?: boolean;
   muted?: boolean;

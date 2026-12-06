@@ -189,6 +189,8 @@ declare global {
     __mcxMediaPreview?: McxMediaPreviewApi;
     /** 拡大表示を要求してから閉じるまで true。auto_reload.ts が自動更新を持ち越す。 */
     __mcxMediaPreviewHold?: boolean;
+    /** 動画の長押しメニューの情報。video_long_press_menu.ts が公開する。 */
+    __mcxVideoMenuInfo?: { popupUrl: (element: Element) => string | null };
     /** 拡大表示ウィンドウのページが公開する操作。media_preview_page.ts が公開する。 */
     __mcxPreviewPage?: import("./media_preview_page").McxPreviewPageApi;
   }

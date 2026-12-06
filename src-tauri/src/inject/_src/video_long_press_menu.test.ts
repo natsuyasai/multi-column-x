@@ -13,6 +13,7 @@ import {
   chooseLongPressPopupTransport,
   formatLongPressDownloadText,
   shouldAutoDismissLongPressToast,
+  resolveLongPressVideoPageUrl,
 } from "./video_long_press_menu";
 // 画面文言の共有ハブ（window.__mcxI18n）を読み込む（日本語固定の既定言語で従来の文言を検証する）
 import "./i18n";
@@ -309,6 +310,29 @@ describe("inject/video_long_press_menu の純粋関数（ポップアップ用�
       document.body.appendChild(orphan);
 
       expect(findLongPressMediaIndex(orphan)).toBe(1);
+    });
+
+    it("tweetPhotoに包まれないpreviewInterstitialもメディアとして数える", () => {
+      const article = buildArticle("/alice/status/123");
+      addTweetPhoto(article);
+      const interstitial = document.createElement("div");
+      interstitial.dataset.testid = "previewInterstitial";
+      const button = document.createElement("button");
+      interstitial.appendChild(button);
+      article.appendChild(interstitial);
+
+      expect(findLongPressMediaIndex(button)).toBe(2);
+    });
+
+    it("tweetPhotoの内側のpreviewInterstitialは二重に数えない", () => {
+      const article = buildArticle("/alice/status/123");
+      const wrapping = addTweetPhoto(article);
+      const inner = document.createElement("div");
+      inner.dataset.testid = "previewInterstitial";
+      wrapping.appendChild(inner);
+      const videoEl = addTweetPhotoWithVideo(article);
+
+      expect(findLongPressMediaIndex(videoEl)).toBe(2);
     });
   });
 
@@ -1055,6 +1079,109 @@ function expectInside(menu: HTMLElement, width: number, height: number): void {
   expect(top).toBeGreaterThanOrEqual(0);
   expect(top + MENU_HEIGHT).toBeLessThanOrEqual(height);
 }
+
+describe("inject/video_long_press_menu の動画の表示ページのURL", () => {
+  beforeEach(() => {
+    document.body.innerHTML = "";
+  });
+
+  it("通常の投稿はパーマリンクと何番目のメディアかから組み立てる", () => {
+    const article = buildArticle("/carol/status/555");
+    addTweetPhoto(article);
+    const videoEl = addTweetPhotoWithVideo(article);
+
+    expect(resolveLongPressVideoPageUrl(videoEl)).toBe(
+      "https://x.com/carol/status/555/video/2",
+    );
+  });
+
+  it("引用投稿内の動画は引用元の投稿のidから組み立てる", () => {
+    const article = buildArticle("/carol/status/555");
+    const quote = document.createElement("div");
+    quote.setAttribute("role", "link");
+    quote.setAttribute("tabindex", "0");
+    article.appendChild(quote);
+    attachFiber(quote, { tweet: { id_str: "999" } });
+    const videoEl = addTweetPhotoWithVideo(quote);
+
+    expect(resolveLongPressVideoPageUrl(videoEl)).toBe(
+      "https://x.com/i/status/999/video/1",
+    );
+  });
+
+  it("引用元の投稿を特定できなければnullを返す", () => {
+    const article = buildArticle("/carol/status/555");
+    const quote = document.createElement("div");
+    quote.setAttribute("role", "link");
+    quote.setAttribute("tabindex", "0");
+    article.appendChild(quote);
+
+    expect(
+      resolveLongPressVideoPageUrl(addTweetPhotoWithVideo(quote)),
+    ).toBeNull();
+  });
+
+  it("投稿を特定できなければnullを返す", () => {
+    const orphan = createVideoComponent();
+
+    expect(resolveLongPressVideoPageUrl(orphan)).toBeNull();
+  });
+});
+
+describe("inject/video_long_press_menu の長押しの拡大表示への受け口", () => {
+  function videoInPost(): Element {
+    return addTweetPhotoWithVideo(buildArticle("/carol/status/555"));
+  }
+
+  async function loadAndroid(
+    multiColumnActive: boolean | undefined,
+    videoPopupEnabled = true,
+  ): Promise<Element> {
+    setConfig({ videoPopupEnabled, mediaPopupRequiresMultiColumn: true });
+    window.__mcxMultiColumnActive = multiColumnActive;
+    await importLongPressMenu();
+    return videoInPost();
+  }
+
+  beforeEach(() => {
+    document.body.innerHTML = "";
+    window.__mcxMediaPopupBridge = { postMessage: vi.fn() };
+  });
+
+  afterEach(() => {
+    delete window.__mcxVideoMenuInfo;
+    delete window.__mcxMediaPopupBridge;
+    delete window.__mcxMultiColumnActive;
+    delete window.__multiColumnXConfig;
+  });
+
+  it("複数列表示でポップアップ設定がONなら表示ページのURLを返す", async () => {
+    const video = await loadAndroid(true);
+
+    expect(window.__mcxVideoMenuInfo?.popupUrl(video)).toBe(
+      "https://x.com/carol/status/555/video/1",
+    );
+  });
+
+  it("1列表示ではnullを返す", async () => {
+    const video = await loadAndroid(false);
+
+    expect(window.__mcxVideoMenuInfo?.popupUrl(video)).toBeNull();
+  });
+
+  it("ポップアップ設定がOFFならnullを返す", async () => {
+    const video = await loadAndroid(true, false);
+
+    expect(window.__mcxVideoMenuInfo?.popupUrl(video)).toBeNull();
+  });
+
+  it("ポップアップのブリッジが無ければnullを返す", async () => {
+    const video = await loadAndroid(true);
+    delete window.__mcxMediaPopupBridge;
+
+    expect(window.__mcxVideoMenuInfo?.popupUrl(video)).toBeNull();
+  });
+});
 
 describe("inject/video_long_press_menu のメニュー位置", () => {
   beforeEach(() => {

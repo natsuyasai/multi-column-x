@@ -183,20 +183,28 @@ export function findLongPressStatusPermalink(article: Element): string | null {
 }
 
 /**
- * el を内包する tweetPhoto の、root（既定は article）配下 tweetPhoto 群における
+ * el を内包するメディア項目の、root（既定は article）配下のメディア項目における
  * 1-based インデックスを返す。取得不可時は 1。引用ツイートではコンテナを root に渡す。
+ * メディア項目の数え方は image_popup.ts の findMediaIndex と同じ
+ * （tweetPhoto と、tweetPhoto に包まれない previewInterstitial）。
  */
 export function findLongPressMediaIndex(
   el: Element,
   root?: Element | null,
 ): number {
-  const photo = el.closest('div[data-testid="tweetPhoto"]');
+  const photoSelector = 'div[data-testid="tweetPhoto"]';
+  const interstitialSelector = 'div[data-testid="previewInterstitial"]';
+  const item = el.closest(photoSelector) ?? el.closest(interstitialSelector);
   const container = root ?? el.closest("article");
-  if (!photo || !container) return 1;
-  const photos = Array.from(
-    container.querySelectorAll('div[data-testid="tweetPhoto"]'),
+  if (!item || !container) return 1;
+  const items = Array.from(
+    container.querySelectorAll(`${photoSelector}, ${interstitialSelector}`),
+  ).filter(
+    (node) =>
+      node.getAttribute("data-testid") !== "previewInterstitial" ||
+      !node.closest(photoSelector),
   );
-  const index = photos.indexOf(photo);
+  const index = items.indexOf(item);
   return index >= 0 ? index + 1 : 1;
 }
 
@@ -226,6 +234,25 @@ export function extractLongPressQuotedTweetId(
   });
   if (!props) return null;
   return (props.tweet as Record<string, unknown>).id_str as string;
+}
+
+/** 動画の表示ページの URL。投稿を特定できなければ null。 */
+export function resolveLongPressVideoPageUrl(el: Element): string | null {
+  const quoted = findLongPressQuotedTweetContainer(el);
+  if (quoted) {
+    const quotedId = extractLongPressQuotedTweetId(quoted);
+    return quotedId
+      ? buildLongPressIStatusVideoUrl(
+          quotedId,
+          findLongPressMediaIndex(el, quoted),
+        )
+      : null;
+  }
+  const article = el.closest("article");
+  const permalink = article ? findLongPressStatusPermalink(article) : null;
+  return permalink
+    ? buildLongPressVideoUrl(permalink, findLongPressMediaIndex(el))
+    : null;
 }
 
 export interface LongPressMediaPopupGateConfig {
@@ -506,26 +533,18 @@ export function shouldAutoDismissLongPressToast(
 
   function requestVideoPopup(videoEl: Element): void {
     videoEl.querySelector("video")?.pause();
-    const quoted = findLongPressQuotedTweetContainer(videoEl);
-    if (quoted) {
-      const quotedId = extractLongPressQuotedTweetId(quoted);
-      if (!quotedId) return;
-      openLongPressPopup(
-        buildLongPressIStatusVideoUrl(
-          quotedId,
-          findLongPressMediaIndex(videoEl, quoted),
-        ),
-      );
-      return;
-    }
-    const article = videoEl.closest("article");
-    if (!article) return;
-    const permalink = findLongPressStatusPermalink(article);
-    if (!permalink) return;
-    openLongPressPopup(
-      buildLongPressVideoUrl(permalink, findLongPressMediaIndex(videoEl)),
-    );
+    const url = resolveLongPressVideoPageUrl(videoEl);
+    if (url) openLongPressPopup(url);
   }
+
+  // 長押しの拡大表示（別の inject エントリ）がメニューの項目を決めるための受け口。
+  // inject のエントリ間は import できないため window に置く
+  window.__mcxVideoMenuInfo = {
+    popupUrl: (element) =>
+      isLongPressVideoPopupEnabled()
+        ? resolveLongPressVideoPageUrl(element)
+        : null,
+  };
 
   function createMenu(x: number, y: number, videoEl: Element): void {
     removeMenu();

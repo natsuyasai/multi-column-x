@@ -6,6 +6,7 @@ import {
   GIF_THUMBNAIL,
   PHOTO_THUMBNAIL,
   VIDEO_THUMBNAIL,
+  androidVideo,
   article,
   element,
   imageParts,
@@ -14,12 +15,14 @@ import {
   pendingVideo,
   photo,
   playingVideo,
+  postAndroidVideo,
   postPhoto,
   postPlayingVideo,
   postVideo,
   quoted,
   setVideoState,
   testid,
+  videoViewer,
 } from "./media_preview_test_dom";
 
 const HOME = { pathname: "/home", blurEnabled: false };
@@ -286,6 +289,55 @@ describe("視聴を邪魔する場面では拡大表示を出さない", () => {
     box.append(element("button", { "data-mcx-blur-toggle": "" }, face));
 
     expect(find(face)).toBeNull();
+  });
+});
+
+describe("長押しで操作する場合の判定", () => {
+  const TOUCH = { ...HOME, allowPlaying: true };
+
+  it("音ありで視聴中の動画も対象にする", () => {
+    const { surface } = postPlayingVideo();
+
+    expect(find(surface, TOUCH)?.kind).toBe("video");
+  });
+
+  it("動画の再生コントロールの上も対象にする", () => {
+    const video = postPlayingVideo(VIDEO_THUMBNAIL, { paused: true });
+    const { playButton } = postVideo();
+
+    expect(find(video.playPause, TOUCH)?.kind).toBe("video");
+    expect(find(playButton, TOUCH)?.kind).toBe("video");
+  });
+
+  it("tweetPhotoに包まれない再生前の動画は動画として対象にする", () => {
+    const { image, interstitial } = postAndroidVideo();
+
+    const target = find(image, TOUCH);
+
+    expect(target?.element).toBe(interstitial);
+    expect(target?.kind).toBe("video");
+  });
+
+  it("動画を開いた全画面の一覧に表示中の動画は対象にしない", () => {
+    const created = androidVideo();
+    videoViewer(created.interstitial);
+
+    expect(find(created.image, TOUCH)).toBeNull();
+  });
+
+  it("カーソルで操作する場合は全画面の一覧の内側も従来どおり判定する", () => {
+    const created = androidVideo();
+    videoViewer(created.interstitial);
+
+    expect(find(created.image)?.kind).toBe("video");
+  });
+
+  it("ぼかし切替ボタンは対象にしない", () => {
+    const { box } = postPhoto();
+    const button = element("button", { "data-mcx-blur-toggle": "" });
+    box.append(button);
+
+    expect(find(button, TOUCH)).toBeNull();
   });
 });
 
