@@ -3,7 +3,7 @@
 use tauri::AppHandle;
 use tauri_plugin_store::StoreExt;
 
-use crate::commands::settings::GlobalSettingsData;
+use crate::commands::settings::{GlobalSettingsData, MediaPreviewMaxSize};
 
 pub(crate) fn load_global_settings(app: &AppHandle) -> serde_json::Value {
     app.store("settings.json")
@@ -155,6 +155,20 @@ pub(crate) fn load_media_preview_enabled(app: &AppHandle) -> bool {
     )
 }
 
+/// 読み込み済みの `globalSettings` JSON からメディアの拡大表示の最大サイズを取り出す。
+/// キーが無い・許可外の値（空文字・未知の文字列・数値・null）は「大」。
+#[cfg_attr(target_os = "android", allow(dead_code))]
+fn media_preview_max_size_from(global: &serde_json::Value) -> MediaPreviewMaxSize {
+    MediaPreviewMaxSize::from_value(global.get("mediaPreviewMaxSize"))
+}
+
+/// メディアの拡大表示の最大サイズを、呼び出しのたびに保存済みの設定から読む。
+/// カラムの起動スクリプトへは埋め込まない（変えてもカラムを作り直さず、次の拡大表示から効かせるため）。
+#[cfg_attr(target_os = "android", allow(dead_code))]
+pub(crate) fn load_media_preview_max_size(app: &AppHandle) -> MediaPreviewMaxSize {
+    media_preview_max_size_from(&load_global_settings(app))
+}
+
 /// カラム起動スクリプト構築に必要な全体設定値をまとめた構造体。
 /// `build_column_init_script` が `load_global_settings` を1回だけ呼び出し、
 /// ここから全フラグを取り出すために使う。
@@ -292,6 +306,45 @@ mod tests {
     fn u32flagはu32範囲外の数値のときはデフォルト値を返す() {
         let settings = serde_json::json!({ "mobileSwipeAreaHeight": u64::from(u32::MAX) + 1 });
         assert_eq!(u32_flag(&settings, "mobileSwipeAreaHeight", 28), 28);
+    }
+
+    #[test]
+    fn 保存済みの設定から拡大表示の最大サイズを読み出す() {
+        for (text, expected) in [
+            ("small", MediaPreviewMaxSize::Small),
+            ("medium", MediaPreviewMaxSize::Medium),
+            ("large", MediaPreviewMaxSize::Large),
+        ] {
+            let global = serde_json::json!({ "mediaPreviewMaxSize": text });
+            assert_eq!(media_preview_max_size_from(&global), expected);
+        }
+    }
+
+    #[test]
+    fn 拡大表示の最大サイズが無いか不正な保存値のときは大を返す() {
+        for global in [
+            serde_json::json!({}),
+            serde_json::Value::Null,
+            serde_json::json!({ "mediaPreviewMaxSize": "" }),
+            serde_json::json!({ "mediaPreviewMaxSize": "huge" }),
+            serde_json::json!({ "mediaPreviewMaxSize": 123 }),
+            serde_json::json!({ "mediaPreviewMaxSize": null }),
+        ] {
+            assert_eq!(
+                media_preview_max_size_from(&global),
+                MediaPreviewMaxSize::Large,
+                "{global}"
+            );
+        }
+    }
+
+    #[test]
+    fn 拡大表示の最大サイズはカラム起動スクリプトの設定に含まれない() {
+        let global = serde_json::json!({ "mediaPreviewMaxSize": "small" });
+        assert_eq!(
+            column_script_settings_from(&global),
+            column_script_settings_from(&serde_json::json!({ "mediaPreviewMaxSize": "large" }))
+        );
     }
 
     #[test]
