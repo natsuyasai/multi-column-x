@@ -249,6 +249,12 @@ describe("X 自身の更新操作の判定", () => {
       expect(isLoadingRefreshClickTarget(button)).toBe(false);
     });
 
+    it("ぼかし切替ボタンは更新操作と判定されない", () => {
+      const button = addButtonCell(addSection());
+      button.setAttribute("data-mcx-blur-toggle", "");
+      expect(isLoadingRefreshClickTarget(button)).toBe(false);
+    });
+
     it("UserCell のボタンは更新操作と判定されない", () => {
       const button = addButtonCell(addSection(), { userCell: true });
       expect(isLoadingRefreshClickTarget(button)).toBe(false);
