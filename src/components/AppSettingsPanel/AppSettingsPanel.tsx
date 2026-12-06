@@ -47,6 +47,7 @@ import {
   AndroidSettingsSections,
   ApiRateLimitSettingsSection,
   FilterSettingsSections,
+  MediaPreviewSettingsSection,
   PopupSettingsSection,
   VideoSettingsSection,
 } from "./GeneralSettingsSections";
@@ -286,6 +287,11 @@ export const AppSettingsPanel: React.FC<AppSettingsPanelProps> = ({
           <>
             <VideoSettingsSection draft={draft} set={set} />
             <PopupSettingsSection draft={draft} set={set} isMobile={isMobile} />
+            <MediaPreviewSettingsSection
+              draft={draft}
+              set={set}
+              isMobile={isMobile}
+            />
             <LinuxVideoPlaybackSection
               draft={draft}
               set={set}

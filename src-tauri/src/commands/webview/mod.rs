@@ -8,6 +8,8 @@ mod popup;
 
 pub use column::*;
 pub use compose::*;
+#[cfg(any(target_os = "android", test))]
+pub(crate) use popup::validate_media_page_url;
 pub use popup::*;
 
 use crate::ipc_constants::events;
@@ -513,6 +515,10 @@ mod tests {
             ("column.rs", include_str!("column.rs")),
             ("popup.rs", include_str!("popup.rs")),
             ("compose.rs", include_str!("compose.rs")),
+            (
+                "media_preview/window.rs",
+                include_str!("../media_preview/window.rs"),
+            ),
         ];
         for (name, source) in sources {
             let code = production_code(source);
@@ -538,6 +544,10 @@ mod tests {
             ("column.rs", include_str!("column.rs")),
             ("popup.rs", include_str!("popup.rs")),
             ("compose.rs", include_str!("compose.rs")),
+            (
+                "media_preview/window.rs",
+                include_str!("../media_preview/window.rs"),
+            ),
         ];
         for (name, source) in sources {
             let code = production_code(source);
@@ -550,6 +560,35 @@ mod tests {
                 "{name}: webview 生成箇所の数とファイルドロップ無効化の数が一致しない"
             );
         }
+    }
+
+    /// デスクトップ版のコマンド本体（次のコマンド定義の手前まで）を返す。
+    fn desktop_command_body(code: &str, name: &str) -> String {
+        let marker = format!("pub async fn {name}(");
+        code.split("#[cfg(desktop)]")
+            .filter_map(|section| section.split_once(marker.as_str()))
+            .map(|(_, rest)| rest.split("#[tauri::command]").next().unwrap_or_default())
+            .next()
+            .unwrap_or_else(|| panic!("デスクトップ版 {name} が見つからない"))
+            .to_string()
+    }
+
+    #[test]
+    fn カラムの作成と削除と配置の変更とクラッシュは拡大表示へ知らせる() {
+        let code = production_code(include_str!("column.rs"));
+        let create = desktop_command_body(&code, "create_column_webview");
+        let gone = create
+            .find("media_preview::source_gone(&app, &label)")
+            .expect("作成（作り直し）で消失を知らせていない");
+        let bounds = create
+            .find("media_preview::source_bounds(&app, &label")
+            .expect("作成で位置と大きさを知らせていない");
+        assert!(gone < bounds, "消失の通知は位置の通知より先に行う");
+        assert!(create.contains("media_preview::source_gone(&crash_app, &crash_label)"));
+        assert!(desktop_command_body(&code, "remove_column_webview")
+            .contains("media_preview::source_gone(&app, &label)"));
+        assert!(desktop_command_body(&code, "resize_column_webview")
+            .contains("media_preview::source_bounds("));
     }
 
     #[test]

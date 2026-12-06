@@ -167,7 +167,7 @@ Object.assign(window.MCX_DATA.flows, {
         to: "init",
         label: "ColumnScriptSettings → InitScriptParams",
         detail:
-          "<p><code>settings_store.rs</code> の <code>column_script_settings_from</code> で取り出し、<code>column.rs</code> の <code>build_column_init_script</code> から <code>InitScriptParams</code> に渡します。</p>",
+          "<p><code>settings_store.rs</code> の <code>column_script_settings_from</code> で取り出し、<code>column.rs</code> の <code>build_column_init_script</code> から <code>InitScriptParams</code> に渡します。ただし、カラムを作り直さず「使うたびに Rust が読む」設定（例: <code>mediaPreviewMaxSize</code>）は、この経路に載せず <code>load_*</code> で読み、<code>columnBuildSignature</code> にも足しません。</p>",
         files: [
           "src-tauri/src/commands/settings_store.rs",
           "src-tauri/src/commands/webview/column.rs",

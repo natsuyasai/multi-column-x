@@ -886,6 +886,67 @@ pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onVideoDownl
     });
 }
 
+/// AppBridge.onMediaPreviewRequest(label, payload) から呼ばれる JNI エントリポイント。
+/// カラム / ポップアップの長押しの拡大表示の要求を検証し、重ね表示の内容を MainActivity へ渡す。
+/// 呼び出し元のスレッドを塞がないよう、別タスクへ逃がしてから即座に返す。
+/// 要求と URL はログに出さない。
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onMediaPreviewRequest<
+    'local,
+>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    label: jni::objects::JString<'local>,
+    payload: jni::objects::JString<'local>,
+) {
+    fn to_string(env: &mut JNIEnv, s: &jni::objects::JString) -> Option<String> {
+        env.get_string(s).ok().map(|v| v.into())
+    }
+    let (Some(label), Some(payload)) = (to_string(&mut env, &label), to_string(&mut env, &payload))
+    else {
+        return;
+    };
+    let app = TAURI_APP.lock().expect("TAURI_APP mutex poisoned").clone();
+    let Some(app) = app else {
+        eprintln!("[AppBridge.onMediaPreviewRequest] app handle not initialized");
+        return;
+    };
+    tauri::async_runtime::spawn(async move {
+        let spec = crate::commands::media_layer::build_layer_spec(
+            &label,
+            &payload,
+            crate::commands::settings_store::load_media_preview_enabled(&app),
+            crate::commands::ui_language::current_ui_lang(&app),
+        );
+        let result = match spec {
+            Ok(Some(spec)) => show_media_layer(&label, &spec),
+            Ok(None) => Ok(()),
+            Err(e) => Err(e),
+        };
+        if let Err(e) = result {
+            eprintln!("[AppBridge.onMediaPreviewRequest] {e}");
+        }
+    });
+}
+
+/// MainActivity.showMediaLayer を呼び出して拡大表示（または長押しメニュー）の重ね表示を出す。
+#[cfg(target_os = "android")]
+pub fn show_media_layer(source: &str, spec: &str) -> Result<(), String> {
+    call_activity_method(|env, activity| {
+        let j_source = env.new_string(source).map_err(|e| e.to_string())?;
+        let j_spec = env.new_string(spec).map_err(|e| e.to_string())?;
+        env.call_method(
+            activity,
+            "showMediaLayer",
+            "(Ljava/lang/String;Ljava/lang/String;)V",
+            &[JValue::Object(&*j_source), JValue::Object(&*j_spec)],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    })
+}
+
 /// MainActivity.detectXUserId(accountId) を呼び出し、そのアカウントのプロファイルの
 /// twid Cookie から X ユーザーIDを取得する。取得できなければ None。
 pub fn detect_x_user_id(account_id: &str) -> Result<Option<String>, String> {

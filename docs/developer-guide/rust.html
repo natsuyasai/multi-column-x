@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="mcx-synced-commit" content="5991674" />
+    <meta name="mcx-synced-commit" content="50598718" />
     <title>Rust 層 | MCX 開発者ガイド</title>
     <link rel="stylesheet" href="assets/common.css" />
   </head>
@@ -170,7 +170,7 @@
             <tbody>
               <tr>
                 <td>Tauri コマンド</td>
-                <td>React / inject が invoke する 43 個</td>
+                <td>React / inject が invoke する 48 個</td>
                 <td><a href="#commands">コマンド一覧</a></td>
               </tr>
               <tr>
@@ -202,6 +202,14 @@
                 <td><a href="android.html">Android ページ</a></td>
               </tr>
               <tr>
+                <td>独自プロトコル</td>
+                <td>
+                  <code>mcxpreview</code
+                  >（desktop）。メディアの拡大表示ウィンドウの固定ページ
+                </td>
+                <td><a href="#feature-media-preview">メディアの拡大表示</a></td>
+              </tr>
+              <tr>
                 <td>inject への注入</td>
                 <td>init script（JS 文字列）と window グローバル</td>
                 <td><a href="inject.html">inject ページ</a></td>
@@ -222,8 +230,9 @@
                 >column-webview.json</code
               >
               は x.com/twitter.com 系ドメイン限定で、 inject
-              が使うコマンド（<code>report_*</code>・ポップアップ系・<code>download_video</code>）だけ。
-              desktop の更新用に <code>updater.json</code> もある。
+              が使うコマンド（<code>report_*</code>・ポップアップ系・<code>download_video</code>・拡大表示の
+              3 コマンド）だけ。 desktop の更新用に
+              <code>updater.json</code> もある。
             </li>
             <li>
               <b>コード側</b>：多くのコマンドが
@@ -287,6 +296,9 @@
               <button class="dg-node" data-detail="rust.backup">backup/</button>
               <button class="dg-node" data-detail="rust.extensions">
                 extensions/（Windows）
+              </button>
+              <button class="dg-node" data-detail="rust.media_preview">
+                media_preview/（desktop）
               </button>
               <button class="dg-node" data-detail="rust.update">update</button>
               <button class="dg-node" data-detail="rust.video">
@@ -403,7 +415,8 @@
             X の画面は WebView で表示します。種類は 3
             つで、ラベル接頭辞で区別します （<code>column-</code> /
             <code>popup-</code> / <code>compose-</code>。ほかに
-            <code>add-account-</code> と <code>extension-</code>）。
+            <code>add-account-</code> と <code>extension-</code>、拡大表示の
+            <code>media-preview</code>）。
           </p>
           <div class="tabs">
             <div class="tab" data-tab="desktop" data-label="デスクトップ">
@@ -512,7 +525,9 @@
             では閉じません。 メインの
             <code>CloseRequested</code>（<code>lib.rs</code>）で
             <code>compose-</code> ウィンドウを明示的に
-            <code>destroy()</code> しています。<code>prevent_close</code>
+            <code>destroy()</code>
+            しています。非表示のまま使い回す拡大表示ウィンドウ（<code>media-preview</code>）も同じ場所で
+            destroy します。<code>prevent_close</code>
             を使う常駐ウィンドウを新設したら、同じ場所に destroy
             を必ず追加してください。
           </p>
@@ -705,6 +720,38 @@
             >。
           </p>
 
+          <h3 id="feature-media-preview">メディアの拡大表示</h3>
+          <p>
+            <code>commands/media_preview/</code>
+            は、カラム/ポップアップの inject
+            の要求で、枠の無い別ウィンドウ（フォーカスを奪わず、
+            マウス操作を下へ通し、アプリ全体で 1
+            つ）にメディアを表示する。ページは独自プロトコル
+            <code>mcxpreview</code> の固定の内容で、IPC
+            権限を与えない。要求の座標は申告値なので、実際のカーソルが要求元の
+            WebView の画面上の範囲にある場合だけ表示する。閉じる条件は inject の
+            要求のほか、生存通知の途絶、非アクティブ、カーソルの離脱、ウィンドウやカラムの移動・削除。
+            大きさの上限は設定 <code>mediaPreviewMaxSize</code>（作業領域の 40 /
+            60 / 80%、既定は 80%）で、起動スクリプトには埋め込まず
+            <code>show_media_preview</code>
+            のたびに保存済みの設定から読み、表示を始めた時点で固定する。 Linux
+            の実機と macOS は未確認。詳細は
+            <a href="../development/media-preview-notes.md"
+              >media-preview-notes.md</a
+            >。
+          </p>
+          <p>
+            Android はコマンドを使わず、JNI で届く長押しの要求を
+            <code>commands/media_layer.rs</code>
+            が検証して表示言語の文言を足し、ネイティブの重ね表示へ返す。メディアの種類と
+            URL の検証は
+            <code>commands/preview_media/</code>
+            を PC と共有する（<a href="android.html#media-preview"
+              >Android ページ</a
+            >）。
+          </p>
+          <div class="flow" data-flow="rust.media-preview"></div>
+
           <h3 id="feature-inject">inject の組み立て</h3>
           <p>
             <code>inject/mod.rs</code> がビルド済み <code>inject/*.js</code> を
@@ -780,7 +827,10 @@
                   <code>build.rs</code> AppManifest / capability の整合。
                   <code>column-webview.json</code> は inject
                   が使うコマンド集合と厳密一致。x.com 系以外の remote を持つ
-                  capability が無い。 main 用 capability は remote を持たない
+                  capability が無い。 main 用 capability は remote
+                  を持たない。拡大表示ウィンドウのラベル
+                  <code>media-preview</code> がどの capability
+                  の指定にも一致しない
                 </td>
               </tr>
               <tr>
@@ -814,10 +864,15 @@
                   <code>src-tauri/src/commands/webview/mod.rs</code>
                 </td>
                 <td>
-                  全 WebView 生成箇所（column / popup / compose）に
+                  全 WebView 生成箇所（column / popup / compose / media_preview
+                  の window.rs）に
                   <code>on_new_window</code> /
-                  <code>disable_drag_drop_handler</code> / Windows 限定の
-                  <code>browser_extensions_enabled</code> が付いている
+                  <code>disable_drag_drop_handler</code
+                  >、アカウントのデータを使う column / popup / compose に
+                  Windows 限定の
+                  <code>browser_extensions_enabled</code>
+                  が付いている。カラムの作成・削除・配置変更を
+                  拡大表示へ知らせている
                 </td>
               </tr>
               <tr>

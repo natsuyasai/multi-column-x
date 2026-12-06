@@ -8,7 +8,7 @@ Click the **Settings** (gear icon) button on the toolbar (`Ctrl+,`) to open the 
 | ----------------- | ------------------ | ----------------------------------------------------------------------------------------- | ------------------------------- |
 | General           | Display            | Language, theme and display size, API usage monitor                                       | All                             |
 | General           | Browsing & filters | X official settings, global muted words, users whose reposts are hidden, ads, Grok button | All                             |
-| General           | Media              | Video, popup windows, video playback (Linux)                                              | All (items vary by environment) |
+| General           | Media              | Video, popup windows, media preview, video playback (Linux)                               | All (items vary by environment) |
 | General           | Column defaults    | Initial settings for new columns, and applying them to existing columns                   | All                             |
 | General           | Android            | Posting, swipe switching, multi-column view                                               | Android only                    |
 | Columns           | Column layout      | Column placement and order ([grid layout](./columns#grid-layout-advanced))                | All                             |
@@ -56,7 +56,25 @@ On Android, a list of categories (grouped, with a short description for each) is
 
 - **Video** — Whether to stop videos from autoplaying.
 - **Popup windows** — Whether to open images and videos in a popup window (on Android, only while multiple columns are shown). On desktop, you can also set whether to close with the Esc key.
+- **Media preview** — Whether to show images and videos in a larger preview (off by default). On desktop, when it is on, you can also choose the **maximum size** of the preview. See [Media preview](#media-preview) for details.
 - **Video playback (Linux)** (Linux only) — Toggles **"Use hardware decoding (VA-API)"**. In the AppImage version, **"Enable H.264"** gets the decoder needed to play videos. Both take effect only after a restart (a "Restart now" button appears).
+
+#### Media preview
+
+Turn on **"Enable media preview"** and apply to see a larger preview of images, videos and GIFs in posts (including quoted posts), those on the "Media" tab of a profile, and the image or video part of link cards. It is off by default.
+
+- **How to show it on desktop** — Rest the cursor on an image or video for 0.5 seconds.
+- **Maximum size on desktop** — Choose the upper limit of the preview size as a share of the work area of the screen the cursor is on: **Small (40%)**, **Medium (60%)** or **Large (80%)**. The default is **Large**. Both the width and the height stay within this share, and the aspect ratio is kept. A small original is not enlarged to the chosen size; it is shown at up to twice its original pixels. This item appears only on desktop while **"Enable media preview"** is on (it disappears while the check box is cleared, but the chosen value is kept). It applies only to the preview shown when you hover the cursor on desktop. The size of the Android preview and of popup windows opened by clicking does not change.
+- **How to show it on Android** — Long-press an image to see it full screen (it stays after you lift your finger). Long-pressing a video or GIF opens a menu; choose **"Enlarge"**. It works with one column as well as with several. How long you need to press follows your device settings. It does not appear if your finger moves, if you touch with two fingers, or if you touch the screen to stop a fast scroll.
+- **Long-press menu on Android** — Besides "Enlarge", the menu offers **"Download video"** and **"Show video in popup"** when they are available (the popup item requires a column, multiple columns on screen, and the video popup turned on). It also opens on videos that have not started playing. Tapping outside the menu, scrolling or the back gesture closes it without affecting the screen underneath.
+- **Sound** — Videos play from the beginning with sound and loop (GIFs are silent). While one plays, the same video and any other video making sound in that column are paused, and they resume when the preview closes.
+- **Closing it on desktop** — It closes when the cursor leaves the media, when you click, or when the column scrolls. The preview does not receive mouse input, so clicks and scrolling where it overlaps reach the screen underneath.
+- **Closing it on Android** — Tap the screen or use the back gesture. Swiping, pinching and long-pressing do nothing (you cannot zoom or move to the previous or next image). It also closes, and the sound stops, when you send the app to the background or when the screen size changes, for example by rotating the device.
+- **Auto-reload** — While the preview is shown (on Android, also while the long-press menu is open), auto-reload of the original column is postponed to the next cycle.
+- **When it does not appear on desktop** — Not over a video that is playing with sound, or over a video's play button or controls. For media covered by the image blur, remove the blur with the toggle button at the top right first. It also does not appear while the app is not active.
+- **Image blur and opened media on Android** — You can long-press media covered by the image blur, and it is enlarged without the blur (the blur in the column stays). The preview does not appear on screens where a photo or video is already open full screen.
+- **When it cannot be shown** — If the larger image cannot be loaded or the video cannot be played, the enlarged thumbnail stays on screen with a message.
+- **Applying changes** — Turning media preview on or off and applying the change reloads the columns. In popup windows that are already open, turning it off takes effect immediately, and turning it on takes effect the next time you open one. **Changing only the maximum size does not reload the columns**, and you do not need to reopen popup windows: the new size is used from the next preview (a preview that is already shown does not change size).
 
 ### Column defaults
 

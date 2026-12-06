@@ -167,8 +167,8 @@ mod tests {
     fn x上のページ向けcapabilityにはinjectが使うコマンドだけが許可されている() {
         // src-tauri/src/inject/_src/ 配下で invoke() されているコマンドのみを列挙する。
         // （context_menu.ts / image_popup.ts / popup_toolbar.ts / video_long_press_menu.ts /
-        //   scroll_event.ts / auto_reload.ts / keyboard_shortcut.ts / api_rate_limit_monitor.ts を
-        //   grep して確認済み）
+        //   scroll_event.ts / auto_reload.ts / keyboard_shortcut.ts / api_rate_limit_monitor.ts /
+        //   media_preview_desktop.ts を grep して確認済み）
         let expected_commands = [
             "open_popup_window",
             "open_link_popup_window",
@@ -180,6 +180,9 @@ mod tests {
             "report_api_rate_limit",
             "report_keyboard_shortcut",
             "download_video",
+            "show_media_preview",
+            "close_media_preview",
+            "keep_media_preview",
         ];
         let expected_permissions: BTreeSet<String> = expected_commands
             .iter()
@@ -191,6 +194,86 @@ mod tests {
         assert_eq!(
             expected_permissions, actual_permissions,
             "column-webview.json のアプリコマンド許可が inject の利用コマンドと一致しない"
+        );
+    }
+
+    /// capability の `windows` / `webviews` の指定（`*` と `?` を使える）がラベルに一致するか。
+    fn matches_label_pattern(pattern: &str, label: &str) -> bool {
+        let mut chars = pattern.chars();
+        match chars.next() {
+            None => label.is_empty(),
+            Some('*') => label
+                .char_indices()
+                .map(|(i, _)| i)
+                .chain(std::iter::once(label.len()))
+                .any(|i| matches_label_pattern(chars.as_str(), &label[i..])),
+            Some(expected) => {
+                let mut label_chars = label.chars();
+                label_chars
+                    .next()
+                    .is_some_and(|actual| expected == '?' || actual == expected)
+                    && matches_label_pattern(chars.as_str(), label_chars.as_str())
+            }
+        }
+    }
+
+    #[test]
+    fn ラベルの指定はワイルドカードを含めて照合できる() {
+        for (pattern, label) in [
+            ("media-preview", "media-preview"),
+            ("*", "media-preview"),
+            ("media-*", "media-preview"),
+            ("*-preview", "media-preview"),
+            ("media?preview", "media-preview"),
+            ("column-*", "column-"),
+        ] {
+            assert!(matches_label_pattern(pattern, label), "{pattern} {label}");
+        }
+        for (pattern, label) in [
+            ("main", "media-preview"),
+            ("popup-*", "media-preview"),
+            ("media", "media-preview"),
+            ("media-preview-*", "media-preview"),
+        ] {
+            assert!(!matches_label_pattern(pattern, label), "{pattern} {label}");
+        }
+    }
+
+    /// 独自プロトコルのページは Tauri の判定上ローカルなので、ラベルが一致すると IPC 権限が付く。
+    #[test]
+    fn 拡大表示ウィンドウのラベルはどのcapabilityの対象にも一致しない() {
+        let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("capabilities");
+        let mut checked = 0;
+        for entry in std::fs::read_dir(directory).expect("capabilities を読める") {
+            let path = entry.expect("capabilities の項目を読める").path();
+            let content = std::fs::read_to_string(&path).expect("capability を読める");
+            let json: serde_json::Value =
+                serde_json::from_str(&content).expect("capability は JSON で定義する");
+            for key in ["windows", "webviews"] {
+                for pattern in json[key].as_array().into_iter().flatten() {
+                    let pattern = pattern.as_str().expect("ラベルの指定は文字列");
+                    assert!(
+                        !pattern.contains(['[', '{']),
+                        "照合できない指定がある: {pattern}"
+                    );
+                    assert!(
+                        !matches_label_pattern(
+                            pattern,
+                            crate::ipc_constants::labels::MEDIA_PREVIEW
+                        ),
+                        "{} の {key} の指定 {pattern} が拡大表示ウィンドウに一致する",
+                        path.display()
+                    );
+                    checked += 1;
+                }
+            }
+        }
+        assert!(checked > 0, "ラベルの指定が 1 件も見つからない");
+        let config: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json"))
+            .expect("tauri.conf.json は JSON");
+        assert!(
+            config["app"]["security"].get("capabilities").is_none(),
+            "tauri.conf.json に capability を直接定義した場合はこのテストの対象に加える"
         );
     }
 

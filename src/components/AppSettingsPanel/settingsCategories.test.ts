@@ -26,6 +26,8 @@ const baseGlobalSettings: GlobalSettings = {
   videoAutoPlayStopEnabled: true,
   imagePopupEnabled: true,
   videoPopupEnabled: true,
+  mediaPreviewEnabled: false,
+  mediaPreviewMaxSize: "large",
   smallImageEnabled: false,
   smallImageWidth: "50%",
   blurImageEnabled: false,

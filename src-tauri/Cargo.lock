@@ -2562,6 +2562,7 @@ dependencies = [
  "webkit2gtk",
  "webpki-root-certs",
  "webview2-com",
+ "windows",
  "windows-core",
  "wiremock",
 ]

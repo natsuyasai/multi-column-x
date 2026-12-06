@@ -96,6 +96,8 @@ export const DRAFT_KEY_CATEGORY: Record<keyof SettingsDraft, DraftCategoryId> =
     hardwareVideoDecodeEnabled: "media",
     imagePopupEnabled: "media",
     videoPopupEnabled: "media",
+    mediaPreviewEnabled: "media",
+    mediaPreviewMaxSize: "media",
     defaultAutoReloadEnabled: "columnDefaults",
     defaultAutoReloadInterval: "columnDefaults",
     defaultShowCountdown: "columnDefaults",

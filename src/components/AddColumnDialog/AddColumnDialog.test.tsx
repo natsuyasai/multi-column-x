@@ -35,6 +35,8 @@ const mockGlobalSettings: GlobalSettings = {
   videoAutoPlayStopEnabled: false,
   imagePopupEnabled: true,
   videoPopupEnabled: true,
+  mediaPreviewEnabled: false,
+  mediaPreviewMaxSize: "large",
   smallImageEnabled: false,
   smallImageWidth: "50%",
   blurImageEnabled: false,

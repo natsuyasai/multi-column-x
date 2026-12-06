@@ -550,6 +550,15 @@ describe("SettingsPanel pageTypeがexternalの場合", () => {
     expect(screen.queryByText("画像")).not.toBeInTheDocument();
   });
 
+  it("画像ぼかし設定の説明は切替ボタンの操作を案内する", () => {
+    renderView(<SettingsPanel {...defaultProps} />);
+
+    expect(
+      screen.getByText("各メディア右上のボタンでブラーを解除・再適用できます"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/長押し/)).not.toBeInTheDocument();
+  });
+
   it("pageTypeがexternalの場合画像ブラーセクションが表示されない", () => {
     render(<SettingsPanel {...defaultProps} column={externalColumn} />);
     expect(screen.queryByText("画像ブラー")).not.toBeInTheDocument();

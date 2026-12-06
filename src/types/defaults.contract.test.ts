@@ -37,6 +37,16 @@ describe("TS/Rust デフォルト設定の契約", () => {
     expect(DEFAULT_GLOBAL_SETTINGS.videoPopupEnabled).toBe(true);
   });
 
+  it("設定の値がない状態で起動すると拡大表示はOFFになる", () => {
+    expect(DEFAULT_GLOBAL_SETTINGS.mediaPreviewEnabled).toBe(false);
+    expect(fixture.globalSettings.mediaPreviewEnabled).toBe(false);
+  });
+
+  it("設定の値がない状態で起動すると拡大表示の最大サイズは大になる", () => {
+    expect(DEFAULT_GLOBAL_SETTINGS.mediaPreviewMaxSize).toBe("large");
+    expect(fixture.globalSettings.mediaPreviewMaxSize).toBe("large");
+  });
+
   it("fixtureのaccounts/columnsは空配列である", () => {
     expect(fixture.accounts).toEqual([]);
     expect(fixture.columns).toEqual([]);

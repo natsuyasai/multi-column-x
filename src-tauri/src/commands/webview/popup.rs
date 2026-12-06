@@ -4,7 +4,9 @@ use super::external_link;
 use super::parse_url;
 #[cfg(not(target_os = "android"))]
 use crate::commands::settings_store::resolve_account_data_directory;
-use crate::commands::settings_store::{load_accounts_json, load_popup_esc_close_enabled};
+use crate::commands::settings_store::{
+    load_accounts_json, load_media_preview_enabled, load_popup_esc_close_enabled,
+};
 use crate::ipc_constants::{events, labels};
 use crate::state::AppState;
 #[cfg(target_os = "android")]
@@ -55,7 +57,7 @@ fn is_digits(s: &str) -> bool {
 /// （/<user>/status/<id>/photo|video/<n> または /i/status/<id>[/photo|video/<n>]）であること。
 /// image_popup.ts の classifyMediaHref / buildVideoUrl が生成する形に合わせる。
 #[cfg_attr(not(mobile), allow(dead_code))]
-pub(super) fn validate_media_page_url(url: &str) -> Result<(), String> {
+pub(crate) fn validate_media_page_url(url: &str) -> Result<(), String> {
     validate_media_popup_url(url)?;
     let parsed = url::Url::parse(url).map_err(|e| format!("invalid popup url: {e}"))?;
     let segs: Vec<&str> = parsed
@@ -153,15 +155,21 @@ pub(super) fn build_popup_init(
 ) -> PopupInit {
     let accounts_json = load_accounts_json(app);
     let esc_close_enabled = load_popup_esc_close_enabled(app);
+    let mut init_script = crate::inject::build_popup_init_script(
+        &accounts_json,
+        current_account_id,
+        target_href,
+        esc_close_enabled,
+        crate::commands::ui_language::current_ui_lang(app).as_code(),
+    );
+    init_script.push_str(&crate::inject::popup_media_preview_script(
+        label_prefix,
+        load_media_preview_enabled(app),
+        cfg!(mobile),
+    ));
     PopupInit {
         label: format!("{}{}", label_prefix, uuid::Uuid::new_v4()),
-        init_script: crate::inject::build_popup_init_script(
-            &accounts_json,
-            current_account_id,
-            target_href,
-            esc_close_enabled,
-            crate::commands::ui_language::current_ui_lang(app).as_code(),
-        ),
+        init_script,
     }
 }
 

@@ -71,7 +71,7 @@ pub fn should_emit_progress(
     is_first || is_last || elapsed_since_last_emit >= min_interval
 }
 
-const ALLOWED_VIDEO_HOST: &str = "video.twimg.com";
+pub(crate) const ALLOWED_VIDEO_HOST: &str = "video.twimg.com";
 
 /// ダウンロード対象URLの検証（SSRF対策）。
 /// - https スキームのみ許可

@@ -220,8 +220,9 @@ export function collectMaxNotificationTimeMs(section: Element): number | null {
     const cells = section.querySelectorAll('[data-testid="cellInnerDiv"]');
     for (const cell of cells) {
       if (cell.querySelector("article")) continue;
+      // ぼかし切替ボタン（blur_image.ts）は新着の読み込みボタンではない
       const btn = cell.querySelector<HTMLButtonElement>(
-        'button[type="button"]',
+        'button[type="button"]:not([data-mcx-blur-toggle])',
       );
       if (btn) {
         if (btn.attributes.getNamedItem("data-testid")?.value === "UserCell") {
@@ -829,6 +830,8 @@ export function collectMaxNotificationTimeMs(section: Element): number | null {
   }
 
   function triggerReload(scrollToTop?: boolean): void {
+    // 拡大表示中の自動更新（引数なし）は次の周期へ持ち越す。手動の更新は止めない
+    if (!scrollToTop && window.__mcxMediaPreviewHold === true) return;
     if (scrollToTop && document.scrollingElement) {
       scrollToTopByScript(document.scrollingElement);
     }

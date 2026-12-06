@@ -94,6 +94,47 @@ impl Default for ColumnSettings {
     }
 }
 
+/// メディアの拡大表示（PC のホバー）の最大サイズ。作業領域の幅・高さに対する上限の割合を選ぶ。
+/// 保存値が 3 値以外（未知の文字列・空文字・数値・null）でも設定全体の読み込みを失敗させず、
+/// 既定の「大」として扱う（`Deserialize` を手書きで寛容にしている）。
+/// TypeScript 側の対応定義: src/types/index.ts の MediaPreviewMaxSize
+#[derive(Serialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum MediaPreviewMaxSize {
+    Small,
+    Medium,
+    #[default]
+    Large,
+}
+
+impl MediaPreviewMaxSize {
+    /// 作業領域の幅・高さに対する上限の割合（小 40% / 中 60% / 大 80%）。
+    #[cfg_attr(target_os = "android", allow(dead_code))]
+    pub fn ratio(self) -> f64 {
+        match self {
+            Self::Small => 0.4,
+            Self::Medium => 0.6,
+            Self::Large => 0.8,
+        }
+    }
+
+    /// 保存値から作る。`"small"` / `"medium"` / `"large"` 以外（キー無し・null・数値を含む）は「大」。
+    pub fn from_value(value: Option<&serde_json::Value>) -> Self {
+        match value.and_then(serde_json::Value::as_str) {
+            Some("small") => Self::Small,
+            Some("medium") => Self::Medium,
+            _ => Self::Large,
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for MediaPreviewMaxSize {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = serde_json::Value::deserialize(deserializer)?;
+        Ok(Self::from_value(Some(&value)))
+    }
+}
+
 // デシリアライズ時のデフォルト値ヘルパー関数。
 // ColumnData / GlobalSettingsData の一部フィールドで個別に参照する。
 fn default_height_mode() -> String {
@@ -142,6 +183,8 @@ impl Default for GlobalSettingsData {
             video_auto_play_stop_enabled: true,
             image_popup_enabled: true,
             video_popup_enabled: true,
+            media_preview_enabled: false,
+            media_preview_max_size: MediaPreviewMaxSize::default(),
             small_image_enabled: false,
             small_image_width: "50%".to_string(),
             blur_image_enabled: false,
@@ -247,6 +290,11 @@ pub struct GlobalSettingsData {
     pub image_popup_enabled: bool,
     #[serde(rename = "videoPopupEnabled")]
     pub video_popup_enabled: bool,
+    #[serde(rename = "mediaPreviewEnabled")]
+    pub media_preview_enabled: bool,
+    /// メディアの拡大表示の最大サイズ。PC のホバーの拡大表示にだけ効く。
+    #[serde(rename = "mediaPreviewMaxSize")]
+    pub media_preview_max_size: MediaPreviewMaxSize,
     #[serde(rename = "defaultShowCountdown")]
     pub default_show_countdown: bool,
     #[serde(rename = "defaultHideHeaderEnabled")]
@@ -653,6 +701,106 @@ mod tests {
     fn global_settings_default_video_popup_enabled() {
         let gs = GlobalSettingsData::default();
         assert!(gs.video_popup_enabled);
+    }
+
+    #[test]
+    fn 設定の値がない状態で起動すると拡大表示はoffになる() {
+        let json = serde_json::json!({ "columnScale": "large" });
+        let gs: GlobalSettingsData = serde_json::from_value(json).unwrap();
+        assert!(!gs.media_preview_enabled);
+        assert!(!GlobalSettingsData::default().media_preview_enabled);
+    }
+
+    #[test]
+    fn 拡大表示の最大サイズの既定値は大である() {
+        assert_eq!(MediaPreviewMaxSize::default(), MediaPreviewMaxSize::Large);
+        assert_eq!(
+            GlobalSettingsData::default().media_preview_max_size,
+            MediaPreviewMaxSize::Large
+        );
+    }
+
+    #[test]
+    fn 設定に最大サイズの値がない状態で起動すると大になる() {
+        let json = serde_json::json!({ "mediaPreviewEnabled": true });
+        let gs: GlobalSettingsData = serde_json::from_value(json).unwrap();
+        assert_eq!(gs.media_preview_max_size, MediaPreviewMaxSize::Large);
+    }
+
+    #[test]
+    fn 最大サイズの小と中と大はそれぞれ4割と6割と8割になる() {
+        assert_eq!(MediaPreviewMaxSize::Small.ratio(), 0.4);
+        assert_eq!(MediaPreviewMaxSize::Medium.ratio(), 0.6);
+        assert_eq!(MediaPreviewMaxSize::Large.ratio(), 0.8);
+    }
+
+    #[test]
+    fn 最大サイズはsmallとmediumとlargeがそれぞれ対応する値になる() {
+        for (text, expected) in [
+            ("small", MediaPreviewMaxSize::Small),
+            ("medium", MediaPreviewMaxSize::Medium),
+            ("large", MediaPreviewMaxSize::Large),
+        ] {
+            let value = serde_json::json!(text);
+            assert_eq!(MediaPreviewMaxSize::from_value(Some(&value)), expected);
+        }
+    }
+
+    #[test]
+    fn 最大サイズが空や未知の文字列や数値やnullやキーなしのときは大になる() {
+        for value in [
+            serde_json::json!(""),
+            serde_json::json!("huge"),
+            serde_json::json!("Small"),
+            serde_json::json!(123),
+            serde_json::json!(true),
+            serde_json::json!([]),
+            serde_json::Value::Null,
+        ] {
+            assert_eq!(
+                MediaPreviewMaxSize::from_value(Some(&value)),
+                MediaPreviewMaxSize::Large,
+                "{value}"
+            );
+        }
+        assert_eq!(
+            MediaPreviewMaxSize::from_value(None),
+            MediaPreviewMaxSize::Large
+        );
+    }
+
+    #[test]
+    fn 不正な最大サイズが保存されていても設定全体は読み込めて大になる() {
+        for value in [
+            serde_json::json!(""),
+            serde_json::json!("huge"),
+            serde_json::json!(123),
+            serde_json::Value::Null,
+        ] {
+            let json = serde_json::json!({
+                "mediaPreviewEnabled": true,
+                "mediaPreviewMaxSize": value,
+            });
+            let gs: GlobalSettingsData = serde_json::from_value(json).unwrap();
+            assert_eq!(gs.media_preview_max_size, MediaPreviewMaxSize::Large);
+            assert!(gs.media_preview_enabled, "{value}");
+        }
+    }
+
+    #[test]
+    fn 選んだ最大サイズは保存と読み込みの往復で保たれる() {
+        for (size, text) in [
+            (MediaPreviewMaxSize::Small, "small"),
+            (MediaPreviewMaxSize::Medium, "medium"),
+            (MediaPreviewMaxSize::Large, "large"),
+        ] {
+            let mut settings = AppSettingsData::default();
+            settings.global_settings.media_preview_max_size = size;
+            let json = serde_json::to_value(&settings).unwrap();
+            assert_eq!(json["globalSettings"]["mediaPreviewMaxSize"], text);
+            let restored: AppSettingsData = serde_json::from_value(json).unwrap();
+            assert_eq!(restored.global_settings.media_preview_max_size, size);
+        }
     }
 
     #[test]

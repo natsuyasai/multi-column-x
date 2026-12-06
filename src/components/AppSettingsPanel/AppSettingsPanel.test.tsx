@@ -64,6 +64,8 @@ const baseGlobalSettings: GlobalSettings = {
   videoAutoPlayStopEnabled: true,
   imagePopupEnabled: true,
   videoPopupEnabled: true,
+  mediaPreviewEnabled: false,
+  mediaPreviewMaxSize: "large",
   smallImageEnabled: false,
   smallImageWidth: "50%",
   blurImageEnabled: false,
@@ -832,6 +834,270 @@ describe("AppSettingsPanel ポップアップウィンドウ", () => {
   });
 });
 
+describe("AppSettingsPanel メディアの拡大表示", () => {
+  it("拡大表示の設定には出し方と音の説明がある", () => {
+    render(<AppSettingsPanel {...defaultProps} />);
+    openCategory("メディア");
+
+    expect(
+      screen.getByRole("heading", { name: "メディアの拡大表示" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "PC は画像や動画にカーソルを乗せると、Android は長押しすると拡大表示します。動画は音ありで再生します。",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("拡大表示の設定の説明は表示言語が英語なら英語で表示される", async () => {
+    await i18n.changeLanguage("en");
+    try {
+      render(<AppSettingsPanel {...defaultProps} />);
+      openCategory("Media");
+
+      expect(
+        screen.getByText(
+          "Shows a larger preview when you hover over an image or video (desktop) or long-press it (Android). Videos play with sound.",
+        ),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("checkbox", { name: "Enable media preview" }),
+      ).toBeInTheDocument();
+    } finally {
+      await i18n.changeLanguage("ja");
+    }
+  });
+
+  it.each([
+    [false, true],
+    [true, false],
+  ])(
+    "拡大表示の設定が%sのときに切り替えて適用すると%sが渡される",
+    (initial, applied) => {
+      const onApply = vi.fn();
+      render(
+        <AppSettingsPanel
+          {...defaultProps}
+          settings={{ ...baseGlobalSettings, mediaPreviewEnabled: initial }}
+          onApply={onApply}
+        />,
+      );
+      openCategory("メディア");
+      const checkbox = screen.getByRole("checkbox", {
+        name: "メディアの拡大表示を有効にする",
+      });
+      expect(checkbox).toHaveProperty("checked", initial);
+
+      fireEvent.click(checkbox);
+      fireEvent.click(screen.getByRole("button", { name: "適用" }));
+
+      expect(onApply).toHaveBeenCalledWith(
+        expect.objectContaining({ mediaPreviewEnabled: applied }),
+      );
+    },
+  );
+});
+
+describe("AppSettingsPanel メディアの拡大表示の最大サイズ", () => {
+  const enabledSettings: GlobalSettings = {
+    ...baseGlobalSettings,
+    mediaPreviewEnabled: true,
+  };
+  const maxSizeButton = (name: string) => screen.getByRole("button", { name });
+  const maxSizeGroup = () =>
+    screen.queryByRole("group", { name: "最大サイズ" });
+
+  it("PCで拡大表示が有効なときは小・中・大が割合つきで表示され現在の値が選ばれている", () => {
+    render(
+      <AppSettingsPanel
+        {...defaultProps}
+        settings={{ ...enabledSettings, mediaPreviewMaxSize: "medium" }}
+      />,
+    );
+    openCategory("メディア");
+
+    expect(maxSizeGroup()).toBeInTheDocument();
+    expect(maxSizeButton("小（作業領域の 40%）")).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    expect(maxSizeButton("中（作業領域の 60%）")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(maxSizeButton("大（作業領域の 80%）")).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+  });
+
+  it("最大サイズの項目にはPCのホバーの拡大表示にだけ効く説明がある", () => {
+    render(<AppSettingsPanel {...defaultProps} settings={enabledSettings} />);
+    openCategory("メディア");
+
+    expect(
+      screen.getByText(/PC のカーソルを乗せたときの拡大表示にだけ効きます/),
+    ).toBeInTheDocument();
+  });
+
+  it("既定のままなら大が選ばれている", () => {
+    render(<AppSettingsPanel {...defaultProps} settings={enabledSettings} />);
+    openCategory("メディア");
+
+    expect(maxSizeButton("大（作業領域の 80%）")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+
+  it("保存値が未知の値でも大が選ばれている", () => {
+    render(
+      <AppSettingsPanel
+        {...defaultProps}
+        settings={{
+          ...enabledSettings,
+          mediaPreviewMaxSize:
+            "huge" as unknown as GlobalSettings["mediaPreviewMaxSize"],
+        }}
+      />,
+    );
+    openCategory("メディア");
+
+    expect(maxSizeButton("大（作業領域の 80%）")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+
+  it.each([
+    ["小（作業領域の 40%）", "small"],
+    ["中（作業領域の 60%）", "medium"],
+    ["大（作業領域の 80%）", "large"],
+  ])("%s を選んで適用すると %s が渡される", (label, expected) => {
+    const onApply = vi.fn();
+    render(
+      <AppSettingsPanel
+        {...defaultProps}
+        settings={{
+          ...enabledSettings,
+          mediaPreviewMaxSize: expected === "small" ? "large" : "small",
+        }}
+        onApply={onApply}
+      />,
+    );
+    openCategory("メディア");
+
+    fireEvent.click(maxSizeButton(label));
+    expect(maxSizeButton(label)).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("button", { name: "適用" }));
+
+    expect(onApply).toHaveBeenCalledWith(
+      expect.objectContaining({ mediaPreviewMaxSize: expected }),
+    );
+  });
+
+  it("拡大表示が無効のときは最大サイズの項目が表示されない", () => {
+    render(
+      <AppSettingsPanel
+        {...defaultProps}
+        settings={{ ...baseGlobalSettings, mediaPreviewEnabled: false }}
+      />,
+    );
+    openCategory("メディア");
+
+    expect(maxSizeGroup()).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /作業領域の/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("チェックを入れると保存前でも最大サイズの項目が表示され外すと消える", () => {
+    render(
+      <AppSettingsPanel
+        {...defaultProps}
+        settings={{ ...baseGlobalSettings, mediaPreviewEnabled: false }}
+      />,
+    );
+    openCategory("メディア");
+    const checkbox = screen.getByRole("checkbox", {
+      name: "メディアの拡大表示を有効にする",
+    });
+
+    fireEvent.click(checkbox);
+    expect(maxSizeGroup()).toBeInTheDocument();
+
+    fireEvent.click(checkbox);
+    expect(maxSizeGroup()).not.toBeInTheDocument();
+  });
+
+  it("拡大表示を無効にして適用しても選んだ最大サイズは保持される", () => {
+    const onApply = vi.fn();
+    render(
+      <AppSettingsPanel
+        {...defaultProps}
+        settings={{ ...enabledSettings, mediaPreviewMaxSize: "large" }}
+        onApply={onApply}
+      />,
+    );
+    openCategory("メディア");
+
+    fireEvent.click(maxSizeButton("小（作業領域の 40%）"));
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "メディアの拡大表示を有効にする" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "適用" }));
+
+    expect(onApply).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mediaPreviewEnabled: false,
+        mediaPreviewMaxSize: "small",
+      }),
+    );
+  });
+
+  it("Androidのアプリ設定には拡大表示が有効でも最大サイズの項目が表示されない", () => {
+    mockStoreState.isMobile = true;
+    render(<AppSettingsPanel {...defaultProps} settings={enabledSettings} />);
+    openCategory("メディア");
+
+    expect(
+      screen.getByRole("checkbox", { name: "メディアの拡大表示を有効にする" }),
+    ).toBeChecked();
+    expect(maxSizeGroup()).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /作業領域の/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("表示言語が英語なら最大サイズの項目も英語で表示される", async () => {
+    await i18n.changeLanguage("en");
+    try {
+      render(
+        <AppSettingsPanel
+          {...defaultProps}
+          settings={{ ...enabledSettings, mediaPreviewMaxSize: "small" }}
+        />,
+      );
+      openCategory("Media");
+
+      expect(
+        screen.getByRole("group", { name: "Maximum size" }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Small (40% of the work area)" }),
+      ).toHaveAttribute("aria-pressed", "true");
+      expect(
+        screen.getByRole("button", { name: "Medium (60% of the work area)" }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Large (80% of the work area)" }),
+      ).toBeInTheDocument();
+    } finally {
+      await i18n.changeLanguage("ja");
+    }
+  });
+});
+
 describe("AppSettingsPanel カラム既定値 - 表示", () => {
   it("ヘッダーを非表示にするチェックボックスが表示される", () => {
     render(<AppSettingsPanel {...defaultProps} />);
@@ -1183,6 +1449,8 @@ describe("AppSettingsPanel 設定パッチの全項目反映", () => {
     videoAutoPlayStopEnabled: false,
     imagePopupEnabled: false,
     videoPopupEnabled: false,
+    mediaPreviewEnabled: true,
+    mediaPreviewMaxSize: "small",
     smallImageEnabled: true,
     smallImageWidth: "70%",
     blurImageEnabled: true,
@@ -1225,6 +1493,8 @@ describe("AppSettingsPanel 設定パッチの全項目反映", () => {
       hardwareVideoDecodeEnabled: true,
       imagePopupEnabled: false,
       videoPopupEnabled: false,
+      mediaPreviewEnabled: true,
+      mediaPreviewMaxSize: "small",
       smallImageEnabled: true,
       smallImageWidth: "70%",
       blurImageEnabled: true,
@@ -1859,7 +2129,11 @@ describe("AppSettingsPanel カテゴリ構成", () => {
   it("デスクトップのメディアカテゴリに動画とポップアップウィンドウが表示される", () => {
     render(<AppSettingsPanel {...defaultProps} />);
     openCategory("メディア");
-    expect(sectionHeadings()).toEqual(["動画", "ポップアップウィンドウ"]);
+    expect(sectionHeadings()).toEqual([
+      "動画",
+      "ポップアップウィンドウ",
+      "メディアの拡大表示",
+    ]);
   });
 
   it("Linuxデスクトップのメディアカテゴリには動画再生(Linux)も表示される", () => {
@@ -1869,6 +2143,7 @@ describe("AppSettingsPanel カテゴリ構成", () => {
     expect(sectionHeadings()).toEqual([
       "動画",
       "ポップアップウィンドウ",
+      "メディアの拡大表示",
       "動画再生（Linux）",
     ]);
   });
@@ -1877,7 +2152,11 @@ describe("AppSettingsPanel カテゴリ構成", () => {
     mockStoreState.isMobile = true;
     render(<AppSettingsPanel {...defaultProps} isLinux />);
     openCategory("メディア");
-    expect(sectionHeadings()).toEqual(["動画", "ポップアップウィンドウ"]);
+    expect(sectionHeadings()).toEqual([
+      "動画",
+      "ポップアップウィンドウ",
+      "メディアの拡大表示",
+    ]);
     expect(
       screen.getByRole("checkbox", {
         name: "画像をポップアップウィンドウで開く",

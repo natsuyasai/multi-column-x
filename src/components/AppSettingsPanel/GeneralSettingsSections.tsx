@@ -5,6 +5,10 @@ import {
   MOBILE_COLUMN_COUNT_MAX,
   MOBILE_COLUMN_COUNT_MIN,
 } from "@/lib/gridLayout";
+import {
+  MEDIA_PREVIEW_MAX_SIZES,
+  MEDIA_PREVIEW_MAX_SIZE_PERCENT,
+} from "@/lib/mediaPreviewMaxSize";
 import { HelpPopover } from "../HelpPopover/HelpPopover";
 import styles from "./AppSettingsPanel.module.scss";
 import {
@@ -66,6 +70,63 @@ export const PopupSettingsSection: React.FC<
       </label>
       {isMobile && (
         <p className={styles.hint}>{t("settings:general.popup.mobileNote")}</p>
+      )}
+    </section>
+  );
+};
+
+/**
+ * メディアの拡大表示の設定セクション。
+ * 最大サイズは PC のホバーの拡大表示にだけ効くため、PC かつ拡大表示が有効（保存前の下書き）のときだけ出す
+ */
+export const MediaPreviewSettingsSection: React.FC<
+  SectionProps & { isMobile: boolean }
+> = ({ draft, set, isMobile }) => {
+  const { t } = useTranslation();
+  return (
+    <section className={styles.section}>
+      <h3 className={styles.sectionTitle}>
+        {t("settings:general.mediaPreview.title")}
+      </h3>
+      <label className={styles.checkLabel}>
+        <input
+          type="checkbox"
+          checked={draft.mediaPreviewEnabled}
+          onChange={(e) => set("mediaPreviewEnabled", e.target.checked)}
+        />
+        {t("settings:general.mediaPreview.enable")}
+      </label>
+      <p className={styles.hint}>{t("settings:general.mediaPreview.hint")}</p>
+      {!isMobile && draft.mediaPreviewEnabled && (
+        <>
+          <div className={styles.scaleRow}>
+            <span className={styles.scaleLabel}>
+              {t("settings:general.mediaPreview.maxSize.label")}
+            </span>
+            <div
+              className={styles.scaleOptions}
+              role="group"
+              aria-label={t("settings:general.mediaPreview.maxSize.label")}
+            >
+              {MEDIA_PREVIEW_MAX_SIZES.map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={`${styles.scaleBtn} ${draft.mediaPreviewMaxSize === value ? styles.scaleBtnActive : ""}`}
+                  aria-pressed={draft.mediaPreviewMaxSize === value}
+                  onClick={() => set("mediaPreviewMaxSize", value)}
+                >
+                  {t(`settings:general.mediaPreview.maxSize.options.${value}`, {
+                    percent: MEDIA_PREVIEW_MAX_SIZE_PERCENT[value],
+                  })}
+                </button>
+              ))}
+            </div>
+          </div>
+          <p className={styles.hint}>
+            {t("settings:general.mediaPreview.maxSize.hint")}
+          </p>
+        </>
       )}
     </section>
   );

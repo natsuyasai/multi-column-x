@@ -1,5 +1,9 @@
 import { clampMobileColumnCount } from "@/lib/gridLayout";
 import { normalizeLanguageSetting, type LanguageSetting } from "@/lib/language";
+import {
+  normalizeMediaPreviewMaxSize,
+  type MediaPreviewMaxSize,
+} from "@/lib/mediaPreviewMaxSize";
 import type {
   ColumnScale,
   ColumnSettings,
@@ -32,6 +36,8 @@ export interface SettingsDraft {
   hardwareVideoDecodeEnabled: boolean;
   imagePopupEnabled: boolean;
   videoPopupEnabled: boolean;
+  mediaPreviewEnabled: boolean;
+  mediaPreviewMaxSize: MediaPreviewMaxSize;
   smallImageEnabled: boolean;
   smallImageWidth: string;
   blurImageEnabled: boolean;
@@ -87,6 +93,10 @@ export function createSettingsDraft(settings: GlobalSettings): SettingsDraft {
     hardwareVideoDecodeEnabled: settings.hardwareVideoDecodeEnabled,
     imagePopupEnabled: settings.imagePopupEnabled,
     videoPopupEnabled: settings.videoPopupEnabled,
+    mediaPreviewEnabled: settings.mediaPreviewEnabled ?? false,
+    mediaPreviewMaxSize: normalizeMediaPreviewMaxSize(
+      settings.mediaPreviewMaxSize,
+    ),
     smallImageEnabled: settings.smallImageEnabled,
     smallImageWidth: settings.smallImageWidth,
     blurImageEnabled: settings.blurImageEnabled,
@@ -143,6 +153,8 @@ export function toGlobalSettingsPatch(
     hardwareVideoDecodeEnabled: draft.hardwareVideoDecodeEnabled,
     imagePopupEnabled: draft.imagePopupEnabled,
     videoPopupEnabled: draft.videoPopupEnabled,
+    mediaPreviewEnabled: draft.mediaPreviewEnabled,
+    mediaPreviewMaxSize: draft.mediaPreviewMaxSize,
     smallImageEnabled: draft.smallImageEnabled,
     smallImageWidth: draft.smallImageWidth,
     blurImageEnabled: draft.blurImageEnabled,

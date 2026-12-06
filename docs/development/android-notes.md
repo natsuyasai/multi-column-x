@@ -1,6 +1,6 @@
 # Android 開発ノート
 
-Android 対応（アカウント追加、モバイルタブバー、APK 自己更新、Cookie 共有）に関する実装時の設計判断・落とし穴を記録する。
+Android 対応（アカウント追加、モバイルタブバー、APK 自己更新、Cookie 共有、メディアの拡大表示など）に関する実装時の設計判断・落とし穴を記録する。
 
 ## 対象ファイル
 
@@ -10,6 +10,7 @@ Android 対応（アカウント追加、モバイルタブバー、APK 自己�
 - `src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/BackupFileSelector.kt` / `MultiColumnXBackupAgent.kt` — 端末引き継ぎ（Auto Backup）対応
 - `MediaPopupBridge.kt` / `MediaPopupFlagSync.kt` / `MainActivity.kt`、`src-tauri/src/android_bridge.rs`、`src-tauri/src/commands/webview/popup.rs`、`src/services/mediaPopup.ts`、`src-tauri/src/inject/_src/image_popup.ts` / `video_long_press_menu.ts` — メディアのポップアップ（複数カラム表示時）
 - `ColumnTouchResolver.kt` / `MainActivity.kt` / `AppBridge.kt`、`src-tauri/src/android_bridge.rs`、`src/hooks/useMobileColumns.ts` — 指で操作したカラムを選択中にする
+- `MediaPreviewBridge.kt` / `MediaGestureGate.kt` / `MediaLayer*.kt` / `MediaMenu.kt` / `MediaPreviewLoad.kt` / `MediaImageLoader.kt` / `MenuDismissDetector.kt` / `LayerTapDetector.kt` / `ScreenShape.kt` / `MainActivity.kt` / `AppBridge.kt`、`src-tauri/src/android_bridge.rs`、`src-tauri/src/commands/media_layer.rs` / `preview_media/`、`src-tauri/src/inject/_src/media_preview_touch*.ts` — メディアの拡大表示（長押し）
 
 ## Android の単体テスト実行
 
@@ -109,7 +110,7 @@ Kotlin の版を上げるときは、release ビルドのログに上記の lint
 
 ## 端末の戻る操作（メイン画面への問い合わせ）
 
-`MainActivity.handleOnBackPressed` の処理順は、①ポップアップが開いていれば最前面を閉じる → ②メイン WebView に `window.__mcxHandleBack()` を `evaluateJavascript` で問い合わせ、画面側（開いているダイアログ・ポップオーバー・アプリ設定の詳細画面など。`ModalDialog` がマウント中は共通で登録する）が処理したら終了 → ③アクティブカラムの履歴を戻る → ④バックグラウンドへ（`moveTaskToBack`）。
+`MainActivity.handleOnBackPressed` の処理順は、①拡大表示か長押しメニューが出ていれば閉じる（「メディアの拡大表示（長押し）」） → ②ポップアップが開いていれば最前面を閉じる → ③メイン WebView に `window.__mcxHandleBack()` を `evaluateJavascript` で問い合わせ、画面側（開いているダイアログ・ポップオーバー・アプリ設定の詳細画面など。`ModalDialog` がマウント中は共通で登録する）が処理したら終了 → ④アクティブカラムの履歴を戻る → ⑤バックグラウンドへ（`moveTaskToBack`）。
 
 - メイン WebView の参照は、自動生成ファイル `WryActivity.kt`（編集不可）を触らず、`MainActivity` の `onWebViewCreate` オーバーライドで受け取っている。ProGuard の keep ルールの変更は不要（Rust から文字列指定で呼ぶメソッドではないため）。
 - 判定ロジックは `MainPageBack.kt`（純粋関数）に切り出して JVM 単体テストしている。画面側の登録方法（`useAndroidBackHandler`）を含む詳細は `settings-panel-navigation-notes.md` を参照。
@@ -279,7 +280,7 @@ Android では、画像・動画のポップアップ表示（全画面）を**�
 - 画像: `a[href*="/photo/<n>"]` が `div[data-testid=tweetPhoto]` を内包する。タップは `a` への click として document capture に届く（isTrusted）ため、既存の `classifyMediaHref` がそのまま使える。引用 RT 内の画像も同形式。
 - タイムラインの動画: `<video>` も `videoComponent` も `a[href*="/video/"]` も無い。`img`（サムネイル）+ `div[data-testid=previewInterstitial] > button[data-testid=playButton]` で、playButton は `<a>` に包まれない。**サムネイル画像（ボタン外）をタップしても target は `img` で、`<a>` も playButton も経由せず X が `/<user>/status/<id>/mediaViewer?...` へ遷移する**ため、playButton への click 判定だけでは拾えない。→ `previewInterstitial` を含む最小のプレビュー領域から playButton を辿る（領域が article・引用コンテナ・本文やリンクを含む場合、`previewInterstitial` が 1 つでない場合は対象外にして誤マッチを避ける）。
 - 引用 RT 内の動画: 引用コンテナ内に `a[href]` も時刻リンクも無い（同じ `previewInterstitial` 構造）。引用元ツイート ID は React fiber から取る（`extractQuotedTweetId`。実機での id 取得は未検証）。
-- 長押し: 動画サムネイルの 1 秒長押しで `contextmenu` は発火するが、`video_long_press_menu.ts` は `closest('[data-testid="videoComponent"]')` を要求するため、**タイムラインのサムネイル状態ではメニューは出ない**（videoComponent は mediaViewer 内で出現する）。メニューの項目表示条件は同じ有効判定を使う。
+- 長押し: 動画サムネイルの 1 秒長押しで `contextmenu` は発火するが、`video_long_press_menu.ts` は `closest('[data-testid="videoComponent"]')` を要求するため、**タイムラインのサムネイル状態ではこのメニューは出ない**（videoComponent は mediaViewer 内で出現する）。メニューの項目表示条件は同じ有効判定を使う。メディアの拡大表示が ON のときは、サムネイル状態でも長押しでネイティブのメニューが出る（下の「メディアの拡大表示（長押し）」）。
 - `/<user>/status/<id>/video/1` を直接開くと動画表示ページとして機能する（自動再生はされず playButton が出る）。ポップアップの組み立て先 URL として有効。複数動画ツイートの `/video/<n>` の n は未確認。
 - GIF の `/video/1`（2026-11-26 実測）: `<video>` は最初無く、`previewInterstitial` 内に「このGIF画像を再生」の `playButton` が出る。手タップは playButton 内 `svg path` への trusted な pointerdown→touchstart→pointerup→touchend→mousedown→mouseup→click で、click の約 20ms 後に `<video>`（`tweet_video/*.mp4`）が現れて再生される。
 - GIF ポップアップは自動再生の click が一度効いて `<video>` が現れても、約 0.7 秒後に X が再描画して `<video>` が消え playButton が元に戻る（通常動画では起きない）。`popup_video_autoplay.ts` は再生確認（`finish`）後も 1 秒間隔・最大 8 回、「video が無く playButton がある」ときだけ押し直す（video があれば押さないので一時停止は上書きしない）。2 回目の click で再生が続く（実機 5/5）。
@@ -294,13 +295,151 @@ Android では、画像・動画のポップアップ表示（全画面）を**�
 - エミュレータ（タブレット AVD、幅 600dp 以上）で 2 列表示 → タイムラインの画像・動画をタップ → 全画面ポップアップが開く → 戻る → 回転（1 列）でカラム内表示に戻ることを確認する。X への外部影響のある操作はしない。
 - **リリースビルド（R8）で `setMediaPopupActive` が呼べること**を必ず確認する。
 
+## メディアの拡大表示（長押し）
+
+設定 `mediaPreviewEnabled`（既定は OFF）が ON のとき、投稿の画像を長押しすると画面全体の拡大表示を出し、動画と GIF を長押しすると「拡大表示」「動画をダウンロード」「動画をポップアップで表示」のメニューを出す。列数は条件にしない（1 列でも出る）。OFF のときは起動スクリプトに含めないので、従来の長押しの挙動のまま。PC のホバーと共有する部分と違いは [media-preview-notes.md](media-preview-notes.md)。
+
+### 構成
+
+```
+inject（カラム / ポップアップ）               Kotlin                                              Rust
+media_preview_touch.ts ──postMessage──▶ MediaPreviewBridge（指の記録で確認）──JNI──▶ commands/media_layer.rs
+  contextmenu をきっかけにする            （__mcxMediaPreviewBridge）                  設定・URL の検証、文言の組み立て
+                                        MediaLayer（contentRoot 最上位のネイティブ View）◀──JNI── showMediaLayer(sourceId, spec)
+                                          長押しメニュー / 画像（ImageView）/ 動画（VideoView）
+                       ◀──evaluateJavascript onPlaying / onClosed / onPopupSelected──
+```
+
+| ファイル                                         | 役割                                                                                 |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------ |
+| `media_preview_touch.ts`                         | 指の観測、対象の判定、ネイティブへの要求、表示中の動画の一時停止と自動更新の持ち越し |
+| `media_preview_touch_logic.ts`                   | 長押しで出すかを決める状態機械（DOM に触れない）                                     |
+| `MediaPreviewBridge.kt`                          | `openMediaPreview` を読み（長さ→解析）、間隔・指の記録を確かめて `AppBridge` へ渡す  |
+| `MediaGestureGate.kt`                            | WebView ごとの指の記録。要求の受付と表示時の確認（同じ押下か）、メニューを置く位置   |
+| `commands/media_layer.rs`                        | ページの申告を検証し、文言を足した重ね表示の内容（JSON）を作る                       |
+| `MediaLayerSpec.kt` / `MediaLayerUrls.kt`        | その JSON の読み取りと、URL の再検証                                                 |
+| `MediaLayerController.kt`                        | 重ね表示の状態と操作（View は `MediaLayerPort` の向こう。JVM テストする）            |
+| `MediaLayer.kt` / `MediaLayerView.kt`            | `MediaLayerPort` の実装と View（基底・長押しメニュー・拡大表示）                     |
+| `MediaMenu.kt`                                   | メニューの項目と位置                                                                 |
+| `MediaPreviewLoad.kt`                            | サムネイルと本体の読み込みの状態（PC の拡大ページと同じ規則）                        |
+| `MediaImageLoader.kt` / `MediaImageDownload.kt`  | 画像の読み込み（大きさの上限、接続の打ち切り）                                       |
+| `LayerTapDetector.kt` / `MenuDismissDetector.kt` | 重ね表示を閉じる操作の判定                                                           |
+| `ScreenShape.kt`                                 | 画面の向きと大きさ（変わったら閉じる）                                               |
+
+### 要求の経路
+
+1. 起動スクリプト: カラムは設定が ON なら `media_preview.js` を含める。ポップアップは `popup_media_preview_script` が目印 `window.__mcxMediaPreviewAndroid=true` と一緒に足す。エントリは `mediaPopupRequiresMultiColumn` かこの目印で Android と判断する（ブリッジの有無から推測しない）。ブリッジの有無は指を置くたびに確かめ、無ければ何も横取りしない。
+2. inject: きっかけはシステムの長押し（`contextmenu`）。指が 10px を超えて動く、2 本指、押している間のスクロール、直前のスクロールから 150ms 以内に置いた指（勢いのついたスクロールを止める操作）では出さない。対象に触れている間は `contextmenu` を `window` の capture で `preventDefault` + `stopImmediatePropagation` し（既存の動画の長押しメニューを出さない）、`dragstart` / `selectstart` も止める。画像は直接の拡大表示（`mode: "preview"`）、動画と GIF はメニュー（`mode: "menu"`）を要求する。
+3. `MediaPreviewBridge`: 受け取った 1 通は解析より前に長さ（payload の上限の 2 倍＋余裕）を確かめ、文字列でないメッセージ・読めない JSON・`payload` が文字列でないものは例外にせず捨てる（`readMediaPreviewMessage`）。そのうえで payload が 65536 文字以下、直前の受付から 500ms 以上、payload の `requestId` が読め、指の記録の裏付けがある要求だけを通す。送信元は JS に申告させず、閉包の id を使う。投稿ウィンドウには公開しない。
+4. 指の記録（`MediaGestureGate`）: 指が乗っている場合は押下から 300〜5000ms、離した後の場合は 300ms 以上押していて離してから 300ms 以内。2 本指は拒否し、**別の WebView に同時に置かれた指も 2 本指とみなす**（10 秒より古い記録は数えない）。置いた位置からシステムの touch slop（`ViewConfiguration.scaledTouchSlop`）を超えて動いた押下も拒否する。**1 回の押下から受け付けるのは 1 つ**で、受け付けた要求番号と時刻を記録する。
+5. Rust（`build_layer_spec`）: 送信元ラベルが `column-` / `popup-`、設定が ON（要求のたびに読む）、payload の大きさと要求番号の範囲、URL のホスト（`preview_media::url`）、`mode` と種類の組み合わせを確かめる。ダウンロードの内容は、メニューで variants が 1〜32 件かつ全件が許可ホストの場合だけ残す。ポップアップの URL は、メニューで送信元がカラムかつ `validate_media_page_url` を通る場合だけ残す（どちらも落とすのは項目だけで、要求は失敗にしない）。
+6. `MainActivity.showMediaLayer`: 内容を読めて、送信元が表示中のカラムか最前面のポップアップで、アプリが前面（`isInForeground`）の場合だけ出す。**表示する時点でも `MediaGestureGate.confirmShow` で、受け付けた押下が同じ要求番号のまま続いていて、受け付けから 1500ms 以内で、2 本指にも slop 超の移動にもなっていないこと**を確かめる（Rust を往復する間に指が置き直された要求を出さない。離した後でも期限内なら出す）。出ている間の要求は無視する（同時に 1 つ）。
+   - 要求の番号はページの申告だが、指の記録との突き合わせにだけ使う。同じ番号を使い回しても、結果は「本物の長押しの 1 回分」を超えない。
+7. 出したら、長押し中の WebView の操作を取り消す（`cancelSourceGesture`: 合成した `ACTION_CANCEL` を `onTouchEvent` へ渡し、指が離れるまで残りの操作を渡さない）。
+
+### 重ね表示
+
+- **WebView を使わず、ブリッジも付けないネイティブの View**。`contentRoot` へ全画面で足す。重なり順は「拡大表示 > popup > スワイプバー > column > main」（`restoreOverlayOrder`）。触れた操作はすべて受け、下の画面へ渡さない。
+- **長押しメニュー**: 指を置いた画面座標（ページの申告は使わない）に置き、はみ出す軸は反転する（inject の `computeLongPressMenuPosition` と同じ規則）。項目は「拡大表示」が常に、「動画をダウンロード」は内容がある場合、「動画をポップアップで表示」は URL があり、送信元がカラムで、複数カラム表示中（`mediaPopupFlagSync.active`）の場合。inject 側も動画ポップアップの設定と複数カラム表示を確かめて URL を付ける（`window.__mcxVideoMenuInfo.popupUrl`）。ダウンロードとポップアップは既存の経路（`onVideoDownloadRequest` / `onMediaPopupRequest`）を使い、Rust が再検証する。
+- **メニューの閉じ方**: 項目の外をタップ（指を離した時）、10dp を超える移動、接触の取り消し、端末の戻る操作。指を置いた時点では閉じない。
+- **画面の左右端から始まった接触（`MenuDismissDetector`）**: システムのジェスチャー領域（`systemGestures()` の left / right）から始まった接触は、**移動と取り消しでは閉じず、指を離した時だけ閉じる**。戻るジェスチャーの指の動きでメニューが先に閉じると、続く戻る操作が下の画面に効いてしまうため。
+- **拡大表示**: 黒い背景に、画面に収まる大きさまで拡大して全体を表示する（PC の「画素数の 2 倍まで」の上限は無く、PC の最大サイズ設定 `mediaPreviewMaxSize` の対象外）。指を動かさない 1 本指の短いタップ（500ms 未満、10dp 以下）か端末の戻る操作で閉じる。スワイプ・ピンチ・長押しでは何もしない。重ね表示が受けていない接触（開いたときの長押しの指の残り）はタップにしない。
+- **画像の読み込み**: ディスクに書かず、キャッシュ・Cookie・Referer・独自ヘッダを使わない。リダイレクトは追わず、200 だけを成功にする。接続のタイムアウト 15 秒、1 枚の読み込み全体で 30 秒、16MiB まで（`Content-Length` が分かるときは読み始める前に断る）。元の画素数が 64M を超える画像と大きさが分からない画像は読まず、読み込み後の画素数は 12M 以下になるよう縮める。長辺は画面の長辺の 2 倍と 4096 の小さい方を超えないよう間引く（`mediaSampleSize` は縮小後の長辺を切り上げて比べる）。取り消し・全体の期限・Activity の終了（`onDestroy`）では接続を `disconnect` し、読み込みのスレッドを止める。接続を切る処理は main でなく専用のスレッドで行う。
+- **動画**: `VideoView` で先頭から繰り返し再生する。GIF は無音にし、API 26 以上では `setVideoURI` より前に `AUDIOFOCUS_NONE` を指定する（他のアプリの音を止めない）。再生開始は描画開始の通知で判定し、通知が来ない場合に備えて準備完了の 1 秒後にも再生中かを確かめる。エラーは自前で扱い、OS のダイアログを出さない。`setVideoURI` にはヘッダ `android-allow-cross-domain-redirect: 0` を付け、別のドメインへのリダイレクトを辿らせない（端末の MediaPlayer が解釈するかは実機で未確認）。
+  - **API 24〜25 の制約**: `VideoView` はその版では `openVideo` のたびに無条件で音声フォーカスを要求する（`setAudioFocusRequest` が無い）ため、無音の GIF でもほかのアプリの音が止まりうる。直すには `VideoView` をやめて `MediaPlayer` と Surface を自前で組む必要があり、実機で確かめられないため行わない。
+- **失敗**: 本体が読めなければサムネイルに「読み込めませんでした」（画像）/「再生できません」（動画・GIF。mp4 が無い場合は最初から）を重ねる。サムネイルも本体も表示できなければ閉じる。
+- **文言**: Rust の `ui_text` が保存済みの表示言語で作る（Android の文字列リソースは端末の言語に従うので使わない。ページからも受け取らない）。
+
+### 閉じる経路と、ページへの通知
+
+ページは要求した時点で `window.__mcxMediaPreviewHold` を true にして自動更新を次の周期へ持ち越す。要求は黙って捨てられうる（ブリッジの上限・間隔・指の記録、JNI、Rust の拒否、Kotlin の解析、非表示や背景、ほかの重ね表示の表示中、表示時の押下の確認）ため、ページは要求を**応答待ち**（直近 4 件。2000ms の時間切れ）と**表示中**に分ける。
+
+- ネイティブは表示を受け付けた直後に `onShown(requestId)` を送る（どの閉じた通知より先に届く）。ページは `onShown` で応答待ちを表示中にし、持ち越しを続ける。表示中が既にあれば、先にその一時停止を元に戻す（通知が届いていなかった場合の整理）。
+- 応答待ちが 2000ms 返らなければ、表示中も期限内の応答待ちも無い場合に限り持ち越しをやめる（要求の情報は残すので、遅れて届いた `onShown` で持ち越しが戻る）。
+- `onPlaying`（GIF では送らない。同じカラムの対象の動画と音が出ているほかの動画を一時停止）・`onClosed`・`onPopupSelected` は**表示中の要求の番号とだけ**照合する。A の応答待ちの間に B を出して A だけが表示されても、A の通知が効く。
+- `touchstart` で持ち越しを下ろすのは、表示中が無いときの予備だけ（表示中はページに指が届かない）。
+
+| きっかけ                                                                                 | 重ね表示             | ページへの通知                                                                     |
+| ---------------------------------------------------------------------------------------- | -------------------- | ---------------------------------------------------------------------------------- |
+| タップ・戻る・メニューの外の操作、画面の向きや大きさの変化、サムネイルと本体の両方の失敗 | 閉じる               | `onClosed`（動画を再開し、持ち越しをやめる）                                       |
+| 「動画をダウンロード」                                                                   | 閉じてから保存の要求 | `onClosed`                                                                         |
+| 「動画をポップアップで表示」                                                             | 閉じてから開く       | `onPopupSelected`（カラムの対象の動画を止め、持ち越しをやめる）                    |
+| バックグラウンド（`onPause`）                                                            | すぐ閉じて音を止める | `onClosed` を保留し、`onResume` で送る（背景でカラムの動画を再開して音を出さない） |
+| カラムの非表示（`hideColumnWebView` → `sourceHidden`）                                   | 閉じる               | `onClosed`（WebView は残るため）                                                   |
+| 送信元の削除、ポップアップを閉じる・隠す（`forgetMediaSource`）                          | 閉じる               | 送らない（知らせる先が無い）                                                       |
+
+- 自動更新の持ち越しは、表示中の要求の `onClosed` / `onPopupSelected`、`dispose`、応答待ちの時間切れ（表示中が無い場合）、表示中が無いときの `touchstart` でやめる。ただし期限内の応答待ちがあれば続ける。`touchend` / `touchcancel` ではやめない（ネイティブの取り消しがページに `touchcancel` として届くため）。ページの読み込み直しやアプリの再起動では、新しい文書にフラグが無い。
+- 回転や画面の大きさの変化では Activity が作り直されない（manifest の `configChanges`）ので、`onConfigurationChanged` で `ScreenShape`（向きと dp の大きさ）を比べて閉じる。テーマだけの変化では閉じない。
+
+### 設計判断
+
+- **きっかけを自前の 0.5 秒タイマーにせず、システムの長押しにする**: 長押しが成立した後は指を離しても `click` が出ず、勢いのついたスクロールを止める操作では発生しないことを実測した。自前のタイマーはスクロールを止める操作で誤って出うるうえ、システムの成立より先に出ると指を離した時の `click` が漏れる。長押しと認識する時間は端末の設定に従う。10px・2 本指・直前のスクロールの条件は inject でも判定する（jsdom で試せる）。
+- **重ね表示を WebView にしない**: ディスクのキャッシュ・Cookie・スクリプト・遷移が構成上存在せず、閲覧の跡を残さないことが端末の WebView の機能（Profile API の有無）に依存しない。ネイティブのプレイヤーには自動再生の制限も無い。
+- **メニューもネイティブに描く**: ほかのカラム・タブバー・スワイプバーを含む画面全体で、外の操作を下に届けず、端末の戻る操作で閉じることを 1 か所で満たせる。
+- **指の記録を要求の条件にする**: ページのスクリプトだけでは画面を覆えないようにする。受け付けた要求は表示時にも同じ押下かを確かめる。
+- **設定を OFF にした後に開いたままのポップアップ**: ポップアップには既存の動画の長押しメニュー（`video_long_press_menu.js`）が無く、起動スクリプトも作り直されないため、OFF の後も拡大表示のスクリプトが長押しを横取りし、Rust が `Ok(None)` で何も出さない。戻す先の既存メニューが無く、カラムと違って再読み込みもされない。新しい JNI を足さないと直せないため、制約として残す（次にポップアップを開いたときから反映される）。
+- **Tauri コマンドを増やさない**: JNI（`AppBridge.onMediaPreviewRequest` と `MainActivity.showMediaLayer`）だけなので ACL の変更は無い。`showMediaLayer` は `proguard-rules.pro` の keep ルールが必要。
+
+### 実測した事実（2026-12-06、実装前の調査）
+
+Pixel_9 エミュレータ（Android 16、WebView Chrome 153）、411dp 縦・1 列で、`adb shell input swipe x y x y 900` の長押しを送った。時刻は `touchstart` からのおおよその ms。
+
+| 対象（カラムのぼかし）                                   | ページに起きたイベント                                                                                                  |
+| -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| 画像、再生前の動画のサムネイル（無効）                   | `touchstart` → `dragstart`・`pointercancel`（約 540）→ `contextmenu`（約 555）→ `touchend`                              |
+| 再生前の動画の中央の再生ボタン、GIF のサムネイル（無効） | `touchstart` → `contextmenu`（約 540）→ `touchend`                                                                      |
+| 再生部品（停止中の GIF、全画面ビューアの動画）           | `touchstart` → `contextmenu`（約 540〜550。既存メニューが打ち消す）→ `touchend`                                         |
+| ぼかし中の画像                                           | `touchstart` → `dragstart`・`pointercancel` → `contextmenu` → `touchcancel`（約 580）。指を離しても `touchend` は来ない |
+| ぼかし中の再生前の動画                                   | `touchstart` → `contextmenu` → `touchend`                                                                               |
+
+- 長押しが成立した後は、指を離しても `click` は出ない。短いタップは `touchstart` → `touchend` → `mousedown` → `mouseup` → `click`。
+- 速いスワイプの直後に同じ位置を押すと（慣性スクロールを止める操作）、`scroll`（約 111）→ `touchstart`（約 126）→ `scrollend`（約 130）の後は、指を離すまで `contextmenu` も `click` も出ない。速いスワイプでは `pointercancel` の後も `touchmove` が届き続ける。
+- DOM（X の実画面。PC と共通の判定・抽出のコードを読み込んで実行し、変更なしで動くことを確認した）:
+  - タイムラインの再生前の動画に、`previewInterstitial` が `tweetPhoto` に包まれない形がある（`<video>` / `videoComponent` なし）。mp4 は fiber から取れた。
+  - GIF のサムネイルは `tweetPhoto` の内側の `previewInterstitial` で、mp4 を取れた。
+  - ライブ配信のカードは、再生ボタンがあると動画の判定になり mp4 が取れない（HLS のみ）。再生ボタンが無いと画像の判定になる。
+  - 1 列で再生前の動画をタップすると `/status/<id>/mediaViewer` へ遷移し、`swipe-to-dismiss` は無く `[data-testid="vss-scroll-view"]` の内側に `videoComponent` がある。`/photo/1` と `/video/1` は `swipe-to-dismiss` の内側。
+
+### 未確認
+
+実装した重ね表示と配線は、このノートを書いた時点で端末・エミュレータで動かしていない（確認したのは jsdom・Rust・JVM のテストと、デバッグ APK のビルドまで）。
+
+- 合成した `ACTION_CANCEL` がページに `touchcancel` として届き、残りの指の操作で下がスクロールしないこと
+- `onResume` で送る保留の通知がカラムで実行され、動画の再開と持ち越しの解除が起きること
+- `VideoView` の映像は、エミュレータ（Android 16、x86_64）で動画（`amplify_video`）が黒いままにならず映像と音が出ることを確認した（2026-12-06）。描画開始の通知は未確認。
+- **GIF（`tweet_video` の mp4）は、同じエミュレータで再生できなかった**。`GenericSource: source has no track!` / `MediaPlayer Error (1,-2147483648)`。同じ URL はホストから 200 の `video/mp4` で取得でき、mp4 の構造も通常（`avc1` Main、level 2.1）だった。エミュレータの MediaPlayer 固有か実機でも起きるかは未確認。再生できない場合は、仕様どおりサムネイルと「再生できません」を出す（動画の拡大表示は再生できる）
+- GIF の無音、X の再生部品が再生中の動画の長押し
+- メニュー表示中の画面の端からの戻るジェスチャー
+- 2 本指（`adb shell input` では送れない）、複数カラム表示とポップアップ内の長押し、端末の「長押しの時間」を変えた場合
+- 閲覧の警告で隠れたメディア、外部プレイヤー（YouTube など）のカード（再生ボタンがあり mp4 が取れなければ「再生できません」になる）、小さいリンクカード、リポストのみの動画
+- Cookie を付けない読み込みで、鍵アカウントのメディアが表示できること
+- リリースビルド（R8）で `showMediaLayer` が呼べること
+- 正常な長押しが表示時の確認（受け付けから 1500ms、slop、同じ押下）で弾かれないこと。システムの touch slop（通常 8dp）は仕様の 10px より小さいが、システムの長押しも同じ slop を超えると成立しない
+- `android-allow-cross-domain-redirect` をその端末の `MediaPlayer` が解釈すること、X の mp4 が通常どおり再生できること
+- 画像の上限（16MiB・12M 画素）で通常の画像が弾かれないこと
+
+### 落とし穴（変更するときに守ること）
+
+- `restoreOverlayOrder` の最後は拡大表示にする。重ねる View を増やしたら、その前に足す。
+- カラム / ポップアップの `OnTouchListener` が `true` を返すのは、取り消した操作の残り（`cancelledGestures`）だけ。
+- WebView を外す・隠す経路を足したら後始末を呼ぶ。外す経路とポップアップは `forgetMediaSource`（重ね表示も閉じるが通知は送らない）。カラムの非表示（`hideColumnWebView`）は WebView が残るので `sourceHidden`（閉じて `onClosed` を送る）を、`wv.onPause()` の前に呼ぶ。
+- 要求元のページが残る閉じ方を足すときは、`onClosed` か `onPopupSelected` を必ず送る。送らないと動画の一時停止と自動更新の持ち越しが残る。
+- inject では、指を離したことを `touchend` と `touchcancel` の両方で扱う（pointer 系は長押しの成立前に取り消される）。独自の長押しタイマーと `click` の打ち消しは足さない（`blur_image.ts` の打ち消しと二重になる）。
+- 拡大表示の中のサムネイルの `ImageView` は `VideoView` より後に追加する（SurfaceView の上に描くため）。
+- `org.json` の `optString` は JSON の null を文字列 `"null"` にし、数値やオブジェクトも文字列にする。拡大表示のブリッジは `opt("payload") as? String` で文字列だけを通す。`isNull` を先に見る。
+- `addWebMessageListener` の `message.data` は文字列以外のメッセージで例外を投げうる。拡大表示のブリッジは `readMediaPreviewMessage` で包む（他のブリッジは対象外）。
+- `MediaGestureGate` は Activity の初期化後でないと `ViewConfiguration` を作れないため、`MainActivity` では `by lazy`。`MainActivity.onDestroy` は `mediaLayerHolder.isInitialized()` を確かめてから `destroy()` する（作っていなければ作らない）。
+- URL の許可条件は Rust（`preview_media/url.rs`）と Kotlin（`MediaLayerUrls.kt`）の両方にある。`MediaPlayer` が内部で追うリダイレクトは、別のドメインへのものだけヘッダで拒否している（同じドメイン内は追う。検証するのは最初の URL）。
+- ログに要求の内容と URL を出さない。
+- JS 名 `__mcxMediaPreviewBridge` は `MainActivity.kt`（`MEDIA_PREVIEW_BRIDGE_JS_NAME`）・inject・`types.d.ts` で一致させる。
+
 ## 指で操作したカラムを選択中にする
 
 複数カラム表示中は、指で操作したカラムをそのまま選択中カラムにする（タブバーの選択表示・戻る操作の対象・スワイプやダブルタップの起点が追従する）。表示中のカラムの組は変えない。
 
 経路: カラム WebView の `OnTouchListener`（`MainActivity.attachColumnTouchListener`）→ 判定 `ColumnTouchResolver` → `AppBridge.onColumnTouched(label)` → JNI（`android_bridge.rs`。ラベル `column-<カラムID>` からカラム ID を取り出す）→ event `mobile-column-touched`（payload はカラム ID）→ `useMobileColumns` が検証して `setActiveColumn(id, { keepWindow: true })`。Tauri コマンドは増えないので ACL の変更はなく、Rust から呼ぶ `MainActivity` のメソッドも増えないので ProGuard keep ルールの変更も不要（`AppBridge` の `external fun` は native メソッドの keep ルールで保護される）。
 
-- **リスナーは常に `false` を返す**。`true` を返すとスクロール・タップ・長押しが WebView に届かなくなる。
+- **リスナーは `false` を返す**。`true` を返すとスクロール・タップ・長押しが WebView に届かなくなる。例外は、拡大表示の重ね表示を出すときに取り消した操作の残りだけ（次に指を置くまで `true`。「メディアの拡大表示（長押し）」）。
 - **Kotlin はタッチ時に `activeColumnWebViewId` を書き換えない**。選択中カラムの正は React で、React はダイアログ表示中・非表示カラム・削除済みカラムの通知を無視する。Kotlin 側で先に書き換えると、無視された場合に戻る操作の対象などがずれる。切り替わった場合は `setActiveColumn` がアクティブを最後に `showColumnWebView` するので、そこで更新される。
 - **画面の左右端（システムのジェスチャー領域。`WindowInsetsCompat.Type.systemGestures()` の left / right）で始まった操作は、指を離した時点（ACTION_UP）で通知する**。端からの操作は端末の戻るジェスチャーになりうる。指を置いた時点で切り替えると、戻る操作の対象が直前に触れた端のカラムに変わってしまう。戻るジェスチャーとして扱われた操作は ACTION_CANCEL になるので通知しない。端以外は指を置いた時点（ACTION_DOWN）で通知する。
 - **2 本目の指は判定に使わない**。2 本目の指は別の View に ACTION_DOWN として届くため、`ColumnTouchResolver`（全カラムで 1 インスタンス）が操作中のカラム（owner）を保持し、離すか取り消されるまで他のカラムを無視する。カラム削除時は `forget` で状態を捨てる。

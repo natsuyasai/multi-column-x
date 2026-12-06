@@ -49,6 +49,8 @@ const JA_EXPECTED: Record<string, string> = {
   "lastRead.label": "↓ 前回の続きへ",
   "videoMenu.download": "動画をダウンロード",
   "videoMenu.popup": "動画をポップアップで表示",
+  "blurToggle.show": "ぼかしを解除",
+  "blurToggle.hide": "ぼかしをかける",
 };
 
 describe("inject/i18n", () => {

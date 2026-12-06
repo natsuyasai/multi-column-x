@@ -88,6 +88,7 @@ struct WindowsToCloseOnMainExit {
 /// メイン終了時の後始末対象をラベルから決める純粋関数。
 ///
 /// - コンポーズ(`compose-`): 全 OS で destroy（常駐のため close() が効かない）
+/// - 拡大表示(`media-preview`): 全 OS で destroy（非表示のまま使い回すため残すと終了しない）
 /// - ポップアップ(`popup-`): 全デスクトップ OS で close（独立 WebviewWindow）
 /// - カラム(`column-`): Linux のみ close（Windows/macOS は親ウィンドウの子 WebView）
 /// - それ以外（`main` / `add-account-` / `extension-` 等）は対象外
@@ -100,7 +101,7 @@ fn windows_to_close_on_main_exit<'a>(
 
     let mut plan = WindowsToCloseOnMainExit::default();
     for label in labels {
-        if label.starts_with(prefix::COMPOSE_PREFIX) {
+        if label.starts_with(prefix::COMPOSE_PREFIX) || label == prefix::MEDIA_PREVIEW {
             plan.destroy.push(label.to_string());
         } else if label.starts_with(prefix::POPUP_PREFIX)
             || (is_linux && label.starts_with(prefix::COLUMN_PREFIX))
@@ -240,6 +241,12 @@ pub fn run() {
                     }
                 }
             }
+            // PC のメディア拡大表示で閲覧したメディアのキャッシュを残さない。
+            #[cfg(desktop)]
+            crate::commands::media_preview::clear_cache(app.handle());
+            // PC のメディア拡大表示の操作を直列に処理するタスクを起動する。
+            #[cfg(desktop)]
+            app.manage(crate::commands::media_preview::start(app.handle().clone()));
             #[cfg(target_os = "android")]
             crate::android_bridge::store_app_handle(app.handle().clone());
             Ok(())
@@ -252,8 +259,20 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init());
 
+    // 拡大表示ウィンドウのページ。固定の内容を返すだけで、アプリ全体の CSP は広げない。
+    #[cfg(desktop)]
+    let builder = builder.register_uri_scheme_protocol(
+        commands::media_preview::SCHEME,
+        |context, request| {
+            commands::media_preview::respond(context.webview_label(), request.uri().path())
+        },
+    );
+
     #[cfg(desktop)]
     let builder = builder.on_window_event(|window, event| {
+        // 拡大表示は、元のウィンドウの移動・終了やフォーカスの変化に追従する
+        commands::media_preview::window_event(window.app_handle(), window.label(), event);
+
         if let tauri::WindowEvent::CloseRequested { .. } = event {
             if window.label() == crate::ipc_constants::labels::MAIN {
                 save_window_bounds(window);
@@ -347,6 +366,12 @@ pub fn run() {
             commands::relaunch::relaunch_app,
             #[cfg(desktop)]
             commands::video_download::download_video,
+            #[cfg(desktop)]
+            commands::media_preview::show_media_preview,
+            #[cfg(desktop)]
+            commands::media_preview::close_media_preview,
+            #[cfg(desktop)]
+            commands::media_preview::keep_media_preview,
             commands::extensions::list_extensions,
             commands::extensions::detect_chrome_extensions,
             commands::extensions::pick_extension_folder,
@@ -534,6 +559,15 @@ mod tests {
                 is_linux,
             );
             assert_eq!(plan, WindowsToCloseOnMainExit::default());
+        }
+    }
+
+    #[test]
+    fn メイン終了時は拡大表示のウィンドウを破棄する() {
+        for is_linux in [false, true] {
+            let plan = windows_to_close_on_main_exit(["main", "media-preview"], is_linux);
+            assert_eq!(strs(&plan.destroy), vec!["media-preview"]);
+            assert!(plan.close.is_empty());
         }
     }
 
