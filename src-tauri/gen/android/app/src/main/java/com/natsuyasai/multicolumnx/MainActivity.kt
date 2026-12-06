@@ -82,7 +82,8 @@ class MainActivity : TauriActivity() {
   private val mediaGestureGate by lazy { MediaGestureGate(ViewConfiguration.get(this).scaledTouchSlop.toFloat()) }
 
   // 拡大表示と長押しメニューの重ね表示。UI スレッドからのみアクセスする。
-  private val mediaLayer by lazy { MediaLayer(this) }
+  private val mediaLayerHolder = lazy { MediaLayer(this) }
+  private val mediaLayer by mediaLayerHolder
 
   // 重ね表示を出すときに操作を取り消した WebView。指が離れるまで、残りの操作を渡さない。
   private val cancelledGestures = HashSet<String>()
@@ -279,6 +280,12 @@ class MainActivity : TauriActivity() {
     isInForeground = false
     mediaLayer.controller.background()
     super.onPause()
+  }
+
+  // 作っていなければ作らずに、拡大表示の重ね表示と画像の読み込みのスレッドを止める。
+  override fun onDestroy() {
+    if (mediaLayerHolder.isInitialized()) mediaLayer.destroy()
+    super.onDestroy()
   }
 
   override fun onResume() {

@@ -15,7 +15,8 @@ class MediaLayer(
 ) : MediaLayerPort {
   val controller = MediaLayerController(this)
   private var view: MediaLayerView? = null
-  private val imageLoader by lazy { MediaImageLoader(maxImageDimension()) }
+  private val imageLoaderHolder = lazy { MediaImageLoader(maxImageDimension()) }
+  private val imageLoader by imageLoaderHolder
 
   /** 重ね表示を出す。受け付けられたら true。 */
   fun show(
@@ -27,6 +28,12 @@ class MediaLayer(
 
   fun configurationChanged(configuration: Configuration) {
     controller.configurationChanged(ScreenShape.of(configuration))
+  }
+
+  /** Activity が破棄される。重ね表示を外し、画像の読み込みのスレッドを止める。 */
+  fun destroy() {
+    dismiss()
+    if (imageLoaderHolder.isInitialized()) imageLoader.shutdown()
   }
 
   fun bringToFront() {
