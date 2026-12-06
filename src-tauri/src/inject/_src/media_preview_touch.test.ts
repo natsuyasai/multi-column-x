@@ -259,6 +259,7 @@ describe("画像を長押しすると画面全体の拡大表示が出て指を�
     });
 
     const event = await longPress(image);
+    api().onShown(onlyRequest().requestId);
     await wait(2000);
 
     const request = onlyRequest();
@@ -754,6 +755,7 @@ describe("拡大表示で動画を再生するとカラムの同じ動画が一�
     await load();
     await longPress(created.surface);
     const { requestId } = onlyRequest();
+    api().onShown(requestId);
     expect(column.pause).not.toHaveBeenCalled();
 
     api().onPlaying(requestId);
@@ -772,6 +774,7 @@ describe("拡大表示で動画を再生するとカラムの同じ動画が一�
     await load();
     await longPress(created.surface);
     const { requestId } = onlyRequest();
+    api().onShown(requestId);
 
     api().onPlaying(requestId - 1);
 
@@ -784,6 +787,7 @@ describe("拡大表示で動画を再生するとカラムの同じ動画が一�
     await load();
     await longPress(created.surface);
     const { requestId } = onlyRequest();
+    api().onShown(requestId);
 
     api().onPlaying(requestId);
     api().onPlaying(requestId);
@@ -799,9 +803,12 @@ describe("拡大表示で動画を再生するとカラムの同じ動画が一�
     const second = postAndroidVideo();
     await load();
     await longPress(first.surface);
-    api().onPlaying(previewRequests()[0].requestId);
+    const firstId = previewRequests()[0].requestId;
+    api().onShown(firstId);
+    api().onPlaying(firstId);
 
     await longPress(second.image);
+    api().onShown(previewRequests()[1].requestId);
 
     expect(column.play).toHaveBeenCalledTimes(1);
   });
@@ -812,6 +819,7 @@ describe("拡大表示で動画を再生するとカラムの同じ動画が一�
     await load();
     await longPress(created.surface);
     const { requestId } = onlyRequest();
+    api().onShown(requestId);
 
     api().onPopupSelected(requestId);
     api().onClosed(requestId);
@@ -829,7 +837,9 @@ describe("GIFの拡大表示ではカラムの音ありの動画は止まらな�
     await load();
     await longPress(gif.image);
 
-    api().onPlaying(onlyRequest().requestId);
+    const { requestId } = onlyRequest();
+    api().onShown(requestId);
+    api().onPlaying(requestId);
 
     expect(column.pause).not.toHaveBeenCalled();
     expect(loud.video.paused).toBe(false);
@@ -843,6 +853,7 @@ describe("停止していた動画は拡大表示を閉じても再生されな�
     await load();
     await longPress(created.surface);
     const { requestId } = onlyRequest();
+    api().onShown(requestId);
 
     api().onPlaying(requestId);
     api().onClosed(requestId);
@@ -860,6 +871,7 @@ describe("拡大表示の再生中は同じカラムの音が出ているほか�
     await load();
     await longPress(target.image);
     const { requestId } = onlyRequest();
+    api().onShown(requestId);
 
     api().onPlaying(requestId);
 
@@ -893,11 +905,19 @@ describe("長押しの拡大表示の自動更新の持ち越し", () => {
     return clicked;
   }
 
-  async function showPhoto(options: LoadOptions = {}) {
+  /** 要求を出す。ネイティブからの応答（表示の通知）はまだ無い。 */
+  async function requestPhoto(options: LoadOptions = {}) {
     const media = postPhoto();
     await load(options);
     await longPress(media.image);
     return { ...media, requestId: onlyRequest().requestId };
+  }
+
+  /** 要求を出し、ネイティブが表示を受け付けた状態にする。 */
+  async function showPhoto(options: LoadOptions = {}) {
+    const requested = await requestPhoto(options);
+    api().onShown(requested.requestId);
+    return requested;
   }
 
   it("拡大表示中は元のカラムの自動更新が持ち越される", async () => {
@@ -919,6 +939,7 @@ describe("長押しの拡大表示の自動更新の持ち越し", () => {
     await load();
 
     await pressAndHold(media.image);
+    api().onShown(previewRequests()[0].requestId);
     touch("touchcancel", media.image, []);
     touch("touchend", media.image, []);
 
@@ -958,12 +979,130 @@ describe("長押しの拡大表示の自動更新の持ち越し", () => {
     expect(window.__mcxMediaPreviewHold).toBe(false);
   });
 
-  it("要求が捨てられて閉じた通知が無くても、次に指を置くと持ち越しをやめる", async () => {
-    await showPhoto();
+  it("要求が捨てられて表示の通知が無くても、次に指を置くと持ち越しをやめる", async () => {
+    await requestPhoto();
+    expect(window.__mcxMediaPreviewHold).toBe(true);
 
     touch("touchstart", document.body);
 
     expect(window.__mcxMediaPreviewHold).toBe(false);
+  });
+
+  it("要求が捨てられて表示の通知が無いまま2000msたつと、持ち越しをやめる", async () => {
+    await requestPhoto();
+
+    // 要求を出してから 400ms たっている
+    await wait(1599);
+    expect(window.__mcxMediaPreviewHold).toBe(true);
+    await wait(1);
+
+    expect(window.__mcxMediaPreviewHold).toBe(false);
+  });
+
+  it("表示の通知が届くと、2000msたっても持ち越しを続ける", async () => {
+    await showPhoto();
+
+    await wait(10_000);
+
+    expect(window.__mcxMediaPreviewHold).toBe(true);
+  });
+
+  it("時間切れの後に遅れて届いた表示の通知で持ち越しが戻る", async () => {
+    const { requestId } = await requestPhoto();
+    await wait(1600);
+    expect(window.__mcxMediaPreviewHold).toBe(false);
+
+    api().onShown(requestId);
+
+    expect(window.__mcxMediaPreviewHold).toBe(true);
+    api().onClosed(requestId);
+    expect(window.__mcxMediaPreviewHold).toBe(false);
+  });
+
+  it("表示中に指が置かれても持ち越しを続ける", async () => {
+    await showPhoto();
+
+    touch("touchstart", document.body);
+
+    expect(window.__mcxMediaPreviewHold).toBe(true);
+  });
+
+  it("Aの時間切れの後でも、別の期限内の応答待ちBがあれば持ち越しを続ける", async () => {
+    const media = postPhoto();
+    await load();
+    await longPress(media.image);
+    await wait(1000);
+    await pressAndHold(media.image);
+    expect(previewRequests()).toHaveLength(2);
+
+    // Aは要求から2000ms、Bは500msたつ
+    await wait(1100);
+    expect(window.__mcxMediaPreviewHold).toBe(true);
+    await wait(900);
+
+    expect(window.__mcxMediaPreviewHold).toBe(false);
+  });
+
+  it("応答待ちの要求Aの後に要求Bを出して、Aだけが表示されても、Aの通知が効く", async () => {
+    const media = postPhoto();
+    await load();
+    await longPress(media.image);
+    await wait(600);
+    await longPress(media.image);
+    const [first, second] = previewRequests();
+
+    api().onShown(first.requestId);
+    api().onClosed(second.requestId);
+    expect(window.__mcxMediaPreviewHold).toBe(true);
+    api().onClosed(first.requestId);
+    // Bの応答待ちは期限内なので、Bの表示の通知がまだ間に合う
+    expect(window.__mcxMediaPreviewHold).toBe(true);
+    await wait(2000);
+
+    expect(window.__mcxMediaPreviewHold).toBe(false);
+  });
+
+  it("表示中に指が置かれても、応答待ちの要求は期限まで残る", async () => {
+    const media = postPhoto();
+    await load();
+    await longPress(media.image);
+    await wait(100);
+    await longPress(media.image);
+    const [first, second] = previewRequests();
+    api().onShown(first.requestId);
+
+    touch("touchstart", document.body);
+    api().onClosed(first.requestId);
+    expect(window.__mcxMediaPreviewHold).toBe(true);
+    api().onShown(second.requestId);
+    api().onClosed(second.requestId);
+
+    expect(window.__mcxMediaPreviewHold).toBe(false);
+  });
+
+  it("表示中のAの通知が応答待ちのBの時間切れで止まらない", async () => {
+    const media = postPhoto();
+    await load();
+    await longPress(media.image);
+    await wait(600);
+    await longPress(media.image);
+    const [first] = previewRequests();
+    api().onShown(first.requestId);
+
+    await wait(10_000);
+
+    expect(window.__mcxMediaPreviewHold).toBe(true);
+    api().onClosed(first.requestId);
+    expect(window.__mcxMediaPreviewHold).toBe(false);
+  });
+
+  it("応答待ちの通知は表示の通知の前には効かない", async () => {
+    const { requestId } = await requestPhoto();
+
+    api().onClosed(requestId);
+    api().onPopupSelected(requestId);
+
+    expect(window.__mcxMediaPreviewHold).toBe(true);
   });
 
   it("2本目の指を足しただけでは持ち越しを続ける", async () => {

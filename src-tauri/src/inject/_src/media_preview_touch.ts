@@ -18,11 +18,19 @@ import {
 } from "./media_preview_touch_logic";
 import { mcxPreviewHoldVideos } from "./media_preview_video_hold";
 
+/** 要求を出してからネイティブの表示の通知（onShown）を待つ時間（ms）。 */
+const MCX_PREVIEW_TOUCH_PENDING_MS = 2000;
+/** 応答待ちとして覚えておく要求の数。 */
+const MCX_PREVIEW_TOUCH_MAX_PENDING = 4;
+
 interface McxPreviewTouchRequest {
   requestId: number;
   target: McxPreviewTarget;
   /** 拡大表示の再生中に一時停止した動画を再開する */
   resume: (() => void) | null;
+  /** 応答待ちの時間が過ぎた。遅れて届く表示の通知は、過ぎた後も受ける */
+  expired: boolean;
+  timer: ReturnType<typeof setTimeout> | null;
 }
 
 /** ネイティブへ渡す内容。動画と GIF は先に長押しメニューを出す。 */
@@ -53,7 +61,9 @@ function mcxPreviewTouchPayload(
 export function mcxPreviewStartTouch(): void {
   let touch = MCX_PREVIEW_INITIAL_TOUCH_STATE;
   let pressed: EventTarget | null = null;
-  let current: McxPreviewTouchRequest | null = null;
+  // 要求は捨てられることがあるため、表示の通知が来るまでは「応答待ち」、来たら「表示中」にする
+  let pending: McxPreviewTouchRequest[] = [];
+  let shown: McxPreviewTouchRequest | null = null;
   let lastRequestId = 0;
 
   function dispatch(input: McxPreviewTouchInput): McxPreviewTouchResult {
@@ -75,13 +85,39 @@ export function mcxPreviewStartTouch(): void {
     });
   }
 
+  /** 自動更新の持ち越しは、表示中か、期限内の応答待ちがある間だけ続ける。 */
+  function updateHold(): void {
+    window.__mcxMediaPreviewHold =
+      shown !== null || pending.some((entry) => !entry.expired);
+  }
+
+  function forget(entry: McxPreviewTouchRequest): void {
+    if (entry.timer !== null) clearTimeout(entry.timer);
+    entry.timer = null;
+  }
+
   function request(target: McxPreviewTarget): void {
-    current?.resume?.();
     // ページを読み込み直しても番号が戻らないようにする
     lastRequestId = Math.max(lastRequestId + 1, Date.now());
     const requestId = lastRequestId;
-    current = { requestId, target, resume: null };
-    window.__mcxMediaPreviewHold = true;
+    const entry: McxPreviewTouchRequest = {
+      requestId,
+      target,
+      resume: null,
+      expired: false,
+      timer: null,
+    };
+    entry.timer = setTimeout(() => {
+      entry.timer = null;
+      entry.expired = true;
+      updateHold();
+    }, MCX_PREVIEW_TOUCH_PENDING_MS);
+    pending.push(entry);
+    while (pending.length > MCX_PREVIEW_TOUCH_MAX_PENDING) {
+      const dropped = pending.shift();
+      if (dropped) forget(dropped);
+    }
+    updateHold();
     window.__mcxMediaPreviewBridge?.postMessage(
       JSON.stringify({
         type: "openMediaPreview",
@@ -100,9 +136,15 @@ export function mcxPreviewStartTouch(): void {
     const first = event.touches[0];
     if (event.touches.length === 1) {
       pressed = event.target;
-      // 要求が捨てられた場合は閉じた通知が来ない。表示中はページに指が届かないため、
-      // 次に指を置いた時点で自動更新の持ち越しをやめる
-      window.__mcxMediaPreviewHold = false;
+      // 表示の通知が来ないまま指が置かれたなら、要求は捨てられている。表示中はページに指が
+      // 届かないため、表示中でないときだけ予備として応答待ちを終える
+      if (!shown) {
+        for (const entry of pending) {
+          forget(entry);
+          entry.expired = true;
+        }
+        updateHold();
+      }
     }
     dispatch({
       type: "start",
@@ -166,40 +208,52 @@ export function mcxPreviewStartTouch(): void {
     window.addEventListener(type, listener, options);
   }
 
-  /** 要求の後始末。自動更新の持ち越しもやめる。 */
+  /** 表示中の要求の後始末。自動更新の持ち越しは、期限内の応答待ちが無ければやめる。 */
   function finish(): void {
-    current?.resume?.();
-    current = null;
-    window.__mcxMediaPreviewHold = false;
+    shown?.resume?.();
+    shown = null;
+    updateHold();
   }
 
   window.__mcxMediaPreviewTouch = {
     // ビルド後の起動スクリプトに長押しの拡大表示が含まれるかを見分ける目印
     id: "mcx-media-preview-touch",
+    onShown(requestId) {
+      const index = pending.findIndex((entry) => entry.requestId === requestId);
+      if (index < 0) return;
+      const [entry] = pending.splice(index, 1);
+      forget(entry);
+      // 前の表示の通知が届いていなかった場合は、前に止めた動画を再開する
+      if (shown) shown.resume?.();
+      shown = entry;
+      updateHold();
+    },
     onPlaying(requestId) {
       // GIF は無音なので元の画面の動画を止めない
       if (
-        current?.requestId !== requestId ||
-        current.target.kind !== "video" ||
-        current.resume
+        shown?.requestId !== requestId ||
+        shown.target.kind !== "video" ||
+        shown.resume
       ) {
         return;
       }
-      current.resume = mcxPreviewHoldVideos(current.target.element);
+      shown.resume = mcxPreviewHoldVideos(shown.target.element);
     },
     onClosed(requestId) {
-      if (current?.requestId === requestId) finish();
+      if (shown?.requestId === requestId) finish();
     },
     onPopupSelected(requestId) {
-      if (current?.requestId !== requestId) return;
+      if (shown?.requestId !== requestId) return;
       // 「ポップアップで表示」は、ページの長押しメニューと同じくカラムの動画を止める
-      current.target.element.querySelector("video")?.pause();
+      shown.target.element.querySelector("video")?.pause();
       finish();
     },
     dispose() {
       for (const [type, listener, options] of listeners) {
         window.removeEventListener(type, listener, options);
       }
+      for (const entry of pending) forget(entry);
+      pending = [];
       finish();
     },
   };

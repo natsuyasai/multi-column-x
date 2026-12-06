@@ -95,7 +95,7 @@ class MediaLayerControllerTest {
   fun `画像を長押しすると画面全体の拡大表示が出て指を離しても残る`() {
     assertTrue(show(testPhotoSpec()))
 
-    assertEquals(listOf("preview PHOTO", "render"), port.calls)
+    assertEquals(listOf(callback("onShown"), "preview PHOTO", "render"), port.calls)
     assertTrue(controller.isShowing)
   }
 
@@ -103,7 +103,33 @@ class MediaLayerControllerTest {
   fun `動画やgifを長押しすると拡大表示を含むメニューが出る`() {
     show(testVideoSpec())
 
-    assertEquals(listOf("menu ENLARGE,DOWNLOAD,POPUP (10.0, 20.0)"), port.calls)
+    assertEquals(listOf(callback("onShown"), "menu ENLARGE,DOWNLOAD,POPUP (10.0, 20.0)"), port.calls)
+  }
+
+  @Test
+  fun `表示を受け付けたら要求元のページに表示を知らせてから重ね表示を出す`() {
+    show(testPhotoSpec())
+
+    assertEquals(callback("onShown"), port.calls.first())
+    assertEquals(listOf(callback("onShown")), port.evaluated())
+  }
+
+  @Test
+  fun `表示を受け付けなかった要求は表示を知らせない`() {
+    show(testPhotoSpec())
+    port.calls.clear()
+
+    assertFalse(show(testVideoSpec(), "column-2"))
+
+    assertEquals(emptyList<String>(), port.evaluated())
+  }
+
+  @Test
+  fun `表示の通知は閉じた通知より先に届く`() {
+    show(testPhotoSpec())
+    controller.close()
+
+    assertEquals(listOf(callback("onShown"), callback("onClosed")), port.evaluated())
   }
 
   @Test
@@ -204,7 +230,7 @@ class MediaLayerControllerTest {
 
     controller.sourceResult(port.token, true)
     assertTrue(port.load!!.showsSource)
-    assertEquals(emptyList<String>(), port.evaluated())
+    assertEquals(listOf(callback("onShown")), port.evaluated())
   }
 
   @Test

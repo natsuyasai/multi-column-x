@@ -44,8 +44,10 @@ fun mediaPreviewCallbackScript(
 /**
  * 重ね表示（長押しメニューと拡大表示）の状態と操作。同時に出すのは 1 つだけ。UI スレッドからだけ使う。
  *
- * ページは要求してから閉じた通知（onClosed か onPopupSelected）を受けるまで、動画の一時停止と
- * 自動更新の持ち越しを続けるため、要求元のページが残る閉じ方では必ずどちらかを知らせる。
+ * ページは要求を出すと、表示の通知（onShown）が来るまで応答待ちとして短い間だけ自動更新を持ち越す。
+ * 表示した後は閉じた通知（onClosed か onPopupSelected）を受けるまで、動画の一時停止と自動更新の
+ * 持ち越しを続けるため、表示を受け付けたら必ず onShown を知らせ、要求元のページが残る閉じ方では
+ * 必ずどちらかの閉じた通知を知らせる。
  */
 class MediaLayerController(
   private val port: MediaLayerPort,
@@ -79,6 +81,8 @@ class MediaLayerController(
     if (showing != null) return false
     val next = Showing(sourceId, spec, shape)
     showing = next
+    // 通知はどの表示の通知よりも先に届く。ページは受け付けられたことを知ると応答待ちを終える
+    notifySource(next, "onShown")
     when (spec.mode) {
       MediaLayerMode.MENU ->
         port.showMenu(mediaMenuItems(spec, sourceId, multiColumn), spec.labels, anchor)

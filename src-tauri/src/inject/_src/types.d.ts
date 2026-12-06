@@ -149,6 +149,8 @@ declare global {
   interface McxMediaPreviewTouchApi {
     /** ビルド後の起動スクリプトに長押しの拡大表示が含まれるかを見分ける目印 */
     id: string;
+    /** ネイティブが要求を受け付けて重ね表示を出した。応答待ちを表示中にする。 */
+    onShown(requestId: number): void;
     onPlaying(requestId: number): void;
     onClosed(requestId: number): void;
     onPopupSelected(requestId: number): void;
