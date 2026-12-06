@@ -389,4 +389,33 @@ class MediaLayerControllerTest {
 
     assertEquals(emptyList<String>(), port.calls)
   }
+
+  @Test
+  fun `要求元のカラムが非表示になったら閉じて閉じた通知を送る`() {
+    show(testPhotoSpec())
+    port.calls.clear()
+
+    controller.sourceHidden("column-1")
+
+    assertEquals(listOf("dismiss", callback("onClosed")), port.calls)
+    assertFalse(controller.isShowing)
+  }
+
+  @Test
+  fun `別のカラムが非表示になっても閉じない`() {
+    show(testVideoSpec())
+    port.calls.clear()
+
+    controller.sourceHidden("column-2")
+
+    assertEquals(emptyList<String>(), port.calls)
+    assertTrue(controller.isShowing)
+  }
+
+  @Test
+  fun `重ね表示が無いときにカラムが非表示になっても何もしない`() {
+    controller.sourceHidden("column-1")
+
+    assertEquals(emptyList<String>(), port.calls)
+  }
 }

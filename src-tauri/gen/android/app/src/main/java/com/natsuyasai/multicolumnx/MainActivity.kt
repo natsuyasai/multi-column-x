@@ -992,6 +992,8 @@ class MainActivity : TauriActivity() {
   // onPause() で JS タイマーを停止し、非表示中のバックグラウンド API コールを抑制する。
   fun hideColumnWebView(id: String) {
     runOnUiThread {
+      // 隠すカラムが要求元なら、WebView を止める前に重ね表示を閉じて知らせる
+      mediaLayer.controller.sourceHidden(id)
       forgetMediaGesture(id)
       columnWebViews[id]?.let { wv ->
         wv.onPause()

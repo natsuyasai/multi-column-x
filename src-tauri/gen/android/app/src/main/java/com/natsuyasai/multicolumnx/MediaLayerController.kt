@@ -158,6 +158,11 @@ class MediaLayerController(
     port.dismiss()
   }
 
+  /** 要求元のカラムが非表示になった。ページは WebView が残るため、閉じて閉じた通知を送る。 */
+  fun sourceHidden(sourceId: String) {
+    if (showing?.sourceId == sourceId) close()
+  }
+
   fun thumbnailResult(
     token: Int,
     ok: Boolean,
