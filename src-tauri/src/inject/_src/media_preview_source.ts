@@ -16,10 +16,19 @@ interface McxPreviewFiber {
   return?: McxPreviewFiber | null;
 }
 
-interface McxPreviewVariant {
+export interface McxPreviewVariant {
   contentType: string;
   url: string;
   bitrate: number;
+}
+
+export interface McxPreviewVideoData {
+  /** ダウンロードに使う variants（HLS を含む）。取得できなければ空 */
+  variants: McxPreviewVariant[];
+  /** 再生に使う mp4。無ければ null */
+  url: string | null;
+  /** メディアを持つ投稿の id（保存名に使う）。分からなければ空 */
+  statusId: string;
 }
 
 /** 画像の拡大表示に使う、大きい画像の URL。 */
@@ -86,11 +95,17 @@ function mcxPreviewBestMp4(variants: McxPreviewVariant[]): string | null {
   return playable[0]?.url ?? null;
 }
 
-/** 投稿のデータ（引用・リポストを含む）から、サムネイルが一致する動画の variants を返す。 */
+/** 投稿の id。数字だけの文字列でなければ空。 */
+function mcxPreviewStatusId(tweet: unknown): string {
+  const id = mcxPreviewDig(tweet, "id_str");
+  return typeof id === "string" && /^\d+$/.test(id) ? id : "";
+}
+
+/** 投稿のデータ（引用・リポストを含む）から、サムネイルが一致する動画の variants と投稿の id を返す。 */
 function mcxPreviewTweetVariants(
   props: unknown,
   key: string,
-): McxPreviewVariant[] {
+): { variants: McxPreviewVariant[]; statusId: string } {
   const tweet = mcxPreviewDig(props, "tweet");
   const sources = [
     tweet,
@@ -106,12 +121,15 @@ function mcxPreviewTweetVariants(
       return typeof url === "string" && mcxPreviewMediaKey(url) === key;
     });
     if (matched) {
-      return mcxPreviewToVariants(
-        mcxPreviewDig(matched, "video_info", "variants"),
-      );
+      return {
+        variants: mcxPreviewToVariants(
+          mcxPreviewDig(matched, "video_info", "variants"),
+        ),
+        statusId: mcxPreviewStatusId(source),
+      };
     }
   }
-  return [];
+  return { variants: [], statusId: "" };
 }
 
 /**
@@ -138,6 +156,8 @@ interface McxPreviewFound {
   tweet: McxPreviewVariant[];
   player: McxPreviewVariant[];
   media: McxPreviewVariant[];
+  /** tweet の variants を持っていた投稿の id */
+  statusId: string;
 }
 
 function mcxPreviewSearchFiber(
@@ -150,7 +170,11 @@ function mcxPreviewSearchFiber(
   for (let depth = 0; fiber && depth < MCX_PREVIEW_FIBER_DEPTH; depth++) {
     const props = fiber.memoizedProps;
     if (found.tweet.length === 0) {
-      found.tweet = mcxPreviewTweetVariants(props, key);
+      const tweet = mcxPreviewTweetVariants(props, key);
+      if (tweet.variants.length > 0) {
+        found.tweet = tweet.variants;
+        found.statusId = tweet.statusId;
+      }
     }
     if (found.player.length === 0 && fromInnerPlayer) {
       found.player = mcxPreviewToVariants(mcxPreviewDig(props, "variants"));
@@ -168,19 +192,44 @@ function mcxPreviewGifUrl(key: string): string | null {
   return id ? `${MCX_PREVIEW_VIDEO_ORIGIN}tweet_video/${id}.mp4` : null;
 }
 
-/** 動画や GIF の拡大表示で再生する mp4 の URL。取得できなければ null（HLS だけの場合を含む）。 */
-export function mcxPreviewVideoUrl(target: McxPreviewTarget): string | null {
-  const found: McxPreviewFound = { tweet: [], player: [], media: [] };
+/** 再生できる mp4 を含む variants。GIF は名前から組み立て、どちらも無ければ見つかったもの。 */
+function mcxPreviewSelectVariants(
+  target: McxPreviewTarget,
+  found: McxPreviewFound,
+): McxPreviewVariant[] {
+  const sources = [found.tweet, found.player, found.media];
+  const playable = sources.find((v) => mcxPreviewBestMp4(v) !== null);
+  if (playable) return playable;
+  const gifUrl = target.kind === "gif" ? mcxPreviewGifUrl(target.key) : null;
+  if (gifUrl) return [{ contentType: "video/mp4", url: gifUrl, bitrate: 0 }];
+  return sources.find((v) => v.length > 0) ?? [];
+}
+
+/** 動画や GIF の再生とダウンロードに使うデータ。 */
+export function mcxPreviewVideoData(
+  target: McxPreviewTarget,
+): McxPreviewVideoData {
+  const found: McxPreviewFound = {
+    tweet: [],
+    player: [],
+    media: [],
+    statusId: "",
+  };
   target.element
     .querySelectorAll('[data-testid="videoComponent"]')
     .forEach((player) => {
       mcxPreviewSearchFiber(player, target.key, true, found);
     });
   mcxPreviewSearchFiber(target.element, target.key, false, found);
-  const url =
-    mcxPreviewBestMp4(found.tweet) ??
-    mcxPreviewBestMp4(found.player) ??
-    mcxPreviewBestMp4(found.media);
-  if (url) return url;
-  return target.kind === "gif" ? mcxPreviewGifUrl(target.key) : null;
+  const variants = mcxPreviewSelectVariants(target, found);
+  return {
+    variants,
+    url: mcxPreviewBestMp4(variants),
+    statusId: found.statusId,
+  };
+}
+
+/** 動画や GIF の拡大表示で再生する mp4 の URL。取得できなければ null（HLS だけの場合を含む）。 */
+export function mcxPreviewVideoUrl(target: McxPreviewTarget): string | null {
+  return mcxPreviewVideoData(target).url;
 }

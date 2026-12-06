@@ -87,20 +87,35 @@ describe("inject/media_preview", () => {
   });
 
   describe("Androidではホバーの拡大表示が一切動かない", () => {
-    it.each([
-      ["カラム", { mediaPreviewEnabled: true }, undefined],
-      ["ポップアップの目印がある場合", {}, true],
-    ])("%s", async (_name, config, popupEnabled) => {
-      await load(
-        { ...config, mediaPopupRequiresMultiColumn: true },
-        popupEnabled,
-      );
-
+    async function expectTouchOnly(): Promise<void> {
       await hoverPhoto();
 
       expect(invokeMock).not.toHaveBeenCalled();
       expect(window.__mcxMediaPreview).toBeUndefined();
+      expect(window.__mcxMediaPreviewTouch?.id).toBe("mcx-media-preview-touch");
+    }
+
+    it("カラム", async () => {
+      await load({
+        mediaPreviewEnabled: true,
+        mediaPopupRequiresMultiColumn: true,
+      });
+
+      await expectTouchOnly();
     });
+
+    it("ポップアップの目印がある場合", async () => {
+      window.__mcxMediaPreviewAndroid = true;
+      await load(undefined, true);
+
+      await expectTouchOnly();
+    });
+  });
+
+  it("PCでは長押しの拡大表示を起動しない", async () => {
+    await load({ mediaPreviewEnabled: true });
+
+    expect(window.__mcxMediaPreviewTouch).toBeUndefined();
   });
 
   it("重ねて読み込んでも拡大表示の要求は1回である", async () => {

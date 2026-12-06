@@ -167,7 +167,7 @@ multi-column-x/
         │   │   └── webview2.rs       #   WebView2 拡張機能 API への非同期ブリッジ（Windows 専用）
         │   ├── media_preview/        # メディアの拡大表示（デスクトップのみ。詳細: media-preview-notes.md）
         │   │   ├── mod.rs            #   コマンド 3 つと、カラム・ウィンドウの出来事の受け口
-        │   │   ├── request.rs / url.rs  #   呼び出し元・要求の値・URL の検証
+        │   │   ├── request.rs        #   呼び出し元・要求の値の検証
         │   │   ├── source_area.rs    #   要求元の画面上の範囲の観測とカーソルの内外の判定
         │   │   ├── cache.rs          #   拡大表示ウィンドウの保存先と、キャッシュを残さないための扱い
         │   │   ├── actor.rs          #   操作を直列に処理するタスク（状態機械の指示を実行）
@@ -177,6 +177,8 @@ multi-column-x/
         │   │   ├── activity.rs       #   アクティブ・前面・最小化の観測（OS ごと）
         │   │   ├── window_events.rs  #   拡大表示に関係するウィンドウの出来事の判定
         │   │   └── page.rs / page.html / page.css  #   独自プロトコル `mcxpreview` の固定ページとタイトル通知の解析
+        │   ├── preview_media/        # 拡大表示のメディアの種類と URL の検証（url.rs。デスクトップと Android で共有）
+        │   ├── media_layer.rs        # Android の長押しの拡大表示の要求の検証と、重ね表示の内容の組み立て
         │   ├── settings.rs           # 設定の保存・読み込み（tauri-plugin-store）
         │   ├── settings_file.rs      # settings.json の破損耐性（アトミック書き込み・起動時の検査と復旧・`.prev` 世代）
         │   ├── settings_store.rs     # Rust 側の設定読み出しヘルパー（store 直接参照）
@@ -208,8 +210,9 @@ multi-column-x/
             │   ├── i18n.ts           # inject の自前 UI 文言の ja/en 切替ハブ（window.__mcxI18n を公開）
             │   ├── image_popup.ts    # メディアリンクをポップアップで開く
             │   ├── keyboard_shortcut.ts # ショートカットキーを main へ転送
-            │   ├── media_preview.ts  # メディアの拡大表示（PC のホバー）のエントリ
+            │   ├── media_preview.ts  # メディアの拡大表示のエントリ（PC はホバー、Android は長押し）
             │   ├── media_preview_desktop.ts / media_preview_hover_logic.ts / media_preview_target.ts / media_preview_source.ts / media_preview_video_hold.ts  # 配線・出し方の状態機械・対象判定・URL 抽出・動画の一時停止（media_preview.ts の配下だけが import）
+            │   ├── media_preview_touch.ts / media_preview_touch_logic.ts # Android の長押しの配線と状態機械（media_preview.ts の配下だけが import）
             │   ├── media_preview_page.ts # 拡大表示ウィンドウのページ専用（独自プロトコルで返す。X には注入しない）
             │   ├── media_preview_test_dom.ts / media_preview_test_harness.ts  # 拡大表示のテスト用の部品
             │   ├── mediaviewer_autoplay.ts # モバイルの動画拡大表示（/mediaviewer）を開くたびに自動再生
@@ -237,7 +240,7 @@ Kotlin 層（Android）:
 
 ```
 src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/
-├── MainActivity.kt                  # カラム/ポップアップ WebView 管理・バックボタン処理（ポップアップ→メイン画面へ問い合わせ→カラム履歴→バックグラウンド）
+├── MainActivity.kt                  # カラム/ポップアップ WebView 管理・バックボタン処理（拡大表示・長押しメニュー→ポップアップ→メイン画面へ問い合わせ→カラム履歴→バックグラウンド）
 ├── MainPageBack.kt                  # メイン画面への「戻る操作」問い合わせ JS と結果判定（純粋関数）
 ├── AddAccount.kt                    # ログイン用 Activity（センチネルファイル書き込みで完了通知）
 ├── ApiRateLimitBridge.kt            # APIレート制限ヘッダの JS ブリッジ
@@ -249,10 +252,20 @@ src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/
 ├── ColumnTouchResolver.kt           # カラム WebView への操作から「選択中カラムの切り替え」を通知するかの判定（純粋ロジック）
 ├── ColumnWebViewUtils.kt            # カラム WebView 生成・操作ヘルパー
 ├── FileChooserUtils.kt              # ファイル選択ダイアログ処理
+├── LayerTapDetector.kt / MenuDismissDetector.kt  # 拡大表示と長押しメニューを閉じる操作の判定（純粋ロジック）
+├── MediaGestureGate.kt              # 拡大表示の要求が長押し中の指から来たかを確かめる指の記録
+├── MediaImageLoader.kt              # 拡大表示の画像の読み込み（ディスクに残さない）
+├── MediaLayer.kt / MediaLayerView.kt  # 拡大表示と長押しメニューのネイティブの重ね表示
+├── MediaLayerController.kt          # 重ね表示の状態と操作・ページへの通知（View に依存しない）
+├── MediaLayerSpec.kt / MediaLayerUrls.kt  # 重ね表示の内容の読み取りと URL の再検証
+├── MediaMenu.kt                     # 長押しメニューの項目と位置
 ├── MediaPopupBridge.kt              # メディアのポップアップ要求の JS ブリッジ（送信元カラム固定・重複抑止）
 ├── MediaPopupFlagSync.kt            # 複数カラム表示フラグの保持と全カラムへの配布
+├── MediaPreviewBridge.kt            # 長押しの拡大表示の要求の JS ブリッジ（指の記録・間隔・長さの確認）
+├── MediaPreviewLoad.kt              # 拡大表示の読み込みの状態
 ├── PopupSessionBridge.kt            # ポップアップのセッション切替ブリッジ
 ├── ReauthUtils.kt                   # 既存アカウント再認証ヘルパー
+├── ScreenShape.kt                   # 画面の向きと大きさ（変わったら拡大表示を閉じる）
 ├── SwipeBarOverlayView.kt / SwipeGestureResolver.kt  # スワイプ切替バーの描画・ジェスチャー判定
 ├── ThreadUtils.kt                   # UI スレッド実行ヘルパー
 ├── TwidUtils.kt                     # X ユーザー ID 抽出ユーティリティ

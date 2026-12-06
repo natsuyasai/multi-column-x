@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="mcx-synced-commit" content="f19bef73" />
+    <meta name="mcx-synced-commit" content="e0f2c482" />
     <title>Android 層 | MCX 開発者ガイド</title>
     <link rel="stylesheet" href="assets/common.css" />
   </head>
@@ -229,6 +229,9 @@
               <button class="dg-node" data-detail="android.profiles">
                 WebViewProfiles
               </button>
+              <button class="dg-node" data-detail="android.medialayer">
+                拡大表示の重ね表示
+              </button>
               <button class="dg-node" data-detail="android.swipebar">
                 SwipeBarOverlayView
               </button>
@@ -283,7 +286,8 @@
             <code>MainActivity.handleOnBackPressed</code> は次の順で処理します。
           </p>
           <ol>
-            <li>ポップアップが開いていれば最前面を閉じる（最優先）。</li>
+            <li>拡大表示か長押しメニューが出ていれば閉じる（最優先）。</li>
+            <li>ポップアップが開いていれば最前面を閉じる。</li>
             <li>
               メイン WebView に
               <code>window.__mcxHandleBack()</code>
@@ -447,13 +451,14 @@
               カラム WebView を指で操作すると、そのカラムが選択中になる。判定は
               <code>ColumnTouchResolver</code>、通知は
               <code>onColumnTouched</code> で、切り替えるかは React
-              が決める。リスナーはタッチを消費せず、Kotlin
+              が決める。リスナーがタッチを消費するのは、拡大表示を出すときに取り消した操作の残りだけ。Kotlin
               側で選択中カラムを書き換えない。詳細は
               <code>docs/development/android-notes.md</code>。
             </li>
             <li>
               Z 順は <code>restoreOverlayOrder()</code> に集約：<b
-                >popup &gt; スワイプバー &gt; カラム &gt; メイン</b
+                >拡大表示 &gt; popup &gt; スワイプバー &gt; カラム &gt;
+                メイン</b
               >。
             </li>
             <li>
@@ -563,6 +568,59 @@
         </section>
 
         <section>
+          <h2 id="media-preview">メディアの拡大表示（長押し）</h2>
+          <p>
+            設定が ON のとき、画像の長押しは画面全体の拡大表示、動画と GIF
+            の長押しはメニュー（拡大表示・ダウンロード・ポップアップで表示）を出します。列数は条件にしません。きっかけは
+            inject
+            が受けるシステムの長押し（<code>contextmenu</code>）で、表示は
+            WebView でもブリッジ付きの画面でもないネイティブの View（<code
+              >ImageView</code
+            >
+            と <code>VideoView</code>）です。Tauri コマンドは使わず、JNI
+            の往復だけです。
+          </p>
+          <ul>
+            <li>
+              <b>要求の確認</b>：<code>MediaPreviewBridge</code>
+              が長さ（解析より前）と間隔を確かめ、<code>MediaGestureGate</code>
+              の指の記録が長押し中の動かない 1 本指を裏付ける場合だけ、1
+              回の押下につき 1
+              つ通す（ページのスクリプトだけでは画面を覆えない）。Rust（<code>commands/media_layer.rs</code>）が設定・URL・項目を検証して文言を足し、<code
+                >MainActivity.showMediaLayer</code
+              >
+              は表示中のカラムか最前面のポップアップで、アプリが前面のときだけ、受け付けた押下が同じまま続いている間（1500ms
+              以内）に出す。
+            </li>
+            <li>
+              <b>状態と View の分離</b>：状態は
+              <code>MediaLayerController</code>、View は
+              <code>MediaLayerPort</code> の実装（<code>MediaLayer</code> /
+              <code>MediaLayerView</code>）。閉じる操作の判定は
+              <code>LayerTapDetector</code> と
+              <code>MenuDismissDetector</code>。
+            </li>
+            <li>
+              <b>メニューと画面の端</b
+              >：メニューは外のタップ（指を離した時）・移動・戻る操作で閉じる。画面の左右端から始まった接触は、移動と取り消しでは閉じず、指を離した時だけ閉じる（戻るジェスチャーでメニューが先に閉じ、続く戻る操作が下の画面に効くのを防ぐ）。
+            </li>
+            <li>
+              <b>ページへの通知</b>：表示を受け付けたら
+              <code>onShown</code
+              >（要求は捨てられうるため、ページは通知が無ければ 2000ms
+              で自動更新の持ち越しをやめる）、閉じたら
+              <code>onClosed</code>、ポップアップを選んだら
+              <code>onPopupSelected</code
+              >。バックグラウンドではすぐ閉じて音を止め、通知はアプリに戻るまで保留する。回転や画面の大きさの変化でも閉じる。
+            </li>
+            <li>
+              実装後の端末・エミュレータでの動作は未確認の点があります。実測した事実・未確認・落とし穴は
+              <code>docs/development/android-notes.md</code>。
+            </li>
+          </ul>
+        </section>
+
+        <section>
           <h2 id="security">セキュリティ（ブリッジのオリジン検証）</h2>
           <p>
             X を表示する WebView
@@ -613,6 +671,8 @@
           <div class="flow" data-flow="android.reauth"></div>
           <h3 id="flow-video">動画ダウンロード要求→Foreground Service</h3>
           <div class="flow" data-flow="android.video-download"></div>
+          <h3 id="flow-media-preview">長押しから拡大表示を閉じるまで</h3>
+          <div class="flow" data-flow="android.media-preview"></div>
           <h3 id="flow-rust-to-kotlin">Rust から Kotlin メソッド呼び出し</h3>
           <div class="flow" data-flow="android.rust-to-kotlin"></div>
           <h3 id="flow-apk">APK 自己更新</h3>

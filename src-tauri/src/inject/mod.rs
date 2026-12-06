@@ -193,9 +193,9 @@ fn script_parts(params: &InitScriptParams) -> Vec<Cow<'static, str>> {
     let notification_header_hide = include_str!("notification_header_hide.js");
     let compose_only = include_if(params.compose_only_enabled, include_str!("compose_only.js"));
     let video_long_press_menu = include_str!("video_long_press_menu.js");
-    // PC のホバーの拡大表示。Android の起動スクリプトには含めない
+    // 拡大表示。PC はホバー、Android は長押しで、どちらで動くかはエントリが目印を見て決める
     let media_preview = include_if(
-        !params.is_mobile && params.media_preview_enabled,
+        params.media_preview_enabled,
         include_str!("media_preview.js"),
     );
     let api_rate_limit_monitor = include_str!("api_rate_limit_monitor.js");
@@ -308,14 +308,19 @@ pub fn build_popup_init_script(
     )
 }
 
-/// ポップアップの起動スクリプトにだけ足す拡大表示の断片。
-/// 投稿ウィンドウ（同じ起動スクリプトを使う）とモバイルには何も足さない。
+/// ポップアップの起動スクリプトにだけ足す拡大表示の断片。投稿ウィンドウ（同じ起動スクリプトを使う）には足さない。
+/// ポップアップにはカラム設定が無いため、Android は長押しで動かす目印を明示して足す。
 pub fn popup_media_preview_script(label_prefix: &str, enabled: bool, is_mobile: bool) -> String {
-    if is_mobile || !enabled || label_prefix != crate::ipc_constants::labels::POPUP_PREFIX {
+    if !enabled || label_prefix != crate::ipc_constants::labels::POPUP_PREFIX {
         return String::new();
     }
+    let android_marker = if is_mobile {
+        "window.__mcxMediaPreviewAndroid=true;"
+    } else {
+        ""
+    };
     format!(
-        "\n;window.__mcxMediaPreviewEnabled=true;\n{}",
+        "\n;window.__mcxMediaPreviewEnabled=true;{android_marker}\n{}",
         include_str!("media_preview.js")
     )
 }
@@ -326,6 +331,8 @@ mod tests {
 
     /// 拡大表示のスクリプトにだけ現れる目印。
     const MEDIA_PREVIEW_MARKER: &str = "mcx-media-preview-hover";
+    /// 長押しの拡大表示の目印。
+    const MEDIA_PREVIEW_TOUCH_MARKER: &str = "mcx-media-preview-touch";
 
     fn column_script(media_preview_enabled: bool, is_mobile: bool) -> String {
         let mut params = default_params();
@@ -345,20 +352,47 @@ mod tests {
     }
 
     #[test]
-    fn モバイルのカラムの起動スクリプトには拡大表示がonでも含まれない() {
-        assert!(!column_script(true, true).contains(MEDIA_PREVIEW_MARKER));
+    fn モバイルのカラムの起動スクリプトにも拡大表示がonなら含まれる() {
+        let script = column_script(true, true);
+
+        assert!(script.contains(MEDIA_PREVIEW_MARKER));
+        assert!(script.contains(MEDIA_PREVIEW_TOUCH_MARKER));
     }
 
     #[test]
-    fn ポップアップには拡大表示がonのときだけ足し投稿ウィンドウとモバイルには足さない() {
-        use crate::ipc_constants::labels::{COMPOSE_PREFIX, POPUP_PREFIX};
+    fn モバイルでも拡大表示がoffなら含まれない() {
+        let script = column_script(false, true);
 
-        let popup = popup_media_preview_script(POPUP_PREFIX, true, false);
-        assert!(popup.contains("window.__mcxMediaPreviewEnabled=true;"));
-        assert!(popup.contains(MEDIA_PREVIEW_MARKER));
-        assert_eq!(popup_media_preview_script(POPUP_PREFIX, false, false), "");
-        assert_eq!(popup_media_preview_script(COMPOSE_PREFIX, true, false), "");
-        assert_eq!(popup_media_preview_script(POPUP_PREFIX, true, true), "");
+        assert!(!script.contains(MEDIA_PREVIEW_MARKER));
+        assert!(!script.contains(MEDIA_PREVIEW_TOUCH_MARKER));
+    }
+
+    #[test]
+    fn ポップアップには拡大表示がonのときだけ足し投稿ウィンドウには足さない() {
+        use crate::ipc_constants::labels::{COMPOSE_PREFIX, POPUP_PREFIX};
+        // 拡大表示のスクリプト自体も目印の名前を読むため、代入の形で探す
+        const ANDROID_MARKER: &str = "window.__mcxMediaPreviewAndroid=true;";
+
+        let desktop = popup_media_preview_script(POPUP_PREFIX, true, false);
+        assert!(desktop.contains("window.__mcxMediaPreviewEnabled=true;"));
+        assert!(desktop.contains(MEDIA_PREVIEW_MARKER));
+        assert!(!desktop.contains(ANDROID_MARKER));
+
+        let mobile = popup_media_preview_script(POPUP_PREFIX, true, true);
+        assert!(mobile.contains("window.__mcxMediaPreviewEnabled=true;"));
+        assert!(mobile.contains(ANDROID_MARKER));
+        assert!(mobile.contains(MEDIA_PREVIEW_TOUCH_MARKER));
+
+        for is_mobile in [false, true] {
+            assert_eq!(
+                popup_media_preview_script(POPUP_PREFIX, false, is_mobile),
+                ""
+            );
+            assert_eq!(
+                popup_media_preview_script(COMPOSE_PREFIX, true, is_mobile),
+                ""
+            );
+        }
         // 拡大表示以外のポップアップの起動スクリプトには含まれない
         let base = build_popup_init_script("[]", "acc1", "", true, "ja");
         assert!(!base.contains(MEDIA_PREVIEW_MARKER));

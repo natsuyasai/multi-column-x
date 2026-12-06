@@ -1221,15 +1221,17 @@ Object.assign(window.MCX_DATA.details, {
     ],
   },
   "rust.media_preview": {
-    title: "メディアの拡大表示（commands/media_preview/、desktop のみ）",
+    title: "メディアの拡大表示（commands/media_preview/ ほか）",
     layer: "rust",
     summary:
       "カーソルを乗せたメディアを、フォーカスを奪わずマウスを通す別ウィンドウに表示する。",
-    body: "<p>mod.rs（コマンドと出来事の受け口）、request.rs / url.rs（呼び出し元・値・URL の検証）、source_area.rs（要求元の画面上の範囲と実際のカーソルの内外）、cache.rs（保存先とキャッシュの扱い）、actor.rs（操作を直列に処理）、state.rs（副作用の無い状態機械）、layout.rs（配置計算）、window.rs / activity.rs（OS ごとの表示と非アクティブ判定）、window_events.rs、page.rs（独自プロトコル <code>mcxpreview</code> の固定ページ）。</p><ul><li>拡大ウィンドウ（<code>media-preview</code>）は IPC 権限を持たず、Rust からの指示は eval、ページからの結果は document.title の累積の通知。</li><li>Cookie を持たない専用の data directory を使い、CSP はこのページの応答ヘッダにだけ付ける。ページの内容は <code>media-preview</code> からの要求にだけ返し、文言は表示言語で Rust が作る。</li><li>閲覧したメディアを残さないため Windows / macOS は incognito で開く。Linux は incognito を使うと作り直した窓に独自プロトコルが登録されないため、代わりに起動時に保存先を削除する。</li><li>要求の座標は申告値なので、表示の要求と監視の両方で実際のカーソルが要求元の上にあることを確かめる。</li><li>Windows は Win32 で表示し、以後 tao のウィンドウ状態を変える API を呼ばない。Linux は GTK を直接操作する（tao のマウス透過は未表示の窓で panic する）。</li></ul>",
+    body: "<p>mod.rs（コマンドと出来事の受け口）、request.rs（呼び出し元・値の検証。URL の検証は全 OS 向けの preview_media/url.rs）、source_area.rs（要求元の画面上の範囲と実際のカーソルの内外）、cache.rs（保存先とキャッシュの扱い）、actor.rs（操作を直列に処理）、state.rs（副作用の無い状態機械）、layout.rs（配置計算）、window.rs / activity.rs（OS ごとの表示と非アクティブ判定）、window_events.rs、page.rs（独自プロトコル <code>mcxpreview</code> の固定ページ）。</p><ul><li>拡大ウィンドウ（<code>media-preview</code>）は IPC 権限を持たず、Rust からの指示は eval、ページからの結果は document.title の累積の通知。</li><li>Cookie を持たない専用の data directory を使い、CSP はこのページの応答ヘッダにだけ付ける。ページの内容は <code>media-preview</code> からの要求にだけ返し、文言は表示言語で Rust が作る。</li><li>閲覧したメディアを残さないため Windows / macOS は incognito で開く。Linux は incognito を使うと作り直した窓に独自プロトコルが登録されないため、代わりに起動時に保存先を削除する。</li><li>要求の座標は申告値なので、表示の要求と監視の両方で実際のカーソルが要求元の上にあることを確かめる。</li><li>Windows は Win32 で表示し、以後 tao のウィンドウ状態を変える API を呼ばない。Linux は GTK を直接操作する（tao のマウス透過は未表示の窓で panic する）。</li></ul><p>ここまでは desktop。Android は <code>media_layer.rs</code> が長押しの要求（送信元ラベル・設定・URL・表示の仕方・ダウンロードとポップアップの項目）を検証し、文言を足した内容を JNI でネイティブの重ね表示へ返す（Tauri コマンドは無い）。</p>",
     files: [
       "src-tauri/src/commands/media_preview/mod.rs",
       "src-tauri/src/commands/media_preview/request.rs",
-      "src-tauri/src/commands/media_preview/url.rs",
+      "src-tauri/src/commands/preview_media/mod.rs",
+      "src-tauri/src/commands/preview_media/url.rs",
+      "src-tauri/src/commands/media_layer.rs",
       "src-tauri/src/commands/media_preview/source_area.rs",
       "src-tauri/src/commands/media_preview/cache.rs",
       "src-tauri/src/commands/media_preview/actor.rs",
@@ -1240,8 +1242,11 @@ Object.assign(window.MCX_DATA.details, {
       "src-tauri/src/commands/media_preview/window_events.rs",
       "src-tauri/src/commands/media_preview/page.rs",
     ],
-    docs: ["../development/media-preview-notes.md"],
-    related: ["rust.webview", "rust.acl"],
+    docs: [
+      "../development/media-preview-notes.md",
+      "../development/android-notes.md",
+    ],
+    related: ["rust.webview", "rust.acl", "rust.android_bridge"],
   },
   "rust.account": {
     title: "アカウント（commands/account.rs）",
@@ -1319,7 +1324,7 @@ Object.assign(window.MCX_DATA.details, {
     title: "エラー（app_error.rs / ui_language.rs）",
     layer: "rust",
     summary: "Rust は文章を返さない。種別コード + 詳細を返し、翻訳は React。",
-    body: "<p><code>AppError { code, detail? }</code>。code は <code>&lt;領域&gt;.&lt;camelCase&gt;</code>、辞書の <code>rustError.*</code> と対応。ウィンドウタイトルや拡大表示のページの文言など、Rust が直接使う文言は <code>ui_language.rs</code> の <code>ui_text</code> で ja/en を持つ。</p>",
+    body: "<p><code>AppError { code, detail? }</code>。code は <code>&lt;領域&gt;.&lt;camelCase&gt;</code>、辞書の <code>rustError.*</code> と対応。ウィンドウタイトルや拡大表示のページ・Android の重ね表示の文言など、Rust が直接使う文言は <code>ui_language.rs</code> の <code>ui_text</code> で ja/en を持つ。</p>",
     files: [
       "src-tauri/src/commands/app_error.rs",
       "src-tauri/src/commands/ui_language.rs",
@@ -1339,7 +1344,7 @@ Object.assign(window.MCX_DATA.details, {
     title: "android_bridge.rs",
     layer: "rust",
     summary: "Rust ↔ Kotlin の JNI ブリッジ（Android のみ）。",
-    body: '<p>Rust → Kotlin（WebView 生成・破棄・eval、スワイプバー、APK インストール等）と Kotlin → Rust コールバック（emit への変換）を担う。詳細は <a href="android.html">Android ページ</a>。</p>',
+    body: '<p>Rust → Kotlin（WebView 生成・破棄・eval、スワイプバー、APK インストール、拡大表示の重ね表示等）と Kotlin → Rust コールバック（emit への変換、拡大表示の要求の検証への受け渡し）を担う。詳細は <a href="android.html">Android ページ</a>。</p>',
     files: ["src-tauri/src/android_bridge.rs"],
     docs: ["../development/android-notes.md"],
   },

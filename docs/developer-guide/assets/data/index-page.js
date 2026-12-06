@@ -42,7 +42,7 @@ Object.assign(window.MCX_DATA.details, {
     layer: "rust",
     summary:
       "メディアやリンクを別窓で開くポップアップと、ツイート作成用の常駐ウィンドウ。",
-    body: "<p>カラムとは別の WebView として Rust が生成します。</p><ul><li><b>ポップアップ</b>（<code>popup-</code>）: 画像・動画・任意 URL を表示。ツールバーでアカウント切替が可能（<code>switch_popup_session</code>）</li><li><b>コンポーズ</b>（<code>compose-</code>）: 投稿画面。<code>prevent_close</code> + <code>hide</code> で常駐させ再利用するため、破棄には明示 <code>destroy()</code> が必要</li><li>いずれも新規ウィンドウ要求は <code>on_new_window</code> で既定ブラウザへ回す</li></ul><p>デスクトップには、メディアの拡大表示の別ウィンドウ（<code>media-preview</code>。フォーカスを奪わず、IPC 権限を持たない）もあります。</p><p>Android ではポップアップはネイティブ WebView、コンポーズは X 公式アプリを起動する Intent（<code>launch_compose_tweet_intent</code>）が中心です。</p>",
+    body: "<p>カラムとは別の WebView として Rust が生成します。</p><ul><li><b>ポップアップ</b>（<code>popup-</code>）: 画像・動画・任意 URL を表示。ツールバーでアカウント切替が可能（<code>switch_popup_session</code>）</li><li><b>コンポーズ</b>（<code>compose-</code>）: 投稿画面。<code>prevent_close</code> + <code>hide</code> で常駐させ再利用するため、破棄には明示 <code>destroy()</code> が必要</li><li>いずれも新規ウィンドウ要求は <code>on_new_window</code> で既定ブラウザへ回す</li></ul><p>デスクトップには、メディアの拡大表示の別ウィンドウ（<code>media-preview</code>。フォーカスを奪わず、IPC 権限を持たない）もあります。Android の拡大表示は長押しで出すネイティブの重ね表示です。</p><p>Android ではポップアップはネイティブ WebView、コンポーズは X 公式アプリを起動する Intent（<code>launch_compose_tweet_intent</code>）が中心です。</p>",
     files: [
       "src-tauri/src/commands/webview/popup.rs",
       "src-tauri/src/commands/webview/compose.rs",
@@ -146,13 +146,14 @@ Object.assign(window.MCX_DATA.details, {
     layer: "android",
     summary:
       "ネイティブ WebView には Tauri IPC が無いので、X 系オリジンに限定した addWebMessageListener で JS → Kotlin → Rust の経路を作る。",
-    body: "<p>カラム WebView 作成時に <code>__mcxVideoDownloadBridge</code>（動画ダウンロード要求）、<code>__mcxApiRateLimitBridge</code>（レート制限報告）、<code>__mcxMediaPopupBridge</code>（複数カラム表示中の画像・動画ポップアップ要求）を公開し、ポップアップには <code>__mcxPopupBridge</code> を公開します。受信側は <code>isAllowedBridgeOrigin</code> でオリジン（x.com / twitter.com とそのサブドメイン）を二重チェックし、端末が <code>WEB_MESSAGE_LISTENER</code> 非対応ならブリッジを公開しません。受け取った内容は <code>AppBridge.on…</code>（JNI）で Rust へ渡されます。</p>",
+    body: "<p>カラム WebView 作成時に <code>__mcxVideoDownloadBridge</code>（動画ダウンロード要求）、<code>__mcxApiRateLimitBridge</code>（レート制限報告）、<code>__mcxMediaPopupBridge</code>（複数カラム表示中の画像・動画ポップアップ要求）、<code>__mcxMediaPreviewBridge</code>（長押しの拡大表示の要求）を公開し、ポップアップには <code>__mcxPopupBridge</code> と <code>__mcxMediaPreviewBridge</code> を公開します。受信側は <code>isAllowedBridgeOrigin</code> でオリジン（x.com / twitter.com とそのサブドメイン）を二重チェックし、端末が <code>WEB_MESSAGE_LISTENER</code> 非対応ならブリッジを公開しません。受け取った内容は <code>AppBridge.on…</code>（JNI）で Rust へ渡されます。</p>",
     files: [
       "src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/BridgeOrigins.kt",
       "src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/BridgeMessage.kt",
       "src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/ApiRateLimitBridge.kt",
       "src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/VideoDownloadRequestBridge.kt",
       "src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/MediaPopupBridge.kt",
+      "src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/MediaPreviewBridge.kt",
       "src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/PopupSessionBridge.kt",
     ],
     docs: ["../development/android-notes.md"],
@@ -1064,7 +1065,7 @@ Object.assign(window.MCX_DATA.catalogs, {
       {
         name: "media-preview-notes.md",
         summary:
-          "メディアの拡大表示（PC のホバー）の構成・設計判断・落とし穴。",
+          "メディアの拡大表示（PC のホバーと Android との共有部分）の構成・設計判断・落とし穴。",
       },
       { name: "i18n-notes.md", summary: "多言語対応の規約と追加手順。" },
       {

@@ -20,6 +20,8 @@ export interface McxPreviewTarget {
 export interface McxPreviewTargetContext {
   pathname: string;
   blurEnabled: boolean;
+  /** 長押しで操作する場合。再生中の動画と操作部分も対象にする（その 2 つを除くのはホバーだけ） */
+  allowPlaying?: boolean;
 }
 
 const MCX_PREVIEW_THUMBNAIL_HOST = "pbs.twimg.com";
@@ -265,6 +267,10 @@ export function mcxPreviewFindTarget(
   }
   // 写真や動画を開いた画面に表示中のメディアは、すでに画面いっぱいに出ている
   if (node.closest('[data-testid="swipe-to-dismiss"]')) return null;
+  // Android で動画を開いた全画面の一覧に表示中の動画は、すでに画面いっぱいに出ている
+  if (context.allowPlaying && node.closest('[data-testid="vss-scroll-view"]')) {
+    return null;
+  }
 
   const box = mcxPreviewFindBox(node);
   if (!box) return null;
@@ -278,8 +284,10 @@ export function mcxPreviewFindTarget(
 
   if (mcxPreviewIsHiddenByWarning(box)) return null;
   if (context.blurEnabled && mcxPreviewIsMosaicked(box)) return null;
-  if (mcxPreviewIsWatchedWithSound(node, box)) return null;
-  if (mcxPreviewIsOnVideoControl(node)) return null;
+  if (!context.allowPlaying) {
+    if (mcxPreviewIsWatchedWithSound(node, box)) return null;
+    if (mcxPreviewIsOnVideoControl(node)) return null;
+  }
 
   const hasVideo =
     mcxPreviewSelectIn(box, MCX_PREVIEW_VIDEO_BOX_SELECTOR).length > 0;

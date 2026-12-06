@@ -57,7 +57,7 @@ fn is_digits(s: &str) -> bool {
 /// （/<user>/status/<id>/photo|video/<n> または /i/status/<id>[/photo|video/<n>]）であること。
 /// image_popup.ts の classifyMediaHref / buildVideoUrl が生成する形に合わせる。
 #[cfg_attr(not(mobile), allow(dead_code))]
-pub(super) fn validate_media_page_url(url: &str) -> Result<(), String> {
+pub(crate) fn validate_media_page_url(url: &str) -> Result<(), String> {
     validate_media_popup_url(url)?;
     let parsed = url::Url::parse(url).map_err(|e| format!("invalid popup url: {e}"))?;
     let segs: Vec<&str> = parsed

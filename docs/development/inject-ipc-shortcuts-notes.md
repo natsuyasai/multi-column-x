@@ -30,6 +30,8 @@ inject スクリプトは X(twitter.com) の実 DOM 構造に依存する。X �
 - `eval_in_webview` 用の Rust 側テンプレート文字列には、グローバル変数名（`window.__multiColumnX` など）が**文字列として直接埋め込まれている**。グローバル変数名を変更する場合、型定義2箇所・inject 各スクリプトのローカル定数に加えて、このテンプレート文字列内の埋め込みも別途更新が必要になる。見落としやすい同期漏れポイント。
 - コマンド名・イベント名・ラベルプレフィックスを変更する際は、Rust 側の IPC 定数定義・TS 側の IPC 定数定義・inject 側の参照用定数ファイル（`_src/constants.ts`）・各 inject スクリプトのローカル定数・両方の `window` 型定義、という**5箇所同期**が必要。ショートカット追加時の複数箇所同期と同種の、より広い範囲に及ぶ配線ルールとして把握しておくこと。
 - Android のメディアのポップアップ用ブリッジの JS 名 `__mcxMediaPopupBridge` は、`MainActivity.kt`（`MEDIA_POPUP_BRIDGE_JS_NAME`）と inject（`image_popup.ts` / `video_long_press_menu.ts`）、`types.d.ts` で一致させる。複数カラム表示フラグ `window.__mcxMultiColumnActive` は Kotlin（`MediaPopupFlagSync.kt` の `mediaPopupFlagScript`）が設定する。詳細は `android-notes.md`「メディアのポップアップ（複数カラム表示時）」。
+- Android の長押しの拡大表示用ブリッジの JS 名 `__mcxMediaPreviewBridge` は、`MainActivity.kt`（`MEDIA_PREVIEW_BRIDGE_JS_NAME`）と inject（`media_preview_touch.ts`）、`types.d.ts` で一致させる。ネイティブが呼び返す `window.__mcxMediaPreviewTouch`（`onPlaying` / `onClosed` / `onPopupSelected`）の名前は `MediaLayerController.kt` の `mediaPreviewCallbackScript` と一致させる。詳細は `android-notes.md`「メディアの拡大表示（長押し）」。
+- `window.__mcxVideoMenuInfo.popupUrl(element)` は、`video_long_press_menu.ts` が公開し `media_preview_touch.ts` が読む受け口（inject のエントリ間は import できないため）。動画ポップアップを開ける条件を満たすときだけ表示ページの URL を返す。ポップアップの起動スクリプトには `video_long_press_menu` が無いので、ポップアップ内のメニューに「ポップアップで表示」は出ない。表示ページの URL の `/video/<n>` の n は `findLongPressMediaIndex` が数える。数え方は `image_popup.ts` の `findMediaIndex` と同じ（`tweetPhoto` と、`tweetPhoto` に包まれない `previewInterstitial`）にする。
 
 ### 既知の警告（対応不要）: X ページの DevTools に出る `ipc.localhost` の CSP 違反
 
@@ -164,7 +166,7 @@ inject の自前 UI 文言（ポップアップで開くメニュー、ヘッダ
 
 - `WEBVIEW_SCRIPTS.TRIGGER_RELOAD`（`triggerReload()`）: **自動更新用**。ユーザーが手動でスクロール中は何もしない。
 - `WEBVIEW_SCRIPTS.SCROLL_TOP_AND_RELOAD`（`triggerReload(true)`）: **手動更新用**。スクロール位置にかかわらず先頭へ戻して更新する。ヘッダー・設定パネルの更新、`r` キー、先頭スクロールボタン・ダブルタップ、設定「適用」、公式設定配布の配布元カラムの表示更新で使う。既知の副作用: 配布のたびに配布元の閲覧中カラムが先頭へ飛ぶ。
-- メディアの拡大表示を要求してから閉じるまで（`window.__mcxMediaPreviewHold`）は、自動更新用だけを次の周期へ持ち越す（`media-preview-notes.md`）。
+- メディアの拡大表示を要求してから閉じるまで（`window.__mcxMediaPreviewHold`）は、自動更新用だけを次の周期へ持ち越す（PC は `media-preview-notes.md`、Android の長押しは `android-notes.md`「メディアの拡大表示（長押し）」）。
 - タブ操作ダイアログの「再読み込み」は `handleReloadPage`（デスクトップは WebView 再作成、モバイルは `location.reload`）で、`triggerReload` を通らない。ページごと作り直すので常に先頭から始まる。
 
 ### 実アプリ（WebView2）での検証手順
