@@ -50,6 +50,8 @@ pub struct NewSession {
     pub wait_started_at: u64,
     /// 設定で選んだ最大サイズ。表示を受け付けた時点の値で固定し、表示中の再配置では読み直さない
     pub max_size: MediaPreviewMaxSize,
+    /// 設定「非アクティブでも拡大表示する」の値。`max_size` と同じく受け付けた時点で固定する
+    pub allow_inactive: bool,
 }
 
 impl NewSession {
@@ -376,6 +378,8 @@ impl State {
                     self.activation.observe(app_active, now);
                 }
                 let should_close = self.session.as_mut().is_some_and(|session| {
+                    // 非アクティブを許す設定の表示は、アプリが常にアクティブな場合と同じ扱いにする
+                    let app_active = app_active || session.request.allow_inactive;
                     let front_changed = app_active && session.has_front_changed(front);
                     session.observe(now, app_active, minimized, cursor, source_area)
                         || front_changed
@@ -458,10 +462,12 @@ impl State {
         now: u64,
     ) -> Vec<Effect> {
         self.activation.observe(app_active, now);
-        if !app_active
+        // 非アクティブを許す設定なら、非アクティブも「非アクティブ中に数え始めた待ち」も弾かない
+        let allow_inactive = new.allow_inactive;
+        if !(app_active || allow_inactive)
             || self.is_cancelled(&new)
             || self.is_too_soon(&new.source, now)
-            || !self.activation.is_after_activation(new.wait_started_at)
+            || (!allow_inactive && !self.activation.is_after_activation(new.wait_started_at))
         {
             return Vec::new();
         }

@@ -185,6 +185,7 @@ impl Default for GlobalSettingsData {
             video_popup_enabled: true,
             media_preview_enabled: false,
             media_preview_max_size: MediaPreviewMaxSize::default(),
+            media_preview_while_inactive: false,
             small_image_enabled: false,
             small_image_width: "50%".to_string(),
             blur_image_enabled: false,
@@ -295,6 +296,9 @@ pub struct GlobalSettingsData {
     /// メディアの拡大表示の最大サイズ。PC のホバーの拡大表示にだけ効く。
     #[serde(rename = "mediaPreviewMaxSize")]
     pub media_preview_max_size: MediaPreviewMaxSize,
+    /// アプリが非アクティブでも拡大表示する（PC のみ）。既定は false
+    #[serde(rename = "mediaPreviewWhileInactive")]
+    pub media_preview_while_inactive: bool,
     #[serde(rename = "defaultShowCountdown")]
     pub default_show_countdown: bool,
     #[serde(rename = "defaultHideHeaderEnabled")]
@@ -725,6 +729,28 @@ mod tests {
         let json = serde_json::json!({ "mediaPreviewEnabled": true });
         let gs: GlobalSettingsData = serde_json::from_value(json).unwrap();
         assert_eq!(gs.media_preview_max_size, MediaPreviewMaxSize::Large);
+    }
+
+    #[test]
+    fn 非アクティブでも拡大表示する設定の既定値はoffで古い設定でもoffになる() {
+        assert!(!GlobalSettingsData::default().media_preview_while_inactive);
+
+        let json = serde_json::json!({ "mediaPreviewEnabled": true });
+        let gs: GlobalSettingsData = serde_json::from_value(json).unwrap();
+        assert!(!gs.media_preview_while_inactive);
+    }
+
+    #[test]
+    fn 非アクティブでも拡大表示する設定はキー名mediapreviewwhileinactiveで保存される() {
+        let gs = GlobalSettingsData {
+            media_preview_while_inactive: true,
+            ..GlobalSettingsData::default()
+        };
+        let json = serde_json::to_value(&gs).unwrap();
+        assert_eq!(json["mediaPreviewWhileInactive"], serde_json::json!(true));
+
+        let restored: GlobalSettingsData = serde_json::from_value(json).unwrap();
+        assert!(restored.media_preview_while_inactive);
     }
 
     #[test]

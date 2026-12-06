@@ -24,6 +24,7 @@ const baseGlobalSettings: GlobalSettings = {
   videoPopupEnabled: true,
   mediaPreviewEnabled: false,
   mediaPreviewMaxSize: "large",
+  mediaPreviewWhileInactive: false,
   smallImageEnabled: false,
   smallImageWidth: "50%",
   blurImageEnabled: false,
@@ -71,6 +72,7 @@ describe("toGlobalSettingsPatch", () => {
       videoPopupEnabled: true,
       mediaPreviewEnabled: false,
       mediaPreviewMaxSize: "large",
+      mediaPreviewWhileInactive: false,
       smallImageEnabled: false,
       smallImageWidth: "50%",
       blurImageEnabled: false,
@@ -147,6 +149,30 @@ describe("toGlobalSettingsPatch", () => {
     });
     expect(patch.mediaPreviewEnabled).toBe(false);
     expect(patch.mediaPreviewMaxSize).toBe("small");
+  });
+
+  it("mediaPreviewWhileInactiveが設定からドラフトを経てパッチへ往復する", () => {
+    for (const value of [true, false]) {
+      const draft = createSettingsDraft({
+        ...baseGlobalSettings,
+        mediaPreviewWhileInactive: value,
+      });
+      expect(draft.mediaPreviewWhileInactive).toBe(value);
+      const patch = toGlobalSettingsPatch(draft, {
+        ngWords: [],
+        repostHiddenUserIds: [],
+      });
+      expect(patch.mediaPreviewWhileInactive).toBe(value);
+    }
+  });
+
+  it("古い設定でmediaPreviewWhileInactiveが無い場合はdraftでfalseになる", () => {
+    const draft = createSettingsDraft({
+      ...baseGlobalSettings,
+      mediaPreviewWhileInactive:
+        undefined as unknown as GlobalSettings["mediaPreviewWhileInactive"],
+    });
+    expect(draft.mediaPreviewWhileInactive).toBe(false);
   });
 
   it("hardwareVideoDecodeEnabledが設定からドラフトを経てパッチへ往復する", () => {

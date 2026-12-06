@@ -35,6 +35,7 @@ fn session(source: &str, request_id: u64, kind: PreviewKind) -> Box<NewSession> 
         natural: (300.0, 200.0),
         wait_started_at: START - 500,
         max_size: MediaPreviewMaxSize::Large,
+        allow_inactive: false,
     })
 }
 
@@ -986,4 +987,113 @@ fn 表示できなかった拡大表示は通知せずに捨てる() {
 
     assert!(!state.has_session());
     assert_eq!(state.source(), None);
+}
+
+/// 非アクティブでも拡大表示する設定で表示を要求する。
+fn show_allowing_inactive(state: &mut State, app_active: bool, now: u64) -> Vec<Effect> {
+    let mut new = session(COLUMN, 1, PreviewKind::Photo);
+    new.allow_inactive = true;
+    state.handle(Input::Show {
+        new,
+        app_active,
+        front: None,
+        source_area: SOURCE_AREA,
+        now,
+    })
+}
+
+/// 非アクティブでも拡大表示する設定で、サムネイルが読めて表示中になった拡大表示を作る。
+fn visible_preview_allowing_inactive() -> State {
+    let mut state = State::default();
+    let generation = generation_of(&show_allowing_inactive(&mut state, true, START));
+    page(&mut state, generation, PageEvent::Thumb((600.0, 400.0)));
+    state
+}
+
+#[test]
+fn 既定の設定では非アクティブの表示要求を受け付けない() {
+    let mut state = State::default();
+
+    let effects = state.handle(Input::Show {
+        new: session(COLUMN, 1, PreviewKind::Photo),
+        app_active: false,
+        front: None,
+        source_area: SOURCE_AREA,
+        now: START,
+    });
+
+    assert!(effects.is_empty());
+    assert!(!state.has_session());
+}
+
+#[test]
+fn 非アクティブでも拡大表示する設定なら非アクティブの表示要求を受け付ける() {
+    let mut state = State::default();
+
+    let effects = show_allowing_inactive(&mut state, false, START);
+
+    assert!(!effects.is_empty());
+    assert!(state.is_current(COLUMN, 1));
+}
+
+#[test]
+fn 非アクティブでも拡大表示する設定なら非アクティブ中に数え始めた待ちの要求も受け付ける() {
+    let mut state = State::default();
+    activity(&mut state, false, START);
+    // 非アクティブ中の START + 100 から待ち始め、START + 300 にアクティブになった後に要求が届く
+    activity(&mut state, true, START + 300);
+    let mut new = session(COLUMN, 1, PreviewKind::Photo);
+    new.wait_started_at = START + 100;
+    new.allow_inactive = true;
+
+    state.handle(Input::Show {
+        new,
+        app_active: true,
+        front: None,
+        source_area: SOURCE_AREA,
+        now: START + 600,
+    });
+
+    assert!(state.is_current(COLUMN, 1));
+}
+
+#[test]
+fn 非アクティブでも拡大表示する設定なら表示中に非アクティブが続いても閉じない() {
+    let mut state = visible_preview_allowing_inactive();
+
+    for step in 1..=5 {
+        let effects = tick(&mut state, START + 100 * step, false, false, ON_MEDIA);
+        assert!(effects.is_empty(), "{step} 回目");
+    }
+
+    assert!(state.is_current(COLUMN, 1));
+}
+
+#[test]
+fn 設定がoffなら表示中に非アクティブが2回続くと閉じる() {
+    let (mut state, _) = visible_preview();
+
+    assert!(tick(&mut state, START + 100, false, false, ON_MEDIA).is_empty());
+    let effects = tick(&mut state, START + 200, false, false, ON_MEDIA);
+
+    assert_eq!(effects, closed(COLUMN, 1));
+}
+
+#[test]
+fn 非アクティブでも拡大表示する設定でも最小化されたら閉じる() {
+    let mut state = visible_preview_allowing_inactive();
+
+    let effects = tick(&mut state, START + 100, false, true, ON_MEDIA);
+
+    assert_eq!(effects, closed(COLUMN, 1));
+}
+
+#[test]
+fn 非アクティブでも拡大表示する設定でもカーソルが範囲外の状態が2回続くと閉じる() {
+    let mut state = visible_preview_allowing_inactive();
+
+    assert!(tick(&mut state, START + 100, false, false, OFF_MEDIA).is_empty());
+    let effects = tick(&mut state, START + 200, false, false, OFF_MEDIA);
+
+    assert_eq!(effects, closed(COLUMN, 1));
 }

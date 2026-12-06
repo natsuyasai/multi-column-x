@@ -180,6 +180,7 @@ describe("useColumns mobile", () => {
         videoPopupEnabled: true,
         mediaPreviewEnabled: false,
         mediaPreviewMaxSize: "large",
+        mediaPreviewWhileInactive: false,
         smallImageEnabled: false,
         smallImageWidth: "50%",
         blurImageEnabled: false,
@@ -1848,6 +1849,7 @@ describe("useColumns desktop recreateStaleColumns", () => {
         ...DEFAULT_GLOBAL_SETTINGS,
         mediaPreviewEnabled: true,
         mediaPreviewMaxSize: "large",
+        mediaPreviewWhileInactive: false,
       },
     });
     const { result } = await setup();
