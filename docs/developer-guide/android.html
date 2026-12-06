@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="mcx-synced-commit" content="52b6a908" />
+    <meta name="mcx-synced-commit" content="e0f2c482" />
     <title>Android 層 | MCX 開発者ガイド</title>
     <link rel="stylesheet" href="assets/common.css" />
   </head>
@@ -583,11 +583,11 @@
           <ul>
             <li>
               <b>要求の確認</b>：<code>MediaPreviewBridge</code>
-              が長さと間隔を確かめ、<code>MediaGestureGate</code>
-              の指の記録が長押し中の指を裏付ける場合だけ通す（ページのスクリプトだけでは画面を覆えない）。Rust（<code>commands/media_layer.rs</code>）が設定・URL・項目を検証して文言を足し、<code
+              が長さ（解析より前）と間隔を確かめ、<code>MediaGestureGate</code>
+              の指の記録が長押し中の動かない 1 本指を裏付ける場合だけ、1 回の押下につき 1 つ通す（ページのスクリプトだけでは画面を覆えない）。Rust（<code>commands/media_layer.rs</code>）が設定・URL・項目を検証して文言を足し、<code
                 >MainActivity.showMediaLayer</code
               >
-              は表示中のカラムか最前面のポップアップで、アプリが前面のときだけ出す。
+              は表示中のカラムか最前面のポップアップで、アプリが前面のときだけ、受け付けた押下が同じまま続いている間（1500ms 以内）に出す。
             </li>
             <li>
               <b>状態と View の分離</b>：状態は
@@ -602,7 +602,8 @@
               >：メニューは外のタップ（指を離した時）・移動・戻る操作で閉じる。画面の左右端から始まった接触は、移動と取り消しでは閉じず、指を離した時だけ閉じる（戻るジェスチャーでメニューが先に閉じ、続く戻る操作が下の画面に効くのを防ぐ）。
             </li>
             <li>
-              <b>ページへの通知</b>：閉じたら
+              <b>ページへの通知</b>：表示を受け付けたら
+              <code>onShown</code>（要求は捨てられうるため、ページは通知が無ければ 2000ms で自動更新の持ち越しをやめる）、閉じたら
               <code>onClosed</code>、ポップアップを選んだら
               <code>onPopupSelected</code
               >。バックグラウンドではすぐ閉じて音を止め、通知はアプリに戻るまで保留する。回転や画面の大きさの変化でも閉じる。

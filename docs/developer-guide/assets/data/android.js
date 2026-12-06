@@ -168,7 +168,7 @@ Object.assign(window.MCX_DATA.flows, {
         label: "__mcxMediaPreviewBridge.postMessage({type:'openMediaPreview'})",
         kind: "call",
         detail:
-          "<p>システムの長押し（<code>contextmenu</code>）で要求する。指が 10px を超えて動いた、2 本指、スクロールを止めた接触では出さない。要求と同時に自動更新の持ち越しを始める。</p>",
+          "<p>システムの長押し（<code>contextmenu</code>）で要求する。指が 10px を超えて動いた、2 本指、スクロールを止めた接触では出さない。要求と同時に自動更新の持ち越しを始め、ネイティブの表示の通知（<code>onShown</code>）が 2000ms 来なければやめる（要求は黙って捨てられうるため）。</p>",
         files: ["src-tauri/src/inject/_src/media_preview_touch.ts"],
       },
       {
@@ -177,7 +177,7 @@ Object.assign(window.MCX_DATA.flows, {
         label: "JNI: AppBridge.onMediaPreviewRequest(label, payload)",
         kind: "call",
         detail:
-          "<p>長さ・間隔・指の記録（<code>MediaGestureGate</code>）を確かめた要求だけを渡す。送信元は閉包の id。</p>",
+          "<p>長さ（解析より前）・間隔・指の記録（<code>MediaGestureGate</code>）を確かめた要求だけを渡す。1 回の押下から受け付けるのは 1 つで、指が動いた押下や 2 本指は拒否する。送信元は閉包の id。</p>",
         files: [
           ANDROID_DIR + "MediaPreviewBridge.kt",
           ANDROID_DIR + "MediaGestureGate.kt",
@@ -190,7 +190,7 @@ Object.assign(window.MCX_DATA.flows, {
         label: "showMediaLayer(sourceId, spec)",
         kind: "call",
         detail:
-          "<p>設定が ON か、URL のホスト、項目の内容を検証し、表示言語の文言を足す。</p>",
+          "<p>設定が ON か、URL のホスト、項目の内容を検証し、表示言語の文言を足す。Kotlin は表示する時点でも、受け付けた押下が同じまま続いているか（1500ms 以内）を確かめる。</p>",
         files: [
           "src-tauri/src/commands/media_layer.rs",
           ANDROID_DIR + "MainActivity.kt",
@@ -207,6 +207,14 @@ Object.assign(window.MCX_DATA.flows, {
       {
         from: "main",
         to: "js",
+        label: "evaluateJavascript: onShown(requestId)",
+        detail:
+          "<p>表示を受け付けた直後に、どの閉じた通知よりも先に送る。ページは応答待ちを表示中にして自動更新の持ち越しを続ける。</p>",
+        files: [ANDROID_DIR + "MediaLayerController.kt"],
+      },
+      {
+        from: "main",
+        to: "js",
         label: "evaluateJavascript: onPlaying(requestId)",
         detail:
           "<p>動画の再生が始まった場合（GIF では送らない）。同じカラムの対象の動画と、音が出ているほかの動画を一時停止する。</p>",
@@ -217,7 +225,7 @@ Object.assign(window.MCX_DATA.flows, {
         to: "js",
         label: "evaluateJavascript: onClosed / onPopupSelected",
         detail:
-          "<p>タップ・戻る・回転などで閉じたら知らせ、動画の再開と持ち越しの解除をする。バックグラウンドで閉じた場合はアプリに戻ってから送る。</p>",
+          "<p>タップ・戻る・回転・カラムの非表示などで閉じたら知らせ、動画の再開と持ち越しの解除をする。バックグラウンドで閉じた場合はアプリに戻ってから送る。</p>",
         files: [ANDROID_DIR + "MediaLayerController.kt"],
       },
     ],
@@ -586,7 +594,7 @@ Object.assign(window.MCX_DATA.catalogs, {
       },
       {
         name: "MediaGestureGate.kt",
-        role: "WebView ごとの指の記録。要求が長押し中の 1 本指から来たかの確認と、メニューを置く位置",
+        role: "WebView ごとの指の記録。要求が長押し中の動かない 1 本指から来たかの受付（1 押下 1 要求）と、表示時に同じ押下かの確認、メニューを置く位置",
         caller: "MainActivity の OnTouchListener / MediaPreviewBridge",
         kind: "状態",
         files: [ANDROID_DIR + "MediaGestureGate.kt"],
@@ -629,11 +637,14 @@ Object.assign(window.MCX_DATA.catalogs, {
         ],
       },
       {
-        name: "MediaImageLoader.kt",
-        role: "拡大表示の画像の読み込み。ディスクに書かず、キャッシュ・Cookie を使わず、リダイレクトを追わない",
+        name: "MediaImageLoader.kt / MediaImageDownload.kt",
+        role: "拡大表示の画像の読み込み。ディスクに書かず、キャッシュ・Cookie を使わず、リダイレクトを追わない。バイト数・画素数・全体の時間に上限があり、取り消しと終了で接続を切る",
         caller: "MediaLayer",
         kind: "UI",
-        files: [ANDROID_DIR + "MediaImageLoader.kt"],
+        files: [
+          ANDROID_DIR + "MediaImageLoader.kt",
+          ANDROID_DIR + "MediaImageDownload.kt",
+        ],
       },
       {
         name: "LayerTapDetector.kt / MenuDismissDetector.kt",
@@ -1244,7 +1255,7 @@ Object.assign(window.MCX_DATA.details, {
     layer: "android",
     summary:
       "長押しメニューと画像・動画の拡大表示を、画面全体のネイティブ View で出す",
-    body: "<p>状態は <code>MediaLayerController</code>、View は <code>MediaLayer</code> / <code>MediaLayerView</code>。WebView を使わず、同時に 1 つだけ。触れた操作はすべて受けて下へ渡さない。</p><p>出すときは長押し中の WebView の操作を合成した <code>ACTION_CANCEL</code> で取り消し、残りの指の操作を渡さない。WebView を外す経路では <code>forgetMediaSource</code> を呼ぶ（<code>hideColumnWebView</code> は指の記録を捨てるだけで閉じない）。</p>",
+    body: "<p>状態は <code>MediaLayerController</code>、View は <code>MediaLayer</code> / <code>MediaLayerView</code>。WebView を使わず、同時に 1 つだけ。触れた操作はすべて受けて下へ渡さない。</p><p>出すときは長押し中の WebView の操作を合成した <code>ACTION_CANCEL</code> で取り消し、残りの指の操作を渡さない。WebView を外す経路では <code>forgetMediaSource</code>（通知は送らない）を、カラムの非表示（<code>hideColumnWebView</code>）では <code>sourceHidden</code>（閉じて <code>onClosed</code> を送る）を呼ぶ。</p>",
     files: [
       ANDROID_DIR + "MediaLayer.kt",
       ANDROID_DIR + "MediaLayerView.kt",
