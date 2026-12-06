@@ -14,6 +14,7 @@ use super::layout::{monitor_for_point, MonitorArea, Rect};
 use super::request::ShowMediaPreviewRequest;
 use super::state::{Effect, Input, NewSession, PreviewContent, State};
 use super::{activity, page, source_area, window};
+use crate::commands::settings::MediaPreviewMaxSize;
 use crate::commands::ui_language::current_ui_lang;
 
 /// 表示中の監視の間隔。
@@ -28,6 +29,8 @@ pub(super) enum Message {
     Show {
         source: String,
         request: Box<ShowMediaPreviewRequest>,
+        /// 呼び出しのたびに保存済みの設定から読んだ最大サイズ（要求には含めない）
+        max_size: MediaPreviewMaxSize,
         reply: oneshot::Sender<bool>,
     },
     Keep {
@@ -150,9 +153,10 @@ impl Actor {
             Message::Show {
                 source,
                 request,
+                max_size,
                 reply,
             } => {
-                let accepted = self.show(source, *request);
+                let accepted = self.show(source, *request, max_size);
                 let _ = reply.send(accepted);
                 return accepted;
             }
@@ -217,7 +221,12 @@ impl Actor {
     }
 
     /// 表示要求を処理し、受け付けたかを返す。
-    fn show(&mut self, source: String, request: ShowMediaPreviewRequest) -> bool {
+    fn show(
+        &mut self,
+        source: String,
+        request: ShowMediaPreviewRequest,
+        max_size: MediaPreviewMaxSize,
+    ) -> bool {
         let focus = activity::snapshot(&self.app);
         let screen = match screen_at_cursor(&self.app) {
             Ok(screen) => screen,
@@ -242,6 +251,7 @@ impl Actor {
             scale: screen.area.scale,
             natural: request.effective_natural(),
             wait_started_at: request.wait_started_at,
+            max_size,
             content: PreviewContent {
                 kind: request.kind,
                 thumbnail_url: request.thumbnail_url,

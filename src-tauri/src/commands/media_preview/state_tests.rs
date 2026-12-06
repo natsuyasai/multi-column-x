@@ -34,6 +34,24 @@ fn session(source: &str, request_id: u64, kind: PreviewKind) -> Box<NewSession> 
         scale: 1.0,
         natural: (300.0, 200.0),
         wait_started_at: START - 500,
+        max_size: MediaPreviewMaxSize::Large,
+    })
+}
+
+/// 最大サイズを指定して表示を要求する。
+fn show_with_max_size(
+    state: &mut State,
+    request_id: u64,
+    max_size: MediaPreviewMaxSize,
+) -> Vec<Effect> {
+    let mut new = session(COLUMN, request_id, PreviewKind::Photo);
+    new.max_size = max_size;
+    state.handle(Input::Show {
+        new,
+        app_active: true,
+        front: None,
+        source_area: SOURCE_AREA,
+        now: START,
     })
 }
 
@@ -517,6 +535,53 @@ fn 高解像度が読めたら配置し直しその後のサムネイルでは�
     assert!(matches!(full[..], [Effect::Place(rect)] if rect.width > 1200.0));
 
     assert!(page(&mut state, generation, PageEvent::Thumb((600.0, 400.0))).is_empty());
+}
+
+#[test]
+fn 要求の最大サイズに応じて配置の幅と高さが作業領域の割合以下になる() {
+    for (max_size, ratio) in [
+        (MediaPreviewMaxSize::Small, 0.4),
+        (MediaPreviewMaxSize::Medium, 0.6),
+        (MediaPreviewMaxSize::Large, 0.8),
+    ] {
+        let mut state = State::default();
+        let generation = generation_of(&show_with_max_size(&mut state, 1, max_size));
+
+        let effects = page(&mut state, generation, PageEvent::Full((4000.0, 3000.0)));
+
+        let [Effect::Place(rect), Effect::Show] = effects[..] else {
+            panic!("{effects:?}");
+        };
+        assert!(rect.width <= WORK_AREA.width * ratio + 1e-6, "{rect:?}");
+        assert!(rect.height <= WORK_AREA.height * ratio + 1e-6, "{rect:?}");
+        // 割合ちょうどまで大きくなる（4:3 の画像は高さ側の上限で決まる）
+        assert!(
+            (rect.height - WORK_AREA.height * ratio).abs() < 1e-6,
+            "{max_size:?} {rect:?}"
+        );
+    }
+}
+
+#[test]
+fn 最大サイズが小の表示中に高解像度の画素数で再配置されても同じ割合で配置される() {
+    let mut state = State::default();
+    let generation = generation_of(&show_with_max_size(
+        &mut state,
+        1,
+        MediaPreviewMaxSize::Small,
+    ));
+    page(&mut state, generation, PageEvent::Thumb((600.0, 400.0)));
+
+    let full = page(&mut state, generation, PageEvent::Full((2000.0, 1000.0)));
+    let playing = page(&mut state, generation, PageEvent::Playing((4000.0, 3000.0)));
+
+    for effects in [full, playing] {
+        let [Effect::Place(rect)] = effects[..] else {
+            panic!("{effects:?}");
+        };
+        assert!(rect.width <= WORK_AREA.width * 0.4 + 1e-6, "{rect:?}");
+        assert!(rect.height <= WORK_AREA.height * 0.4 + 1e-6, "{rect:?}");
+    }
 }
 
 #[test]

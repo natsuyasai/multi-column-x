@@ -179,6 +179,7 @@ describe("useColumns mobile", () => {
         imagePopupEnabled: true,
         videoPopupEnabled: true,
         mediaPreviewEnabled: false,
+        mediaPreviewMaxSize: "large",
         smallImageEnabled: false,
         smallImageWidth: "50%",
         blurImageEnabled: false,
@@ -1839,6 +1840,38 @@ describe("useColumns desktop recreateStaleColumns", () => {
     );
     expect(callsOf("remove_column_webview").sort()).toEqual(["col-a", "col-b"]);
     expect(callsOf("create_column_webview").sort()).toEqual(["col-a", "col-b"]);
+  });
+
+  it("拡大表示の最大サイズだけを変更して保存してもカラムは読み込み直されない", async () => {
+    useAppStore.setState({
+      globalSettings: {
+        ...DEFAULT_GLOBAL_SETTINGS,
+        mediaPreviewEnabled: true,
+        mediaPreviewMaxSize: "large",
+      },
+    });
+    const { result } = await setup();
+    const { result: handlers } = renderHook(() =>
+      useSettingsApplyHandlers({
+        handleUpdateColumn: vi.fn(),
+        setSettingsColumnId: vi.fn(),
+        updateGlobalSettings: useAppStore.getState().updateGlobalSettings,
+        recreateColumnWebview: result.current.recreateColumnWebview,
+        recreateStaleColumns: result.current.recreateStaleColumns,
+      }),
+    );
+
+    await act(async () => {
+      await handlers.current.handleApplyGlobalSettings({
+        mediaPreviewMaxSize: "small",
+      });
+    });
+
+    expect(useAppStore.getState().globalSettings.mediaPreviewMaxSize).toBe(
+      "small",
+    );
+    expect(callsOf("remove_column_webview")).toEqual([]);
+    expect(callsOf("create_column_webview")).toEqual([]);
   });
 
   it("埋め込みに無関係な全体設定だけ変えても再構築されない", async () => {

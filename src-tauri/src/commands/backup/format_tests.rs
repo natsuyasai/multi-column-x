@@ -6,7 +6,7 @@ use super::format::{
     build_export, io_coded, migrate_to_current, parse_backup, BackupError, BACKUP_FORMAT,
     EXCLUDED_GLOBAL_SETTINGS_KEYS, MAX_COLUMNS, MAX_FILE_BYTES, SCHEMA_VERSION,
 };
-use crate::commands::settings::{AppSettingsData, GlobalSettingsData};
+use crate::commands::settings::{AppSettingsData, GlobalSettingsData, MediaPreviewMaxSize};
 
 const FORBIDDEN_KEYS: [&str; 6] = [
     "dataDirectory",
@@ -466,6 +466,63 @@ fn 拡大表示の値がない古いバックアップを復元するとoffに�
     let restored = parsed.global_settings.apply_onto(&current);
 
     assert!(!restored.media_preview_enabled);
+}
+
+#[test]
+fn 拡大表示の最大サイズはバックアップに含まれ復元すると設定が戻る() {
+    let mut settings = sample_settings();
+    settings.global_settings.media_preview_max_size = MediaPreviewMaxSize::Small;
+
+    let file = build_export(&settings, "1.0.0", "2026-01-01T00:00:00Z");
+    let out: Value = serde_json::to_value(&file).unwrap();
+    assert_eq!(out["globalSettings"]["mediaPreviewMaxSize"], json!("small"));
+
+    let bytes = serde_json::to_vec(&file).unwrap();
+    let parsed = parse_backup(&bytes).expect("読み込める");
+    let current = GlobalSettingsData {
+        media_preview_max_size: MediaPreviewMaxSize::Large,
+        ..GlobalSettingsData::default()
+    };
+    let restored = parsed.global_settings.apply_onto(&current);
+    assert_eq!(restored.media_preview_max_size, MediaPreviewMaxSize::Small);
+}
+
+#[test]
+fn 最大サイズの値がない古いバックアップを復元すると大になる() {
+    let mut v = envelope(vec![]);
+    v["globalSettings"] = json!({ "theme": "dark" });
+    let bytes = serde_json::to_vec(&v).unwrap();
+    let parsed = parse_backup(&bytes).expect("読み込める");
+
+    let current = GlobalSettingsData {
+        media_preview_max_size: MediaPreviewMaxSize::Small,
+        ..GlobalSettingsData::default()
+    };
+    let restored = parsed.global_settings.apply_onto(&current);
+
+    assert_eq!(restored.media_preview_max_size, MediaPreviewMaxSize::Large);
+}
+
+#[test]
+fn 最大サイズが不正な値のバックアップは拒否されず大に丸められる() {
+    for invalid in [json!(""), json!("huge"), json!(123), Value::Null] {
+        let mut v = envelope(vec![]);
+        v["globalSettings"] = json!({ "theme": "dark", "mediaPreviewMaxSize": invalid });
+        let bytes = serde_json::to_vec(&v).unwrap();
+        let parsed = parse_backup(&bytes).expect("拒否されない");
+
+        let current = GlobalSettingsData {
+            media_preview_max_size: MediaPreviewMaxSize::Small,
+            ..GlobalSettingsData::default()
+        };
+        let restored = parsed.global_settings.apply_onto(&current);
+
+        assert_eq!(
+            restored.media_preview_max_size,
+            MediaPreviewMaxSize::Large,
+            "{invalid}"
+        );
+    }
 }
 
 #[test]

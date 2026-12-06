@@ -8,6 +8,7 @@ use super::layout::{place_preview, PlacementInput, Rect};
 use super::page::PreviewLabels;
 use super::source_area::SourceArea;
 use super::PreviewKind;
+use crate::commands::settings::MediaPreviewMaxSize;
 use crate::ipc_constants::labels;
 
 /// 呼び出し元の生存通知がこの時間を超えて途絶えたら閉じる。
@@ -47,6 +48,8 @@ pub struct NewSession {
     pub natural: (f64, f64),
     /// 表示の待ち時間を数え始めた時刻
     pub wait_started_at: u64,
+    /// 設定で選んだ最大サイズ。表示を受け付けた時点の値で固定し、表示中の再配置では読み直さない
+    pub max_size: MediaPreviewMaxSize,
 }
 
 impl NewSession {
@@ -221,6 +224,7 @@ impl Session {
             cursor,
             natural: self.natural,
             scale: self.request.scale,
+            max_size: self.request.max_size,
         })
     }
 

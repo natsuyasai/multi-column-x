@@ -105,6 +105,18 @@ describe("columnBuildSignature", () => {
     expect(after).not.toBe(before);
   });
 
+  it("拡大表示の最大サイズだけを変えても署名は変わらずカラムは再構築されない", () => {
+    const sizes = ["small", "medium", "large"] as const;
+    const signatures = sizes.map((mediaPreviewMaxSize) =>
+      columnBuildSignature(column, {
+        ...DEFAULT_GLOBAL_SETTINGS,
+        mediaPreviewEnabled: true,
+        mediaPreviewMaxSize,
+      }),
+    );
+    expect(new Set(signatures).size).toBe(1);
+  });
+
   it("旧データで repostHiddenUserIds が無くても空配列と同じ署名になる", () => {
     const legacy = {
       ...column,

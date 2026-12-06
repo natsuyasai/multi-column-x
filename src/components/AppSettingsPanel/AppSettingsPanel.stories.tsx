@@ -51,6 +51,7 @@ const globalSettings: GlobalSettings = {
   imagePopupEnabled: true,
   videoPopupEnabled: true,
   mediaPreviewEnabled: false,
+  mediaPreviewMaxSize: "large",
   smallImageEnabled: false,
   smallImageWidth: "50%",
   blurImageEnabled: false,
@@ -715,6 +716,74 @@ export const MobileGroups: Story = {
     ).toBeInTheDocument();
     await expect(
       canvas.queryByRole("checkbox", { name: /Esc/ }),
+    ).not.toBeInTheDocument();
+  },
+};
+
+export const MediaPreviewMaxSizeDesktop: Story = {
+  name: "メディア: 拡大表示が有効なら最大サイズ（小・中・大）を選べる",
+  args: {
+    settings: {
+      ...globalSettings,
+      mediaPreviewEnabled: true,
+      mediaPreviewMaxSize: "large",
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await openCategory(canvas, "メディア");
+    const group = canvas.getByRole("group", { name: "最大サイズ" });
+    const small = within(group).getByRole("button", {
+      name: "小（作業領域の 40%）",
+    });
+    const medium = within(group).getByRole("button", {
+      name: "中（作業領域の 60%）",
+    });
+    const large = within(group).getByRole("button", {
+      name: "大（作業領域の 80%）",
+    });
+    await expect(large).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(small);
+    await expect(small).toHaveAttribute("aria-pressed", "true");
+    await expect(large).toHaveAttribute("aria-pressed", "false");
+    await userEvent.click(medium);
+    await expect(medium).toHaveAttribute("aria-pressed", "true");
+    await expect(small).toHaveAttribute("aria-pressed", "false");
+    await expect(
+      canvas.getByText(/PC のカーソルを乗せたときの拡大表示にだけ効きます/),
+    ).toBeInTheDocument();
+    // チェックを外すと（保存前でも）最大サイズの項目は消える
+    await userEvent.click(
+      canvas.getByRole("checkbox", { name: "メディアの拡大表示を有効にする" }),
+    );
+    await expect(
+      canvas.queryByRole("group", { name: "最大サイズ" }),
+    ).not.toBeInTheDocument();
+  },
+};
+
+export const MediaPreviewMaxSizeHiddenOnMobile: Story = {
+  name: "メディア: Android では拡大表示が有効でも最大サイズの項目が出ない",
+  args: {
+    settings: { ...globalSettings, mediaPreviewEnabled: true },
+  },
+  decorators: [
+    (Story) => (
+      <MobileRoot>
+        <ThemeRoot theme="dark">
+          <Story />
+        </ThemeRoot>
+      </MobileRoot>
+    ),
+  ],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await openCategory(canvas, "メディア");
+    await expect(
+      canvas.getByRole("checkbox", { name: "メディアの拡大表示を有効にする" }),
+    ).toBeChecked();
+    await expect(
+      canvas.queryByRole("group", { name: "最大サイズ" }),
     ).not.toBeInTheDocument();
   },
 };

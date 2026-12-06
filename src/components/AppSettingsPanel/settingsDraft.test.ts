@@ -23,6 +23,7 @@ const baseGlobalSettings: GlobalSettings = {
   imagePopupEnabled: true,
   videoPopupEnabled: true,
   mediaPreviewEnabled: false,
+  mediaPreviewMaxSize: "large",
   smallImageEnabled: false,
   smallImageWidth: "50%",
   blurImageEnabled: false,
@@ -69,6 +70,7 @@ describe("toGlobalSettingsPatch", () => {
       imagePopupEnabled: true,
       videoPopupEnabled: true,
       mediaPreviewEnabled: false,
+      mediaPreviewMaxSize: "large",
       smallImageEnabled: false,
       smallImageWidth: "50%",
       blurImageEnabled: false,
@@ -105,6 +107,46 @@ describe("toGlobalSettingsPatch", () => {
       });
       expect(patch.language).toBe(language);
     }
+  });
+
+  it("mediaPreviewMaxSizeが設定からドラフトを経てパッチへ往復する", () => {
+    for (const value of ["small", "medium", "large"] as const) {
+      const draft = createSettingsDraft({
+        ...baseGlobalSettings,
+        mediaPreviewMaxSize: value,
+      });
+      expect(draft.mediaPreviewMaxSize).toBe(value);
+      const patch = toGlobalSettingsPatch(draft, {
+        ngWords: [],
+        repostHiddenUserIds: [],
+      });
+      expect(patch.mediaPreviewMaxSize).toBe(value);
+    }
+  });
+
+  it("未知の最大サイズが保存されていてもdraftでは大に正規化される", () => {
+    for (const value of ["", "huge", 60, null, undefined]) {
+      const draft = createSettingsDraft({
+        ...baseGlobalSettings,
+        mediaPreviewMaxSize:
+          value as unknown as GlobalSettings["mediaPreviewMaxSize"],
+      });
+      expect(draft.mediaPreviewMaxSize).toBe("large");
+    }
+  });
+
+  it("拡大表示がOFFでも最大サイズの値はパッチに含まれて保持される", () => {
+    const draft = createSettingsDraft({
+      ...baseGlobalSettings,
+      mediaPreviewEnabled: false,
+      mediaPreviewMaxSize: "small",
+    });
+    const patch = toGlobalSettingsPatch(draft, {
+      ngWords: [],
+      repostHiddenUserIds: [],
+    });
+    expect(patch.mediaPreviewEnabled).toBe(false);
+    expect(patch.mediaPreviewMaxSize).toBe("small");
   });
 
   it("hardwareVideoDecodeEnabledが設定からドラフトを経てパッチへ往復する", () => {

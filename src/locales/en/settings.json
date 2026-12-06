@@ -84,7 +84,16 @@
     "mediaPreview": {
       "title": "Media preview",
       "enable": "Enable media preview",
-      "hint": "Shows a larger preview when you hover over an image or video (desktop) or long-press it (Android). Videos play with sound."
+      "hint": "Shows a larger preview when you hover over an image or video (desktop) or long-press it (Android). Videos play with sound.",
+      "maxSize": {
+        "label": "Maximum size",
+        "options": {
+          "small": "Small ({{percent}}% of the work area)",
+          "medium": "Medium ({{percent}}% of the work area)",
+          "large": "Large ({{percent}}% of the work area)"
+        },
+        "hint": "Applies only to the preview shown when you hover the cursor on desktop. The size of the Android preview and of popup windows opened by clicking does not change. A change takes effect from the next preview."
+      }
     },
     "video": {
       "title": "Video",

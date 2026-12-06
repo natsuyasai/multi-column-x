@@ -18,6 +18,7 @@
     "imagePopupEnabled": true,
     "videoPopupEnabled": true,
     "mediaPreviewEnabled": false,
+    "mediaPreviewMaxSize": "large",
     "defaultShowCountdown": true,
     "defaultHideHeaderEnabled": true,
     "defaultHideTweetInputEnabled": true,
