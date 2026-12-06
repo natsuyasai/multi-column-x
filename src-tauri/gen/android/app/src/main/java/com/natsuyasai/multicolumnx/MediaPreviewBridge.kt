@@ -50,3 +50,37 @@ class MediaPreviewBridge(
     const val MIN_INTERVAL_MS = 500L
   }
 }
+
+private const val TYPE_OPEN_MEDIA_PREVIEW = "openMediaPreview"
+
+/** 受け取る 1 通の最大の長さ。payload（上限 [MediaPreviewBridge.MAX_PAYLOAD_CHARS]）を文字列として包む分の余裕を持つ。 */
+const val MAX_MEDIA_PREVIEW_MESSAGE_CHARS = MediaPreviewBridge.MAX_PAYLOAD_CHARS * 2 + 1024
+
+/**
+ * 拡大表示のブリッジに届いた 1 通を読む。長さは解析より前に確かめ、文字列でないメッセージ、
+ * 解析できない JSON、payload が文字列でないものは null にする（例外は外へ出さない）。
+ * read はメッセージの本文を返す（文字列以外のメッセージでは例外を投げうる）。
+ */
+fun readMediaPreviewMessage(read: () -> String?): BridgeMessage.OpenMediaPreview? =
+  try {
+    val data = read()
+    if (data == null || data.length > MAX_MEDIA_PREVIEW_MESSAGE_CHARS) {
+      null
+    } else {
+      val json = JSONObject(data)
+      val payload = json.opt("payload") as? String
+      if (json.opt("type") == TYPE_OPEN_MEDIA_PREVIEW && !payload.isNullOrEmpty()) {
+        BridgeMessage.OpenMediaPreview(payload)
+      } else {
+        null
+      }
+    }
+  } catch (e: JSONException) {
+    null
+  } catch (e: IllegalStateException) {
+    // 文字列でないメッセージ
+    null
+  } catch (e: StackOverflowError) {
+    // 深く入れ子にした JSON
+    null
+  }

@@ -807,8 +807,8 @@ class MainActivity : TauriActivity() {
       BRIDGE_ALLOWED_ORIGIN_RULES,
     ) { _, message, sourceOrigin, isMainFrame, _ ->
       if (!acceptBridgeMessage(isMainFrame, sourceOrigin.toString())) return@addWebMessageListener
-      val data = message.data ?: return@addWebMessageListener
-      val parsed = parseBridgeMessage(data) ?: return@addWebMessageListener
+      // 長さの確認と解析は readMediaPreviewMessage が行う（文字列以外のメッセージも例外にしない）
+      val parsed = readMediaPreviewMessage { message.data } ?: return@addWebMessageListener
       bridge.handle(parsed)
     }
   }

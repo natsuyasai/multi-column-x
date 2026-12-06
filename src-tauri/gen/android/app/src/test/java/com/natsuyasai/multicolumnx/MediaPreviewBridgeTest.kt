@@ -2,6 +2,7 @@ package com.natsuyasai.multicolumnx
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -86,7 +87,7 @@ class MediaPreviewBridgeTest {
   fun `要求の番号が読めない要求は捨てる`() {
     press()
 
-    for (broken in listOf("p", "{", "[]", "{}", """{"requestId":"x"}""", """{"requestId":null}""", "[".repeat(50_000))) {
+    for (broken in listOf("p", "{", "[]", "{}", """{"requestId":"x"}""", """{"requestId":null}""", "{\"a\":".repeat(20_000))) {
       send(broken)
     }
 
@@ -110,6 +111,61 @@ class MediaPreviewBridgeTest {
 
     assertTrue(gate.confirmShow("column-1", 5, now))
     assertFalse(gate.confirmShow("column-1", 6, now))
+  }
+
+  private fun envelope(
+    payload: String,
+    type: String = "openMediaPreview",
+  ) = org.json
+    .JSONObject()
+    .put("type", type)
+    .put("payload", payload)
+    .toString()
+
+  @Test
+  fun `届いた1通から拡大表示の要求を読む`() {
+    val message = readMediaPreviewMessage { envelope("""{"requestId":1}""") }
+
+    assertEquals(BridgeMessage.OpenMediaPreview("""{"requestId":1}"""), message)
+  }
+
+  @Test
+  fun `上限の長さの要求は二重にエスケープしても読める`() {
+    val quotes = "\"".repeat(MediaPreviewBridge.MAX_PAYLOAD_CHARS)
+
+    val message = readMediaPreviewMessage { envelope(quotes) }
+
+    assertEquals(MediaPreviewBridge.MAX_PAYLOAD_CHARS, message?.payloadJson?.length)
+  }
+
+  @Test
+  fun `解析より前に長さを確かめて大きすぎる1通は捨てる`() {
+    val valid = envelope("a".repeat(MAX_MEDIA_PREVIEW_MESSAGE_CHARS))
+
+    assertNull(readMediaPreviewMessage { valid })
+  }
+
+  @Test
+  fun `文字列でないメッセージや読めない1通は例外を出さずに捨てる`() {
+    val unreadable =
+      listOf<() -> String?>(
+        { null },
+        { throw IllegalStateException("not a string") },
+        { "" },
+        { "{" },
+        { "[]" },
+        { "{\"a\":".repeat(20_000) },
+        { """{"type":"openMediaPreview"}""" },
+        { """{"type":"openMediaPreview","payload":""}""" },
+        { """{"type":"openMediaPreview","payload":123}""" },
+        { """{"type":"openMediaPreview","payload":{"requestId":1}}""" },
+        { """{"type":"openMediaPreview","payload":null}""" },
+        { """{"type":"openMediaPreview","payload":true}""" },
+        { envelope("""{"requestId":1}""", type = "openMediaPopup") },
+        { """{"type":1,"payload":"x"}""" },
+      )
+
+    unreadable.forEachIndexed { index, read -> assertNull("$index", readMediaPreviewMessage(read)) }
   }
 
   private object JsonRequestId {
