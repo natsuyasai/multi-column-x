@@ -11,7 +11,6 @@ mod page;
 mod request;
 mod source_area;
 mod state;
-mod url;
 mod window;
 mod window_events;
 
@@ -21,20 +20,13 @@ use actor::{MediaPreviewHandle, Message};
 use request::{accepts_show, ensure_preview_caller, validate_request, ShowMediaPreviewRequest};
 use window_events::{window_signal, WindowChange, WindowSignal};
 
+use crate::commands::preview_media::url;
 use crate::commands::settings_store::load_media_preview_enabled;
 
+pub use crate::commands::preview_media::PreviewKind;
 pub(crate) use actor::start;
 pub(crate) use cache::clear as clear_cache;
 pub(crate) use page::{respond, SCHEME};
-
-/// 拡大表示するメディアの種類。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum PreviewKind {
-    Photo,
-    Video,
-    Gif,
-}
 
 /// 拡大表示を要求する。受け付けたら true。設定が OFF の場合やアプリが非アクティブの場合は false。
 #[tauri::command]

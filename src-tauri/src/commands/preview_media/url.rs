@@ -9,7 +9,7 @@ const IMAGE_HOST: &str = "pbs.twimg.com";
 const MAX_URL_LENGTH: usize = 2048;
 
 /// 画像（サムネイル・高解像度画像）として読み込める URL かを判定する。
-pub(super) fn is_allowed_image_url(url: &str) -> bool {
+pub(crate) fn is_allowed_image_url(url: &str) -> bool {
     is_allowed_url(url, IMAGE_HOST)
 }
 
@@ -28,12 +28,12 @@ fn is_plain_https(url: &Url) -> bool {
 }
 
 /// 動画（動画と GIF の再生用データ）として読み込める URL かを判定する。
-pub(super) fn is_allowed_video_url(url: &str) -> bool {
+pub(crate) fn is_allowed_video_url(url: &str) -> bool {
     is_allowed_url(url, ALLOWED_VIDEO_HOST)
 }
 
 /// 種類に応じて、サムネイルと再生用データ（高解像度画像）の URL を検証する。
-pub(super) fn validate_media_urls(
+pub(crate) fn validate_media_urls(
     kind: PreviewKind,
     thumbnail_url: &str,
     source_url: Option<&str>,
