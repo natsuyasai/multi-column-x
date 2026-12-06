@@ -31,6 +31,8 @@ pub(super) enum Message {
         request: Box<ShowMediaPreviewRequest>,
         /// 呼び出しのたびに保存済みの設定から読んだ最大サイズ（要求には含めない）
         max_size: MediaPreviewMaxSize,
+        /// 呼び出しのたびに保存済みの設定から読んだ「非アクティブでも拡大表示する」（要求には含めない）
+        allow_inactive: bool,
         reply: oneshot::Sender<bool>,
     },
     Keep {
@@ -154,9 +156,10 @@ impl Actor {
                 source,
                 request,
                 max_size,
+                allow_inactive,
                 reply,
             } => {
-                let accepted = self.show(source, *request, max_size);
+                let accepted = self.show(source, *request, max_size, allow_inactive);
                 let _ = reply.send(accepted);
                 return accepted;
             }
@@ -226,6 +229,7 @@ impl Actor {
         source: String,
         request: ShowMediaPreviewRequest,
         max_size: MediaPreviewMaxSize,
+        allow_inactive: bool,
     ) -> bool {
         let focus = activity::snapshot(&self.app);
         let screen = match screen_at_cursor(&self.app) {
@@ -252,6 +256,7 @@ impl Actor {
             natural: request.effective_natural(),
             wait_started_at: request.wait_started_at,
             max_size,
+            allow_inactive,
             content: PreviewContent {
                 kind: request.kind,
                 thumbnail_url: request.thumbnail_url,

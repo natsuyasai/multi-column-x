@@ -169,6 +169,24 @@ pub(crate) fn load_media_preview_max_size(app: &AppHandle) -> MediaPreviewMaxSiz
     media_preview_max_size_from(&load_global_settings(app))
 }
 
+/// 読み込み済みの `globalSettings` JSON から「非アクティブでも拡大表示する」を取り出す。
+/// キーが無い・真偽値以外は false（従来どおりアクティブ時のみ）。
+#[cfg_attr(target_os = "android", allow(dead_code))]
+fn media_preview_while_inactive_from(global: &serde_json::Value) -> bool {
+    bool_flag(
+        global,
+        "mediaPreviewWhileInactive",
+        GlobalSettingsData::default().media_preview_while_inactive,
+    )
+}
+
+/// 「非アクティブでも拡大表示する」を、呼び出しのたびに保存済みの設定から読む。
+/// カラムの起動スクリプトへは埋め込まない（最大サイズと同じく次の拡大表示から効かせるため）。
+#[cfg_attr(target_os = "android", allow(dead_code))]
+pub(crate) fn load_media_preview_while_inactive(app: &AppHandle) -> bool {
+    media_preview_while_inactive_from(&load_global_settings(app))
+}
+
 /// カラム起動スクリプト構築に必要な全体設定値をまとめた構造体。
 /// `build_column_init_script` が `load_global_settings` を1回だけ呼び出し、
 /// ここから全フラグを取り出すために使う。
@@ -282,6 +300,26 @@ mod tests {
     fn u32flagはキーが存在しない場合はデフォルト値を返す() {
         let settings = serde_json::json!({});
         assert_eq!(u32_flag(&settings, "mobileSwipeAreaHeight", 28), 28);
+    }
+
+    #[test]
+    fn 非アクティブでも拡大表示する設定はキーが無いか真偽値以外ならoffになる() {
+        for global in [
+            serde_json::json!({}),
+            serde_json::json!({ "mediaPreviewWhileInactive": "true" }),
+            serde_json::json!({ "mediaPreviewWhileInactive": 1 }),
+            serde_json::json!({ "mediaPreviewWhileInactive": null }),
+        ] {
+            assert!(!media_preview_while_inactive_from(&global), "{global}");
+        }
+    }
+
+    #[test]
+    fn 非アクティブでも拡大表示する設定は保存した真偽値を読む() {
+        let on = serde_json::json!({ "mediaPreviewWhileInactive": true });
+        let off = serde_json::json!({ "mediaPreviewWhileInactive": false });
+        assert!(media_preview_while_inactive_from(&on));
+        assert!(!media_preview_while_inactive_from(&off));
     }
 
     #[test]
