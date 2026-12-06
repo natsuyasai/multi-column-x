@@ -189,3 +189,12 @@ inject の実装前に、カラムの CDP からコマンドを直接呼んで�
 - カラムに埋め込む設定を増やすときは `columnBuildSignature` にも足す。逆に、`show_media_preview` のたびに Rust が読む設定（`mediaPreviewEnabled` の OFF と `mediaPreviewMaxSize`、`mediaPreviewWhileInactive`）は起動スクリプトに埋め込まず、署名にも足さない（足すと、変えるたびにカラムが無駄に作り直される）。
 - 最大サイズの割合（小 40% / 中 60% / 大 80%）は Rust の `MediaPreviewMaxSize::ratio()`（`src-tauri/src/commands/settings.rs`）と TS の `src/lib/mediaPreviewMaxSize.ts`（`MEDIA_PREVIEW_MAX_SIZE_PERCENT`）の 2 か所にあり、ずれを検出する契約テストは無い。割合を変えるときは Rust と TS の両方を揃え、辞書（`src/locales/{ja,en}/settings.json` の `general.mediaPreview.maxSize`）の割合の表示（`{{percent}}` に TS の値を入れている）と、ユーザーガイド・このノートの数値も確かめる。
 - 最大サイズは PC のホバーの拡大表示にだけ効く。Android の拡大表示と、クリックで開くポップアップウィンドウの大きさは変わらない（設定画面の説明文もそう書いてあるので、対象を広げるときは辞書の文言も直す）。
+
+## 待ち中スピナー
+
+ホバーしてから拡大表示を要求するまでの 0.5 秒の間だけ、カーソルの右下（右 16px・下 16px、20px 角。画面からはみ出すときは収める）にスピナーを出す。実装は `media_preview_spinner.ts`（位置の純粋関数と表示の出し入れ）と `media_preview_desktop.ts` の `syncSpinner`。
+
+- 状態機械（`media_preview_hover_logic.ts`）は変更しない。待ち中かどうかは `hover.pendingKey` が非 null かで決める。
+- `dispatch` の末尾でまとめて判断する。`pendingKey` が null なら消し、`startTimer` が出ていれば現在の `clientX/Y` へ出す／移す。数え直しは cancel → start の順で出るため、アクション単位で出し入れすると一瞬消えてしまう。`show` や `invalidate` で待ちが終わる場合も同じ判断で消える。5px 以内の移動は `startTimer` が出ないので位置も変わらない。
+- 位置は `screenX/Y` ではなく `clientX/Y`（`position: fixed` のため）。要素は 1 つを `document.documentElement` 直下に置いて使い回し、`transform` で動かす（他要素のレイアウトに影響しない）。`pointer-events: none`。`prefers-reduced-motion: reduce` では回転しない。`dispose()` で要素とスタイルを除去する。
+- 本体が拡大表示を拒否する場合（直前の表示から 300ms 以内など）は、待ちの間だけスピナーが出て何も起きる。既知の許容で、拒否を先読みしない。

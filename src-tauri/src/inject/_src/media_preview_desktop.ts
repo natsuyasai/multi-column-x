@@ -8,6 +8,7 @@ import {
   type McxPreviewHoverInput,
 } from "./media_preview_hover_logic";
 import { mcxPreviewImageUrl, mcxPreviewVideoUrl } from "./media_preview_source";
+import { mcxPreviewCreateSpinner } from "./media_preview_spinner";
 import {
   mcxPreviewFindTarget,
   type McxPreviewTarget,
@@ -43,6 +44,7 @@ export function mcxPreviewStartDesktop(): void {
   let monitorTimer: ReturnType<typeof setInterval> | null = null;
   let current: McxPreviewRequest | null = null;
   let lastRequestId = 0;
+  const spinner = mcxPreviewCreateSpinner();
 
   function invoke(
     command: string,
@@ -78,9 +80,11 @@ export function mcxPreviewStartDesktop(): void {
   function dispatch(input: McxPreviewHoverInput): void {
     const result = mcxPreviewReduce(hover, input);
     hover = result.state;
+    let waitRestarted = false;
     for (const action of result.actions) {
       switch (action.type) {
         case "startTimer":
+          waitRestarted = true;
           cancelDwell();
           // 本体はこの時刻で、アプリが非アクティブの間に数え始めた待ちを見分ける
           waitStartedAt = Date.now();
@@ -100,6 +104,16 @@ export function mcxPreviewStartDesktop(): void {
           break;
       }
     }
+    syncSpinner(waitRestarted);
+  }
+
+  /**
+   * 待ちの間だけスピナーを出す。取り消しと数え直しが同じ処理で続く場合に
+   * 消えた状態を経ないよう、処理の最後に待ちの状態を見て決める。
+   */
+  function syncSpinner(waitRestarted: boolean): void {
+    if (hover.pendingKey === null) spinner.hide();
+    else if (waitRestarted) spinner.show(pointer.x, pointer.y);
   }
 
   /** 要求の後始末。本体の側で閉じた場合は閉じる要求を送らない。 */
@@ -305,6 +319,7 @@ export function mcxPreviewStartDesktop(): void {
       }
       cancelDwell();
       finishRequest(false);
+      spinner.dispose();
     },
   };
 }
