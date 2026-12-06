@@ -196,5 +196,5 @@ inject の実装前に、カラムの CDP からコマンドを直接呼んで�
 
 - 状態機械（`media_preview_hover_logic.ts`）は変更しない。待ち中かどうかは `hover.pendingKey` が非 null かで決める。
 - `dispatch` の末尾でまとめて判断する。`pendingKey` が null なら消し、`startTimer` が出ていれば現在の `clientX/Y` へ出す／移す。数え直しは cancel → start の順で出るため、アクション単位で出し入れすると一瞬消えてしまう。`show` や `invalidate` で待ちが終わる場合も同じ判断で消える。5px 以内の移動は `startTimer` が出ないので位置も変わらない。
-- 位置は `screenX/Y` ではなく `clientX/Y`（`position: fixed` のため）。要素は 1 つを `document.documentElement` 直下に置いて使い回し、`transform` で動かす（他要素のレイアウトに影響しない）。`pointer-events: none`。`prefers-reduced-motion: reduce` では回転しない。`dispose()` で要素とスタイルを除去する。
+- 位置は `screenX/Y` ではなく `clientX/Y`（`position: fixed` のため）。要素は 1 つを `document.documentElement` 直下に置いて使い回し、位置は `left` / `top`（px、`position: fixed`）で指定する（他要素のレイアウトに影響しない）。**位置を `transform`（`translate`）で指定してはならない**: 回転に使う個別プロパティ `rotate` は `transform` より外側に合成されるため、平行移動後の要素が元位置（0,0）の中心まわりを公転し、カーソルから離れて動いてしまう。CSS 側にも `transform` / `translate` を入れない（テストが文字列で検査する）。`pointer-events: none`。`prefers-reduced-motion: reduce` では回転しない。`dispose()` で要素とスタイルを除去する。
 - 本体が拡大表示を拒否する場合（直前の表示から 300ms 以内など）は、待ちの間だけスピナーが出て何も起きる。既知の許容で、拒否を先読みしない。

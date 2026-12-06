@@ -73,7 +73,9 @@ export function mcxPreviewCreateSpinner(): McxPreviewSpinner {
         { x, y },
         { width: window.innerWidth, height: window.innerHeight },
       );
-      spinner.style.transform = `translate(${left}px, ${top}px)`;
+      // 位置は left/top で指定する。transform で指定すると個別プロパティ rotate と合成され公転する
+      spinner.style.left = `${left}px`;
+      spinner.style.top = `${top}px`;
       spinner.style.display = "";
     },
     hide() {
