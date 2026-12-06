@@ -21,7 +21,7 @@ use request::{accepts_show, ensure_preview_caller, validate_request, ShowMediaPr
 use window_events::{window_signal, WindowChange, WindowSignal};
 
 use crate::commands::preview_media::url;
-use crate::commands::settings_store::load_media_preview_enabled;
+use crate::commands::settings_store::{load_media_preview_enabled, load_media_preview_max_size};
 
 pub use crate::commands::preview_media::PreviewKind;
 pub(crate) use actor::start;
@@ -41,10 +41,13 @@ pub async fn show_media_preview(
     }
     validate_request(&request)?;
     let source = caller.label().to_string();
+    // 最大サイズも呼び出しのたびに読み、この表示の間は固定する（要求や起動スクリプトには含めない）
+    let max_size = load_media_preview_max_size(&app);
     Ok(handle(&app)?
         .ask(|reply| Message::Show {
             source,
             request: Box::new(request),
+            max_size,
             reply,
         })
         .await)

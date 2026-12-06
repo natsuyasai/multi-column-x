@@ -1,5 +1,7 @@
 //! 拡大表示の大きさと位置の計算。入力と出力はすべて物理ピクセル（デスクトップ座標）。
 
+use crate::commands::settings::MediaPreviewMaxSize;
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Rect {
     pub x: f64,
@@ -61,10 +63,10 @@ pub struct PlacementInput {
     pub natural: (f64, f64),
     /// その画面の拡大率
     pub scale: f64,
+    /// 設定で選んだ最大サイズ（作業領域の幅・高さに対する上限の割合）
+    pub max_size: MediaPreviewMaxSize,
 }
 
-/// 拡大表示の幅・高さが作業領域に占める上限の割合
-const MAX_RATIO: f64 = 0.8;
 /// 画素数に対する拡大の上限（画面の拡大率を掛けた見た目の大きさで数える）
 const MAX_NATURAL_ZOOM: f64 = 2.0;
 /// 元のメディアと拡大表示の間隔（拡大率 1 のときの px）
@@ -128,9 +130,10 @@ fn beside(work_area: Rect, left_edge: f64, right_edge: f64, wanted: (f64, f64)) 
 /// 作業領域の上限に収まる、縦横比を保った希望の大きさ。
 fn wanted_size(input: &PlacementInput) -> (f64, f64) {
     let (natural_width, natural_height) = input.natural;
+    let ratio = input.max_size.ratio();
     let fit = (MAX_NATURAL_ZOOM * input.scale)
-        .min(input.work_area.width * MAX_RATIO / natural_width)
-        .min(input.work_area.height * MAX_RATIO / natural_height);
+        .min(input.work_area.width * ratio / natural_width)
+        .min(input.work_area.height * ratio / natural_height);
     (natural_width * fit, natural_height * fit)
 }
 
@@ -166,7 +169,8 @@ mod tests {
     use super::*;
 
     const WORK_AREA: Rect = Rect::new(0.0, 0.0, 1920.0, 1080.0);
-    /// 4:3 の大きな画像。作業領域の 80% に収めると 1152 x 864 になる。
+    /// 4:3 の大きな画像。最大サイズ「大」（作業領域の 80%）に収めると 1152 x 864、
+    /// 「中」（60%）は 864 x 648、「小」（40%）は 576 x 432 になる。
     const LARGE: (f64, f64) = (4000.0, 3000.0);
 
     fn input(media: Rect, cursor: (f64, f64), natural: (f64, f64)) -> PlacementInput {
@@ -176,6 +180,7 @@ mod tests {
             cursor,
             natural,
             scale: 1.0,
+            max_size: MediaPreviewMaxSize::Large,
         }
     }
 
@@ -192,8 +197,12 @@ mod tests {
 
     fn assert_within_work_area_without_cursor(result: Rect, input: &PlacementInput) {
         let work_area = input.work_area;
-        assert!(result.width <= work_area.width * 0.8 + 1e-6, "{result:?}");
-        assert!(result.height <= work_area.height * 0.8 + 1e-6, "{result:?}");
+        let ratio = input.max_size.ratio();
+        assert!(result.width <= work_area.width * ratio + 1e-6, "{result:?}");
+        assert!(
+            result.height <= work_area.height * ratio + 1e-6,
+            "{result:?}"
+        );
         assert!(result.x >= work_area.x - 1e-6, "{result:?}");
         assert!(result.y >= work_area.y - 1e-6, "{result:?}");
         assert!(result.right() <= work_area.right() + 1e-6, "{result:?}");
@@ -202,7 +211,7 @@ mod tests {
     }
 
     #[test]
-    fn 拡大表示は元のメディアの外側に作業領域の80パーセント以内で置かれる_左寄りは右の外側() {
+    fn 拡大表示は元のメディアの外側に選んだ最大サイズ以内で置かれる_左寄りは右の外側() {
         let input = input(Rect::new(100.0, 300.0, 300.0, 200.0), (250.0, 400.0), LARGE);
 
         let result = place_preview(&input);
@@ -212,7 +221,7 @@ mod tests {
     }
 
     #[test]
-    fn 拡大表示は元のメディアの外側に作業領域の80パーセント以内で置かれる_右端の近くは左の外側() {
+    fn 拡大表示は元のメディアの外側に選んだ最大サイズ以内で置かれる_右端の近くは左の外側() {
         let input = input(
             Rect::new(1550.0, 300.0, 300.0, 200.0),
             (1700.0, 400.0),
@@ -226,8 +235,7 @@ mod tests {
     }
 
     #[test]
-    fn 拡大表示は元のメディアの外側に作業領域の80パーセント以内で置かれる_中央は空きの広い側に縮める(
-    ) {
+    fn 拡大表示は元のメディアの外側に選んだ最大サイズ以内で置かれる_中央は空きの広い側に縮める() {
         // 左の空きの方が広い
         let left_wider = input(
             Rect::new(860.0, 300.0, 300.0, 200.0),
@@ -246,7 +254,7 @@ mod tests {
     }
 
     #[test]
-    fn 拡大表示は元のメディアの外側に作業領域の80パーセント以内で置かれる_外側で大きくできなければ重ねてカーソルの横(
+    fn 拡大表示は元のメディアの外側に選んだ最大サイズ以内で置かれる_外側で大きくできなければ重ねてカーソルの横(
     ) {
         // 右に収まる小さめの画像はカーソルの右
         let fits_right = input(
@@ -342,6 +350,7 @@ mod tests {
             cursor: (100.0, 100.0),
             natural: LARGE,
             scale: 8.0,
+            max_size: MediaPreviewMaxSize::Large,
         };
 
         let result = place_preview(&narrow);
@@ -369,12 +378,179 @@ mod tests {
             cursor: (-1650.0, 200.0),
             natural: LARGE,
             scale: 1.0,
+            max_size: MediaPreviewMaxSize::Large,
         };
 
         let result = place_preview(&input);
 
         assert_placed(result, (-1492.0, 1152.0, 864.0));
         assert_within_work_area_without_cursor(result, &input);
+    }
+
+    const SIZES: [MediaPreviewMaxSize; 3] = [
+        MediaPreviewMaxSize::Small,
+        MediaPreviewMaxSize::Medium,
+        MediaPreviewMaxSize::Large,
+    ];
+
+    fn with_max_size(mut input: PlacementInput, max_size: MediaPreviewMaxSize) -> PlacementInput {
+        input.max_size = max_size;
+        input
+    }
+
+    #[test]
+    fn 最大サイズが小と中と大のそれぞれで幅と高さが割合以下になりカーソルに重ならない() {
+        let base = input(Rect::new(100.0, 300.0, 300.0, 200.0), (250.0, 400.0), LARGE);
+        for (max_size, expected) in [
+            (MediaPreviewMaxSize::Small, (408.0, 576.0, 432.0)),
+            (MediaPreviewMaxSize::Medium, (408.0, 864.0, 648.0)),
+            (MediaPreviewMaxSize::Large, (408.0, 1152.0, 864.0)),
+        ] {
+            let input = with_max_size(base, max_size);
+
+            let result = place_preview(&input);
+
+            assert_placed(result, expected);
+            assert_within_work_area_without_cursor(result, &input);
+        }
+    }
+
+    #[test]
+    fn 最大サイズは小より中中より大の方が大きく表示される() {
+        let base = input(Rect::new(100.0, 300.0, 300.0, 200.0), (250.0, 400.0), LARGE);
+        let [small, medium, large] = SIZES.map(|size| place_preview(&with_max_size(base, size)));
+
+        assert!(small.width < medium.width && medium.width < large.width);
+        assert!(small.height < medium.height && medium.height < large.height);
+    }
+
+    #[test]
+    fn 画素数の2倍の上限は最大サイズによらず変わらない() {
+        let small_image = input(
+            Rect::new(100.0, 300.0, 50.0, 40.0),
+            (120.0, 320.0),
+            (100.0, 80.0),
+        );
+        for size in SIZES {
+            assert_placed(
+                place_preview(&with_max_size(small_image, size)),
+                (158.0, 200.0, 160.0),
+            );
+        }
+    }
+
+    #[test]
+    fn 拡大率が1点5の画面でも最大サイズによらず見た目の2倍が上限になる() {
+        let mut scaled = input(
+            Rect::new(100.0, 300.0, 50.0, 40.0),
+            (120.0, 320.0),
+            (100.0, 80.0),
+        );
+        scaled.scale = 1.5;
+        for size in SIZES {
+            assert_placed(
+                place_preview(&with_max_size(scaled, size)),
+                (162.0, 300.0, 240.0),
+            );
+        }
+    }
+
+    #[test]
+    fn 画素数が小さい画像は最大サイズによらず下限を設けず小さいまま表示される() {
+        let tiny = input(
+            Rect::new(100.0, 300.0, 10.0, 10.0),
+            (105.0, 305.0),
+            (10.0, 8.0),
+        );
+        for size in SIZES {
+            assert_placed(
+                place_preview(&with_max_size(tiny, size)),
+                (118.0, 20.0, 16.0),
+            );
+        }
+    }
+
+    #[test]
+    fn 最大サイズが小でも元のメディアの右の外側に収まれば右に置く() {
+        let small = with_max_size(
+            input(Rect::new(100.0, 300.0, 300.0, 200.0), (250.0, 400.0), LARGE),
+            MediaPreviewMaxSize::Small,
+        );
+
+        assert_placed(place_preview(&small), (408.0, 576.0, 432.0));
+    }
+
+    #[test]
+    fn 最大サイズが小でも右に収まらず左に収まれば元のメディアの左の外側に置く() {
+        let small = with_max_size(
+            input(
+                Rect::new(1550.0, 300.0, 300.0, 200.0),
+                (1700.0, 400.0),
+                LARGE,
+            ),
+            MediaPreviewMaxSize::Small,
+        );
+
+        let result = place_preview(&small);
+
+        assert_placed(result, (966.0, 576.0, 432.0));
+        assert_within_work_area_without_cursor(result, &small);
+    }
+
+    #[test]
+    fn 最大サイズが小で両側とも収まらないときは空きの広い側に縮める() {
+        // 右の空きの方が広い
+        let right_wider = with_max_size(
+            input(Rect::new(400.0, 300.0, 1100.0, 50.0), (900.0, 320.0), LARGE),
+            MediaPreviewMaxSize::Small,
+        );
+        let result = place_preview(&right_wider);
+        assert_placed(result, (1508.0, 412.0, 309.0));
+        assert_within_work_area_without_cursor(result, &right_wider);
+
+        // 左の空きの方が広い
+        let left_wider = with_max_size(
+            input(Rect::new(460.0, 300.0, 1100.0, 50.0), (900.0, 320.0), LARGE),
+            MediaPreviewMaxSize::Small,
+        );
+        let result = place_preview(&left_wider);
+        assert_placed(result, (0.0, 452.0, 339.0));
+        assert_within_work_area_without_cursor(result, &left_wider);
+    }
+
+    #[test]
+    fn 最大サイズが小で元のメディアが大きいときは重ねてカーソルの横に置き割合以下に収める() {
+        let small = with_max_size(
+            input(
+                Rect::new(100.0, 100.0, 1700.0, 900.0),
+                (1000.0, 500.0),
+                LARGE,
+            ),
+            MediaPreviewMaxSize::Small,
+        );
+
+        let result = place_preview(&small);
+
+        assert_placed(result, (1016.0, 576.0, 432.0));
+        assert_within_work_area_without_cursor(result, &small);
+    }
+
+    #[test]
+    fn 最大サイズが小で元のメディアが作業領域全体を覆っていても割合以下でカーソルの横に置く() {
+        // 元のメディアが作業領域の全体で、カーソルが中央にある
+        let small = with_max_size(
+            input(
+                Rect::new(0.0, 0.0, 1920.0, 1080.0),
+                (960.0, 540.0),
+                (4000.0, 1000.0),
+            ),
+            MediaPreviewMaxSize::Small,
+        );
+
+        let result = place_preview(&small);
+
+        assert!(result.width > 0.0, "{result:?}");
+        assert_within_work_area_without_cursor(result, &small);
     }
 
     fn monitor(x: f64) -> MonitorArea {
@@ -420,6 +596,7 @@ mod properties {
             media_size in (1.0..4000.0_f64, 1.0..4000.0_f64),
             natural in (1.0..20000.0_f64, 1.0..20000.0_f64),
             scale in 0.5..8.0_f64,
+            max_size in max_size_strategy(),
         ) -> PlacementInput {
             PlacementInput {
                 work_area: Rect::new(origin.0, origin.1, area.0, area.1),
@@ -432,17 +609,28 @@ mod properties {
                 cursor: (origin.0 + cursor.0 * area.0, origin.1 + cursor.1 * area.1),
                 natural,
                 scale,
+                max_size,
             }
         }
     }
 
+    /// 選べる最大サイズ 3 種類。
+    fn max_size_strategy() -> impl Strategy<Value = MediaPreviewMaxSize> {
+        prop_oneof![
+            Just(MediaPreviewMaxSize::Small),
+            Just(MediaPreviewMaxSize::Medium),
+            Just(MediaPreviewMaxSize::Large),
+        ]
+    }
+
     proptest! {
         #[test]
-        fn 拡大表示は作業領域の80パーセント以内で作業領域の中に収まる(input in placement_input()) {
+        fn 拡大表示は選んだ最大サイズ以内で作業領域の中に収まる(input in placement_input()) {
             let result = place_preview(&input);
             let work_area = input.work_area;
-            prop_assert!(result.width <= work_area.width * 0.8 + 1e-6);
-            prop_assert!(result.height <= work_area.height * 0.8 + 1e-6);
+            let ratio = input.max_size.ratio();
+            prop_assert!(result.width <= work_area.width * ratio + 1e-6);
+            prop_assert!(result.height <= work_area.height * ratio + 1e-6);
             prop_assert!(result.x >= work_area.x - 1e-6);
             prop_assert!(result.y >= work_area.y - 1e-6);
             prop_assert!(result.right() <= work_area.right() + 1e-6);
@@ -465,6 +653,18 @@ mod properties {
             let expected = input.natural.0 / input.natural.1;
             let actual = result.width / result.height;
             prop_assert!(((actual - expected) / expected).abs() < 1e-6, "{} {}", actual, expected);
+        }
+
+        #[test]
+        fn 最大サイズが大きいほど拡大表示の幅と高さは減らない(input in placement_input()) {
+            let place = |max_size| place_preview(&PlacementInput { max_size, ..input });
+            let small = place(MediaPreviewMaxSize::Small);
+            let medium = place(MediaPreviewMaxSize::Medium);
+            let large = place(MediaPreviewMaxSize::Large);
+            prop_assert!(small.width <= medium.width + 1e-6, "{:?} {:?}", small, medium);
+            prop_assert!(small.height <= medium.height + 1e-6, "{:?} {:?}", small, medium);
+            prop_assert!(medium.width <= large.width + 1e-6, "{:?} {:?}", medium, large);
+            prop_assert!(medium.height <= large.height + 1e-6, "{:?} {:?}", medium, large);
         }
     }
 }
