@@ -64,11 +64,16 @@ Cisco OpenH264 の特許ロイヤリティ負担は「Cisco 自身の配布チ�
 AppImage に同梱された古い `usr/lib/libwayland-{client,cursor,egl,server}` がホストの Mesa/EGL と不整合を起こし、Ubuntu 26.04 で `Could not create default EGL display: EGL_BAD_PARAMETER. Aborting...` となってウィンドウが灰色のままになる。`GDK_BACKEND=x11` や `WEBKIT_DISABLE_*` では直らず、これらを除く（ホスト側を使う）と直る。
 
 - **除外はバンドル工程の内側で行う**。updater 署名（`.sig`）は bundler が AppImage 生成時に付けるため、`tauri-action` 後に AppImage を再パックすると署名が壊れる。`bundle.linux.appimage.files` は追加専用で除外には使えない。
-- 方式: `scripts/strip-appimage-wayland-libs.sh` が、bundler が `~/.cache/tauri/` にキャッシュする `linuxdeploy-plugin-appimage.AppImage`（linuxdeploy の出力プラグイン）を `.real/` サブディレクトリ（`~/.cache/tauri/.real/`）へ退避し、同名のラッパーに置き換える。ラッパーは linuxdeploy が渡す `--appdir <dir>`（無ければ環境変数 `APPDIR`）配下の `usr/lib/libwayland-*` を削除してから実体へ `exec` する。bundler は存在するキャッシュを再ダウンロード・上書きしない。
-- **退避先をキャッシュ直下（`*.AppImage.real`）にしてはいけない**: linuxdeploy は直下の `linuxdeploy-plugin-*` を正規表現 `^linuxdeploy-plugin-([^\s\.-]+)(?:-[^\.]+)?(?:\..+)?$` でプラグイン名（`appimage`）に解決するため、`.real` も同名で重複登録され、どちらが呼ばれるかがディレクトリ走査順（ランナーごとに不定）で決まる。実体が呼ばれると libwayland が残り、検査 E が失敗する（直前まで成功していたのに急に落ちた原因）。旧方式のキャッシュは再実行時に自動で移行する。
+- 方式: `scripts/strip-appimage-wayland-libs.sh` が、bundler がキャッシュする `linuxdeploy-plugin-appimage.AppImage`（linuxdeploy の出力プラグイン）の実体を `~/.cache/tauri/.real/` へ退避し、キャッシュ上の同名ファイルをラッパーに置き換える。ラッパーは linuxdeploy が渡す `--appdir <dir>`（無ければ環境変数 `APPDIR`）配下の `usr/lib/libwayland-*` を削除してから実体へ `exec` する。bundler は存在するキャッシュを再ダウンロード・上書きしない。
+- **Tauri CLI のバージョンでキャッシュ配置が違う**（これを見落とすとラッパーが一度も実行されず libwayland が混入する。L-01 の原因）:
+  - 旧（CLI 2.12.x 以前）: `~/.cache/tauri/linuxdeploy-plugin-appimage.AppImage`（直下）を linuxdeploy が直接使う。
+  - 新（CLI 2.13.0 = tauri-bundler 2.11.0 以降）: `~/.cache/tauri/linuxdeploy-plugin-appimage-<arch>/linuxdeploy-plugin-appimage.AppImage` を参照し、`src-tauri/target/release/bundle/appimage/tools/` へ**コピー**して、そこの linuxdeploy から実行する。直下のファイルは見られない。
+  - スクリプトは**両方の配置にラッパーを置く**（arch は `STRIP_WAYLAND_ARCH`、既定 `x86_64`）。ラッパーは `tools/` へコピーされても動くよう、実体を**絶対パスで埋め込む**（`HERE/.real` の相対参照だとコピー先で実体が見つからず `failed to run linuxdeploy` になる）。実体の調達順は既存 `.real` → 新配置 → 旧配置 → 旧 `*.AppImage.real` → ダウンロード。ラッパーは先頭の目印 `STRIP_APPIMAGE_WAYLAND_WRAPPER` で判定し、実体として退避しない。
+  - Tauri CLI を更新したら、`bundle/appimage/tools/` に実行時にコピーされるプラグインがラッパーであること（`verify-appimage-media.sh` の検査 E が通ること）を確認する。bundler のソース（`src/bundle/linux/appimage/linuxdeploy.rs` の `prepare_tools`）でキャッシュ配置が変わっていないかも見る。
+- **退避先をキャッシュ直下（`*.AppImage.real`）にしてはいけない**: linuxdeploy は直下の `linuxdeploy-plugin-*` を正規表現 `^linuxdeploy-plugin-([^\s\.-]+)(?:-[^\.]+)?(?:\..+)?$` でプラグイン名（`appimage`）に解決するため、`.real` も同名で重複登録され、どちらが呼ばれるかがディレクトリ走査順（ランナーごとに不定）で決まる。実体が呼ばれると libwayland が残り、検査 E が失敗する（直前まで成功していたのに急に落ちた原因）。旧方式（直下の `*.AppImage.real`）のキャッシュは再実行時に自動で移行する。
 - `release.yml` の ubuntu ジョブで、事前検査ビルド・`tauri-action` の**前**にこのスクリプトを実行する（両方のビルドに効く）。
 - `verify-appimage-media.sh` の検査 E が `usr/lib/libwayland-*` の混入を NG にする（事前検査と出荷物の再検査の両方）。
-- ローカルで AppImage をビルドするときも、同じスクリプトを先に実行すれば再現できる（`~/.cache/tauri` を書き換えるため、戻すなら `.real/` 内の実体を元の名前でキャッシュ直下へ戻す）。
+- ローカルで AppImage をビルドするときも、同じスクリプトを先に実行すれば再現できる（`~/.cache/tauri` を書き換えるため、戻すなら `.real/` 内の実体を、新旧両方の配置の元の名前へ戻す）。ホスト（新しい Ubuntu など）では `build-linux-codec-plugins.sh` が GStreamer の meson subprojects 解決で失敗することがあるため、フルビルドは CI 相当の Docker（ubuntu 24.04）で行う。
 
 ### libva はホストのものを使う
 
