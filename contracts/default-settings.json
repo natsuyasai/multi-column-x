@@ -17,6 +17,7 @@
     "videoAutoPlayStopEnabled": true,
     "imagePopupEnabled": true,
     "videoPopupEnabled": true,
+    "mediaPreviewEnabled": false,
     "defaultShowCountdown": true,
     "defaultHideHeaderEnabled": true,
     "defaultHideTweetInputEnabled": true,

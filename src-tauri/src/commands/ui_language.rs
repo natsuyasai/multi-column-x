@@ -1,5 +1,5 @@
-//! Rust が直接使う文言（ネイティブウィンドウのタイトル、ファイル選択のフィルタ名）の ja/en 表と、
-//! 表示言語の解決。解決規則は TypeScript の `src/lib/language.ts` と同じ。
+//! Rust が直接使う文言（ネイティブウィンドウのタイトル、ファイル選択のフィルタ名、拡大表示の
+//! ページの文言）の ja/en 表と、表示言語の解決。解決規則は TypeScript の `src/lib/language.ts` と同じ。
 use tauri::AppHandle;
 
 use crate::commands::settings_store::load_global_settings;
@@ -64,12 +64,19 @@ pub enum UiText {
     #[cfg_attr(not(windows), allow(dead_code))]
     // Windows 専用の拡張機能ページのタイトルからのみ使う
     ExtensionUnnamed,
+    // 以下の 3 項目はデスクトップだけの拡大表示のページで使う
+    #[cfg_attr(mobile, allow(dead_code))]
+    MediaPreviewLoading,
+    #[cfg_attr(mobile, allow(dead_code))]
+    MediaPreviewLoadFailed,
+    #[cfg_attr(mobile, allow(dead_code))]
+    MediaPreviewPlayFailed,
 }
 
 impl UiText {
     /// 全項目（網羅テスト用）。
     #[cfg(test)]
-    pub const ALL: [UiText; 7] = [
+    pub const ALL: [UiText; 10] = [
         UiText::WindowTitleMedia,
         UiText::WindowTitleLink,
         UiText::WindowTitleCompose,
@@ -77,6 +84,9 @@ impl UiText {
         UiText::WindowTitleReauth,
         UiText::BackupFileFilter,
         UiText::ExtensionUnnamed,
+        UiText::MediaPreviewLoading,
+        UiText::MediaPreviewLoadFailed,
+        UiText::MediaPreviewPlayFailed,
     ];
 }
 
@@ -96,6 +106,12 @@ pub fn ui_text(key: UiText, lang: UiLang) -> &'static str {
         (UiText::BackupFileFilter, UiLang::En) => "Multi Column X Backup",
         (UiText::ExtensionUnnamed, UiLang::Ja) => "(名前なし)",
         (UiText::ExtensionUnnamed, UiLang::En) => "(Unnamed)",
+        (UiText::MediaPreviewLoading, UiLang::Ja) => "読み込み中",
+        (UiText::MediaPreviewLoading, UiLang::En) => "Loading",
+        (UiText::MediaPreviewLoadFailed, UiLang::Ja) => "読み込めませんでした",
+        (UiText::MediaPreviewLoadFailed, UiLang::En) => "Couldn’t load",
+        (UiText::MediaPreviewPlayFailed, UiLang::Ja) => "再生できません",
+        (UiText::MediaPreviewPlayFailed, UiLang::En) => "Can’t play this video",
     }
 }
 
@@ -149,6 +165,9 @@ mod tests {
             (UiText::WindowTitleReauth, "アカウントを再認証"),
             (UiText::BackupFileFilter, "Multi Column X バックアップ"),
             (UiText::ExtensionUnnamed, "(名前なし)"),
+            (UiText::MediaPreviewLoading, "読み込み中"),
+            (UiText::MediaPreviewLoadFailed, "読み込めませんでした"),
+            (UiText::MediaPreviewPlayFailed, "再生できません"),
         ];
         assert_eq!(expected.len(), UiText::ALL.len());
         for (key, text) in expected {

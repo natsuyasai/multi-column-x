@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="mcx-synced-commit" content="5991674" />
+    <meta name="mcx-synced-commit" content="f19bef73" />
     <title>inject スクリプト | MCX 開発者ガイド</title>
     <link rel="stylesheet" href="assets/common.css" />
   </head>
@@ -152,7 +152,9 @@
               <code>add-account-&lt;8桁&gt;</code>）には
               <code>initialization_script</code>
               を付けないため inject は注入されず、capability
-              の対象（<code>windows</code>）にも含まれません。
+              の対象（<code>windows</code>）にも含まれません。メディアの拡大表示ウィンドウ（<code>media-preview</code>）のページは
+              X ではなく独自プロトコルの固定ページで、起動スクリプトも IPC
+              権限もありません。
             </li>
             <li>
               <b>page_type による出し分け</b
@@ -175,13 +177,14 @@
                 <td>Rust → inject（起動時）</td>
                 <td><code>window.__multiColumnXConfig</code> ほか</td>
                 <td>
-                  設定フラグ 22 項目（NG
+                  設定フラグ 23 項目（NG
                   ワード、ポップアップ可否、画像縮小…）。言語は別グローバル
                   <code>window.__mcxLang</code>。ポップアップは
                   <code>__mcxAccounts</code> /
                   <code>__mcxCurrentAccountId</code> /
                   <code>__mcxTargetHref</code> /
-                  <code>__mcxEscCloseEnabled</code>。
+                  <code>__mcxEscCloseEnabled</code>（拡大表示が ON の desktop は
+                  <code>__mcxMediaPreviewEnabled</code> も）。
                 </td>
               </tr>
               <tr>
@@ -204,8 +207,19 @@
                 <td>inject → Rust</td>
                 <td><code>invoke</code>（Android はブリッジ）</td>
                 <td>
-                  下表の 10 コマンド。許可は
+                  下表の 13 コマンド。許可は
                   <code>column-webview.json</code> と厳密一致。
+                </td>
+              </tr>
+              <tr>
+                <td>Rust ↔ 拡大表示</td>
+                <td><code>eval</code> / <code>document.title</code></td>
+                <td>
+                  要求元へは
+                  <code>window.__mcxMediaPreview.onClosed / onPlaying</code>
+                  を eval する。拡大表示のページへは
+                  <code>window.__mcxPreviewPage.render / clear</code> を eval
+                  し、 読み込みの結果はページのタイトルで受け取る。
                 </td>
               </tr>
               <tr>
@@ -281,15 +295,16 @@
               <p>
                 Tauri の <code>initialization_script</code> に登録。image_popup
                 / context_menu / scroll_event / keyboard_shortcut
-                が含まれ、mobile_area_hide
-                は含まれません。ショートカットや横スクロールはカラムがネイティブウィンドウで独立しているため
+                が含まれ、mobile_area_hide は含まれません。拡大表示が ON なら
+                media_preview
+                も含まれます。ショートカットや横スクロールはカラムがネイティブウィンドウで独立しているため
                 inject が代わりに拾います。
               </p>
             </div>
             <div class="tab" data-tab="mobile" data-label="Android">
               <p>
-                <code>is_mobile = true</code> のとき上の 4
-                つは除外され、mobile_area_hide が含まれます。Rust→JS は
+                <code>is_mobile = true</code> のとき上の 4 つと media_preview
+                は除外され、mobile_area_hide が含まれます。Rust→JS は
                 <code>eval_in_webview</code> が
                 <code>android_bridge::eval_in_column_webview</code>
                 経由で評価。JS→Rust は上述のブリッジ。
@@ -375,6 +390,9 @@
               <button class="dg-node" data-detail="inject.popuptoolbar">
                 popup_toolbar
               </button>
+              <button class="dg-node" data-detail="inject.mediapreview">
+                media_preview（desktop）
+              </button>
               <button class="dg-node" data-detail="inject.ratelimit">
                 api_rate_limit_monitor
               </button>
@@ -412,7 +430,7 @@
                 keyboard_shortcut（desktop）→ sidebar_hide →
                 mobile_area_hide（mobile）→ notification_header_hide →
                 compose_only（compose のみ）→ video_long_press_menu →
-                api_rate_limit_monitor
+                media_preview（desktop で設定 ON のみ）→ api_rate_limit_monitor
               </li>
               <li>
                 最後に値があれば <code>applyCustomCSS(...)</code> 呼び出し
@@ -422,8 +440,10 @@
               ポップアップ／コンポーズ窓は
               <code>build_popup_init_script</code>：dom_observer → 言語 → i18n →
               アカウント等の window 変数 → popup_toolbar_space → popup_toolbar →
-              popup_video_autoplay。<code>minimal_injection</code>（external
-              カラム）は custom_css のみ。
+              popup_video_autoplay →（<code>popup-</code> で拡大表示が ON の
+              desktop のみ）
+              media_preview。<code>minimal_injection</code>（external カラム）は
+              custom_css のみ。
             </p>
           </details>
 
@@ -586,6 +606,25 @@
             出現を待って開始し、「再生が確認できた」ことを
             完了条件にします。詳細は
             <code>docs/development/inject-ipc-shortcuts-notes.md</code>。
+          </p>
+
+          <h3 id="detail-media-preview">
+            media_preview：ホバーの拡大表示（desktop）
+          </h3>
+          <p>
+            カラムとポップアップで、画像・動画・GIF の上にカーソルを止めて 0.5
+            秒たつと <code>show_media_preview</code> を invoke
+            します。判断は純粋な状態機械
+            <code>media_preview_hover_logic</code>、対象の判定は
+            <code>media_preview_target</code> に分けています。表示するのは Rust
+            の別ウィンドウで、そのページ（<code>media_preview_page</code>）は独自プロトコル
+            <code>mcxpreview</code>
+            から読み込みます。ページの文言は inject から送らず Rust
+            が表示言語で作り、inject の判定にかかわらず Rust
+            が実際のカーソルの位置を確かめます。設計判断と実 DOM の知見は
+            <a href="../development/media-preview-notes.md"
+              >media-preview-notes.md</a
+            >。
           </p>
 
           <h3 id="detail-ratelimit">

@@ -44,6 +44,7 @@ declare global {
     apiRateLimitMonitorEnabled?: boolean;
     imagePopupEnabled?: boolean;
     videoPopupEnabled?: boolean;
+    mediaPreviewEnabled?: boolean;
     /** Android（mobile）の init script でだけ true。複数カラム表示中のみポップアップ傍受する。 */
     mediaPopupRequiresMultiColumn?: boolean;
     ngWords?: string[];
@@ -137,6 +138,14 @@ declare global {
     onChange: (cb: (lang: string) => void) => () => void;
   }
 
+  interface McxMediaPreviewApi {
+    id: string;
+    onClosed: (requestId: number) => void;
+    onPlaying: (requestId: number) => void;
+    /** 全リスナーとタイマーを外す（テストの後始末用）。 */
+    dispose: () => void;
+  }
+
   interface Window {
     __multiColumnX: MultiColumnXAPI;
     __multiColumnXConfig?: MultiColumnXConfig;
@@ -174,6 +183,14 @@ declare global {
     ) => () => void;
     __mcxLang?: string;
     __mcxI18n?: McxI18n;
+    /** ポップアップの起動スクリプトが拡大表示を有効にする目印。 */
+    __mcxMediaPreviewEnabled?: boolean;
+    /** 拡大表示が公開する操作。onClosed / onPlaying は本体（Rust）が呼ぶ。 */
+    __mcxMediaPreview?: McxMediaPreviewApi;
+    /** 拡大表示を要求してから閉じるまで true。auto_reload.ts が自動更新を持ち越す。 */
+    __mcxMediaPreviewHold?: boolean;
+    /** 拡大表示ウィンドウのページが公開する操作。media_preview_page.ts が公開する。 */
+    __mcxPreviewPage?: import("./media_preview_page").McxPreviewPageApi;
   }
 }
 

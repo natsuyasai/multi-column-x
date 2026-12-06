@@ -699,6 +699,18 @@ describe("inject/blur_image のぼかし切替ボタン", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it("拡大表示がOFFでも切替ボタンは使える", async () => {
+    setConfig({ mediaPreviewEnabled: false });
+    const { bgDiv } = addPhoto();
+    await importScripts();
+    await import("./media_preview");
+    expect(window.__mcxMediaPreview).toBeUndefined();
+
+    clickWithMouse(toggleOf(bgDiv));
+
+    expect(bgDiv.style.filter).toBe("");
+  });
+
   it("ぼかしが無効なカラムには切替ボタンがない", async () => {
     setConfig({ blurImageEnabled: false });
     addPhoto();

@@ -261,7 +261,7 @@ Object.assign(window.MCX_DATA.flows, {
         label: "invoke('report_keyboard_shortcut', { key })",
         kind: "invoke",
         detail:
-          "<p>column-webview の capability で許可された 10 コマンドのひとつです。</p>",
+          "<p>column-webview の capability で許可された 13 コマンドのひとつです。</p>",
       },
       {
         from: "rs",
@@ -523,7 +523,8 @@ Object.assign(window.MCX_DATA.catalogs, {
       },
       {
         name: "blur_image.ts",
-        summary: "画像にぼかしを掛け、長押しで解除/再ぼかし。",
+        summary:
+          "画像にぼかしを掛け、各メディア右上の切替ボタンで解除/再ぼかし。",
         enable: "blurImageEnabled（量は blurImageAmount）",
         target: "カラム",
         platform: "共通",
@@ -533,6 +534,46 @@ Object.assign(window.MCX_DATA.catalogs, {
           INJ + "blur_image.ts",
           INJ + "blur_image.test.ts",
           INJ + "blur_image.long_press.test.ts",
+          INJ + "blur_image.toggle.test.ts",
+        ],
+        detail:
+          "<p>切替はボタンだけで、長押しでは切り替えない（長押し後の click は打ち消す）。ボタンはぼかし対象の親要素 1 つに 1 つで、click は window の capture で受けて他の処理（ポップアップ・遷移）を止める。ぼかし対象の中のボタンを判定する処理は <code>data-mcx-blur-toggle</code> を除外する。詳細は inject-ipc-shortcuts-notes.md。</p>",
+      },
+      {
+        name: "media_preview.ts",
+        summary:
+          "画像・動画・GIF にカーソルを止めると、別ウィンドウへの拡大表示を要求する。",
+        enable: "mediaPreviewEnabled（グローバル設定、既定 OFF）",
+        target: "カラム / ポップアップ",
+        platform: "desktop のみ",
+        test: "あり（+ プロパティ）",
+        kind: "メディア",
+        detail:
+          "<p>配下の media_preview_desktop（配線）/ _hover_logic（出す・閉じるの状態機械）/ _target（対象判定）/ _source（高解像度画像と React fiber の mp4）/ _video_hold（再生中の元の動画を一時停止）を import するのはこのエントリだけ。連結後に衝突しないようトップレベル名には mcxPreview の接頭辞を付ける。</p>",
+        files: [
+          INJ + "media_preview.ts",
+          INJ + "media_preview_desktop.ts",
+          INJ + "media_preview_hover_logic.ts",
+          INJ + "media_preview_target.ts",
+          INJ + "media_preview_source.ts",
+          INJ + "media_preview_video_hold.ts",
+          INJ + "media_preview.test.ts",
+        ],
+      },
+      {
+        name: "media_preview_page.ts",
+        summary: "拡大表示ウィンドウのページの描画。X のページには注入しない。",
+        enable: "拡大表示ウィンドウが読み込む（独自プロトコル mcxpreview）",
+        target: "拡大表示ウィンドウ",
+        platform: "desktop のみ",
+        test: "あり",
+        kind: "メディア",
+        detail:
+          "<p>Rust が <code>/page.js</code> として拡大表示ウィンドウにだけ返す。IPC 権限が無いので、指示は eval（<code>__mcxPreviewPage.render / clear</code>）で受け、結果は document.title にそれまでの出来事を累積して知らせる。他の inject とは連結せず、何も import しない。</p>",
+        files: [
+          INJ + "media_preview_page.ts",
+          INJ + "media_preview_page.test.ts",
+          "src-tauri/src/commands/media_preview/page.rs",
         ],
       },
       {
@@ -844,6 +885,24 @@ Object.assign(window.MCX_DATA.catalogs, {
         summary: "レート制限残量を報告",
         android: "__mcxApiRateLimitBridge",
       },
+      {
+        name: "show_media_preview",
+        from: "media_preview_desktop.ts",
+        summary: "メディアの拡大表示を要求",
+        android: "拡大表示のスクリプトは desktop のみ",
+      },
+      {
+        name: "keep_media_preview",
+        from: "media_preview_desktop.ts",
+        summary: "生存を知らせ、表示が続いているかを確認",
+        android: "拡大表示のスクリプトは desktop のみ",
+      },
+      {
+        name: "close_media_preview",
+        from: "media_preview_desktop.ts",
+        summary: "拡大表示を閉じる",
+        android: "拡大表示のスクリプトは desktop のみ",
+      },
     ],
   },
 });
@@ -896,7 +955,7 @@ Object.assign(window.MCX_DATA.details, {
     layer: "rust",
     summary:
       "init script を作って WebView に渡す側。設定の読み出しと page_type による分岐を担う。",
-    body: "<p><code>build_column_init_script</code> が desktop / mobile 両方の <code>create_column_webview</code> から呼ばれます。カラム個別設定は <code>column.settings.*</code> から、グローバル設定は <code>load_global_settings</code> → <code>column_script_settings_from</code> から取ります。page_type による分岐もここです（home → return_to_last_read を含める、compose → compose_only、external → 最小注入）。</p><p>ポップアップ／コンポーズ窓は <code>build_popup_init</code>（popup.rs）が <code>build_popup_init_script</code> を呼びます。</p>",
+    body: "<p><code>build_column_init_script</code> が desktop / mobile 両方の <code>create_column_webview</code> から呼ばれます。カラム個別設定は <code>column.settings.*</code> から、グローバル設定は <code>load_global_settings</code> → <code>column_script_settings_from</code> から取ります。page_type による分岐もここです（home → return_to_last_read を含める、compose → compose_only、external → 最小注入）。</p><p>ポップアップ／コンポーズ窓は <code>build_popup_init</code>（popup.rs）が <code>build_popup_init_script</code> を呼びます。拡大表示が ON のデスクトップでは、<code>popup-</code> にだけ <code>popup_media_preview_script</code> の断片を後ろに足します。</p>",
     files: [
       "src-tauri/src/commands/webview/column.rs",
       "src-tauri/src/commands/webview/popup.rs",
@@ -911,7 +970,7 @@ Object.assign(window.MCX_DATA.details, {
     layer: "inject",
     summary:
       "Rust が WebView 生成時に埋め込む設定オブジェクト。各 inject が読む。",
-    body: "<p>キー: hideHeaderEnabled / hideTweetInputEnabled / showCustomMenu / visibleLinks / smallImageEnabled / smallImageWidth / blurImageEnabled / blurImageAmount / hideAdEnabled / hideGrokButtonEnabled / apiRateLimitMonitorEnabled / imagePopupEnabled / videoPopupEnabled / ngWords / globalNgWords / repostHiddenUserIds / globalRepostHiddenUserIds / whitelistEnabled / whitelistWords / returnToLastReadEnabled / scrollPosRestoreEnabled / mobileSwipeAreaOffset（計 22 個）。</p><p>生成時の値なので、後から変えるには <code>WEBVIEW_SCRIPTS</code> で eval してオブジェクトを書き換える必要があります。新しい GlobalSettings フラグを追加するときは<b>7 箇所同期</b>（types, fixture, settings.rs, settings_store.rs, column.rs, inject/mod.rs, types.d.ts）です。</p>",
+    body: "<p>キー: hideHeaderEnabled / hideTweetInputEnabled / showCustomMenu / visibleLinks / smallImageEnabled / smallImageWidth / blurImageEnabled / blurImageAmount / hideAdEnabled / hideGrokButtonEnabled / apiRateLimitMonitorEnabled / imagePopupEnabled / videoPopupEnabled / mediaPreviewEnabled / ngWords / globalNgWords / repostHiddenUserIds / globalRepostHiddenUserIds / whitelistEnabled / whitelistWords / returnToLastReadEnabled / scrollPosRestoreEnabled / mobileSwipeAreaOffset（計 23 個）。</p><p>生成時の値なので、後から変えるには <code>WEBVIEW_SCRIPTS</code> で eval してオブジェクトを書き換える必要があります。新しい GlobalSettings フラグを追加するときは<b>7 箇所同期</b>（types, fixture, settings.rs, settings_store.rs, column.rs, inject/mod.rs, types.d.ts）です。</p>",
     files: [
       "src-tauri/src/inject/mod.rs",
       "src-tauri/src/inject/_src/types.d.ts",
@@ -948,7 +1007,7 @@ Object.assign(window.MCX_DATA.details, {
     layer: "inject",
     summary:
       "ページ種別ごとの更新方式の違いを吸収し、新着投稿を判定して件数を報告する。",
-    body: "<p><b>更新方式</b>はページ種別で異なります: 通知は表示状態を一時的に hidden→visible へ差し替えて visibilitychange を発火（triggerVisibilityRefresh）、検索はタイムライン根元（セルの親〜section 直下の祖先）の getBoundingClientRect を一時的に上へずらして scroll を発火し、100ms 後に戻して再発火（triggerSearchShiftRefresh）します。どちらも画面はスクロールしません。検索でセルや枠が見つからないときだけ従来の『下へスクロール→先頭へ戻す』往復に退避します。おすすめ/リストはタブの再クリック、フォロー中は focus + 新着ボタンのクリック、リスト詳細は対象外。いずれも X の内部動作（仮想リストの先頭付近判定・表示状態の通知）に依存する実測ベースの方式なので、X の更新で効かなくなる可能性があり、変更時・リリース前に実機で確認が必要です。差し替えは必ず元へ戻し、常時監視の対象（通知・検索）は更新方式とは別です。</p><p><b>新着判定</b>は『見たことのある最大の status ID より新しい ID が現れたとき』（通知ページは time[datetime] の最大値）。おすすめのように表示が入れ替わるタイムラインの誤報告を避ける設計です。</p><p>通知・検索では scroll と DOM 変化を常時監視し、X のポーリングで先頭がずれたら補正します。共有ハブを使わないのは、描画されないカラムで止まるのを避けるためです。</p><p>公開 API: <code>triggerReload(scrollToTop?)</code>（自動更新は引数なし＝ユーザーがスクロール中は何もしない／手動更新は true）。</p>",
+    body: "<p><b>更新方式</b>はページ種別で異なります: 通知は表示状態を一時的に hidden→visible へ差し替えて visibilitychange を発火（triggerVisibilityRefresh）、検索はタイムライン根元（セルの親〜section 直下の祖先）の getBoundingClientRect を一時的に上へずらして scroll を発火し、100ms 後に戻して再発火（triggerSearchShiftRefresh）します。どちらも画面はスクロールしません。検索でセルや枠が見つからないときだけ従来の『下へスクロール→先頭へ戻す』往復に退避します。おすすめ/リストはタブの再クリック、フォロー中は focus + 新着ボタンのクリック、リスト詳細は対象外。いずれも X の内部動作（仮想リストの先頭付近判定・表示状態の通知）に依存する実測ベースの方式なので、X の更新で効かなくなる可能性があり、変更時・リリース前に実機で確認が必要です。差し替えは必ず元へ戻し、常時監視の対象（通知・検索）は更新方式とは別です。</p><p><b>新着判定</b>は『見たことのある最大の status ID より新しい ID が現れたとき』（通知ページは time[datetime] の最大値）。おすすめのように表示が入れ替わるタイムラインの誤報告を避ける設計です。</p><p>通知・検索では scroll と DOM 変化を常時監視し、X のポーリングで先頭がずれたら補正します。共有ハブを使わないのは、描画されないカラムで止まるのを避けるためです。</p><p>公開 API: <code>triggerReload(scrollToTop?)</code>（自動更新は引数なし＝ユーザーがスクロール中は何もしない／手動更新は true）。拡大表示を要求している間（<code>__mcxMediaPreviewHold</code>）は自動更新だけを次の周期へ持ち越します。</p>",
     files: ["src-tauri/src/inject/_src/auto_reload.ts"],
     docs: [NOTES],
     related: ["inject.rtlr", "inject.hub-dom"],
@@ -1010,7 +1069,7 @@ Object.assign(window.MCX_DATA.details, {
     layer: "inject",
     summary:
       "自動再生の抑止、長押しメニュー、ポップアップとモバイル拡大表示での自動再生を担う 4 つ。",
-    body: "<p><b>video_control</b>: <code>HTMLMediaElement.prototype.play</code> を差し替え、最初の play() だけ通して playing 後に 1 度止める。mediaviewer（全画面。X が /mediaViewer と書き換えるため大文字小文字は区別しない）やユーザー操作済みの動画は止めない。</p><p><b>video_long_press_menu</b>: contextmenu（長押し/右クリック）で独自メニュー。動画 URL は X の React Fiber の props（variants）から取る（DOM に URL が無いため）。ダウンロードは Android ブリッジへ委譲。</p><p><b>popup_video_autoplay</b>: /video/ を含むポップアップで再生、拒否されたらミュートで再試行。document 生成時に走るため body 出現を待って開始し、window.__mcxVideoAutoplayStarted で多重起動を防ぐ。初期表示は playButton のみで click 後に video が生成される。</p><p><b>mediaviewer_autoplay</b>: モバイルのカラムのみ。X 標準の拡大表示（/mediaviewer）に入るたびに自動再生を試みる（画面内で最も見えている video が対象）。</p>",
+    body: "<p><b>video_control</b>: <code>HTMLMediaElement.prototype.play</code> を差し替え、最初の play() だけ通して playing 後に 1 度止める。mediaviewer（全画面。X が /mediaViewer と書き換えるため大文字小文字は区別しない）やユーザー操作済みの動画は止めない。</p><p><b>video_long_press_menu</b>: contextmenu（長押し/右クリック）で独自メニュー。動画 URL は X の React Fiber の props（variants）から取る（DOM に URL が無いため）。ダウンロードは Android ブリッジへ委譲。</p><p><b>popup_video_autoplay</b>: /video/ を含むポップアップで再生、拒否されたらミュートで再試行。裏の投稿詳細ページの動画を鳴らさないよう、対象は拡大表示の領域（swipe-to-dismiss）の内側だけ。document 生成時に走るため body 出現を待って開始し、window.__mcxVideoAutoplayStarted で多重起動を防ぐ。初期表示は playButton のみで click 後に video が生成される。</p><p><b>mediaviewer_autoplay</b>: モバイルのカラムのみ。X 標準の拡大表示（/mediaviewer）に入るたびに自動再生を試みる（画面内で最も見えている video が対象）。</p>",
     files: [
       "src-tauri/src/inject/_src/video_control.ts",
       "src-tauri/src/inject/_src/video_long_press_menu.ts",
@@ -1018,6 +1077,22 @@ Object.assign(window.MCX_DATA.details, {
       "src-tauri/src/inject/_src/mediaviewer_autoplay.ts",
     ],
     related: ["inject.android-bridge"],
+  },
+  "inject.mediapreview": {
+    title: "media_preview（PC のメディア拡大表示）",
+    layer: "inject",
+    summary:
+      "ホバーを数えて対象を判定し、Rust に別ウィンドウの表示を要求する。",
+    body: "<p>5px を超えて動かず 0.5 秒で要求し、表示中は 200ms ごとに対象を確かめて生存を知らせます。要求の座標は申告値として扱われ、実際のカーソルが要求元の上にあるかは Rust が確かめます。ページの文言も Rust が作ります。ぼかし中・閲覧の警告で隠れたメディア・音ありで再生中の動画・動画の操作部分・写真を開いた画面の表示中メディア・ダイレクトメッセージでは出しません。</p><p>動画の URL は DOM に無いため React Fiber をたどって mp4 を取ります（リポスト・引用・再生前で位置が違う）。拡大表示で再生している間は同じ画面の動画を一時停止し、閉じると再開します。</p>",
+    files: [
+      "src-tauri/src/inject/_src/media_preview_desktop.ts",
+      "src-tauri/src/inject/_src/media_preview_hover_logic.ts",
+      "src-tauri/src/inject/_src/media_preview_target.ts",
+      "src-tauri/src/inject/_src/media_preview_source.ts",
+      "src-tauri/src/inject/_src/media_preview_page.ts",
+    ],
+    docs: ["../development/media-preview-notes.md"],
+    related: ["inject.tauri-ipc", "inject.autoreload"],
   },
   "inject.ratelimit": {
     title: "api_rate_limit_monitor",
@@ -1033,7 +1108,7 @@ Object.assign(window.MCX_DATA.details, {
     title: "Tauri IPC（inject → Rust）と capability",
     layer: "common",
     summary: "X のページ内 JS が Rust コマンドを呼ぶための経路と許可。",
-    body: "<p>desktop では <code>window.__TAURI__.core.invoke</code>（一部は <code>__TAURI_INTERNALS__.invoke</code>）を使います。許可は <code>capabilities/column-webview.json</code> の <code>remote.urls</code>（X 系ドメイン）＋ <code>windows</code>（column-*, popup-*, compose-*, main）＋ <code>permissions</code>（allow-open-popup-window など 10 コマンド）で決まります。</p><p><b>許可集合は inject が実際に invoke するコマンド集合と厳密一致</b>で検証されます（<code>acl_contract.rs</code>）。コマンドを追加・削除したら build.rs の AppManifest・capability・この集合を同時に更新します。送信元の判定は JS の自己申告ではなく Rust の <code>caller.label()</code> で行い、メイン専用コマンドは <code>require_main_caller</code> で守ります。</p>",
+    body: "<p>desktop では <code>window.__TAURI__.core.invoke</code>（一部は <code>__TAURI_INTERNALS__.invoke</code>）を使います。許可は <code>capabilities/column-webview.json</code> の <code>remote.urls</code>（X 系ドメイン）＋ <code>windows</code>（column-*, popup-*, compose-*, main）＋ <code>permissions</code>（allow-open-popup-window など 13 コマンド）で決まります。</p><p><b>許可集合は inject が実際に invoke するコマンド集合と厳密一致</b>で検証されます（<code>acl_contract.rs</code>）。コマンドを追加・削除したら build.rs の AppManifest・capability・この集合を同時に更新します。送信元の判定は JS の自己申告ではなく Rust の <code>caller.label()</code> で行い、メイン専用コマンドは <code>require_main_caller</code> で守ります。</p>",
     files: [
       "src-tauri/capabilities/column-webview.json",
       "src-tauri/src/acl_contract.rs",

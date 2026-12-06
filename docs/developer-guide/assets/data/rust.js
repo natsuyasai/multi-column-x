@@ -92,6 +92,90 @@ Object.assign(window.MCX_DATA.flows, {
     ],
   },
 
+  "rust.media-preview": {
+    title: "メディアの拡大表示（要求から閉じるまで）",
+    description: "カラムのホバーから別ウィンドウの表示と終了まで（desktop）",
+    actors: [
+      { id: "inj", label: "inject（カラム / ポップアップ）", layer: "inject" },
+      { id: "cmd", label: "media_preview のコマンド", layer: "rust" },
+      { id: "act", label: "アクター + 状態機械", layer: "rust" },
+      { id: "win", label: "拡大ウィンドウのページ", layer: "inject" },
+    ],
+    steps: [
+      {
+        from: "inj",
+        to: "cmd",
+        label: "invoke('show_media_preview', { request })",
+        kind: "invoke",
+        detail:
+          "<p>カーソルがほぼ止まって 0.5 秒たったときに要求する。呼び出し元・設定・値・URL を検証する（座標の範囲と、ポインタが元のメディアの上にあることも見る）。</p>",
+        files: [
+          "src-tauri/src/inject/_src/media_preview_desktop.ts",
+          "src-tauri/src/commands/media_preview/request.rs",
+        ],
+      },
+      {
+        from: "cmd",
+        to: "act",
+        label: "Message::Show",
+        detail:
+          "<p>アプリが非アクティブ、取り消し済み、非アクティブ中に数え始めた待ち、同じ要求元の直前の受付から 300ms 未満は受け付けない。実際のカーソルが要求元の画面上の範囲（<code>source_area.rs</code>）に無ければ出さず、元のメディアは要求元の大きさに切り詰める。表示は同時に 1 つで、前のものは閉じる。</p>",
+        files: [
+          "src-tauri/src/commands/media_preview/actor.rs",
+          "src-tauri/src/commands/media_preview/state.rs",
+        ],
+      },
+      {
+        from: "act",
+        to: "win",
+        label: "eval render(内容)",
+        detail:
+          "<p>初回だけウィンドウを生成して使い回す。ページはサムネイルを先に出し、高解像度の画像か動画を読み込む。</p>",
+        files: [
+          "src-tauri/src/commands/media_preview/window.rs",
+          "src-tauri/src/inject/_src/media_preview_page.ts",
+        ],
+      },
+      {
+        from: "win",
+        to: "act",
+        label: "document.title（thumb / full / playing …）",
+        kind: "return",
+        detail:
+          "<p>読み込めた時点で配置して表示する。通知はそれまでの出来事の累積で、状態機械は種類ごとに一度だけ扱う。</p>",
+        files: [
+          "src-tauri/src/commands/media_preview/page.rs",
+          "src-tauri/src/commands/media_preview/layout.rs",
+        ],
+      },
+      {
+        from: "act",
+        to: "inj",
+        label: "eval onPlaying(requestId)",
+        detail: "<p>動画だけ。inject は同じ画面の動画を一時停止する。</p>",
+        files: ["src-tauri/src/inject/_src/media_preview_video_hold.ts"],
+      },
+      {
+        from: "inj",
+        to: "cmd",
+        label: "keep_media_preview（200ms ごと）/ close_media_preview",
+        kind: "invoke",
+        detail:
+          "<p>対象が無くなる・動く・押す・スクロールで閉じる要求を送る。</p>",
+      },
+      {
+        from: "act",
+        to: "inj",
+        label: "eval onClosed(requestId)",
+        detail:
+          "<p>非アクティブ・カーソルが元のメディアか要求元の画面上の範囲から離れる・最小化・ウィンドウやカラムの移動と削除など、Rust 側の条件で閉じた場合に知らせる。</p>",
+        files: [
+          "src-tauri/src/commands/media_preview/state.rs",
+          "src-tauri/src/commands/media_preview/window_events.rs",
+        ],
+      },
+    ],
+  },
   "rust.column-webview": {
     title: "カラム WebView 生成 〜 inject 注入",
     description:
@@ -694,6 +778,48 @@ Object.assign(window.MCX_DATA.catalogs, {
         ],
       },
       {
+        name: "show_media_preview",
+        summary: "メディアの拡大表示を要求する",
+        area: "拡大表示",
+        platform: "desktop のみ",
+        caller: "カラム / ポップアップ WebView",
+        detail:
+          "<p>引数 <code>request</code>（種類・サムネイルと再生用の URL・カーソルと元のメディアの位置・拡大率・画素数・待ちを数え始めた時刻 <code>waitStartedAt</code>）。呼び出し元は <code>column-</code> / <code>popup-</code> だけ。設定は呼び出しのたびに読み、OFF なら <code>false</code>。値と URL（pbs.twimg.com / video.twimg.com の https だけ）を検証し（ポインタは元のメディアの上が必須）、受け付けたら <code>true</code>。アプリが非アクティブ、実際のカーソルが呼び出し元の画面上の範囲に無い、同じ呼び出し元の直前の受付から 300ms 未満などは <code>false</code>。拡大ページの文言は呼び出し元から受け取らず、表示言語で作る。</p>",
+        files: [
+          "src-tauri/src/commands/media_preview/mod.rs",
+          "src-tauri/src/commands/media_preview/request.rs",
+        ],
+        docs: ["../development/media-preview-notes.md"],
+      },
+      {
+        name: "close_media_preview",
+        summary: "呼び出し元の拡大表示を閉じる",
+        area: "拡大表示",
+        platform: "desktop のみ",
+        caller: "カラム / ポップアップ WebView",
+        detail:
+          "<p>引数 <code>requestId</code>。表示要求より先に処理された場合は、その要求を取り消す。</p>",
+        files: [
+          "src-tauri/src/commands/media_preview/mod.rs",
+          "src-tauri/src/commands/media_preview/request.rs",
+        ],
+        docs: ["../development/media-preview-notes.md"],
+      },
+      {
+        name: "keep_media_preview",
+        summary: "生存を知らせ、拡大表示が続いているかを返す",
+        area: "拡大表示",
+        platform: "desktop のみ",
+        caller: "カラム / ポップアップ WebView",
+        detail:
+          "<p>引数 <code>requestId</code>。inject が 200ms ごとに呼ぶ。2 秒を超えて途絶えると Rust 側が閉じる。</p>",
+        files: [
+          "src-tauri/src/commands/media_preview/mod.rs",
+          "src-tauri/src/commands/media_preview/request.rs",
+        ],
+        docs: ["../development/media-preview-notes.md"],
+      },
+      {
         name: "list_extensions",
         summary: "保存済み拡張機能の一覧を返す（missing を最新化）",
         area: "拡張機能",
@@ -984,6 +1110,14 @@ Object.assign(window.MCX_DATA.catalogs, {
         files: ["src-tauri/src/ipc_constants.rs"],
       },
       {
+        name: "MediaPreviewHandle",
+        summary: "拡大表示のアクターへの送信口（desktop）",
+        kind: "mpsc の送信口",
+        detail:
+          "<p>setup で <code>media_preview::start</code> が返すものを manage する。表示・閉じる・ウィンドウの出来事はすべてこの 1 本のタスクで直列に処理する。main スレッドからは送るだけで待たない。</p>",
+        files: ["src-tauri/src/commands/media_preview/actor.rs"],
+      },
+      {
         name: "extensions::service の直列化 Mutex",
         summary: "拡張機能の状態読み書きと reconcile を直列化",
         kind: "tokio::sync::Mutex（static）",
@@ -1000,7 +1134,7 @@ Object.assign(window.MCX_DATA.details, {
     layer: "rust",
     summary:
       "エントリポイントとアプリ組み立て。プラグイン・State・setup・ウィンドウイベント・コマンド登録を担う。",
-    body: "<p><code>main.rs</code> は <code>run()</code> を呼ぶだけ。<code>lib.rs::run()</code> が Builder にプラグイン（opener/os/store/notification/log、desktop は updater/process/dialog）と State を登録し、<code>setup</code> で設定復旧とストア登録、<code>on_window_event</code>（desktop）で終了時処理、<code>generate_handler!</code> でコマンドを登録する。</p><ul><li>メイン CloseRequested: windowBounds 保存（最小化中は保存しない）→ 公式設定ポップアップ追跡停止 → 常駐コンポーズの destroy → Linux はカラム/ポップアップを close</li><li>popup- の CloseRequested: 公式設定ポップアップの閉じを検出して emit</li></ul>",
+    body: "<p><code>main.rs</code> は <code>run()</code> を呼ぶだけ。<code>lib.rs::run()</code> が Builder にプラグイン（opener/os/store/notification/log、desktop は updater/process/dialog）と State を登録し、<code>setup</code> で設定復旧とストア登録、<code>on_window_event</code>（desktop）で終了時処理、<code>generate_handler!</code> でコマンドを登録する。</p><ul><li>メイン CloseRequested: windowBounds 保存（最小化中は保存しない）→ 公式設定ポップアップ追跡停止 → 常駐コンポーズの destroy → Linux はカラム/ポップアップを close</li><li>popup- の CloseRequested: 公式設定ポップアップの閉じを検出して emit</li><li>desktop はメディアの拡大表示の後始末（Linux は保存先の削除）をしてからアクターを起動し、独自プロトコル <code>mcxpreview</code> を登録し、ウィンドウの出来事を <code>media_preview::window_event</code> へ渡す。メイン終了時は拡大表示ウィンドウを destroy する</li></ul>",
     files: ["src-tauri/src/main.rs", "src-tauri/src/lib.rs"],
     related: ["rust.settings", "rust.acl"],
   },
@@ -1048,7 +1182,7 @@ Object.assign(window.MCX_DATA.details, {
     layer: "rust",
     summary:
       "アプリ独自コマンドの許可制御。AppManifest・capability・generate_handler! の 3 点同期が必須。",
-    body: "<p><code>build.rs</code> の AppManifest に列挙されたコマンドだけが ACL 対象として定義される。<code>capabilities/default.json</code> は main 用、<code>column-webview.json</code> は x.com/twitter.com の remote URL 限定で inject が使うコマンドのみを許可、<code>updater.json</code> は desktop の更新。<code>acl_contract.rs</code> が 3 点の整合を <code>cargo test</code> で検査する。</p>",
+    body: "<p><code>build.rs</code> の AppManifest に列挙されたコマンドだけが ACL 対象として定義される。<code>capabilities/default.json</code> は main 用、<code>column-webview.json</code> は x.com/twitter.com の remote URL 限定で inject が使うコマンドのみを許可、<code>updater.json</code> は desktop の更新。<code>acl_contract.rs</code> が 3 点の整合を <code>cargo test</code> で検査する。拡大表示ウィンドウのラベル <code>media-preview</code> はどの capability にも一致させない（独自プロトコルのページはローカル扱いで、一致すると権限が付く。これも契約テストで固定）。</p>",
     files: [
       "src-tauri/build.rs",
       "src-tauri/capabilities/default.json",
@@ -1085,6 +1219,29 @@ Object.assign(window.MCX_DATA.details, {
       "../development/linux-webview-notes.md",
       "../development/external-link-new-window-notes.md",
     ],
+  },
+  "rust.media_preview": {
+    title: "メディアの拡大表示（commands/media_preview/、desktop のみ）",
+    layer: "rust",
+    summary:
+      "カーソルを乗せたメディアを、フォーカスを奪わずマウスを通す別ウィンドウに表示する。",
+    body: "<p>mod.rs（コマンドと出来事の受け口）、request.rs / url.rs（呼び出し元・値・URL の検証）、source_area.rs（要求元の画面上の範囲と実際のカーソルの内外）、cache.rs（保存先とキャッシュの扱い）、actor.rs（操作を直列に処理）、state.rs（副作用の無い状態機械）、layout.rs（配置計算）、window.rs / activity.rs（OS ごとの表示と非アクティブ判定）、window_events.rs、page.rs（独自プロトコル <code>mcxpreview</code> の固定ページ）。</p><ul><li>拡大ウィンドウ（<code>media-preview</code>）は IPC 権限を持たず、Rust からの指示は eval、ページからの結果は document.title の累積の通知。</li><li>Cookie を持たない専用の data directory を使い、CSP はこのページの応答ヘッダにだけ付ける。ページの内容は <code>media-preview</code> からの要求にだけ返し、文言は表示言語で Rust が作る。</li><li>閲覧したメディアを残さないため Windows / macOS は incognito で開く。Linux は incognito を使うと作り直した窓に独自プロトコルが登録されないため、代わりに起動時に保存先を削除する。</li><li>要求の座標は申告値なので、表示の要求と監視の両方で実際のカーソルが要求元の上にあることを確かめる。</li><li>Windows は Win32 で表示し、以後 tao のウィンドウ状態を変える API を呼ばない。Linux は GTK を直接操作する（tao のマウス透過は未表示の窓で panic する）。</li></ul>",
+    files: [
+      "src-tauri/src/commands/media_preview/mod.rs",
+      "src-tauri/src/commands/media_preview/request.rs",
+      "src-tauri/src/commands/media_preview/url.rs",
+      "src-tauri/src/commands/media_preview/source_area.rs",
+      "src-tauri/src/commands/media_preview/cache.rs",
+      "src-tauri/src/commands/media_preview/actor.rs",
+      "src-tauri/src/commands/media_preview/state.rs",
+      "src-tauri/src/commands/media_preview/layout.rs",
+      "src-tauri/src/commands/media_preview/window.rs",
+      "src-tauri/src/commands/media_preview/activity.rs",
+      "src-tauri/src/commands/media_preview/window_events.rs",
+      "src-tauri/src/commands/media_preview/page.rs",
+    ],
+    docs: ["../development/media-preview-notes.md"],
+    related: ["rust.webview", "rust.acl"],
   },
   "rust.account": {
     title: "アカウント（commands/account.rs）",
@@ -1162,7 +1319,7 @@ Object.assign(window.MCX_DATA.details, {
     title: "エラー（app_error.rs / ui_language.rs）",
     layer: "rust",
     summary: "Rust は文章を返さない。種別コード + 詳細を返し、翻訳は React。",
-    body: "<p><code>AppError { code, detail? }</code>。code は <code>&lt;領域&gt;.&lt;camelCase&gt;</code>、辞書の <code>rustError.*</code> と対応。ウィンドウタイトルなど Rust が直接使う文言は <code>ui_language.rs</code> の <code>ui_text</code> で ja/en を持つ。</p>",
+    body: "<p><code>AppError { code, detail? }</code>。code は <code>&lt;領域&gt;.&lt;camelCase&gt;</code>、辞書の <code>rustError.*</code> と対応。ウィンドウタイトルや拡大表示のページの文言など、Rust が直接使う文言は <code>ui_language.rs</code> の <code>ui_text</code> で ja/en を持つ。</p>",
     files: [
       "src-tauri/src/commands/app_error.rs",
       "src-tauri/src/commands/ui_language.rs",

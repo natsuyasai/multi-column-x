@@ -93,6 +93,18 @@ describe("columnBuildSignature", () => {
     expect(after).not.toBe(before);
   });
 
+  it("拡大表示の設定を変えて保存すると署名が変わり表示中のカラムが再構築される", () => {
+    const before = columnBuildSignature(column, {
+      ...DEFAULT_GLOBAL_SETTINGS,
+      mediaPreviewEnabled: true,
+    });
+    const after = columnBuildSignature(column, {
+      ...DEFAULT_GLOBAL_SETTINGS,
+      mediaPreviewEnabled: false,
+    });
+    expect(after).not.toBe(before);
+  });
+
   it("旧データで repostHiddenUserIds が無くても空配列と同じ署名になる", () => {
     const legacy = {
       ...column,

@@ -830,6 +830,8 @@ export function collectMaxNotificationTimeMs(section: Element): number | null {
   }
 
   function triggerReload(scrollToTop?: boolean): void {
+    // 拡大表示中の自動更新（引数なし）は次の周期へ持ち越す。手動の更新は止めない
+    if (!scrollToTop && window.__mcxMediaPreviewHold === true) return;
     if (scrollToTop && document.scrollingElement) {
       scrollToTopByScript(document.scrollingElement);
     }

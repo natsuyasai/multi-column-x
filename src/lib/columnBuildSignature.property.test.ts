@@ -115,6 +115,10 @@ const embeddedMutations: Array<[string, Mutation]> = [
     "global.hideGrokButtonEnabled",
     (c, g) => [c, { ...g, hideGrokButtonEnabled: !g.hideGrokButtonEnabled }],
   ],
+  [
+    "global.mediaPreviewEnabled",
+    (c, g) => [c, { ...g, mediaPreviewEnabled: !g.mediaPreviewEnabled }],
+  ],
   ["global.ngWords", (c, g) => [c, { ...g, ngWords: [...g.ngWords, "x"] }]],
   [
     "global.language",

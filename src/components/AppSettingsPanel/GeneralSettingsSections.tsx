@@ -71,6 +71,30 @@ export const PopupSettingsSection: React.FC<
   );
 };
 
+/** メディアの拡大表示の設定セクション */
+export const MediaPreviewSettingsSection: React.FC<SectionProps> = ({
+  draft,
+  set,
+}) => {
+  const { t } = useTranslation();
+  return (
+    <section className={styles.section}>
+      <h3 className={styles.sectionTitle}>
+        {t("settings:general.mediaPreview.title")}
+      </h3>
+      <label className={styles.checkLabel}>
+        <input
+          type="checkbox"
+          checked={draft.mediaPreviewEnabled}
+          onChange={(e) => set("mediaPreviewEnabled", e.target.checked)}
+        />
+        {t("settings:general.mediaPreview.enable")}
+      </label>
+      <p className={styles.hint}>{t("settings:general.mediaPreview.hint")}</p>
+    </section>
+  );
+};
+
 /** 動画設定セクション */
 export const VideoSettingsSection: React.FC<SectionProps> = ({
   draft,

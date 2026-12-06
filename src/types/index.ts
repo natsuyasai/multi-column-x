@@ -83,6 +83,8 @@ export interface GlobalSettings {
   videoAutoPlayStopEnabled: boolean;
   imagePopupEnabled: boolean;
   videoPopupEnabled: boolean;
+  /** カーソル（PC）や長押し（Android）でメディアを拡大表示する */
+  mediaPreviewEnabled: boolean;
   smallImageEnabled: boolean;
   smallImageWidth: string;
   blurImageEnabled: boolean;
@@ -228,6 +230,7 @@ export const DEFAULT_GLOBAL_SETTINGS: GlobalSettings = {
   videoAutoPlayStopEnabled: true,
   imagePopupEnabled: true,
   videoPopupEnabled: true,
+  mediaPreviewEnabled: false,
   smallImageEnabled: false,
   smallImageWidth: "50%",
   blurImageEnabled: false,

@@ -15,6 +15,7 @@ import { useAppStore } from "../store/useAppStore";
 import type { Account, Column } from "../types";
 import { DEFAULT_COLUMN_SETTINGS, DEFAULT_GLOBAL_SETTINGS } from "../types";
 import { useColumns } from "./useColumns";
+import { useSettingsApplyHandlers } from "./useSettingsApplyHandlers";
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(),
@@ -177,6 +178,7 @@ describe("useColumns mobile", () => {
         videoAutoPlayStopEnabled: false,
         imagePopupEnabled: true,
         videoPopupEnabled: true,
+        mediaPreviewEnabled: false,
         smallImageEnabled: false,
         smallImageWidth: "50%",
         blurImageEnabled: false,
@@ -1804,6 +1806,37 @@ describe("useColumns desktop recreateStaleColumns", () => {
       await result.current.recreateStaleColumns();
     });
 
+    expect(callsOf("remove_column_webview").sort()).toEqual(["col-a", "col-b"]);
+    expect(callsOf("create_column_webview").sort()).toEqual(["col-a", "col-b"]);
+  });
+
+  it("拡大表示の設定を変更して保存するとカラムが読み込み直されて反映される", async () => {
+    useAppStore.setState({
+      globalSettings: {
+        ...DEFAULT_GLOBAL_SETTINGS,
+        mediaPreviewEnabled: true,
+      },
+    });
+    const { result } = await setup();
+    const { result: handlers } = renderHook(() =>
+      useSettingsApplyHandlers({
+        handleUpdateColumn: vi.fn(),
+        setSettingsColumnId: vi.fn(),
+        updateGlobalSettings: useAppStore.getState().updateGlobalSettings,
+        recreateColumnWebview: result.current.recreateColumnWebview,
+        recreateStaleColumns: result.current.recreateStaleColumns,
+      }),
+    );
+
+    await act(async () => {
+      await handlers.current.handleApplyGlobalSettings({
+        mediaPreviewEnabled: false,
+      });
+    });
+
+    expect(useAppStore.getState().globalSettings.mediaPreviewEnabled).toBe(
+      false,
+    );
     expect(callsOf("remove_column_webview").sort()).toEqual(["col-a", "col-b"]);
     expect(callsOf("create_column_webview").sort()).toEqual(["col-a", "col-b"]);
   });

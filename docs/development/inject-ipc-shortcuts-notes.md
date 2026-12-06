@@ -164,6 +164,7 @@ inject の自前 UI 文言（ポップアップで開くメニュー、ヘッダ
 
 - `WEBVIEW_SCRIPTS.TRIGGER_RELOAD`（`triggerReload()`）: **自動更新用**。ユーザーが手動でスクロール中は何もしない。
 - `WEBVIEW_SCRIPTS.SCROLL_TOP_AND_RELOAD`（`triggerReload(true)`）: **手動更新用**。スクロール位置にかかわらず先頭へ戻して更新する。ヘッダー・設定パネルの更新、`r` キー、先頭スクロールボタン・ダブルタップ、設定「適用」、公式設定配布の配布元カラムの表示更新で使う。既知の副作用: 配布のたびに配布元の閲覧中カラムが先頭へ飛ぶ。
+- メディアの拡大表示を要求してから閉じるまで（`window.__mcxMediaPreviewHold`）は、自動更新用だけを次の周期へ持ち越す（`media-preview-notes.md`）。
 - タブ操作ダイアログの「再読み込み」は `handleReloadPage`（デスクトップは WebView 再作成、モバイルは `location.reload`）で、`triggerReload` を通らない。ページごと作り直すので常に先頭から始まる。
 
 ### 実アプリ（WebView2）での検証手順

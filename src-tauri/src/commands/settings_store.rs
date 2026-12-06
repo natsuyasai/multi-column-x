@@ -146,6 +146,15 @@ pub(crate) fn load_popup_esc_close_enabled(app: &AppHandle) -> bool {
     )
 }
 
+/// メディアの拡大表示が有効かを、呼び出しのたびに保存済みの設定から読む。
+pub(crate) fn load_media_preview_enabled(app: &AppHandle) -> bool {
+    bool_flag(
+        &load_global_settings(app),
+        "mediaPreviewEnabled",
+        GlobalSettingsData::default().media_preview_enabled,
+    )
+}
+
 /// カラム起動スクリプト構築に必要な全体設定値をまとめた構造体。
 /// `build_column_init_script` が `load_global_settings` を1回だけ呼び出し、
 /// ここから全フラグを取り出すために使う。
@@ -157,6 +166,7 @@ pub(crate) struct ColumnScriptSettings {
     pub(crate) api_rate_limit_monitor_enabled: bool,
     pub(crate) image_popup_enabled: bool,
     pub(crate) video_popup_enabled: bool,
+    pub(crate) media_preview_enabled: bool,
     pub(crate) global_ng_words: Vec<String>,
     pub(crate) global_repost_hidden_user_ids: Vec<String>,
     pub(crate) mobile_swipe_area_enabled: bool,
@@ -186,6 +196,11 @@ pub(crate) fn column_script_settings_from(global: &serde_json::Value) -> ColumnS
         ),
         image_popup_enabled: bool_flag(global, "imagePopupEnabled", defaults.image_popup_enabled),
         video_popup_enabled: bool_flag(global, "videoPopupEnabled", defaults.video_popup_enabled),
+        media_preview_enabled: bool_flag(
+            global,
+            "mediaPreviewEnabled",
+            defaults.media_preview_enabled,
+        ),
         global_ng_words: string_list(global, "ngWords"),
         global_repost_hidden_user_ids: string_list(global, "repostHiddenUserIds"),
         mobile_swipe_area_enabled: bool_flag(
@@ -331,6 +346,7 @@ mod tests {
             "apiRateLimitMonitorEnabled": false,
             "imagePopupEnabled": false,
             "videoPopupEnabled": false,
+            "mediaPreviewEnabled": true,
             "ngWords": ["spam"],
             "repostHiddenUserIds": ["alice"],
             "mobileSwipeAreaEnabled": false,
@@ -345,6 +361,7 @@ mod tests {
                 api_rate_limit_monitor_enabled: false,
                 image_popup_enabled: false,
                 video_popup_enabled: false,
+                media_preview_enabled: true,
                 global_ng_words: vec!["spam".to_string()],
                 global_repost_hidden_user_ids: vec!["alice".to_string()],
                 mobile_swipe_area_enabled: false,
@@ -365,6 +382,7 @@ mod tests {
                 api_rate_limit_monitor_enabled: true,
                 image_popup_enabled: true,
                 video_popup_enabled: true,
+                media_preview_enabled: false,
                 global_ng_words: vec![],
                 global_repost_hidden_user_ids: vec![],
                 mobile_swipe_area_enabled: true,
