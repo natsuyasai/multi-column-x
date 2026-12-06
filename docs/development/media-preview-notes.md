@@ -1,6 +1,6 @@
-# メディアの拡大表示（PC のホバー）
+# メディアの拡大表示（PC のホバーと、Android との共有部分）
 
-画像・動画・GIF の上でカーソルを止めると、枠の無い別ウィンドウに大きく表示する機能。別ウィンドウはカラムの外にも広がり、フォーカスを奪わず、マウス操作を受け取らない（クリックやホイールは下の画面に届く）。アプリ全体で同時に 1 つだけ。設定 `mediaPreviewEnabled`（アプリ設定の「一般 > メディア」、既定は OFF）で有効にする。この仕組みはデスクトップだけで、Android の起動スクリプトには含めず、コマンドも `#[cfg(desktop)]` でだけ登録する（設定項目は全環境の画面に出る）。
+画像・動画・GIF の上でカーソルを止めると、枠の無い別ウィンドウに大きく表示する機能。別ウィンドウはカラムの外にも広がり、フォーカスを奪わず、マウス操作を受け取らない（クリックやホイールは下の画面に届く）。アプリ全体で同時に 1 つだけ。設定 `mediaPreviewEnabled`（アプリ設定の「一般 > メディア」、既定は OFF）で有効にする。このノートの仕組み（コマンドと別ウィンドウ）はデスクトップだけで、コマンドは `#[cfg(desktop)]` でだけ登録する。Android は同じ設定で長押しから出し、ネイティブの View に表示する（[android-notes.md](android-notes.md)「メディアの拡大表示（長押し）」。共有する部分と違いは下の「Android との共有部分と違い」）。
 
 ## 構成
 
@@ -11,29 +11,55 @@ media_preview_desktop.ts ──show / keep / close──▶ mod.rs → request.r
                          ◀──eval onClosed / onPlaying──   layout.rs（配置）・window.rs・activity.rs      ◀──document.title（読み込み結果）──
 ```
 
-| 層                   | ファイル                             | 役割                                                                               |
-| -------------------- | ------------------------------------ | ---------------------------------------------------------------------------------- |
-| inject               | `media_preview.ts`                   | エントリ。有効なときだけ `media_preview_desktop.ts` を起動する                     |
-| inject               | `media_preview_desktop.ts`           | イベントの購読、待ち時間、コマンドの呼び出し、表示中の監視                         |
-| inject               | `media_preview_hover_logic.ts`       | 出す・閉じる判断の純粋な状態機械                                                   |
-| inject               | `media_preview_target.ts`            | カーソルの下の要素が対象かの判定（DOM は読むだけ）                                 |
-| inject               | `media_preview_source.ts`            | 高解像度画像の URL と、React の fiber からの mp4 の URL の抽出                     |
-| inject               | `media_preview_video_hold.ts`        | 拡大表示で再生している間の、元の画面の動画の一時停止と再開                         |
-| inject（ページ専用） | `media_preview_page.ts`              | 拡大ページの描画。X のページには注入せず、独自プロトコルが返す                     |
-| Rust                 | `mod.rs` / `request.rs` / `url.rs`   | コマンド 3 つ、カラム・ウィンドウの出来事の受け口、呼び出し元と値と URL の検証     |
-| Rust                 | `source_area.rs`                     | 要求元の WebView が画面上で占める範囲の観測と、カーソルの内外の判定                |
-| Rust                 | `cache.rs`                           | 拡大表示ウィンドウの保存先と、閲覧したメディアのキャッシュを残さないための扱い     |
-| Rust                 | `actor.rs` / `state.rs`              | 操作を直列に処理するタスクと、副作用の無い状態機械（入力 → `Effect`）              |
-| Rust                 | `layout.rs`                          | 大きさと位置の計算（物理ピクセル）                                                 |
-| Rust                 | `window.rs` / `activity.rs`          | ウィンドウの生成と OS ごとの表示・非表示、アプリがアクティブか・前面・最小化の観測 |
-| Rust                 | `window_events.rs`                   | ウィンドウの出来事のうち拡大表示に関係するものの判定                               |
-| Rust                 | `page.rs` / `page.html` / `page.css` | 独自プロトコル `mcxpreview` の応答、描画の指示と文言の組み立て、タイトル通知の解析 |
+| 層                   | ファイル                             | 役割                                                                                  |
+| -------------------- | ------------------------------------ | ------------------------------------------------------------------------------------- |
+| inject               | `media_preview.ts`                   | エントリ。有効なとき、PC はホバー、Android は長押し（`media_preview_touch.ts`）を起動 |
+| inject               | `media_preview_desktop.ts`           | イベントの購読、待ち時間、コマンドの呼び出し、表示中の監視                            |
+| inject               | `media_preview_hover_logic.ts`       | 出す・閉じる判断の純粋な状態機械                                                      |
+| inject               | `media_preview_target.ts`            | カーソルの下の要素が対象かの判定（DOM は読むだけ）                                    |
+| inject               | `media_preview_source.ts`            | 高解像度画像の URL と、React の fiber からの mp4 の URL の抽出                        |
+| inject               | `media_preview_video_hold.ts`        | 拡大表示で再生している間の、元の画面の動画の一時停止と再開                            |
+| inject（ページ専用） | `media_preview_page.ts`              | 拡大ページの描画。X のページには注入せず、独自プロトコルが返す                        |
+| Rust                 | `mod.rs` / `request.rs`              | コマンド 3 つ、カラム・ウィンドウの出来事の受け口、呼び出し元と値の検証               |
+| Rust（全 OS）        | `commands/preview_media/`            | メディアの種類と URL の検証（`url.rs`。Android と共有）                               |
+| Rust                 | `source_area.rs`                     | 要求元の WebView が画面上で占める範囲の観測と、カーソルの内外の判定                   |
+| Rust                 | `cache.rs`                           | 拡大表示ウィンドウの保存先と、閲覧したメディアのキャッシュを残さないための扱い        |
+| Rust                 | `actor.rs` / `state.rs`              | 操作を直列に処理するタスクと、副作用の無い状態機械（入力 → `Effect`）                 |
+| Rust                 | `layout.rs`                          | 大きさと位置の計算（物理ピクセル）                                                    |
+| Rust                 | `window.rs` / `activity.rs`          | ウィンドウの生成と OS ごとの表示・非表示、アプリがアクティブか・前面・最小化の観測    |
+| Rust                 | `window_events.rs`                   | ウィンドウの出来事のうち拡大表示に関係するものの判定                                  |
+| Rust                 | `page.rs` / `page.html` / `page.css` | 独自プロトコル `mcxpreview` の応答、描画の指示と文言の組み立て、タイトル通知の解析    |
 
 ### 有効化の経路
 
-- カラム: デスクトップかつ設定が ON のときだけ `script_parts`（`inject/mod.rs`）が `media_preview.js` を含める。値は起動スクリプトに埋め込むので `columnBuildSignature` に含め、変更するとカラムを作り直す。
-- ポップアップ: `popup_media_preview_script` が `window.__mcxMediaPreviewEnabled=true` と `media_preview.js` を `popup-` の起動スクリプトにだけ足す（同じ `build_popup_init` を使う投稿ウィンドウには足さない）。
+- カラム: 設定が ON のときだけ `script_parts`（`inject/mod.rs`）が `media_preview.js` を含める（Android も同じ。どちらで動くかはエントリが目印を見て決める）。値は起動スクリプトに埋め込むので `columnBuildSignature` に含め、変更するとカラムを作り直す。
+- ポップアップ: `popup_media_preview_script` が `window.__mcxMediaPreviewEnabled=true` と `media_preview.js` を `popup-` の起動スクリプトにだけ足す（同じ `build_popup_init` を使う投稿ウィンドウには足さない）。Android ではあわせて目印 `window.__mcxMediaPreviewAndroid=true` を足す。
 - OFF は開いているポップアップにもすぐ効く（`show_media_preview` が呼び出しのたびに保存済みの設定を読む）。ON はポップアップを開き直したときから効く。
+
+## Android との共有部分と違い
+
+| 共有するもの                  | 内容                                                                                               |
+| ----------------------------- | -------------------------------------------------------------------------------------------------- |
+| 設定と起動の経路              | `mediaPreviewEnabled`、`media_preview.js` のエントリ、`columnBuildSignature` による作り直し        |
+| `media_preview_target.ts`     | 対象の判定。長押しは `allowPlaying` を指定する                                                     |
+| `media_preview_source.ts`     | 高解像度画像の URL と、fiber からの動画のデータ（`mcxPreviewVideoData`: variants・mp4・投稿の id） |
+| `media_preview_video_hold.ts` | 拡大表示で再生している間の、元の画面の動画の一時停止と再開                                         |
+| `__mcxMediaPreviewHold`       | `auto_reload.ts` の自動更新の持ち越し                                                              |
+| `commands/preview_media/`     | `PreviewKind` と URL の検証                                                                        |
+| `ui_language.rs` の `UiText`  | 読み込み中・失敗の文言（Android はメニューの項目と「閉じる」を追加）                               |
+
+| 違い                   | PC（このノート）                         | Android                                              |
+| ---------------------- | ---------------------------------------- | ---------------------------------------------------- |
+| 出し方                 | カーソルを止めて 0.5 秒                  | システムの長押し。動画と GIF は先にメニュー          |
+| ぼかし中のメディア     | 対象外                                   | 対象（ぼかしなしで拡大し、カラムのぼかしは変えない） |
+| 再生中の動画と操作部分 | 対象外                                   | 対象（`allowPlaying`）                               |
+| 動画の全画面ビューア   | （`vss-scroll-view` の除外はしない）     | `[data-testid="vss-scroll-view"]` の内側は対象外     |
+| 要求の経路             | Tauri コマンド（ACL）                    | `__mcxMediaPreviewBridge` → JNI（コマンドは無い）    |
+| 表示先                 | 別ウィンドウの固定ページ（`mcxpreview`） | 画面全体のネイティブの View                          |
+| 大きさ                 | 作業領域の 80% 以内、画素数の 2 倍まで   | 画面に収まる大きさまで（2 倍の上限なし）             |
+| マウス・タッチ         | 下の画面に届く                           | 重ね表示が受け、タップか戻る操作で閉じる             |
+
+上の「動き」「設計判断」「落とし穴」は、断りが無ければ PC の仕組みの説明。
 
 ## 動き
 
@@ -152,5 +178,6 @@ inject の実装前に、カラムの CDP からコマンドを直接呼んで�
 - 非表示のまま使い回すウィンドウなので、メインウィンドウの終了時に `destroy` する（`lib.rs` の `windows_to_close_on_main_exit`）。終了中は作り直さない（`MediaPreviewHandle::begin_exit`）。
 - builder には `on_new_window` と `disable_drag_drop_handler` を付ける（`commands/webview/mod.rs` の契約テストが `window.rs` も検査する）。ページの移動は拡大ページ自身だけ許可する。
 - カラムの作成・削除・配置変更の経路を増やしたら `media_preview::source_gone` / `source_bounds` を呼ぶ。
+- `media_preview_target.ts` / `media_preview_source.ts` / `media_preview_video_hold.ts` と `media_preview.ts` の変更は Android の長押しにも効く。PC だけ・Android だけの条件は `allowPlaying` のように呼び出し側から指定し、両方のテストを通す。
 - inject の `media_preview_*.ts` を import してよいのは `media_preview` エントリの配下だけ（2 つ以上のエントリから import すると Rollup が共有チャンクに分け、`include_str!` の連結が壊れる）。トップレベル名には `mcxPreview` / `McxPreview` / `MCX_PREVIEW_` の接頭辞を付ける（`function` の重複は黙って上書きされる。`inject_concat.contract.test.ts` が検査する）。`media_preview_page.ts` は何も import しない。
 - カラムに埋め込む設定を増やすときは `columnBuildSignature` にも足す。
