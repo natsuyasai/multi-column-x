@@ -95,8 +95,9 @@ fn parse_request(payload: &str) -> Result<LayerRequest, String> {
     if payload.len() > MAX_PAYLOAD_BYTES {
         return Err("media preview payload is too large".to_string());
     }
+    // serde のエラーは読めなかった値を含むことがあるため、ページ由来の値を出さない固定の文言にする
     let request: LayerRequest =
-        serde_json::from_str(payload).map_err(|e| format!("invalid media preview payload: {e}"))?;
+        serde_json::from_str(payload).map_err(|_| "invalid media preview payload".to_string())?;
     if request.request_id > MAX_REQUEST_ID {
         return Err("media preview request id is out of range".to_string());
     }
@@ -285,6 +286,25 @@ mod tests {
 
             assert!(result.is_err(), "{payload}");
         }
+    }
+
+    #[test]
+    fn 読めない要求のエラーにページ由来の値を含めない() {
+        let marker = "SECRET_MARKER_VALUE";
+        for request in [
+            with(photo_request(), "mode", json!(marker)),
+            with(photo_request(), "kind", json!(marker)),
+            with(photo_request(), "requestId", json!(marker)),
+            with(photo_request(), "thumbnailUrl", json!({ marker: 1 })),
+        ] {
+            let error = build(COLUMN, &request).expect_err("読めない要求は拒否される");
+
+            assert!(!error.contains(marker), "{error}");
+        }
+        let broken = format!("{{\"{marker}\": ");
+        let error = build_layer_spec(COLUMN, &broken, true, UiLang::Ja)
+            .expect_err("壊れた要求は拒否される");
+        assert!(!error.contains(marker), "{error}");
     }
 
     #[test]
