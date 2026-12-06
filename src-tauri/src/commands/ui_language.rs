@@ -55,28 +55,41 @@ pub fn current_ui_text(app: &AppHandle, key: UiText) -> &'static str {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UiText {
+    // 以下の 6 項目はデスクトップのウィンドウとファイル選択でだけ使う
+    #[cfg_attr(mobile, allow(dead_code))]
     WindowTitleMedia,
+    #[cfg_attr(mobile, allow(dead_code))]
     WindowTitleLink,
+    #[cfg_attr(mobile, allow(dead_code))]
     WindowTitleCompose,
+    #[cfg_attr(mobile, allow(dead_code))]
     WindowTitleAddAccount,
+    #[cfg_attr(mobile, allow(dead_code))]
     WindowTitleReauth,
+    #[cfg_attr(mobile, allow(dead_code))]
     BackupFileFilter,
     #[cfg_attr(not(windows), allow(dead_code))]
     // Windows 専用の拡張機能ページのタイトルからのみ使う
     ExtensionUnnamed,
-    // 以下の 3 項目はデスクトップだけの拡大表示のページで使う
-    #[cfg_attr(mobile, allow(dead_code))]
+    // 以下の 3 項目は拡大表示（PC の拡大ページと Android の重ね表示）で使う
     MediaPreviewLoading,
-    #[cfg_attr(mobile, allow(dead_code))]
     MediaPreviewLoadFailed,
-    #[cfg_attr(mobile, allow(dead_code))]
     MediaPreviewPlayFailed,
+    // 以下の 4 項目は Android の重ね表示と長押しメニューでだけ使う
+    #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+    MediaLayerEnlarge,
+    #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+    MediaLayerDownload,
+    #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+    MediaLayerPopup,
+    #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+    MediaLayerClose,
 }
 
 impl UiText {
     /// 全項目（網羅テスト用）。
     #[cfg(test)]
-    pub const ALL: [UiText; 10] = [
+    pub const ALL: [UiText; 14] = [
         UiText::WindowTitleMedia,
         UiText::WindowTitleLink,
         UiText::WindowTitleCompose,
@@ -87,6 +100,10 @@ impl UiText {
         UiText::MediaPreviewLoading,
         UiText::MediaPreviewLoadFailed,
         UiText::MediaPreviewPlayFailed,
+        UiText::MediaLayerEnlarge,
+        UiText::MediaLayerDownload,
+        UiText::MediaLayerPopup,
+        UiText::MediaLayerClose,
     ];
 }
 
@@ -112,6 +129,15 @@ pub fn ui_text(key: UiText, lang: UiLang) -> &'static str {
         (UiText::MediaPreviewLoadFailed, UiLang::En) => "Couldn’t load",
         (UiText::MediaPreviewPlayFailed, UiLang::Ja) => "再生できません",
         (UiText::MediaPreviewPlayFailed, UiLang::En) => "Can’t play this video",
+        (UiText::MediaLayerEnlarge, UiLang::Ja) => "拡大表示",
+        (UiText::MediaLayerEnlarge, UiLang::En) => "Enlarge",
+        // ダウンロードとポップアップは inject の videoMenu の文言と同じにする
+        (UiText::MediaLayerDownload, UiLang::Ja) => "動画をダウンロード",
+        (UiText::MediaLayerDownload, UiLang::En) => "Download video",
+        (UiText::MediaLayerPopup, UiLang::Ja) => "動画をポップアップで表示",
+        (UiText::MediaLayerPopup, UiLang::En) => "Show video in popup",
+        (UiText::MediaLayerClose, UiLang::Ja) => "閉じる",
+        (UiText::MediaLayerClose, UiLang::En) => "Close",
     }
 }
 
@@ -168,6 +194,10 @@ mod tests {
             (UiText::MediaPreviewLoading, "読み込み中"),
             (UiText::MediaPreviewLoadFailed, "読み込めませんでした"),
             (UiText::MediaPreviewPlayFailed, "再生できません"),
+            (UiText::MediaLayerEnlarge, "拡大表示"),
+            (UiText::MediaLayerDownload, "動画をダウンロード"),
+            (UiText::MediaLayerPopup, "動画をポップアップで表示"),
+            (UiText::MediaLayerClose, "閉じる"),
         ];
         assert_eq!(expected.len(), UiText::ALL.len());
         for (key, text) in expected {

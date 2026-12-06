@@ -341,8 +341,8 @@ pub async fn download_video(
 /// テスト（desktop向けcargo test）でもパース挙動を検証できるよう `cfg(any(target_os = "android", test))` で有効化する。
 #[cfg(any(target_os = "android", test))]
 #[derive(serde::Deserialize)]
-struct AndroidVideoDownloadPayload {
-    variants: Vec<video::VideoVariantInput>,
+pub(crate) struct AndroidVideoDownloadPayload {
+    pub(crate) variants: Vec<video::VideoVariantInput>,
     #[serde(rename = "suggestedFileName")]
     suggested_file_name: String,
 }

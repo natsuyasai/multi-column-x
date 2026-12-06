@@ -4,6 +4,8 @@ pub mod arch_support;
 pub mod backup;
 pub mod extensions;
 pub mod media_codec;
+#[cfg(any(target_os = "android", test))]
+pub mod media_layer;
 #[cfg(desktop)]
 pub mod media_preview;
 #[cfg(all(desktop, target_os = "linux"))]

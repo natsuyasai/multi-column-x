@@ -8,6 +8,8 @@ mod popup;
 
 pub use column::*;
 pub use compose::*;
+#[cfg(any(target_os = "android", test))]
+pub(crate) use popup::validate_media_page_url;
 pub use popup::*;
 
 use crate::ipc_constants::events;
