@@ -14,6 +14,7 @@ import android.provider.Settings
 import android.util.Log
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.webkit.CookieManager
 import android.webkit.MimeTypeMap
 import android.webkit.ValueCallback
@@ -77,7 +78,8 @@ class MainActivity : TauriActivity() {
   private val columnTouchResolver = ColumnTouchResolver()
 
   // 拡大表示の要求が長押し中の指から来たかを確かめる指の記録。UI スレッドからのみアクセスする。
-  private val mediaGestureGate = MediaGestureGate()
+  // slop は Activity の初期化後でないと取れないため、初めて使うときに作る。
+  private val mediaGestureGate by lazy { MediaGestureGate(ViewConfiguration.get(this).scaledTouchSlop.toFloat()) }
 
   // 拡大表示と長押しメニューの重ね表示。UI スレッドからのみアクセスする。
   private val mediaLayer by lazy { MediaLayer(this) }
@@ -823,6 +825,7 @@ class MainActivity : TauriActivity() {
         mediaGestureGate.onDown(id, event.eventTime, event.rawX, event.rawY)
       }
       MotionEvent.ACTION_POINTER_DOWN -> mediaGestureGate.onPointerDown(id)
+      MotionEvent.ACTION_MOVE -> mediaGestureGate.onMove(id, event.rawX, event.rawY)
       MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> mediaGestureGate.onUp(id, event.eventTime)
     }
     return event.actionMasked != MotionEvent.ACTION_DOWN && id in cancelledGestures
@@ -883,6 +886,10 @@ class MainActivity : TauriActivity() {
       val spec = parseMediaLayerSpec(specJson) ?: return@runOnUiThread
       val source = visibleSourceWebView(sourceId) ?: return@runOnUiThread
       if (!isInForeground) return@runOnUiThread
+      // 受け付けた長押しの押下がそのまま続いていて、受け付けから間もない場合だけ出す
+      if (!mediaGestureGate.confirmShow(sourceId, spec.requestId, SystemClock.uptimeMillis())) {
+        return@runOnUiThread
+      }
       val anchor = mediaGestureGate.anchor(sourceId)
       if (mediaLayer.show(sourceId, spec, mediaPopupFlagSync.active, anchor)) {
         cancelSourceGesture(sourceId, source)

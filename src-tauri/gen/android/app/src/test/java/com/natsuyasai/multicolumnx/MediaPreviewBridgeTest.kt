@@ -1,6 +1,8 @@
 package com.natsuyasai.multicolumnx
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** 拡大表示の要求のブリッジ（MediaPreviewBridge）の単体テスト。 */
@@ -13,15 +15,20 @@ class MediaPreviewBridgeTest {
 
   private fun press(at: Long = now - 500) = gate.onDown("column-1", at, 0f, 0f)
 
-  private fun send(payload: String = "p") = bridge.handle(BridgeMessage.OpenMediaPreview(payload))
+  private fun payload(
+    requestId: Long = 1,
+    padding: Int = 0,
+  ) = """{"requestId":$requestId,"pad":"${"a".repeat(padding)}"}"""
+
+  private fun send(payload: String = payload()) = bridge.handle(BridgeMessage.OpenMediaPreview(payload))
 
   @Test
   fun `長押し中の要求は保持している送信元の名前で渡す`() {
     press()
 
-    send("payload")
+    send(payload(3))
 
-    assertEquals(listOf("column-1" to "payload"), requests)
+    assertEquals(listOf("column-1" to payload(3)), requests)
   }
 
   @Test
@@ -36,32 +43,34 @@ class MediaPreviewBridgeTest {
   @Test
   fun `直前に受け付けてから500ms未満の要求は捨てる`() {
     press()
-    send("1")
+    send(payload(1))
+    press(now)
     now += 499
-    send("2")
+    send(payload(2))
     now += 1
-    send("3")
+    send(payload(3))
 
-    assertEquals(listOf("1", "3"), requests.map { it.second })
+    assertEquals(listOf(1L, 3L), requests.map { JsonRequestId.of(it.second) })
   }
 
   @Test
   fun `捨てた要求は間隔の起点にしない`() {
-    send("1")
+    send(payload(1))
     press()
-    send("2")
+    send(payload(2))
 
-    assertEquals(listOf("2"), requests.map { it.second })
+    assertEquals(listOf(2L), requests.map { JsonRequestId.of(it.second) })
   }
 
   @Test
   fun `大きすぎる要求は捨てる`() {
     press()
+    val limit = payload().length
 
-    send("a".repeat(65_537))
-    send("a".repeat(65_536))
+    send(payload(1, MediaPreviewBridge.MAX_PAYLOAD_CHARS - limit + 1))
+    send(payload(2, MediaPreviewBridge.MAX_PAYLOAD_CHARS - limit))
 
-    assertEquals(listOf(65_536), requests.map { it.second.length })
+    assertEquals(listOf(MediaPreviewBridge.MAX_PAYLOAD_CHARS), requests.map { it.second.length })
   }
 
   @Test
@@ -71,5 +80,39 @@ class MediaPreviewBridgeTest {
     bridge.handle(BridgeMessage.OpenMediaPopup("https://x.com/u/status/1/photo/1"))
 
     assertEquals(0, requests.size)
+  }
+
+  @Test
+  fun `要求の番号が読めない要求は捨てる`() {
+    press()
+
+    for (broken in listOf("p", "{", "[]", "{}", """{"requestId":"x"}""", """{"requestId":null}""", "[".repeat(50_000))) {
+      send(broken)
+    }
+
+    assertEquals(0, requests.size)
+  }
+
+  @Test
+  fun `1回の押下から受け付ける要求は1つだけである`() {
+    press()
+    send(payload(1))
+    now += 1000
+    send(payload(2))
+
+    assertEquals(listOf(1L), requests.map { JsonRequestId.of(it.second) })
+  }
+
+  @Test
+  fun `受け付けた要求は同じ番号の表示だけを確認できる`() {
+    press()
+    send(payload(5))
+
+    assertTrue(gate.confirmShow("column-1", 5, now))
+    assertFalse(gate.confirmShow("column-1", 6, now))
+  }
+
+  private object JsonRequestId {
+    fun of(payload: String): Long = org.json.JSONObject(payload).getLong("requestId")
   }
 }
