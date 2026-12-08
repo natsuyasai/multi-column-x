@@ -59,7 +59,7 @@ digraph cycle {
 - 担当する承認済みGherkinシナリオ（`docs/specs/*.feature` から該当シナリオの全文を貼る。`@unit` / `@integration` のテストを作らせ、テスト名はシナリオ名に対応させる。`@manual` は作らせない。`.feature` への参照はテスト・コメント・コミットに書かせない）
 - 作成するテストの種類（下記「テストの作成」）
 - プロジェクト規約: コロケーション配置、import順（`import-x/order`、`@/` は internal）、新規コードは `@/` エイリアス、テストケース名は日本語、`var` 禁止
-- 該当する場合の制約: desktop/mobile の `#[cfg]` 分岐、serde の `#[serde(rename)]`、inject の `npm run build:inject`、Android の ProGuard keep ルール同期（CLAUDE.md参照）
+- 該当する場合の制約: desktop/mobile の `#[cfg]` 分岐、serde の `#[serde(rename)]`、inject の `pnpm build:inject`、Android の ProGuard keep ルール同期（CLAUDE.md参照）
 - **コミット末尾のトレーラー（`Co-Authored-By` / `Claude-Session`）はメインが委譲プロンプトに明記し、サブエージェントはそれをそのまま使う**こと（サブエージェント側のセッションリマインダーの表記が異なっていても上書きしない、`--amend` での書き換えもしない）
 - **プランに記載の無い判断（トレーラーの表記など）で迷っても作業を止めずに進め、報告に「要確認」として記載する**こと
 
@@ -95,14 +95,14 @@ Claude-Session: <プランに明記したトレーラー>"
 
 実装対象に応じて以下を作る。配置は対象ソースと同じディレクトリ（コロケーション）。
 
-| テスト種別             | ツール                  | 配置                                                        | 目的                                                              |
-| ---------------------- | ----------------------- | ----------------------------------------------------------- | ----------------------------------------------------------------- |
-| 単体テスト             | vitest                  | `src/**/<name>.test.ts(x)`                                  | 関数・hook・ロジック・コンポーネントの単体検証                    |
-| コンポーネントカタログ | Storybook Story         | `src/components/<Name>/<Name>.stories.tsx`                  | 見た目のバリエーション（Light/Dark等）                            |
-| インタラクションテスト | Storybook play function | 同上のStory内 `play`（`npm run test:story` でchromium実行） | コンポーネントのインタラクション検証                              |
-| プロパティテスト       | fast-check + vitest     | `src/**/<name>.property.test.ts`                            | 仕様が明確な純粋関数の不変条件検証                                |
-| Rust 単体テスト        | cargo test              | 対象モジュール内の `#[cfg(test)] mod tests`                 | コマンド・純粋関数の検証（関数名に ASCII 大文字禁止）             |
-| Kotlin 単体テスト      | JUnit4                  | `src-tauri/gen/android/app/src/test/java/...`               | Android ネイティブ処理の検証（`:app:testUniversalDebugUnitTest`） |
+| テスト種別             | ツール                  | 配置                                                     | 目的                                                              |
+| ---------------------- | ----------------------- | -------------------------------------------------------- | ----------------------------------------------------------------- |
+| 単体テスト             | vitest                  | `src/**/<name>.test.ts(x)`                               | 関数・hook・ロジック・コンポーネントの単体検証                    |
+| コンポーネントカタログ | Storybook Story         | `src/components/<Name>/<Name>.stories.tsx`               | 見た目のバリエーション（Light/Dark等）                            |
+| インタラクションテスト | Storybook play function | 同上のStory内 `play`（`pnpm test:story` でchromium実行） | コンポーネントのインタラクション検証                              |
+| プロパティテスト       | fast-check + vitest     | `src/**/<name>.property.test.ts`                         | 仕様が明確な純粋関数の不変条件検証                                |
+| Rust 単体テスト        | cargo test              | 対象モジュール内の `#[cfg(test)] mod tests`              | コマンド・純粋関数の検証（関数名に ASCII 大文字禁止）             |
+| Kotlin 単体テスト      | JUnit4                  | `src-tauri/gen/android/app/src/test/java/...`            | Android ネイティブ処理の検証（`:app:testUniversalDebugUnitTest`） |
 
 - Story/play function の書き方・テーマバリエーションは `storybook-dev` スキルに従う。
 - 新規コンポーネントの雛形は `component-create` スキルを使う。

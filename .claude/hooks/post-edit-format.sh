@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # PostToolUse (Edit / Write) 後に、変更されたファイルだけをフォーマットする。
-# npm run format（TS/Rust/Kotlin全体）を毎回実行すると、編集のたびに
+# pnpm format（TS/Rust/Kotlin全体）を毎回実行すると、編集のたびに
 # リポジトリ全体を走査してしまい遅いため、対象ファイルの種類に応じて
 # 個別フォーマッタのみを実行する。
 
@@ -16,10 +16,10 @@ case "$file_path" in
   *.kt|*.kts)
     # Kotlin は ktlintFormat が単一ファイル指定に対応していないため、
     # Android モジュール全体を対象に実行する。
-    npm run format:kotlin >/dev/null 2>&1
+    pnpm run format:kotlin >/dev/null 2>&1
     ;;
   *.ts|*.tsx|*.js|*.jsx|*.json|*.md|*.scss|*.css|*.yml|*.yaml)
-    npx prettier --write "$file_path" >/dev/null 2>&1
+    pnpm exec prettier --write "$file_path" >/dev/null 2>&1
     ;;
 esac
 

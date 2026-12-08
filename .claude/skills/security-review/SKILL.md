@@ -43,7 +43,7 @@ x.com のページに JS を注入するため、DOM操作・スクリプト生�
     grep -rnE "innerHTML|insertAdjacentHTML|document\.write|eval\(|new Function" src-tauri/src/inject/_src/
     ```
 - [ ] `custom_css.ts` / `ng_word.ts` 等、ユーザー設定値を扱うスクリプトで注入値の検証があるか
-- [ ] 変更後は `npm run build:inject` でビルドし、生成 `.js` を直接編集していないか
+- [ ] 変更後は `pnpm build:inject` でビルドし、生成 `.js` を直接編集していないか
 
 ### 4. IPC コマンド（`src-tauri/src/commands/`, `lib.rs`）
 
@@ -62,7 +62,7 @@ x.com のページに JS を注入するため、DOM操作・スクリプト生�
 ### 6. 依存関係の脆弱性
 
 ```bash
-npm audit
+pnpm audit
 cargo audit --manifest-path src-tauri/Cargo.toml   # 未導入なら: cargo install cargo-audit
 ```
 
@@ -95,5 +95,5 @@ cargo audit --manifest-path src-tauri/Cargo.toml   # 未導入なら: cargo inst
 
 - [x] capabilities: 最小権限
 - [x] 署名鍵: gitignore済み
-- [x] npm audit / cargo audit: high以上なし
+- [x] pnpm audit / cargo audit: high以上なし
 ```

@@ -32,8 +32,8 @@ New-Item -ItemType Directory -Force "$run\evidence" | Out-Null
 $S = ".claude\skills\autonomous-manual-test\scripts"
 $V = ".claude\skills\verify-multicolumnx\scripts"
 
-# 2. ビルド（約 6 分。バックグラウンド実行を推奨。依存が無ければ先に npm ci）
-npm run tauri:build -- --no-bundle
+# 2. ビルド（約 6 分。バックグラウンド実行を推奨。依存が無ければ先に pnpm install --frozen-lockfile）
+pnpm tauri:build --no-bundle
 
 # 3. データ退避（約 2.3GB。数分かかるのでタイムアウトを長めに）
 pwsh -NoProfile -File $S\win-appdata.ps1 backup -Dir "$run\appdata-backup"

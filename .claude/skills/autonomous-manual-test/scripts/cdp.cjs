@@ -6,9 +6,10 @@
 // が書かれる（1 行目がポート）。メイン UI のページ URL は http://tauri.localhost/ 、
 // カラム / ポップアップ / コンポーズはアカウントのポートに属する。
 //
-// playwright-core の解決: リポジトリの node_modules（devDependency の playwright が依存）を使う。
+// playwright の解決: リポジトリの node_modules にある devDependency の playwright を使う。
+//   （pnpm は間接依存の playwright-core を巻き上げないため、直接依存を指定する）
 //   環境変数 MCX_REPO にリポジトリルートを入れるか、リポジトリルートを cwd にして実行する。
-//   見つからない場合は、リポジトリ外の一時ディレクトリで `npm i playwright-core` し、
+//   見つからない場合は、リポジトリ外の一時ディレクトリで `pnpm add playwright` し、
 //   MCX_REPO にそのディレクトリを指定する（プロジェクトの依存は増やさない）。
 //
 // ライブラリとして:  const cdp = require('<このファイル>');  const { b, p } = await cdp.main();
@@ -21,7 +22,7 @@ const fs = require("fs");
 const path = require("path");
 const repo = process.env.MCX_REPO || process.cwd();
 const { chromium } = require(
-  require.resolve("playwright-core", { paths: [repo, __dirname] }),
+  require.resolve("playwright", { paths: [repo, __dirname] }),
 );
 
 const ID = process.env.MCX_IDENTIFIER || "com.natsuyasai.multicolumnx";

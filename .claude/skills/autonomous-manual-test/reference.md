@@ -1,11 +1,11 @@
 # 自律手動テスト リファレンス
 
-## 前提: playwright-core
+## 前提: playwright
 
-`scripts/cdp.cjs` は `playwright-core` を使う。このリポジトリは devDependency に `playwright` を持ち、`node_modules/playwright-core` が入っている。
+`scripts/cdp.cjs` はこのリポジトリの devDependency の `playwright` を使う（pnpm は間接依存の `playwright-core` を巻き上げないため、直接は参照できない）。
 
 - リポジトリルートを cwd にして実行するか、`MCX_REPO=<リポジトリルート>` を設定する
-- `node_modules` が無い場合は、**リポジトリ外**の一時ディレクトリで `npm i playwright-core` し、`MCX_REPO` にそのディレクトリを指す。プロジェクトの依存関係は追加しない
+- `node_modules` が無い場合は、**リポジトリ外**の一時ディレクトリで `pnpm add playwright` し、`MCX_REPO` にそのディレクトリを指す。プロジェクトの依存関係は追加しない
 - `connectOverCDP` で接続するだけなので、ブラウザのダウンロード（`playwright install`）は不要
 
 ## Windows スクリプト（`scripts/`）
@@ -67,7 +67,7 @@ node scripts/open.cjs media link compose --account=account-<uuid> --id=<accountI
 
 ## Linux スクリプト（`scripts/`）
 
-`bash <script> ...` / `python3 <script> ...` / `node <script> ...` で実行する（実行権限付き）。依存は Node 22+・python3（`gi` の Atspi）・`xwininfo`・ImageMagick `import`・`curl` のみで、`wk.cjs` は `playwright-core` も不要。
+`bash <script> ...` / `python3 <script> ...` / `node <script> ...` で実行する（実行権限付き）。依存は Node 22+・python3（`gi` の Atspi）・`xwininfo`・ImageMagick `import`・`curl` のみで、`wk.cjs` は `playwright` も不要。
 
 | スクリプト           | 用途                                                                                                                                                                                                                                                                                                               |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -138,10 +138,10 @@ node scripts/open.cjs media link compose --account=account-<uuid> --id=<accountI
 - **スクラッチの appdata 退避は約 3GB になることがある**（EBWebView が大きい）。退避にはログイン情報（Cookie 等）が含まれるため、試験後に不要ならユーザーに確認したうえで削除する
 - **試験対象ブランチの exe が古いことがある**: exe の更新時刻と HEAD のコミット時刻を比べ、古ければ再ビルドしてから試験する
 - **アプリ起動中に退避・`settings.json` 編集をしない**: 事前に `tasklist` で `multicolumnx.exe` が無いことを確認する
-- **vitest / prettier が `.claude/worktrees/` を拾う**: ワークツリーを作った状態で `npm test` / `prettier --check .` を回すと、そちらも走る。対象パスを明示するか、不要なワークツリーを片付ける
+- **vitest / prettier が `.claude/worktrees/` を拾う**: ワークツリーを作った状態で `pnpm test` / `prettier --check .` を回すと、そちらも走る。対象パスを明示するか、不要なワークツリーを片付ける
 - **computer-use はビルド版 exe の許可が得られない**ことがある。Windows の操作は CDP 方式を使う（computer-use に頼らない）
 - **auto mode の分類器がアプリ内の削除確定などのタップを拒否することがある**。ユーザーへ許可を求め、他のエージェントに代行させない（SKILL.md「分類器に拒否された場合」）
-- `npm run tauri:build` は署名鍵が無く NSIS 段階で失敗するが、exe は生成される。更新時刻で最新か確認する
+- `pnpm tauri:build` は署名鍵が無く NSIS 段階で失敗するが、exe は生成される。更新時刻で最新か確認する
 - 正常終了で主窓以外（tao のタイトル空 16x16 ヘルパー窓）に WM_CLOSE を送ると挙動が不安定になる
 - Windows と Android を並行実施すると cargo ロック待ちが発生する。ロック待ちは異常ではない
 - 起動中のアプリのデータはロックされうる。退避・復元は終了後に行う
