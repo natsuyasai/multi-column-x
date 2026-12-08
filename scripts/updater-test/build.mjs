@@ -72,13 +72,14 @@ export function resolveBuildVersion({ role, version, baseVersion }) {
  * @returns {{ command: string, args: string[] }[]}
  */
 export function buildCommands({ target, overlayPath }) {
-  const inject = { command: "npm", args: ["run", "build:inject"] };
+  const inject = { command: "pnpm", args: ["run", "build:inject"] };
   if (target === "android") {
     return [
       inject,
       {
-        command: "npx",
+        command: "pnpm",
         args: [
+          "exec",
           "tauri",
           "android",
           "build",
@@ -96,8 +97,16 @@ export function buildCommands({ target, overlayPath }) {
   return [
     inject,
     {
-      command: "npx",
-      args: ["tauri", "build", "--config", overlayPath, "--bundles", bundle],
+      command: "pnpm",
+      args: [
+        "exec",
+        "tauri",
+        "build",
+        "--config",
+        overlayPath,
+        "--bundles",
+        bundle,
+      ],
     },
   ];
 }
@@ -317,7 +326,7 @@ function main() {
   const target = /** @type {"windows" | "linux" | "android"} */ (args.target);
   const role = /** @type {"old" | "new"} */ (args.role);
   if (!fs.existsSync(KEY_PATH)) {
-    fail("Test signing key not found. Run: npm run updater-test:setup");
+    fail("Test signing key not found. Run: pnpm updater-test:setup");
   }
   const baseConf = JSON.parse(fs.readFileSync(TAURI_CONF_PATH, "utf8"));
   const version = resolveBuildVersion({

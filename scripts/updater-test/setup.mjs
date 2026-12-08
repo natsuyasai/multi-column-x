@@ -13,7 +13,7 @@ function main() {
   console.log(`Generating a throwaway signing key: ${KEY_PATH}`);
   const keyArg = path.relative(process.cwd(), KEY_PATH);
   const result = spawnSync(
-    `npx tauri signer generate --ci -p "" -w "${keyArg}"`,
+    `pnpm exec tauri signer generate --ci -p "" -w "${keyArg}"`,
     { stdio: "inherit", shell: true },
   );
   if (result.status !== 0 || !fs.existsSync(KEY_PATH)) {

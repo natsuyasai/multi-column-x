@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # build-linux-codec-plugins.sh — H.264/AAC の GStreamer プラグインをソースからビルドし
 # src-tauri/gstreamer-plugins/ に配置するスクリプト。
-# `npm run tauri:build` / `npm run tauri:build:debug` で AppImage のフルビルドを
+# `pnpm tauri:build` / `pnpm tauri:build:debug` で AppImage のフルビルドを
 # 試す前に、これを一度実行しておく必要がある（.github/workflows/release.yml の
 # 「Build Linux codec plugins」ステップと同じロジック）。
 

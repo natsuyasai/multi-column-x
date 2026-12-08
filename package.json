@@ -3,13 +3,14 @@
   "private": true,
   "version": "0.9.3",
   "type": "module",
+  "packageManager": "pnpm@12.26.0",
   "scripts": {
     "build:inject": "vite build --config vite.inject.config.ts && vite build --config vite.inject.config.ts --mode react",
-    "dev": "npm run build:inject && vite",
-    "build": "npm run build:inject && tsc && vite build",
+    "dev": "pnpm run build:inject && vite",
+    "build": "pnpm run build:inject && tsc && vite build",
     "typecheck": "tsc --noEmit",
     "preview": "vite preview",
-    "format": "npm run format:ts && npm run format:rust && npm run format:kotlin",
+    "format": "pnpm run format:ts && pnpm run format:rust && pnpm run format:kotlin",
     "format:ts": "prettier --write .",
     "format:rust": "cargo fmt --manifest-path src-tauri/Cargo.toml",
     "format:kotlin": "cd src-tauri\\gen\\android && .\\gradlew.bat ktlintFormat",
@@ -24,8 +25,8 @@
     "test:watch": "vitest --project unit",
     "test:property": "vitest run --project unit property.test",
     "test:story": "vitest run --project storybook",
-    "tauri:dev": "npm run build:inject && tauri dev",
-    "tauri:build": "npm run build:inject && tauri build",
+    "tauri:dev": "pnpm run build:inject && tauri dev",
+    "tauri:build": "pnpm run build:inject && tauri build",
     "tauri:build:debug": "tauri build --debug",
     "tauri:android:dev": "tauri android dev",
     "tauri:android:build": "tauri android build",
@@ -93,10 +94,5 @@
     "vite-plugin-svgr": "^5.2.0",
     "vitepress": "^1.6.4",
     "vitest": "^5.1.2"
-  },
-  "allowScripts": {
-    "@parcel/watcher@2.5.1": true,
-    "esbuild@0.28.2": true,
-    "esbuild@0.21.5": true
   }
 }

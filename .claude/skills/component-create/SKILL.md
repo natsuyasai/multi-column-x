@@ -100,7 +100,7 @@ export const Default: Story = {
 
 ### import順序（ESLint `import-x/order`）
 
-CLAUDE.md「フロントエンドの品質ツール」節のimport順ルールに従う。`npm run lint:fix` で自動整列できる。
+CLAUDE.md「フロントエンドの品質ツール」節のimport順ルールに従う。`pnpm lint:fix` で自動整列できる。
 
 ### アクセシビリティ (jsx-a11y)
 

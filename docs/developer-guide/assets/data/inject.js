@@ -20,7 +20,7 @@ Object.assign(window.MCX_DATA.flows, {
       {
         from: "dev",
         to: "vite",
-        label: "npm run build:inject",
+        label: "pnpm build:inject",
         detail:
           "<p>通常エントリ用と <code>--mode react</code>（header_customizer 専用）の<b>2 パス</b>を順に実行します。tauri:dev / tauri:build / build は前段で自動実行します。</p>",
         files: ["package.json", "vite.inject.config.ts"],
@@ -943,7 +943,7 @@ Object.assign(window.MCX_DATA.details, {
     layer: "inject",
     summary:
       "build:inject の出力。gitignore 済みで直接編集禁止。Rust が include_str! で読む。",
-    body: "<p><code>.gitignore</code> に <code>src-tauri/src/inject/**/*.js</code> があり、<b>コミットされません</b>。そのため、クローン直後や _src 変更後は <code>npm run build:inject</code> を実行しないと、Rust のビルド・テストが「ファイルが無い／古い JS を埋め込む」状態になります。</p>",
+    body: "<p><code>.gitignore</code> に <code>src-tauri/src/inject/**/*.js</code> があり、<b>コミットされません</b>。そのため、クローン直後や _src 変更後は <code>pnpm build:inject</code> を実行しないと、Rust のビルド・テストが「ファイルが無い／古い JS を埋め込む」状態になります。</p>",
     files: ["src-tauri/src/inject/mod.rs"],
     related: ["inject.modrs", "inject.vite"],
   },

@@ -79,7 +79,7 @@
 1. `src/locales/ja/<ns>.json` にキーを追加する（日本語）。
 2. `src/locales/en/<ns>.json` に同じキー・同じ補間変数で英訳を追加する。
 3. 画面コードで `t("ns:key")` を使う。
-4. 契約テストを通す: `npx vitest run --project unit src/i18n`。
+4. 契約テストを通す: `pnpm exec vitest run --project unit src/i18n`。
    - `resources.contract.test.ts`: ja と en のキー集合・補間変数の一致
    - `unusedKeys.contract.test.ts`: 辞書の全キーがソースから参照されている（未使用キーは失敗）
 

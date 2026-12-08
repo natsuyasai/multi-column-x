@@ -289,14 +289,14 @@ docs/
 │   ├── install.md / environments.md / screen.md / accounts.md / columns.md / settings.md
 │   ├── popup-shortcuts.md / android.md / update.md / faq.md
 │   ├── en/                 # 英語版（ページ構成は日本語版と同じ）
-│   └── images/             # ガイドのスクリーンショット（npm run docs:screenshots の出力先）
+│   └── images/             # ガイドのスクリーンショット（pnpm docs:screenshots の出力先）
 └── development/ 等         # 開発者向け資料。srcDir の外なので公開されない
 ```
 
 - 公開範囲は `config.mts` の `srcDir: "guide"` 配下のみ。`development/` `specs/` `superpowers/` は srcDir の外なので公開されない
 - サイドバーは `config.mts` の locale ごと（`locales.root` / `locales.en`）の `themeConfig.sidebar` で管理している。**ページを追加・改名・削除したら両言語のサイドバーと `docs/guide/en/` を更新すること**
 - 章間リンクは相対リンク（例 `./install`、節指定は `./columns#カラム個別設定`）で書く。デッドリンクはビルドで検出される
-- `npm run docs:build` はデッドリンクがあると失敗する（CI の `frontend` ジョブでも実行）。生成物 `docs/.vitepress/dist` / `cache` は git・prettier の対象外
+- `pnpm docs:build` はデッドリンクがあると失敗する（CI の `frontend` ジョブでも実行）。生成物 `docs/.vitepress/dist` / `cache` は git・prettier の対象外
 - デプロイは `.github/workflows/pages.yml`（`main` への push で `docs/**` 等が変わったとき、または手動実行）
 
 ## 設定画面（AppSettingsPanel）のカテゴリ構成

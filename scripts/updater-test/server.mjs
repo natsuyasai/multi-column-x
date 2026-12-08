@@ -149,7 +149,7 @@ async function main() {
     console.error(`release.json not found: ${RELEASE_JSON_PATH}`);
     console.error("Build a new-version artifact first, for example:");
     console.error(
-      "  npm run updater-test:build -- --target <windows|linux|android> --role new --version <x.y.z>",
+      "  pnpm updater-test:build --target <windows|linux|android> --role new --version <x.y.z>",
     );
     process.exit(1);
   }

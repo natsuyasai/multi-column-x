@@ -117,7 +117,7 @@ React / SCSS で UI を新規作成・変更するときは、このスキルの
 7. 押下要素へ `@include m.android-tap-target;`、ボタン群コンテナへ `@include m.android-button-gap;`。チェックボックス / ラジオ / トグルは**ラベル全体**に適用し、`input` 自体を拡大しない
 8. 主 CTA の強調は 1 つだけ（`--mcx-accent-fill`）。複数ある場合は副次を `--mcx-surface-muted` + `border-strong` に落とす（見た目が変わる場合のみ。挙動不変）
 9. TSX: モーダルダイアログは `ModalDialog` に `className={styles.overlay}` `aria-labelledby="<id>"`（見出しに `id`。同一画面で重複しないよう `useId()`）`onEscape` を渡し、初期フォーカスにしたい要素へ `data-autofocus`（`autoFocus` は閉じた `<dialog>` では効かないので使わない）。パネルの `div` に `role="dialog"` は付けない。`useRestoreFocus` / `useEscapeKey` はダイアログから直接呼ばない（`useEscapeKey` はダイアログの外の非モーダル部品用）。アイコンのみ / 記号のみのボタンに `aria-label`（i18n 経由）。入力欄は `<label htmlFor>` またはラベルの包含、または `aria-label`。タブは `role="tablist"` / `"tab"` + `aria-selected`、ナビの現在地は `aria-current`。状態表示は色のみにせずアイコン・接頭ラベル・太さのいずれかを併用
-10. `npx vitest run --project unit src/lib/uiDesign.contract.test.ts` で契約テストが緑になることを確認（全 `*.module.scss` が自動で対象。除外リストは無い）
+10. `pnpm exec vitest run --project unit src/lib/uiDesign.contract.test.ts` で契約テストが緑になることを確認（全 `*.module.scss` が自動で対象。除外リストは無い）
 11. Storybook の Story に Android の当たり判定（`expectTapTargets` / `expectAdjacentGap`）とアクセシブルネーム（`expectAccessibleControls`）の検査を足す。ヘルパの使い方は下の「共通ヘルパ」参照
 
 ## 禁止事項 / 例外

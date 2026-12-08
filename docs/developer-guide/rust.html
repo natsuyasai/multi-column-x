@@ -765,7 +765,7 @@
             >
             / <code>build_popup_init_script</code>）。TS
             ソース（<code>inject/_src</code>）のビルドは
-            <code>npm run build:inject</code>。実装は
+            <code>pnpm build:inject</code>。実装は
             <a href="inject.html">inject ページ</a>へ。
           </p>
         </section>
@@ -799,15 +799,15 @@
               でビルドエラーになる。英単語はすべて小文字）。
             </li>
             <li>
-              静的解析：<code>npm run lint:rust</code>（<code
+              静的解析：<code>pnpm lint:rust</code>（<code
                 >cargo clippy --all-targets -- -D warnings</code
               >）。警告は残さない。
             </li>
             <li>
               テスト：<code
                 >cargo test --manifest-path src-tauri/Cargo.toml</code
-              >。<b>事前に <code>npm run build:inject</code></b> （inject の .js
-              を <code>include_str!</code> するため）。
+              >。<b>事前に <code>pnpm build:inject</code></b> （inject の .js を
+              <code>include_str!</code> するため）。
             </li>
             <li>ログ・expect・panic のメッセージは英語固定。</li>
             <li>

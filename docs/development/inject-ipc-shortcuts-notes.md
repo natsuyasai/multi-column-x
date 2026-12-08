@@ -9,7 +9,7 @@ inject スクリプトの TypeScript ビルド化、ログプラグイン、IPC 
 
 ## inject スクリプトのビルドフロー
 
-WebView に注入する JS は `src-tauri/src/inject/_src/` に TypeScript で書き、Vite でバンドルして `src-tauri/src/inject/*.js` に出力する。`_src` を変更した後は `npm run build:inject` が必要。ビルド済み `.js` は gitignore されており直接編集禁止。
+WebView に注入する JS は `src-tauri/src/inject/_src/` に TypeScript で書き、Vite でバンドルして `src-tauri/src/inject/*.js` に出力する。`_src` を変更した後は `pnpm build:inject` が必要。ビルド済み `.js` は gitignore されており直接編集禁止。
 
 ## X 実 DOM への依存と検証ルール
 
@@ -171,7 +171,7 @@ inject の自前 UI 文言（ポップアップで開くメニュー、ヘッダ
 
 ### 実アプリ（WebView2）での検証手順
 
-Chrome 拡張だけでは、カラムの寸法など実アプリ固有の条件（例: 高さ 1424px）を再現できない。実アプリの検証は、`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=0 --remote-allow-origins=*"` を付けて `npm run tauri:dev` し、アカウントごとのデータフォルダ（`%APPDATA%\com.natsuyasai.multicolumnx\accounts\<id>\EBWebView\DevToolsActivePort`）の 1 行目のポートに CDP（`http://127.0.0.1:<port>/json`）で接続する。ポートを固定（9222 等）にすると、アカウントごとに別の WebView2 環境が起動するため最初の 1 つしか取れない。inject を変更したら `npm run build:inject` を実行すると、開発起動中のアプリが再ビルドされる。
+Chrome 拡張だけでは、カラムの寸法など実アプリ固有の条件（例: 高さ 1424px）を再現できない。実アプリの検証は、`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=0 --remote-allow-origins=*"` を付けて `pnpm tauri:dev` し、アカウントごとのデータフォルダ（`%APPDATA%\com.natsuyasai.multicolumnx\accounts\<id>\EBWebView\DevToolsActivePort`）の 1 行目のポートに CDP（`http://127.0.0.1:<port>/json`）で接続する。ポートを固定（9222 等）にすると、アカウントごとに別の WebView2 環境が起動するため最初の 1 つしか取れない。inject を変更したら `pnpm build:inject` を実行すると、開発起動中のアプリが再ビルドされる。
 
 ### 未確認事項
 

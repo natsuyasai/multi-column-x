@@ -108,8 +108,8 @@
             <code>.gitignore</code>
             対象で<b>コミットされません</b>。よってクローン直後や _src
             を変更したあとは
-            <code>npm run build:inject</code> が必須です（<code>tauri:dev</code>
-            / <code>tauri:build</code> は前段で自動実行）。
+            <code>pnpm build:inject</code> が必須です（<code>tauri:dev</code> /
+            <code>tauri:build</code> は前段で自動実行）。
           </p>
 
           <div class="callout warn">
@@ -693,7 +693,7 @@
               </div>
             </li>
             <li>
-              <b><code>npm run build:inject</code></b>
+              <b><code>pnpm build:inject</code></b>
               <div class="ck-body">
                 開発起動中のアプリは再ビルドされる。Rust のテスト前にも必須。
               </div>
@@ -719,8 +719,8 @@
             <li>
               <b>テストとビルドを通す</b>
               <div class="ck-body">
-                <code>npm test</code>、Rust を触ったら
-                <code>cargo test</code> と <code>npm run lint:rust</code>。
+                <code>pnpm test</code>、Rust を触ったら
+                <code>cargo test</code> と <code>pnpm lint:rust</code>。
               </div>
             </li>
           </ol>
@@ -752,14 +752,14 @@
               <tr>
                 <td>単体（jsdom）</td>
                 <td>DOM 加工・イベント処理。合成 DOM で検証</td>
-                <td><code>_src/*.test.ts</code> / <code>npm test</code></td>
+                <td><code>_src/*.test.ts</code> / <code>pnpm test</code></td>
               </tr>
               <tr>
                 <td>プロパティテスト</td>
                 <td>純粋ロジックの不変条件（fast-check）</td>
                 <td>
                   <code>_src/*.property.test.ts</code> /
-                  <code>npm run test:property</code>
+                  <code>pnpm test:property</code>
                 </td>
               </tr>
               <tr>

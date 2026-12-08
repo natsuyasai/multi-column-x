@@ -703,7 +703,7 @@ Object.assign(window.MCX_DATA.catalogs, {
         summary: "X の画面に注入する JS。_src が TypeScript ソース。",
         layer: "inject",
         detail:
-          "<p><code>_src/*.ts</code> を <code>npm run build:inject</code>（Vite）で <code>*.js</code> にバンドル。成果物は gitignore 対象で直接編集禁止。<code>mod.rs</code> が連結して init script を生成。</p>",
+          "<p><code>_src/*.ts</code> を <code>pnpm build:inject</code>（Vite）で <code>*.js</code> にバンドル。成果物は gitignore 対象で直接編集禁止。<code>mod.rs</code> が連結して init script を生成。</p>",
         files: ["src-tauri/src/inject/mod.rs", "vite.inject.config.ts"],
       },
       {
@@ -808,7 +808,7 @@ Object.assign(window.MCX_DATA.catalogs, {
     items: [
       {
         name: "Vitest 単体テスト",
-        command: "npm test",
+        command: "pnpm test",
         target: "React / TS の関数・フック・コンポーネント（jsdom）",
         area: "TS",
         detail:
@@ -817,7 +817,7 @@ Object.assign(window.MCX_DATA.catalogs, {
       },
       {
         name: "Storybook play function",
-        command: "npm run test:story",
+        command: "pnpm test:story",
         target: "UI の操作・表示（chromium ブラウザ実行）",
         area: "TS",
         detail: "<p>Story はコンポーネントと同じディレクトリに置く。</p>",
@@ -825,7 +825,7 @@ Object.assign(window.MCX_DATA.catalogs, {
       },
       {
         name: "プロパティテスト",
-        command: "npm run test:property",
+        command: "pnpm test:property",
         target: "fast-check（TS）/ proptest（Rust）/ kotest-property（Kotlin）",
         area: "共通",
         detail:
@@ -833,7 +833,7 @@ Object.assign(window.MCX_DATA.catalogs, {
       },
       {
         name: "契約テスト（TS）",
-        command: "npm test",
+        command: "pnpm test",
         target: "二重定義の同期・規約の機械的な保証",
         area: "TS",
         detail:
@@ -863,11 +863,11 @@ Object.assign(window.MCX_DATA.catalogs, {
         target: "Rust のロジック",
         area: "Rust",
         detail:
-          "<p><b>事前に <code>npm run build:inject</code> が必要</b>（inject の <code>*.js</code> を <code>include_str!</code> で取り込むため）。テスト関数名に ASCII 大文字を含めない。</p>",
+          "<p><b>事前に <code>pnpm build:inject</code> が必要</b>（inject の <code>*.js</code> を <code>include_str!</code> で取り込むため）。テスト関数名に ASCII 大文字を含めない。</p>",
       },
       {
         name: "Rust 静的解析",
-        command: "npm run lint:rust",
+        command: "pnpm lint:rust",
         target: "cargo clippy --all-targets -- -D warnings",
         area: "Rust",
         detail: "<p>警告もエラー扱い。CI でも実行。</p>",
@@ -884,7 +884,7 @@ Object.assign(window.MCX_DATA.catalogs, {
       },
       {
         name: "ESLint / 型チェック",
-        command: "npm run lint / npm run typecheck",
+        command: "pnpm lint / pnpm typecheck",
         target: "src の TS/TSX",
         area: "TS",
         detail: "<p>import 順や日本語直書き禁止（i18n）も ESLint で検出。</p>",

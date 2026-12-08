@@ -10,7 +10,7 @@ argument-hint: "プロパティテストの対象"
 
 | 言語                               | ライブラリ                                     | 実行                                                   |
 | ---------------------------------- | ---------------------------------------------- | ------------------------------------------------------ |
-| TypeScript（フロント `src/`）      | `fast-check`                                   | `npm run test:property`                                |
+| TypeScript（フロント `src/`）      | `fast-check`                                   | `pnpm test:property`                                   |
 | Rust（`src-tauri/`）               | `proptest`（dev-dependency）                   | `cargo test`（`--manifest-path src-tauri/Cargo.toml`） |
 | Kotlin（`src-tauri/gen/android/`） | `kotest-property`（JUnit4 から `runBlocking`） | `:app:testUniversalDebugUnitTest`                      |
 
@@ -54,7 +54,7 @@ digraph judge {
 
 - 配置: 対象ソースと同じディレクトリ（コロケーション）
 - 命名: `<name>.property.test.ts`（`test:property` が `property.test` を対象にするため必須）
-- 実行: `npm run test:property`（`vitest run --project unit property.test` のエイリアス。通常の `npm test` でも実行される）
+- 実行: `pnpm test:property`（`vitest run --project unit property.test` のエイリアス。通常の `pnpm test` でも実行される）
 - 実装例: `src/lib/gridLayout.property.test.ts`
 
 ```typescript

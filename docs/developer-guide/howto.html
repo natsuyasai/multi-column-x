@@ -42,8 +42,8 @@
             <li>
               <b>環境を用意する</b>
               <div class="ck-body">
-                Node.js（npm）、Rust ツールチェーン、Tauri
-                の前提ソフトを入れ、<code>npm install</code>
+                Node.js、pnpm、Rust ツールチェーン、Tauri
+                の前提ソフトを入れ、<code>pnpm install</code>
                 を実行。Android は Android Studio / NDK も必要です（ビルド時に
                 <code>ANDROID_NDK_HOME</code> が無いと reqwest
                 系で失敗）。入口は
@@ -55,7 +55,7 @@
             <li>
               <b>inject を一度ビルドする</b>
               <div class="ck-body">
-                <code>npm run build:inject</code>。Rust は生成済みの inject
+                <code>pnpm build:inject</code>。Rust は生成済みの inject
                 <code>.js</code> を
                 <code>include_str!</code> で埋め込むため、新しい clone /
                 worktree ではこれが無いと
@@ -125,23 +125,23 @@
             </thead>
             <tbody>
               <tr>
-                <td><code>npm run format</code></td>
+                <td><code>pnpm format</code></td>
                 <td>
                   TS / Rust / Kotlin の整形（TS のみは <code>format:ts</code>）
                 </td>
               </tr>
               <tr>
-                <td><code>npm run typecheck</code></td>
+                <td><code>pnpm typecheck</code></td>
                 <td>型エラー（<code>tsc --noEmit</code>）</td>
               </tr>
               <tr>
-                <td><code>npm run lint</code></td>
+                <td><code>pnpm lint</code></td>
                 <td>
                   ESLint（src の TS/TSX）。自動整列は <code>lint:fix</code>
                 </td>
               </tr>
               <tr>
-                <td><code>npm test</code></td>
+                <td><code>pnpm test</code></td>
                 <td>Vitest 単体テスト（契約テスト含む）</td>
               </tr>
             </tbody>
@@ -304,10 +304,10 @@
             <li>
               <b>契約テストを通す</b>
               <div class="ck-body">
-                <code>npm run build:inject</code> →
+                <code>pnpm build:inject</code> →
                 <code>cargo test --manifest-path src-tauri/Cargo.toml</code
                 >（<code class="path">src-tauri/src/acl_contract.rs</code> と
-                <code>ipc_constants.rs</code>）、<code>npm test</code>（<code
+                <code>ipc_constants.rs</code>）、<code>pnpm test</code>（<code
                   class="path"
                   >src/constants/ipc.contract.test.ts</code
                 >）。
@@ -588,7 +588,7 @@
                 <li>
                   <b>契約テストを通す</b>
                   <div class="ck-body">
-                    <code>npx vitest run --project unit src/i18n</code>。
+                    <code>pnpm exec vitest run --project unit src/i18n</code>。
                   </div>
                 </li>
               </ol>
@@ -817,7 +817,7 @@
               <div class="ck-body">
                 外部パッケージ → vitest/storybook → <code>@/</code> →
                 相対パス、各グループ内はアルファベット昇順、グループ間に空行を入れない。<code
-                  >npm run lint:fix</code
+                  >pnpm lint:fix</code
                 >
                 で自動整列。新規コードは <code>@/</code> エイリアス（<code
                   >@/*</code
@@ -843,12 +843,12 @@
           <h3 id="add-component-verify">確認方法</h3>
           <ul>
             <li>
-              <code>npm run lint</code>（警告も残さない）／<code>npm test</code
-              >／<code>npm run test:story</code>（chromium でブラウザ実行。Story
+              <code>pnpm lint</code>（警告も残さない）／<code>pnpm test</code
+              >／<code>pnpm test:story</code>（chromium でブラウザ実行。Story
               を追加・変更したら必須）。
             </li>
             <li>
-              目視確認は <code>npm run storybook</code>。Storybook は
+              目視確認は <code>pnpm storybook</code>。Storybook は
               <code>index.css</code>
               を読まないため、テーマ変数が必要な検証は
               <code class="path">src/test-utils/storyTheme.ts</code> の
@@ -913,7 +913,7 @@
               <div class="ck-body">
                 <code class="path">vite.inject.config.ts</code> の
                 <code>plainEntries</code> に名前を追加。
-                <code>npm run build:inject</code> で
+                <code>pnpm build:inject</code> で
                 <code>src-tauri/src/inject/&lt;name&gt;.js</code>
                 が生成される（gitignore 済み）。
               </div>
@@ -975,13 +975,13 @@
           <h3 id="add-inject-verify">確認方法</h3>
           <ul>
             <li>
-              <code>npm run build:inject</code> が成功し、<code>npm test</code>
+              <code>pnpm build:inject</code> が成功し、<code>pnpm test</code>
               がグリーン。
             </li>
             <li>
               Rust も変更したら
               <code>cargo test --manifest-path src-tauri/Cargo.toml</code> と
-              <code>npm run lint:rust</code>（build:inject の後に）。
+              <code>pnpm lint:rust</code>（build:inject の後に）。
             </li>
             <li>
               <code class="path"
@@ -1093,11 +1093,11 @@
           <h3 id="webview-builder-verify">確認方法</h3>
           <ul>
             <li>
-              <code>npm run build:inject</code> →
+              <code>pnpm build:inject</code> →
               <code>cargo test --manifest-path src-tauri/Cargo.toml</code
               >（<code>webview/mod.rs</code> の契約テスト:
               <code>external_link::new_window_handler</code>
-              の数、拡張機能フラグ等）／<code>npm run lint:rust</code>。
+              の数、拡張機能フラグ等）／<code>pnpm lint:rust</code>。
             </li>
             <li>
               CI の Rust ジョブは ubuntu のみ。<code>#[cfg(windows)]</code>
@@ -1232,13 +1232,13 @@
             </li>
             <li>
               Kotlin の整形は
-              <code>npm run format:kotlin</code>（ktlint）。新しい git worktree
+              <code>pnpm format:kotlin</code>（ktlint）。新しい git worktree
               には gitignore 済みの生成ファイルが無いので、先に
               <code>tauri android</code>
               系コマンドで生成する（android-notes.md）。
             </li>
             <li>
-              リリースビルド（<code>npm run tauri:android:build</code
+              リリースビルド（<code>pnpm tauri:android:build</code
               >）で実機動作を確認する。
             </li>
           </ul>
@@ -1311,11 +1311,11 @@
           <h3 id="color-token-verify">確認方法</h3>
           <p>
             <code
-              >npx vitest run --project unit
+              >pnpm exec vitest run --project unit
               src/lib/themeContrast.contract.test.ts
               src/lib/swipeBarColors.contract.test.ts</code
             >
-            または <code>npm test</code>。テーマ切替の仕組みは
+            または <code>pnpm test</code>。テーマ切替の仕組みは
             <a href="../development/release-theme-reauth-notes.md"
               >release-theme-reauth-notes.md</a
             >。
@@ -1340,9 +1340,9 @@
             <b>更新処理（updater）を変えたとき</b>
             <p>
               リリースを作らずに試験できます。画面遷移だけなら
-              <code>VITE_UPDATER_MOCK=available npm run tauri:dev</code
+              <code>VITE_UPDATER_MOCK=available pnpm tauri:dev</code
               >、本物の取得・検証・インストールまで確かめるなら
-              <code>npm run updater-test:setup</code> →
+              <code>pnpm updater-test:setup</code> →
               <code>updater-test:build</code> →
               <code>updater-test:serve</code>。手順と設計判断は
               <a href="../development/updater-test-notes.md"
@@ -1353,39 +1353,39 @@
 
           <ol class="checklist" data-checklist="howto.final-check">
             <li>
-              <b>npm run format</b>
+              <b>pnpm format</b>
               <div class="ck-body">TS / Rust / Kotlin をまとめて整形。</div>
             </li>
             <li>
-              <b>npx prettier --check .</b>
+              <b>pnpm exec prettier --check .</b>
               <div class="ck-body">
                 CI（<code class="path">.github/workflows/ci.yml</code
                 >）と同じ。docs・md だけの変更でも必須。落ちたら
-                <code>npx prettier --write &lt;対象&gt;</code>。
+                <code>pnpm exec prettier --write &lt;対象&gt;</code>。
               </div>
             </li>
             <li>
-              <b>npm run typecheck</b>
+              <b>pnpm typecheck</b>
               <div class="ck-body"><code>tsc --noEmit</code>。</div>
             </li>
             <li>
-              <b>npm run lint</b>
+              <b>pnpm lint</b>
               <div class="ck-body">
-                警告も残さない。自動整列は <code>npm run lint:fix</code>。
+                警告も残さない。自動整列は <code>pnpm lint:fix</code>。
               </div>
             </li>
             <li>
-              <b>npm test</b>
+              <b>pnpm test</b>
               <div class="ck-body">Vitest 単体テスト（契約テストを含む）。</div>
             </li>
             <li>
-              <b>npm run test:story</b>
+              <b>pnpm test:story</b>
               <div class="ck-body">
                 Story を追加・変更した場合は必須（chromium で実行）。
               </div>
             </li>
             <li>
-              <b>npm run test:property</b>
+              <b>pnpm test:property</b>
               <div class="ck-body">
                 プロパティテスト（fast-check）。仕様が明確ならまず
                 <a href="../../.claude/skills/property-based-testing/SKILL.md"
@@ -1395,7 +1395,7 @@
               </div>
             </li>
             <li>
-              <b>npm run build:inject → npm run lint:rust → cargo test</b>
+              <b>pnpm build:inject → pnpm lint:rust → cargo test</b>
               <div class="ck-body">
                 <code>src-tauri/</code> を変更した場合。
                 <code>cargo test --manifest-path src-tauri/Cargo.toml</code>。
@@ -1410,7 +1410,7 @@
               </div>
             </li>
             <li>
-              <b>npm run docs:build</b>
+              <b>pnpm docs:build</b>
               <div class="ck-body">
                 <code class="path">docs/guide/</code
                 >（ユーザーガイド）を変更した場合は必須。VitePress
@@ -1418,7 +1418,7 @@
               </div>
             </li>
             <li>
-              <b>npm run build</b>
+              <b>pnpm build</b>
               <div class="ck-body">最終のビルド確認。</div>
             </li>
             <li>
@@ -1468,7 +1468,7 @@
             <li>
               <b>契約テストを先に走らせる</b>
               <div class="ck-body">
-                <code>npm test</code> と
+                <code>pnpm test</code> と
                 <code>cargo test --manifest-path src-tauri/Cargo.toml</code>
                 は「どこが食い違っているか」を名前で教えてくれます。
               </div>

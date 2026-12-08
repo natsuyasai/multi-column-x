@@ -394,14 +394,15 @@
           <h3 id="bt-prereq">前提ツール</h3>
           <ul>
             <li>
-              Node.js 22.22 以上（CI は 24）、Rust / Cargo、Tauri
-              の前提条件（Windows は WebView2 など）
+              Node.js 22.22 以上（CI は 24）、pnpm（<code>packageManager</code>
+              のバージョン）、Rust / Cargo、Tauri の前提条件（Windows は
+              WebView2 など）
             </li>
             <li>
               Android を触る場合は Android Studio / SDK（Gradle は
               <code>src-tauri/gen/android</code> 内）
             </li>
-            <li>初回は <code>npm install</code></li>
+            <li>初回は <code>pnpm install</code></li>
           </ul>
           <h3 id="bt-commands">コマンド早見表</h3>
           <table>
@@ -413,37 +414,35 @@
             </thead>
             <tbody>
               <tr>
-                <td><code>npm run tauri:dev</code></td>
+                <td><code>pnpm tauri:dev</code></td>
                 <td>開発起動（先に <code>build:inject</code> を実行）</td>
               </tr>
               <tr>
-                <td><code>npm run build:inject</code></td>
+                <td><code>pnpm build:inject</code></td>
                 <td>inject スクリプトのみビルド</td>
               </tr>
               <tr>
                 <td>
-                  <code>npm run tauri:build</code> /
+                  <code>pnpm tauri:build</code> /
                   <code>tauri:build:debug</code>
                 </td>
                 <td>リリース / デバッグビルド</td>
               </tr>
               <tr>
-                <td><code>npm run tauri:android:build</code></td>
+                <td><code>pnpm tauri:android:build</code></td>
                 <td>Android ビルド</td>
               </tr>
               <tr>
-                <td><code>npm run format</code></td>
+                <td><code>pnpm format</code></td>
                 <td>TS / Rust / Kotlin の整形</td>
               </tr>
               <tr>
-                <td>
-                  <code>npm run typecheck</code> / <code>npm run lint</code>
-                </td>
+                <td><code>pnpm typecheck</code> / <code>pnpm lint</code></td>
                 <td>型チェック / ESLint（<code>lint:fix</code> で自動修正）</td>
               </tr>
               <tr>
                 <td>
-                  <code>npm run updater-test:setup</code> /
+                  <code>pnpm updater-test:setup</code> /
                   <code>updater-test:build</code> /
                   <code>updater-test:serve</code>
                 </td>
@@ -457,11 +456,11 @@
                 </td>
               </tr>
               <tr>
-                <td><code>npm run lint:rust</code></td>
+                <td><code>pnpm lint:rust</code></td>
                 <td>clippy（警告もエラー）</td>
               </tr>
               <tr>
-                <td><code>npm run docs:build</code></td>
+                <td><code>pnpm docs:build</code></td>
                 <td>
                   ユーザーガイド（VitePress）のビルド。リンク切れ検出を兼ねる
                 </td>
@@ -472,8 +471,8 @@
             <b>cargo test の前提</b>
             <p>
               <code>cargo test --manifest-path src-tauri/Cargo.toml</code>
-              の前に <code>npm run build:inject</code> が必要です（Rust が
-              inject の <code>*.js</code> を
+              の前に <code>pnpm build:inject</code> が必要です（Rust が inject
+              の <code>*.js</code> を
               <code>include_str!</code> で取り込むため）。inject の
               <code>*.js</code>
               は成果物で gitignore 対象、直接編集は禁止です。

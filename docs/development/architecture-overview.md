@@ -47,7 +47,7 @@ Tauri v2 は JS → Rust の自動ケース変換を行わない。JS 側が cam
 
 ## inject スクリプトのビルドフロー
 
-`src-tauri/src/inject/_src/` の TypeScript / React ソースを `vite.inject.config.ts` でバンドルして `src-tauri/src/inject/*.js` に出力する。ビルド済み `.js` は gitignore 対象で直接編集禁止。`_src` を変更したら `npm run build:inject`（`tauri:dev` / `tauri:build` は前段で実行）。ビルドフロー・実 DOM 検証ルールは [inject-ipc-shortcuts-notes.md](inject-ipc-shortcuts-notes.md) を参照。
+`src-tauri/src/inject/_src/` の TypeScript / React ソースを `vite.inject.config.ts` でバンドルして `src-tauri/src/inject/*.js` に出力する。ビルド済み `.js` は gitignore 対象で直接編集禁止。`_src` を変更したら `pnpm build:inject`（`tauri:dev` / `tauri:build` は前段で実行）。ビルドフロー・実 DOM 検証ルールは [inject-ipc-shortcuts-notes.md](inject-ipc-shortcuts-notes.md) を参照。
 
 ## グリッドレイアウト
 

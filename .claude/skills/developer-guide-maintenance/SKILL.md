@@ -77,8 +77,8 @@ argument-hint: "（省略可）対象ページ（index/react/rust/android/inject
 6. **検証する**:
    ```bash
    node .claude/skills/developer-guide-maintenance/scripts/check-guide.mjs
-   npx prettier --write docs/developer-guide
-   npx prettier --check .
+   pnpm exec prettier --write docs/developer-guide
+   pnpm exec prettier --check .
    ```
    変更したページはブラウザ（file:// で直接開ける）で表示し、コンソールエラーが無いこと、変更した図・フロー・一覧が動くことを確認する。
 7. **コミットする**: `docs: 開発者ガイドを <短縮ハッシュ> に追従` のように、追従範囲が分かるメッセージで。

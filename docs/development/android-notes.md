@@ -18,7 +18,7 @@ app モジュールの variant は universal フレーバー付きのため、`.
 
 ### 新しい git worktree での生成ファイル
 
-gitignore 対象の Android 生成ファイル（`src-tauri/gen/android/tauri.settings.gradle`、`src-tauri/gen/android/app/tauri.build.gradle.kts`、`src-tauri/gen/android/app/tauri.properties`）は新しい git worktree には存在せず、`npm run format` の Kotlin 部や Android 単体テストが失敗する。元のリポジトリから同じパスへコピーすること。
+gitignore 対象の Android 生成ファイル（`src-tauri/gen/android/tauri.settings.gradle`、`src-tauri/gen/android/app/tauri.build.gradle.kts`、`src-tauri/gen/android/app/tauri.properties`）は新しい git worktree には存在せず、`pnpm format` の Kotlin 部や Android 単体テストが失敗する。元のリポジトリから同じパスへコピーすること。
 
 ## プロジェクトと CARGO_HOME は同じドライブに置く
 
@@ -72,7 +72,7 @@ gitignore 対象の Android 生成ファイル（`src-tauri/gen/android/tauri.se
    # リポジトリのルートで、旧パスを含むビルド生成物を消してから Android ビルド
    cargo clean --manifest-path src-tauri/Cargo.toml
    Remove-Item -Recurse -Force src-tauri\gen\android\app\build, src-tauri\gen\android\.kotlin -ErrorAction SilentlyContinue
-   npm run tauri:android:build:debug
+   pnpm tauri:android:build:debug
    Get-Content src-tauri\gen\android\tauri.settings.gradle # すべて D:\.cargo を指すこと
    ```
 
@@ -178,7 +178,7 @@ Kotlin の版を上げるときは、release ビルドのログに上記の lint
 
 ## reqwest 等ネイティブ依存クレートの Android クロスビルド
 
-- `rustls` の aws-lc-rs プロバイダが依存する `aws-lc-sys` crate は Android ターゲットのビルド時にネイティブ C コードのコンパイルが必要で、`ANDROID_NDK_HOME`（または `NDK_HOME`）環境変数と NDK の `clang` が見つからないとビルドに失敗する。**`cargo check`（デフォルトのdesktopターゲット）だけでは検出できず**、`cargo check --target aarch64-linux-android` や実際の `npm run tauri:android:build[:debug]` を通さないと問題が判明しない。ローカル開発機でこの手のネイティブ依存クレートを新規追加した場合は、Androidターゲットでのビルドも一度は試すこと（Android SDK/NDK が `AppData/Local/Android/Sdk` 等にインストール済みでも、シェルの環境変数 `ANDROID_HOME` / `ANDROID_NDK_HOME` が未設定だと同じエラーになる点に注意）。`aws-lc-sys` は Windows ホストで NDK 29 + API 24 の clang を使い、cmake / NASM 無しでビルドできた。
+- `rustls` の aws-lc-rs プロバイダが依存する `aws-lc-sys` crate は Android ターゲットのビルド時にネイティブ C コードのコンパイルが必要で、`ANDROID_NDK_HOME`（または `NDK_HOME`）環境変数と NDK の `clang` が見つからないとビルドに失敗する。**`cargo check`（デフォルトのdesktopターゲット）だけでは検出できず**、`cargo check --target aarch64-linux-android` や実際の `pnpm tauri:android:build[:debug]` を通さないと問題が判明しない。ローカル開発機でこの手のネイティブ依存クレートを新規追加した場合は、Androidターゲットでのビルドも一度は試すこと（Android SDK/NDK が `AppData/Local/Android/Sdk` 等にインストール済みでも、シェルの環境変数 `ANDROID_HOME` / `ANDROID_NDK_HOME` が未設定だと同じエラーになる点に注意）。`aws-lc-sys` は Windows ホストで NDK 29 + API 24 の clang を使い、cmake / NASM 無しでビルドできた。
 - Android ターゲットの `cargo check` / `clippy` には、`ANDROID_NDK_HOME` に加えて `CC_aarch64_linux_android` / `AR_aarch64_linux_android` / `CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER`（NDK の `aarch64-linux-android24-clang(.cmd)` と `llvm-ar`）の設定が必要。
 - **reqwest の TLS 設計（0.13）**: 設定は `src-tauri/src/http_tls.rs` に集約している。
   - 暗号プロバイダは aws-lc-rs を使う（`rustls` 0.23.48 以降の aws-lc-rs プロバイダは耐量子の鍵交換 `X25519MLKEM768` を最優先し、ring のプロバイダは非推奨）。`rustls` の直接依存は、必要な feature だけを明示するため `default-features = false` を維持する。Android に ring が入らないことは `cargo tree -i ring --target aarch64-linux-android` が該当なしになることで確認する（desktop は `tauri-plugin-updater` が有効化するため ring も依存に残る）。

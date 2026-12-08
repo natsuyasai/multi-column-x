@@ -99,6 +99,7 @@
 ### 必要なもの
 
 - [Node.js](https://nodejs.org/) 22 以上
+- [pnpm](https://pnpm.io/ja/installation) 12.26.0（`package.json` の `packageManager` に合わせる。`corepack enable` か公式の手順で導入）
 - [Rust](https://rustup.rs/) / Cargo
 - [Tauri の前提条件](https://tauri.app/start/prerequisites/)（WebView2 など）
 
@@ -107,28 +108,28 @@ Windows で Cargo が見つからない場合は、PATH に `%USERPROFILE%\.carg
 ### セットアップと起動
 
 ```bash
-npm install
-npm run tauri:dev
+pnpm install
+pnpm tauri:dev
 ```
 
 ### ビルド
 
 ```bash
-npm run tauri:build          # リリースビルド
-npm run tauri:build:debug    # デバッグビルド
-npm run tauri:android:build  # Android ビルド
+pnpm tauri:build             # リリースビルド
+pnpm tauri:build:debug       # デバッグビルド
+pnpm tauri:android:build     # Android ビルド
 ```
 
 ### テスト・品質チェック
 
 ```bash
-npm test                     # Vitest 単体テスト
-npm run test:property        # fast-check プロパティテスト
-npm run test:story           # Storybook play function（chromium）
-npm run lint                 # ESLint
-npm run typecheck            # tsc --noEmit
-npm run lint:rust            # cargo clippy（-D warnings）
-npm run build:inject && cargo test --manifest-path src-tauri/Cargo.toml   # Rust 単体テスト（inject の成果物が必要）
+pnpm test                    # Vitest 単体テスト
+pnpm test:property           # fast-check プロパティテスト
+pnpm test:story              # Storybook play function（chromium）
+pnpm lint                    # ESLint
+pnpm typecheck               # tsc --noEmit
+pnpm lint:rust               # cargo clippy（-D warnings）
+pnpm build:inject && cargo test --manifest-path src-tauri/Cargo.toml   # Rust 単体テスト（inject の成果物が必要）
 ```
 
 ## ドキュメント

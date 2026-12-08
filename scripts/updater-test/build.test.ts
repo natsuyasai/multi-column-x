@@ -101,30 +101,47 @@ describe("buildCommands", () => {
 
   it("windows は inject をビルドしてから nsis だけをバンドルする", () => {
     expect(buildCommands({ target: "windows", overlayPath: overlay })).toEqual([
-      { command: "npm", args: ["run", "build:inject"] },
+      { command: "pnpm", args: ["run", "build:inject"] },
       {
-        command: "npx",
-        args: ["tauri", "build", "--config", overlay, "--bundles", "nsis"],
+        command: "pnpm",
+        args: [
+          "exec",
+          "tauri",
+          "build",
+          "--config",
+          overlay,
+          "--bundles",
+          "nsis",
+        ],
       },
     ]);
   });
 
   it("linux は inject をビルドしてから appimage だけをバンドルする", () => {
     expect(buildCommands({ target: "linux", overlayPath: overlay })).toEqual([
-      { command: "npm", args: ["run", "build:inject"] },
+      { command: "pnpm", args: ["run", "build:inject"] },
       {
-        command: "npx",
-        args: ["tauri", "build", "--config", overlay, "--bundles", "appimage"],
+        command: "pnpm",
+        args: [
+          "exec",
+          "tauri",
+          "build",
+          "--config",
+          overlay,
+          "--bundles",
+          "appimage",
+        ],
       },
     ]);
   });
 
   it("android は debug APK を試験用 feature 付きでビルドする", () => {
     expect(buildCommands({ target: "android", overlayPath: overlay })).toEqual([
-      { command: "npm", args: ["run", "build:inject"] },
+      { command: "pnpm", args: ["run", "build:inject"] },
       {
-        command: "npx",
+        command: "pnpm",
         args: [
+          "exec",
           "tauri",
           "android",
           "build",
