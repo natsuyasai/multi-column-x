@@ -1,5 +1,5 @@
 // storybook-static を静的配信し、playwright(chromium) で各ストーリーを docs/guide/images に撮影する。
-// 使い方: npm run docs:screenshots（storybook build を前段実行）
+// 使い方: pnpm docs:screenshots（storybook build を前段実行）
 import { createServer } from "node:http";
 import { mkdir, readFile, stat } from "node:fs/promises";
 import { dirname, extname, join, normalize, resolve, sep } from "node:path";

@@ -3,7 +3,7 @@
 // `include_str!` で読み込み、WebView へ「クラシックスクリプト」として注入する。
 // そのためトップレベルの import / export や共有チャンクへの依存が混入すると実行時に壊れる。
 // vite などビルドツールの更新で出力形状が変わっていないことを、ビルド成果物を直接読んで検査する。
-// 前提: `npm run build:inject` を先に実行しておくこと（CI の frontend ジョブは npm test の前に実行している）。
+// 前提: `pnpm build:inject` を先に実行しておくこと（CI の frontend ジョブは pnpm test の前に実行している）。
 import { describe, expect, it } from "vitest";
 
 // @types/node を入れていないため、型なしの動的 import で fs を読み込む（Vitest は Node 上で動く）
@@ -47,7 +47,7 @@ describe("inject バンドルの形状", () => {
 
     expect(
       missing,
-      `未生成のバンドルがある。先に \`npm run build:inject\` を実行すること: ${missing.join(", ")}`,
+      `未生成のバンドルがある。先に \`pnpm build:inject\` を実行すること: ${missing.join(", ")}`,
     ).toEqual([]);
   });
 
