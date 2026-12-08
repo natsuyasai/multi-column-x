@@ -25,7 +25,7 @@ React 19 + TypeScript フロントエンドと Rust バックエンドで構成�
 
 - 必ず日本語で回答してください。
 - テストケース名は日本語で作成してください。
-  - **Rust のテスト関数名には ASCII 大文字を含めないこと**（例: `ngWordsは…` は NG → `ngwordsは…`）。テスト関数名に大文字が入ると `non_snake_case` 警告が発生し、`cargo clippy -- -D warnings`（CI / `npm run lint:rust`）がビルドエラーになる。日本語（非 ASCII）部分は snake_case 判定の対象外なのでそのまま使ってよい。英単語を含める場合はすべて小文字にする。
+  - **Rust のテスト関数名には ASCII 大文字を含めないこと**（例: `ngWordsは…` は NG → `ngwordsは…`）。テスト関数名に大文字が入ると `non_snake_case` 警告が発生し、`cargo clippy -- -D warnings`（CI / `pnpm lint:rust`）がビルドエラーになる。日本語（非 ASCII）部分は snake_case 判定の対象外なのでそのまま使ってよい。英単語を含める場合はすべて小文字にする。
 - Robert C. Martinが提唱する原則に従ってコードを作成してください。
 - TDDおよびテスト駆動開発で実装する際は、すべてt-wadaの推奨する進め方に従ってください（確定したGherkin仕様から導出するテストの例外は「作業手順」のGherkin項を参照）。
 - リファクタリングはMartin Fowlerが推奨する進め方に従ってください。
@@ -172,32 +172,32 @@ Windows の WebView2 に Chrome 拡張を読み込む機能。`src-tauri/src/com
 
 ### フロントエンドの品質ツール（ESLint / Storybook / プロパティテスト）
 
-- **ESLint**（flat config: `eslint.config.js`）はフロント `src` の TS/TSX のみを対象にする。`import-x/order` で import 順を統一し、`@/` は internal グループ。`npm run lint` / 自動整列は `npm run lint:fix`。
-  - **import順**: 外部パッケージ → vitest/storybook → `@/`（internal）→ 相対パスの順。同グループ内はアルファベット昇順。グループ間の空行は入れない（`newlines-between: "never"`）。`npm run lint:fix` で自動整列できる。
+- **ESLint**（flat config: `eslint.config.js`）はフロント `src` の TS/TSX のみを対象にする。`import-x/order` で import 順を統一し、`@/` は internal グループ。`pnpm lint` / 自動整列は `pnpm lint:fix`。
+  - **import順**: 外部パッケージ → vitest/storybook → `@/`（internal）→ 相対パスの順。同グループ内はアルファベット昇順。グループ間の空行は入れない（`newlines-between: "never"`）。`pnpm lint:fix` で自動整列できる。
   - 既存コード由来の a11y 等は段階解消のため **warn**。新規コードでは警告を残さないこと。
 - **import エイリアス**: `@/*` → `src/*`（tsconfig / vite / vitest に設定）。新規コードは `@/` を使う。
-- **Storybook**（`.storybook/`）はコンポーネントと**同じディレクトリ**に `<Name>.stories.tsx` をコロケーション配置する。バレル（`index.ts`）は作らない。play function は `npm run test:story` で chromium ブラウザ実行される。テーマは `document.documentElement` の `data-theme` で切り替える（`MobileTabBar.stories.tsx` 参照）。
+- **Storybook**（`.storybook/`）はコンポーネントと**同じディレクトリ**に `<Name>.stories.tsx` をコロケーション配置する。バレル（`index.ts`）は作らない。play function は `pnpm test:story` で chromium ブラウザ実行される。テーマは `document.documentElement` の `data-theme` で切り替える（`MobileTabBar.stories.tsx` 参照）。
 - **プロパティテスト**: TS=`fast-check`（`<name>.property.test.ts`）/ Rust=`proptest`（`#[cfg(test)]` 内に `mod properties`）/ Kotlin=`kotest-property`（app の jvmTarget は 17）。配置・書き方は `.claude/skills/property-based-testing` を参照。
 - 開発フロー全体は `.claude/skills/feature-development-flow` を参照。
 
 ## ビルドコマンド早見表
 
 ```bash
-npm run build:inject       # inject スクリプトのみビルド
-npm run tauri:dev          # 開発起動（build:inject を前段実行）
-npm run tauri:build        # リリースビルド
-npm run tauri:build:debug  # デバッグビルド
-npm run tauri:android:build # Android ビルド
-npm run format             # フォーマット（TS/Rust/Kotlin。TS のみは format:ts）
-npm run typecheck          # 型チェック（tsc --noEmit）
-npm run lint               # ESLint（src の TS/TSX）/ npm run lint:fix で自動修正
-npm run docs:dev           # ユーザーガイド（VitePress）の開発サーバー
-npm run docs:build         # ユーザーガイド（VitePress）のビルド。リンク切れ検出を兼ねる
-npm run lint:rust          # Rust 静的解析（cargo clippy --all-targets -- -D warnings）
-npm test                   # Vitest 単体テスト（unit プロジェクト）
-npm run test:story         # Storybook play function（chromium ブラウザ実行）
-npm run test:property      # fast-check プロパティテスト
-npm run storybook          # Storybook 起動（目視確認）
+pnpm build:inject          # inject スクリプトのみビルド
+pnpm tauri:dev             # 開発起動（build:inject を前段実行）
+pnpm tauri:build           # リリースビルド
+pnpm tauri:build:debug     # デバッグビルド
+pnpm tauri:android:build   # Android ビルド
+pnpm format                # フォーマット（TS/Rust/Kotlin。TS のみは format:ts）
+pnpm typecheck             # 型チェック（tsc --noEmit）
+pnpm lint                  # ESLint（src の TS/TSX）/ pnpm lint:fix で自動修正
+pnpm docs:dev              # ユーザーガイド（VitePress）の開発サーバー
+pnpm docs:build            # ユーザーガイド（VitePress）のビルド。リンク切れ検出を兼ねる
+pnpm lint:rust             # Rust 静的解析（cargo clippy --all-targets -- -D warnings）
+pnpm test                  # Vitest 単体テスト（unit プロジェクト）
+pnpm test:story            # Storybook play function（chromium ブラウザ実行）
+pnpm test:property         # fast-check プロパティテスト
+pnpm storybook             # Storybook 起動（目視確認）
 cargo test --manifest-path src-tauri/Cargo.toml   # Rust テスト（事前に build:inject が必要）
 cd src-tauri/gen/android && ./gradlew.bat :app:testUniversalDebugUnitTest   # Android 単体テスト
 ```

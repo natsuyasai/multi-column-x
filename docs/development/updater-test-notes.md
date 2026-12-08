@@ -20,11 +20,11 @@
 | `slow-progress` | 進捗が 20 段 × 1 秒でゆっくり進む                                                        |
 
 ```powershell
-$env:VITE_UPDATER_MOCK="available"; npm run tauri:dev
+$env:VITE_UPDATER_MOCK="available"; pnpm tauri:dev
 ```
 
 ```bash
-VITE_UPDATER_MOCK=available npm run tauri:dev
+VITE_UPDATER_MOCK=available pnpm tauri:dev
 ```
 
 - 起動時の自動チェックはカラム復元後（`useAppUpdater` の `ready`）に走る。「後で」を押すとそのバージョン（9.9.9）が `localStorage` に見送り記録され、次回起動時は表示されない。手動チェック（設定画面）は見送り記録を無視する。
@@ -44,7 +44,7 @@ VITE_UPDATER_MOCK=available npm run tauri:dev
 ### 共通の準備
 
 ```bash
-npm run updater-test:setup
+pnpm updater-test:setup
 ```
 
 ### デスクトップ（Windows / Linux AppImage）
@@ -54,7 +54,7 @@ npm run updater-test:setup
 1. 旧版（現行バージョン）を試験設定でビルドしてインストールする。
 
    ```bash
-   npm run updater-test:build -- --target windows --role old
+   pnpm updater-test:build --target windows --role old
    ```
 
    Linux は `--target linux`。旧版は `src-tauri/target/release/bundle/{nsis,appimage}/` に出力される。
@@ -62,13 +62,13 @@ npm run updater-test:setup
 2. 新版（現行より大きいバージョン）をビルドして配信ディレクトリに集める。
 
    ```bash
-   npm run updater-test:build -- --target windows --role new --version <x.y.z>
+   pnpm updater-test:build --target windows --role new --version <x.y.z>
    ```
 
 3. 配信サーバーを起動する。
 
    ```bash
-   npm run updater-test:serve
+   pnpm updater-test:serve
    ```
 
 4. 旧版を起動し、更新ダイアログから更新する（設定画面の手動チェックでも可）。
@@ -82,13 +82,13 @@ Windows と Linux の成果物は同じバージョンなら 1 つの `release.j
 1. 旧版の debug APK をビルドしてインストールする（試験用ビルドは cargo feature `updater-test` 付き・debug ビルドで行う。debug は平文 HTTP が許可されている）。
 
    ```bash
-   npm run updater-test:build -- --target android --role old
+   pnpm updater-test:build --target android --role old
    ```
 
 2. 新版をビルドする（同じマシンの debug 署名で、versionCode が上がる版にする必要がある）。
 
    ```bash
-   npm run updater-test:build -- --target android --role new --version <x.y.z>
+   pnpm updater-test:build --target android --role new --version <x.y.z>
    ```
 
 3. サーバーを起動し、端末からつなぐ。
@@ -96,7 +96,7 @@ Windows と Linux の成果物は同じバージョンなら 1 つの `release.j
    - エミュレータ: ビルド時に `--emulator` を付ける（取得先が `http://10.0.2.2:8787` になる）
 
    ```bash
-   npm run updater-test:serve
+   pnpm updater-test:serve
    ```
 
 4. 旧版で更新を実行し、OS のインストーラが起動することを確認する。

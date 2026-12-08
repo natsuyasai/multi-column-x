@@ -153,7 +153,7 @@
 - **構造検査テスト**: 上記の `include_str!` 契約テスト。実 WebView2 を起動せずに、全 builder のフラグ・ハンドラ・capability・reconcile の位置が崩れていないことを守る。
 - **TS**: `ExtensionsTab.test.tsx`（サービス呼び出しを Props で注入）、`extensionsSupport` の単体テスト、`AppSettingsPanel.test.tsx` のタブ表示、`App` 側の再読込配線。Storybook（`ExtensionsTab.stories.tsx`）。
 - **実機 PoC 手順**（Windows 実機。webview2.rs と reconcile の実動作は自動テストで担保できない）:
-  1. `npm run tauri:dev` で起動し、設定画面の「拡張機能」タブからフォルダ指定または「ブラウザから検出」（Chrome / Edge）で追加する。
+  1. `pnpm tauri:dev` で起動し、設定画面の「拡張機能」タブからフォルダ指定または「ブラウザから検出」（Chrome / Edge）で追加する。
   2. 追加後に全カラムが再読込され、content script が x.com のカラム上で動くことを確認する。
   3. 無効化 / 削除 / 再有効化を行い、全アカウントのカラムに反映されることを確認する。
   4. 「ポップアップを開く」「オプションを開く」で別ウィンドウが開き、選択中アカウントのデータで動作することを確認する。

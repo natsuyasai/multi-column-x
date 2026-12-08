@@ -814,7 +814,7 @@
                 <td>
                   外部パッケージ → vitest/storybook → <code>@/</code> →
                   相対パス。同グループ内はアルファベット順、グループ間に空行を入れない。<code
-                    >npm run lint:fix</code
+                    >pnpm lint:fix</code
                   >
                   で自動整列。
                 </td>
@@ -843,13 +843,13 @@
                   コンポーネントと<b>同じディレクトリ</b>に
                   <code>&lt;Name&gt;.stories.tsx</code
                   >。バレル（<code>index.ts</code>）は作らない。play function は
-                  <code>npm run test:story</code>。
+                  <code>pnpm test:story</code>。
                 </td>
               </tr>
               <tr>
                 <td>テスト</td>
                 <td>
-                  Vitest 単体（<code>npm test</code>）、fast-check
+                  Vitest 単体（<code>pnpm test</code>）、fast-check
                   プロパティ（<code>*.property.test.ts</code>）、契約テスト（<code>*.contract.test.ts</code>）、Storybook
                   play。テストケース名は日本語。
                 </td>

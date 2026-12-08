@@ -296,7 +296,7 @@ Object.assign(window.MCX_DATA.catalogs, {
           "生成物 *.js を編集した / build:inject していない / vite.inject.config.ts の entries 未追加",
         area: "inject",
         detail:
-          "<p><code>src-tauri/src/inject/*.js</code> は gitignore 済みの生成物です。<code>_src/*.ts</code> を編集し <code>npm run build:inject</code> を実行します（<code>tauri:dev</code> は前段で実行）。新規ファイルなら <code>vite.inject.config.ts</code> の <code>plainEntries</code> と <code>inject/mod.rs</code> の <code>include_str!</code> の両方が必要です。開いているカラムは再生成が必要な場合があります。</p>",
+          "<p><code>src-tauri/src/inject/*.js</code> は gitignore 済みの生成物です。<code>_src/*.ts</code> を編集し <code>pnpm build:inject</code> を実行します（<code>tauri:dev</code> は前段で実行）。新規ファイルなら <code>vite.inject.config.ts</code> の <code>plainEntries</code> と <code>inject/mod.rs</code> の <code>include_str!</code> の両方が必要です。開いているカラムは再生成が必要な場合があります。</p>",
         files: ["vite.inject.config.ts", "src-tauri/src/inject/mod.rs"],
       },
       {
@@ -304,7 +304,7 @@ Object.assign(window.MCX_DATA.catalogs, {
         cause: "build:inject を未実行（新規 worktree 等）",
         area: "Rust",
         detail:
-          "<p>Rust は gitignore 済みのビルド済み inject <code>.js</code> を <code>include_str!</code> で埋め込みます。<code>npm run build:inject</code> を先に実行します。</p>",
+          "<p>Rust は gitignore 済みのビルド済み inject <code>.js</code> を <code>include_str!</code> で埋め込みます。<code>pnpm build:inject</code> を先に実行します。</p>",
         files: ["src-tauri/src/inject/mod.rs"],
       },
       {
@@ -441,11 +441,11 @@ Object.assign(window.MCX_DATA.catalogs, {
         ],
       },
       {
-        symptom: "npx prettier --check . だけ CI で落ちる",
+        symptom: "pnpm exec prettier --check . だけ CI で落ちる",
         cause: "docs / md / HTML の整形漏れ",
         area: "共通",
         detail:
-          "<p>編集フックが整形するのは Edit/Write したファイルだけです。<code>npx prettier --write &lt;対象&gt;</code> で直します。docs だけの変更でも必ず実行します。</p>",
+          "<p>編集フックが整形するのは Edit/Write したファイルだけです。<code>pnpm exec prettier --write &lt;対象&gt;</code> で直します。docs だけの変更でも必ず実行します。</p>",
         files: [".github/workflows/ci.yml"],
       },
       {

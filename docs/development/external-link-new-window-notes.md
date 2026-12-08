@@ -40,7 +40,7 @@ IPC・capability に頼らず、**Rust 側の `on_new_window`（Tauri 2.12 の `
 
 カラムはアカウントごとに別のデータディレクトリ（= 別の WebView2 環境）を使うため、固定ポートでは最初の環境しか掴めない。
 
-1. アプリを終了し、`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=0` を設定して起動する（開発なら `npm run tauri:dev`）。
+1. アプリを終了し、`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=0` を設定して起動する（開発なら `pnpm tauri:dev`）。
 2. 各データディレクトリ（`%APPDATA%\com.natsuyasai.multicolumnx\accounts\<account>\EBWebView\DevToolsActivePort` など）の 1 行目がポート番号。
 3. `http://127.0.0.1:<port>/json` で各カラム（`type: page`）と YouTube の iframe（`type: iframe`）が列挙される。
 4. `Input.dispatchMouseEvent` で本物のマウスクリックを送る。外部ブラウザが開いたかは、既定ブラウザのウィンドウタイトル変化で判定できる。
