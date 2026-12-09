@@ -456,6 +456,16 @@
               <code>docs/development/android-notes.md</code>。
             </li>
             <li>
+              すべての <code>WebViewClient</code> は
+              <code>onRenderProcessGone</code> を実装して必ず true
+              を返す（契約テストで検査）。カラムの描画プロセスが落ちたら WebView
+              を破棄し、<code>ColumnRendererRecovery</code>
+              が前面に戻るまで保留してから、<code>onColumnRendererGone</code> →
+              <code>column-webview-crashed</code> で React が作り直す。メイン UI
+              の死亡は未対応。詳細は
+              <code>docs/development/android-notes.md</code>。
+            </li>
+            <li>
               Z 順は <code>restoreOverlayOrder()</code> に集約：<b
                 >拡大表示 &gt; popup &gt; スワイプバー &gt; カラム &gt;
                 メイン</b
