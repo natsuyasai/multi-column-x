@@ -2,7 +2,6 @@ package com.natsuyasai.multicolumnx
 
 import android.annotation.SuppressLint
 import android.app.Activity
-import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.res.Configuration
 import android.net.Uri
@@ -1313,16 +1312,15 @@ class MainActivity : TauriActivity() {
       if (intent.type.isNullOrEmpty() || intent.type?.startsWith(".") == true) {
         intent.type = mimeTypes.firstOrNull() ?: "*/*"
       }
-      fileChooserCallbacks.set { uris -> filePathCallback.onReceiveValue(uris) }
-      return try {
-        fileChooserLauncher.launch(intent)
-        true
-      } catch (e: ActivityNotFoundException) {
-        // 選択アプリが無い端末。null を返さないと以降ファイル選択が無反応になる。
-        Log.w(TAG, "onShowFileChooser: no activity to handle ${intent.type}: ${e.message}")
-        fileChooserCallbacks.consume()?.invoke(null)
-        false
-      }
+      // 選択を開けない（選択アプリが無い・画面の破棄と重なったなど）ときは null で解決する。
+      // 解決しないとページ側が待ち続けて以降のファイル選択が無反応になり、例外はアプリを落とす。
+      // 自分で解決したときも true を返す（false だと WebView 側でも解決されて二重になるおそれがある）。
+      return startFileChooser(
+        set = { fileChooserCallbacks.set { uris -> filePathCallback.onReceiveValue(uris) } },
+        launch = { fileChooserLauncher.launch(intent) },
+        consume = { fileChooserCallbacks.consume()?.invoke(null) },
+        onError = { e -> Log.w(TAG, "onShowFileChooser: failed to launch ${intent.type}: ${e.message}") },
+      )
     }
   }
 
