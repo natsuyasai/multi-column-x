@@ -83,4 +83,30 @@ class PopupHelperSlotTest {
     runDeferred()
     assertEquals(emptyList<String>(), destroyed)
   }
+
+  @Test
+  fun `画面の破棄で覚えている補助画面はその場で1回だけ破棄される`() {
+    val helper = Helper("a")
+    slot.replace(helper)
+
+    slot.clear()
+    assertEquals("次の処理に回さずその場で破棄される", listOf("a"), destroyed)
+    slot.clear()
+    slot.finish(helper)
+    runDeferred()
+
+    assertEquals("破棄済みなので重ねて破棄されない", listOf("a"), destroyed)
+  }
+
+  @Test
+  fun `次の処理に回した補助画面は画面の破棄で重ねて破棄されない`() {
+    val helper = Helper("a")
+    slot.replace(helper)
+    slot.finish(helper)
+
+    slot.clear()
+    runDeferred()
+
+    assertEquals("次の処理に回した分だけが破棄される", listOf("a"), destroyed)
+  }
 }

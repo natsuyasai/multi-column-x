@@ -301,10 +301,74 @@ class MainActivity : TauriActivity() {
     super.onPause()
   }
 
-  // 作っていなければ作らずに、拡大表示の重ね表示と画像の読み込みのスレッドを止める。
+  // この画面が持つ WebView をすべて画面から外して破棄する（構成の変更による作り直しでも、
+  // アプリの終了でも同じ）。wry は WebView の destroy() を呼ばないため、ここで破棄しないと残り続ける。
+  // 破棄は同期的に行う（post すると破棄済みの画面に対する処理になる）。
+  // 先に表を空にしてから破棄する（途中で例外が出ても表に残さず、破棄済みの画面への要求にも使わせない）。
   override fun onDestroy() {
-    if (mediaLayerHolder.isInitialized()) mediaLayer.destroy()
-    super.onDestroy()
+    try {
+      // 作っていなければ作らずに、拡大表示の重ね表示と画像の読み込みのスレッドを止める。
+      safelyForTeardown { if (mediaLayerHolder.isInitialized()) mediaLayer.destroy() }
+      // 未解決のファイル選択は null で解決する（WebView 側が待ち続けないように）
+      safelyForTeardown { fileChooserCallbacks.consume()?.invoke(null) }
+
+      val columns = columnWebViews.entries.map { it.key to it.value }
+      val popups = popupWebViews.toList()
+      val stashedCompose = persistentComposeWebView
+      val main = mainWebView
+      columnWebViews.clear()
+      popupWebViews.clear()
+      persistentComposeWebView = null
+      mainWebView = null
+      activeColumnWebViewId = null
+
+      val targets = mutableListOf<WebViewTeardown.Target<WebView>>()
+      for ((id, wv) in columns) {
+        targets.add(
+          WebViewTeardown.Target(wv, before = {
+            columnTouchResolver.forget(id)
+            forgetMediaSource(id)
+            mediaPopupFlagSync.unregisterColumn(id)
+          }),
+        )
+      }
+      for ((id, wv) in popups) {
+        targets.add(
+          WebViewTeardown.Target(
+            wv,
+            before = { forgetMediaSource(id) },
+            // 破棄に失敗しても 1 回は Rust へ閉じたことを伝える
+            after = { AppBridge.onPopupClosed(id) },
+          ),
+        )
+      }
+      // 退避中の投稿画面は、通常のポップアップと違い Rust へ閉じたことを伝えない（既存の破棄と同じ）
+      stashedCompose?.let { (id, wv) ->
+        targets.add(WebViewTeardown.Target(wv, before = { forgetMediaSource(id) }))
+      }
+      // メイン UI は最後に破棄する
+      main?.let { targets.add(WebViewTeardown.Target(it)) }
+
+      // 補助 WebView は slot が覚えているものをその場で破棄する（次の処理に回した分は slot から外れている）
+      safelyForTeardown { popupHelperSlot.clear() }
+      WebViewTeardown<WebView>(
+        detach = { wv -> (wv.parent as? ViewGroup)?.removeView(wv) },
+        destroy = { wv -> wv.destroy() },
+        onError = { e -> Log.e(TAG, "onDestroy: WebView の破棄に失敗: $e") },
+      ).run(targets)
+    } catch (e: Exception) {
+      Log.e(TAG, "onDestroy failed: $e")
+    } finally {
+      super.onDestroy()
+    }
+  }
+
+  private fun safelyForTeardown(step: () -> Unit) {
+    try {
+      step()
+    } catch (e: Exception) {
+      Log.e(TAG, "onDestroy step failed: $e")
+    }
   }
 
   override fun onResume() {
