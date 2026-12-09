@@ -4,7 +4,7 @@
 // px 変換用 rootFontPx（lib/uiScale.ts）の同期を担う。
 import { useEffect, useState } from "react";
 import {
-  measureDeviceFontScale,
+  readDeviceFontScale,
   resolveDeviceUiScale,
   resolveUiScale,
   ROOT_FONT_BASE_PX,
@@ -20,7 +20,7 @@ export function useUiScale(uiScale: UiScale, isMobile: boolean): number {
   useEffect(() => {
     if (!isMobile) return;
     const remeasure = () => {
-      setMeasured(measureDeviceFontScale());
+      setMeasured(readDeviceFontScale());
     };
     remeasure();
     window.addEventListener("resize", remeasure);
