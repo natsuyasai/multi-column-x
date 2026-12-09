@@ -66,9 +66,7 @@
   // requestAnimationFrameで1フレームにまとめて配る。ハブが無い環境（単体テストや、
   // 注入順序が変わった場合等）では、フォールバックとして従来と同じdocument.bodyの
   // childList+subtree監視をこのファイル単独で行う。
-  function subscribeDomChanges(
-    callback: (mutations: MutationRecord[]) => void,
-  ): () => void {
+  function subscribeDomChanges(callback: () => void): () => void {
     if (window.__mcxDomObserver) {
       return window.__mcxDomObserver.subscribe(callback);
     }
