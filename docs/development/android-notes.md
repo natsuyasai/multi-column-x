@@ -483,7 +483,18 @@ Android ではクールダウン中の通知を捨てるとカラムが消えた
 - **メイン UI のレンダラーの死亡は未対応**（wry の生成コードへの差し込みが必要。別 PR）。メイン UI とカラムがレンダラーを共有する環境と、メイン UI が同時に落ちた場合は、この対応の後もアプリが終了する。
 - 957MB に達したメモリ増大の原因は未特定で、この対応はレンダラーの死亡がアプリ全体の終了に広がるのを防ぐもの。
 - `minSdk` は 24 で、`onRenderProcessGone` は API 26 以降で呼ばれる（24 / 25 の動作は変わらない。override に `@RequiresApi(O)`）。
-- 補助 WebView が通常の利用で破棄されない問題、文字サイズ変更などの Activity 再生成で WebView が残り続ける問題は別件。
+- 文字サイズ変更などの Activity 再生成で WebView が残り続ける問題は別件。
+
+### 新しいウィンドウ用の補助 WebView の破棄
+
+`target="_blank"` / `window.open` のたびに、リンクの行き先を知るための画面に出ない補助 WebView が作られる（`ExternalLinkWebChromeClient.onCreateWindow`）。以前は `destroy()` を呼ばず残っていた。`PopupHelperSlot`（Android 非依存。UI スレッド専用。`MainActivity.popupHelperSlot`）が **補助 WebView を 1 つだけ覚え**、次の経路で破棄する。
+
+- 作成時: `replace(helper)`（transport へ渡す前）。前のものが残っていれば破棄する（行き先が届かなかった場合の備え。時間では打ち切らない。遅れて行き先が決まるページを壊さないため）。
+- 行き先を受け取ったとき（補助クライアントの `shouldOverrideUrlLoading`）: 既存の遷移処理（x.com は元の画面で開き、外部は既定のブラウザ）の後に `finish(helperView)`。覚えているものと同じときだけ破棄し、入れ替わり済みの前のものや 2 回目以降は何もしない。
+- 描画プロセスの異常終了: `handleRendererGone` の「どれでもない WebView」の分岐で `forget(view)` してから既存の破棄をする（覚えている参照を消すだけ）。
+- **破棄は `Handler(Looper.getMainLooper()).post` で次の処理に回す**。コールバックの途中で破棄しないため。`helper.post` は使わない（画面に付いていない View の `post` は実行されない）。`runOnUiThread` も使わない（UI スレッドでは即時実行になる）。契約テスト `PopupHelperContractTest` が呼び出し位置を検査する。
+
+既知の制約: 覚えるのは 1 つだけなので、前のリンクの行き先が届く前に次のウィンドウを開くと、前のリンクは開かれない。新しいウィンドウは操作 1 回につき 1 つ（操作によらないものは拒否）で、行き先は通常すぐ届くため許容する。画面（Activity）の破棄時の片付けは別件。
 
 ### 再現・検証方法
 
