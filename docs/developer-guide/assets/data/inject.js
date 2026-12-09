@@ -991,7 +991,7 @@ Object.assign(window.MCX_DATA.details, {
     layer: "inject",
     summary:
       "多数のスクリプトが各自 document.body を監視していた無駄を 1 つにまとめた共有基盤。",
-    body: "<p>以前は全スクリプトが各自 <code>{ childList, subtree }</code> の MutationObserver を持ち、X の DOM 変化のたびに全部が同期的に走っていました。ハブは MutationRecord を貯めて <code>requestAnimationFrame</code> で 1 フレーム 1 回にまとめ配信します（rAF はペイント前なので非表示処理がちらつかない）。購読者の例外は個別に握りつぶします。</p><p><b>ハブに移行できない</b>もの（attributes 監視、body 以外の監視、addedNodes を個別処理、自身で disconnect/reconnect する等）は独自の observer を持ち続けます。ng_word（main[role=main] を監視）、hide_ad、small_image、blur_image は独自の observer を持ち、auto_reload の常時監視は描画されないカラムでも動く必要があるため意図的にハブを使いません。</p>",
+    body: "<p>以前は全スクリプトが各自 <code>{ childList, subtree }</code> の MutationObserver を持ち、X の DOM 変化のたびに全部が同期的に走っていました。ハブは MutationRecord を読まず・貯めず、「変化があった」ことだけを覚えて <code>requestAnimationFrame</code> で 1 フレーム 1 回、購読者へ引数なしで通知します（rAF はペイント前なので非表示処理がちらつかない。隠れたページでは rAF が止まるため、記録を貯めると取り除かれた要素が解放されなくなる）。購読者の例外は個別に握りつぶします。</p><p><b>ハブに移行できない</b>もの（attributes 監視、body 以外の監視、addedNodes を個別処理、自身で disconnect/reconnect する等）は独自の observer を持ち続けます。ng_word（main[role=main] を監視）、hide_ad、small_image、blur_image は独自の observer を持ち、auto_reload の常時監視は描画されないカラムでも動く必要があるため意図的にハブを使いません。</p>",
     files: ["src-tauri/src/inject/_src/dom_observer.ts"],
     docs: [NOTES],
     related: ["inject.ngword", "inject.autoreload"],

@@ -514,4 +514,59 @@ describe("inject/popup_toolbar_space のバー分の領域確保", () => {
       "[data-mcx-toolbar-measuring]{transition-duration:0s !important;transition-delay:0s !important;scroll-behavior:auto !important}",
     );
   });
+
+  describe("投稿画面が隠れている間", () => {
+    /** 描画が止まった状態を模す: rAF を保留し、document.hidden を true にする。 */
+    function pauseRendering(): {
+      resume: () => void;
+      runFrames: () => void;
+    } {
+      const frames: FrameRequestCallback[] = [];
+      vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+        frames.push(cb);
+        return frames.length;
+      });
+      const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+      return {
+        resume: () => hidden.mockReturnValue(false),
+        runFrames: () => frames.splice(0).forEach((cb) => cb(0)),
+      };
+    }
+
+    it("隠れている間に追加されて取り除かれた要素は再表示の後に位置の判定の対象にならない", async () => {
+      showToolbar();
+      await settle();
+      const spy = vi.spyOn(window, "getComputedStyle");
+      const rendering = pauseRendering();
+      try {
+        const removed = addElement("position: fixed; bottom: 0");
+        removed.remove();
+        await Promise.resolve();
+
+        rendering.resume();
+        rendering.runFrames();
+
+        expect(spy.mock.calls.map(([target]) => target)).not.toContain(removed);
+      } finally {
+        rendering.resume();
+      }
+    });
+
+    it("隠れている間に追加された下端の部品は再表示の後にツールバーの上へ持ち上がる", async () => {
+      showToolbar();
+      await settle();
+      const rendering = pauseRendering();
+      try {
+        const docked = addElement("position: fixed; bottom: 0");
+        await Promise.resolve();
+
+        rendering.resume();
+        rendering.runFrames();
+
+        expect(getComputedStyle(docked).bottom).toBe("40px");
+      } finally {
+        rendering.resume();
+      }
+    });
+  });
 });

@@ -50,8 +50,7 @@ describe("inject/dom_observer", () => {
     await waitForAnimationFrame();
 
     expect(callback).toHaveBeenCalledTimes(1);
-    const mutations = callback.mock.calls[0][0] as MutationRecord[];
-    expect(mutations.length).toBeGreaterThanOrEqual(2);
+    expect(callback.mock.calls[0]).toHaveLength(0);
   });
 
   it("購読解除した購読者には通知されない", async () => {
