@@ -159,6 +159,15 @@ class MainActivity : TauriActivity() {
   private var pendingBackupImportDestPath: String? = null
   private var pendingBackupImportMaxBytes: Long = 0L
 
+  // 画面の作り直しと重なってランチャーを開けないときに、保留を戻して Rust へ中断を通知する。
+  // 通知はここで 1 回だけ行い、起動に成功した後の通知は各ランチャーのコールバックだけが担う。
+  private val backupRequestStarter =
+    BackupRequestStarter(
+      isAlive = { !isDestroyed && !isFinishing },
+      notify = { status, detail -> AppBridge.onBackupFileResult(status, detail) },
+      onError = { message, e -> Log.e(TAG, message, e) },
+    )
+
   // バックアップのエクスポート先を選ぶ SAF ダイアログ。
   // registerForActivityResult は Activity 生成完了前に呼ぶ必要があるためプロパティ初期化子で登録する。
   private val backupExportLauncher: ActivityResultLauncher<String> =
@@ -468,8 +477,11 @@ class MainActivity : TauriActivity() {
         AppBridge.onBackupFileResult("error", "temp file not found")
         return@runOnUiThread
       }
-      pendingBackupExportTempPath = tempPath
-      backupExportLauncher.launch(suggestedFileName)
+      backupRequestStarter.start(
+        setPending = { pendingBackupExportTempPath = tempPath },
+        clearPending = { pendingBackupExportTempPath = null },
+        launch = { backupExportLauncher.launch(suggestedFileName) },
+      )
     }
   }
 
@@ -480,9 +492,17 @@ class MainActivity : TauriActivity() {
     maxBytes: Long,
   ) {
     runOnUiThread {
-      pendingBackupImportDestPath = destPath
-      pendingBackupImportMaxBytes = maxBytes
-      backupImportLauncher.launch(arrayOf("*/*"))
+      backupRequestStarter.start(
+        setPending = {
+          pendingBackupImportDestPath = destPath
+          pendingBackupImportMaxBytes = maxBytes
+        },
+        clearPending = {
+          pendingBackupImportDestPath = null
+          pendingBackupImportMaxBytes = 0L
+        },
+        launch = { backupImportLauncher.launch(arrayOf("*/*")) },
+      )
     }
   }
 
