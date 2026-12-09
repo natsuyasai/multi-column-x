@@ -12,8 +12,10 @@ import java.io.File
  * - MainActivity.onDestroy が全種類の WebView を破棄対象にする
  * - 破棄済みの画面に届いた、WebView を作る・表示する要求は何もしない
  *   （破棄の処理が使う削除の入口には確認を付けない）
+ * - AddAccount も画面の破棄でログイン用の WebView を破棄する
  */
 class ActivityTeardownContractTest {
+  private val addAccountSource = SourceText.mask(File("src/main/java/com/natsuyasai/multicolumnx/AddAccount.kt").readText())
   private val mainSource = SourceText.mask(File("src/main/java/com/natsuyasai/multicolumnx/MainActivity.kt").readText())
 
   private class Fn(
@@ -117,5 +119,15 @@ class ActivityTeardownContractTest {
     for (name in names) {
       assertFalse("$name に isDestroyed の確認を付けない", main(name).body.contains("isDestroyed"))
     }
+  }
+
+  @Test
+  fun `AddAccountが画面の破棄でログイン用のWebViewを破棄する`() {
+    val onDestroy = functions(addAccountSource).filter { it.name == "onDestroy" }
+    assertEquals("AddAccount に onDestroy がある", 1, onDestroy.size)
+    val body = onDestroy.single().body
+    assertTrue("webViewRef を取り出す", body.contains("webViewRef"))
+    assertTrue("WebView を破棄する", body.contains("destroy"))
+    assertTrue("super.onDestroy() を呼ぶ", body.contains("super.onDestroy()"))
   }
 }
