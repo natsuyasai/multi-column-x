@@ -623,7 +623,10 @@ class MainActivity : TauriActivity() {
     initScript: String,
     accountId: String,
   ) {
+    // 破棄済みの画面には作らない（破棄する人がいない WebView になる）
+    if (isDestroyed) return
     runOnUiThreadSync {
+      if (isDestroyed) return@runOnUiThreadSync
       val (webView, profileApplied) =
         newConfiguredWebView(initScript, accountId, "popup $id").also { (wv, _) ->
           wv.webViewClient = ExternalLinkWebViewClient(url)
@@ -757,7 +760,9 @@ class MainActivity : TauriActivity() {
     url: String,
   ): Boolean {
     var shown = false
+    if (isDestroyed) return false
     runOnUiThreadSync {
+      if (isDestroyed) return@runOnUiThreadSync
       val pair = persistentComposeWebView
       if (pair != null && pair.first == id) {
         persistentComposeWebView = null
@@ -786,7 +791,10 @@ class MainActivity : TauriActivity() {
     visible: Boolean,
     accountId: String,
   ) {
+    // 破棄済みの画面には作らない。カラムは新しい画面のメイン UI が起動時に作り直す
+    if (isDestroyed) return
     runOnUiThreadSync {
+      if (isDestroyed) return@runOnUiThreadSync
       // React WebView がリロードされても native WebView は残存するため、
       // 同一 id が既に存在する場合は再作成・再ロードをスキップする。
       // 位置・表示は後続の resize_column_webview（setActiveColumn）が確定させる。
@@ -977,6 +985,7 @@ class MainActivity : TauriActivity() {
     specJson: String,
   ) {
     runOnUiThread {
+      if (isDestroyed) return@runOnUiThread
       val spec = parseMediaLayerSpec(specJson) ?: return@runOnUiThread
       val source = visibleSourceWebView(sourceId) ?: return@runOnUiThread
       if (!isInForeground) return@runOnUiThread
@@ -1102,6 +1111,7 @@ class MainActivity : TauriActivity() {
     heightDp: Int,
   ) {
     runOnUiThread {
+      if (isDestroyed) return@runOnUiThread
       activeColumnWebViewId = id
       columnWebViews[id]?.let { wv ->
         val density = resources.displayMetrics.density
@@ -1154,6 +1164,7 @@ class MainActivity : TauriActivity() {
     darkTheme: Boolean,
   ) {
     runOnUiThread {
+      if (isDestroyed) return@runOnUiThread
       val density = resources.displayMetrics.density
       val overlay =
         swipeBarOverlay ?: SwipeBarOverlayView(
@@ -1391,6 +1402,8 @@ class MainActivity : TauriActivity() {
       resultMsg: Message,
     ): Boolean {
       if (!isUserGesture) return false
+      // 破棄済みの画面では補助 WebView を作らない（破棄する人がいなくなる）
+      if (isDestroyed) return false
       // ヘルパー WebView を使って新しいウィンドウのリクエスト URL を取得する。
       val helper = WebView(this@MainActivity)
       // 前の補助 WebView が残っていれば破棄する（行き先が届かなかった場合に備える）
