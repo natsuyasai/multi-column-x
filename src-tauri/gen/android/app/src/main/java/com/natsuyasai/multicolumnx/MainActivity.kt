@@ -8,6 +8,8 @@ import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.Message
 import android.os.SystemClock
 import android.provider.Settings
@@ -48,6 +50,14 @@ class MainActivity : TauriActivity() {
     get() = window.decorView.findViewById(android.R.id.content)
 
   private val columnWebViews = ConcurrentHashMap<String, WebView>()
+
+  // 新しいウィンドウ用の補助 WebView。UI スレッド専用。破棄は Handler で次の処理に回す
+  // （画面に付いていない View の post は実行されないため、View の post は使わない）。
+  private val popupHelperSlot =
+    PopupHelperSlot<WebView>(
+      defer = { task -> Handler(Looper.getMainLooper()).post(task) },
+      destroy = { it.destroy() },
+    )
 
   // 複数カラム表示フラグ（メディアのポップアップ表示の有効条件）の唯一の保持者。
   // 値の更新・カラムの登録解除はすべて UI スレッドで行い、作成と更新の競合を避ける。
@@ -1009,7 +1019,8 @@ class MainActivity : TauriActivity() {
         removePopupWebView(popupId)
         return
       }
-      // 補助 WebView など、どれでもない WebView
+      // 補助 WebView など、どれでもない WebView。ここで破棄するので、覚えている参照も消す
+      popupHelperSlot.forget(view)
       (view.parent as? ViewGroup)?.removeView(view)
       view.destroy()
     } catch (e: Exception) {
@@ -1318,6 +1329,8 @@ class MainActivity : TauriActivity() {
       if (!isUserGesture) return false
       // ヘルパー WebView を使って新しいウィンドウのリクエスト URL を取得する。
       val helper = WebView(this@MainActivity)
+      // 前の補助 WebView が残っていれば破棄する（行き先が届かなかった場合に備える）
+      popupHelperSlot.replace(helper)
       helper.webViewClient =
         object : WebViewClient() {
           override fun shouldOverrideUrlLoading(
@@ -1331,6 +1344,8 @@ class MainActivity : TauriActivity() {
             } else {
               openUrlInBrowser(url)
             }
+            // 行き先を受け取ったので破棄する（UI スレッドの次の処理で）
+            popupHelperSlot.finish(helperView)
             return true
           }
 
