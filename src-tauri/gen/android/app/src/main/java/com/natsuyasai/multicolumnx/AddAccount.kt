@@ -168,6 +168,24 @@ class AddAccount : AppCompatActivity() {
     }
   }
 
+  // この画面が閉じられたら、ログイン用の WebView を画面から外して破棄する
+  // （描画プロセスの死亡処理と同じ参照を見るため、二重には破棄されない）。
+  override fun onDestroy() {
+    try {
+      val wv = webViewRef
+      webViewRef = null
+      if (wv != null) {
+        WebViewTeardown<WebView>(
+          detach = { (it.parent as? ViewGroup)?.removeView(it) },
+          destroy = { it.destroy() },
+          onError = { e -> Log.e(TAG, "onDestroy: WebView の破棄に失敗: $e") },
+        ).run(listOf(WebViewTeardown.Target(wv)))
+      }
+    } finally {
+      super.onDestroy()
+    }
+  }
+
   override fun onResume() {
     super.onResume()
     Log.d(TAG, "onResume: finished=$finished")
