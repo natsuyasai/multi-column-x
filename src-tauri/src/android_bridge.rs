@@ -1012,7 +1012,7 @@ pub fn start_backup_import(dest_path: &str, max_bytes: i64) -> Result<(), String
 }
 
 /// AppBridge.onBackupFileResult(status, detail) から呼ばれる JNI エントリポイント。
-/// SAF ダイアログの結果（saved / picked / cancelled / tooLarge / error）を、
+/// SAF ダイアログの結果（saved / picked / cancelled / tooLarge / interrupted / error）を、
 /// Rust 側で待っているバックアップコマンドへ渡す。
 #[no_mangle]
 pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onBackupFileResult<'local>(

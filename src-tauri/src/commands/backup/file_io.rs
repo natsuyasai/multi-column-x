@@ -11,7 +11,7 @@
 use std::io::Read;
 use std::path::Path;
 
-#[cfg(mobile)]
+#[cfg(any(test, mobile))]
 use super::format::io_coded;
 use super::format::{BackupError, MAX_FILE_BYTES};
 
@@ -119,6 +119,8 @@ pub(crate) enum BridgeResult {
     Cancelled,
     /// 選択したファイルが上限を超えていた。
     TooLarge,
+    /// 画面の破棄などでダイアログを開けず、要求が中断された。
+    Interrupted,
     /// 失敗（中身は原因）。
     Failed(String),
 }
@@ -132,9 +134,19 @@ impl BridgeResult {
             "picked" => Self::Picked,
             "cancelled" => Self::Cancelled,
             "tooLarge" => Self::TooLarge,
+            "interrupted" => Self::Interrupted,
             "error" => Self::Failed(detail.to_string()),
             other => Self::Failed(format!("unknown status: {other}")),
         }
+    }
+}
+
+/// 待ちの結果を決める。中断はファイル選択が中断されたというエラーにし、それ以外はそのまま返す。
+#[cfg(any(test, mobile))]
+pub(crate) fn into_wait_outcome(r: BridgeResult) -> Result<BridgeResult, BackupError> {
+    match r {
+        BridgeResult::Interrupted => Err(io_coded("selectionCancelled", "")),
+        other => Ok(other),
     }
 }
 
@@ -171,7 +183,7 @@ async fn await_bridge_result(
     rx: tokio::sync::oneshot::Receiver<BridgeResult>,
 ) -> Result<BridgeResult, BackupError> {
     match tokio::time::timeout(BRIDGE_TIMEOUT, rx).await {
-        Ok(Ok(result)) => Ok(result),
+        Ok(Ok(result)) => into_wait_outcome(result),
         Ok(Err(_)) => Err(io_coded("selectionCancelled", "")),
         Err(_) => Err(io_coded("selectionTimeout", "")),
     }
