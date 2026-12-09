@@ -5,6 +5,10 @@ import {
   resetColumnBuildRegistry,
 } from "@/lib/columnBuildRegistry";
 import { columnBuildSignature } from "@/lib/columnBuildSignature";
+import {
+  markColumnLost,
+  resetLostColumnRegistry,
+} from "@/lib/lostColumnRegistry";
 import { useAppStore } from "@/store/useAppStore";
 import { DEFAULT_COLUMN_SETTINGS, DEFAULT_GLOBAL_SETTINGS } from "@/types";
 import type { Column } from "@/types";
@@ -27,6 +31,7 @@ describe("reloadColumnOrRecreate（モバイルのページ再読み込みを含
   beforeEach(() => {
     vi.mocked(evalInColumn).mockClear();
     resetColumnBuildRegistry();
+    resetLostColumnRegistry();
     useAppStore.setState({
       columns: [column],
       globalSettings: { ...DEFAULT_GLOBAL_SETTINGS },
@@ -69,6 +74,40 @@ describe("reloadColumnOrRecreate（モバイルのページ再読み込みを含
 
   it("再構築関数が無い場合は設定が古くても従来どおり再読み込みされる", async () => {
     recordColumnBuild(column.id, "古い署名");
+
+    await reloadColumnOrRecreate("c1", WEBVIEW_SCRIPTS.RELOAD_PAGE);
+
+    expect(evalInColumn).toHaveBeenCalledWith(
+      "c1",
+      WEBVIEW_SCRIPTS.RELOAD_PAGE,
+    );
+  });
+
+  it("WebView を失ったカラムの再読み込みは作り直される", async () => {
+    markColumnLost("c1");
+    const recreate = vi.fn().mockResolvedValue(undefined);
+
+    await reloadColumnOrRecreate("c1", WEBVIEW_SCRIPTS.RELOAD_PAGE, recreate);
+
+    expect(recreate).toHaveBeenCalledWith("c1");
+    expect(evalInColumn).not.toHaveBeenCalled();
+  });
+
+  it("WebView を失っていないカラムの再読み込みは作り直されない", async () => {
+    markColumnLost("c2");
+    const recreate = vi.fn().mockResolvedValue(undefined);
+
+    await reloadColumnOrRecreate("c1", WEBVIEW_SCRIPTS.RELOAD_PAGE, recreate);
+
+    expect(recreate).not.toHaveBeenCalled();
+    expect(evalInColumn).toHaveBeenCalledWith(
+      "c1",
+      WEBVIEW_SCRIPTS.RELOAD_PAGE,
+    );
+  });
+
+  it("再構築関数が無い場合は WebView を失っていても再読み込みの eval に落ちる", async () => {
+    markColumnLost("c1");
 
     await reloadColumnOrRecreate("c1", WEBVIEW_SCRIPTS.RELOAD_PAGE);
 

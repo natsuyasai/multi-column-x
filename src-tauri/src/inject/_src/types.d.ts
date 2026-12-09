@@ -126,7 +126,7 @@ declare global {
   // document.body の childList+subtree 監視を共有する単一 MutationObserver ハブ。
   // dom_observer.ts が公開する。詳細は同ファイルのコメント参照。
   interface McxDomObserver {
-    subscribe: (callback: (mutations: MutationRecord[]) => void) => () => void;
+    subscribe: (callback: () => void) => () => void;
   }
 
   // inject の自前 UI 文言を ja/en で切り替える共有ハブ。i18n.ts が公開する。

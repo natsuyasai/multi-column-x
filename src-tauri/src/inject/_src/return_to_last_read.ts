@@ -360,9 +360,7 @@ function tr(key: string, params?: Record<string, string | number>): string {
     handleUserInput(event);
   }
 
-  function subscribeDomChanges(
-    callback: (mutations: MutationRecord[]) => void,
-  ): () => void {
+  function subscribeDomChanges(callback: () => void): () => void {
     if (window.__mcxDomObserver) {
       return window.__mcxDomObserver.subscribe(callback);
     }

@@ -121,8 +121,18 @@
       root.querySelectorAll("*").forEach(enqueue);
     }
 
+    // 隠れたページでは rAF が止まり pending が空にならない。取り除かれた要素を
+    // 抱え続けないよう、溜めずに「全体を調べ直す」印だけを付ける（再開時に1回調べ直す）。
+    function deferWhileHidden(): boolean {
+      if (!document.hidden) return false;
+      pending.clear();
+      enqueueAll();
+      return true;
+    }
+
     // 自分の data 属性は監視しない（自己発火を防ぐ）。
     const observer = new MutationObserver((mutations) => {
+      if (deferWhileHidden()) return;
       mutations.forEach((mutation) => {
         if (mutation.type === "attributes") {
           const target = mutation.target as Element;
@@ -149,6 +159,7 @@
 
     // 開閉アニメーションで配置が変わる部品は、終了時点の位置で判定し直す。
     function onMotionEnd(event: Event): void {
+      if (deferWhileHidden()) return;
       if (event.target instanceof Element) enqueueSubtree(event.target);
     }
     document.addEventListener("transitionend", onMotionEnd, true);

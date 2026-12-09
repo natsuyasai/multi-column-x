@@ -370,9 +370,10 @@ const App: React.FC = () => {
     async (columnId: string) => {
       // デスクトップ（特に Linux）では WebProcess クラッシュで location.reload が
       // 効かない白画面に陥るため、WebView 自体を作り直して復旧する。
-      // モバイル（Android ネイティブ WebView）はページ再読み込みで十分だが、
+      // モバイル（Android ネイティブ WebView）は通常ページ再読み込みで十分だが、
       // location.reload は構築時の init script を再実行するため、埋め込み設定が
-      // 変わっている（stale）場合だけ WebView を再構築する。
+      // 変わっている（stale）場合と、描画プロセスの異常終了で WebView を失った
+      // カラム（eval の宛先が無い）は WebView を再構築する。
       if (useAppStore.getState().isMobile) {
         await reloadColumnOrRecreate(
           columnId,
