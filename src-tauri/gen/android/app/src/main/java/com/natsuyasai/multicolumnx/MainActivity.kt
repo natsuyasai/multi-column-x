@@ -15,8 +15,10 @@ import android.util.Log
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.MimeTypeMap
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -27,6 +29,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
@@ -58,6 +61,11 @@ class MainActivity : TauriActivity() {
       removeOnLoad = { it.remove() },
       evaluateNow = { id, script -> columnWebViews[id]?.evaluateJavascript(script, null) },
     )
+
+  // カラムの描画プロセスが落ちたとき、Rust（→ React）へ作り直しを要求するタイミングを決める。
+  // 背面で落ちた分は前面に戻るまで保留する。UI スレッドからのみ操作する。
+  private val columnRendererRecovery =
+    ColumnRendererRecovery { AppBridge.onColumnRendererGone(it) }
 
   // ポップアップ WebView スタック（表示順に積む）。UI スレッドからのみ操作する。
   private val popupWebViews = ArrayDeque<Pair<String, WebView>>()
@@ -277,6 +285,7 @@ class MainActivity : TauriActivity() {
 
   // バックグラウンドになったら拡大表示を閉じて音を止める。ページへの通知は戻ってから送る。
   override fun onPause() {
+    columnRendererRecovery.onBackground()
     isInForeground = false
     mediaLayer.controller.background()
     super.onPause()
@@ -292,6 +301,8 @@ class MainActivity : TauriActivity() {
     super.onResume()
     isInForeground = true
     mediaLayer.controller.foreground()
+    // メイン画面の WebView の再開後に、背面で落ちたカラムの作り直しを要求する
+    columnRendererRecovery.onForeground()
   }
 
   // 回転や画面の大きさの変化では Activity は作り直されないため、ここで拡大表示を閉じる。
@@ -709,6 +720,8 @@ class MainActivity : TauriActivity() {
         Log.d(TAG, "createColumnWebView: $id already exists, skipping reload")
         return@runOnUiThreadSync
       }
+      // 以前に保留した作り直しの要求は、この作成で不要になる
+      columnRendererRecovery.forget(id)
 
       val (webView, profileApplied) =
         newConfiguredWebView(initScript, accountId, "column $id").also { (wv, _) ->
@@ -955,14 +968,52 @@ class MainActivity : TauriActivity() {
   // カラム WebView を削除する。
   fun removeColumnWebView(id: String) {
     runOnUiThreadSync {
-      columnTouchResolver.forget(id)
-      forgetMediaSource(id)
-      mediaPopupFlagSync.unregisterColumn(id)
-      columnWebViews[id]?.let { wv ->
-        contentRoot.removeView(wv)
-        wv.destroy()
-        columnWebViews.remove(id)
+      columnRendererRecovery.forget(id)
+      destroyColumnWebView(id)
+    }
+  }
+
+  // カラム WebView を画面から外して破棄し、管理表からも外す。UI スレッドから呼ぶこと。
+  // 描画プロセスの死亡時にも使う（表に残すと createColumnWebView が「既に存在する」と判断して作り直さない）。
+  private fun destroyColumnWebView(id: String) {
+    columnTouchResolver.forget(id)
+    forgetMediaSource(id)
+    mediaPopupFlagSync.unregisterColumn(id)
+    columnWebViews[id]?.let { wv ->
+      contentRoot.removeView(wv)
+      wv.destroy()
+      columnWebViews.remove(id)
+    }
+  }
+
+  // 描画プロセスが落ちた WebView の後始末。UI スレッドから呼ぶこと。
+  // 落ちた WebView は使えないため、種別に応じて破棄する。例外を外へ出すとアプリが落ちるため内側で処理する。
+  // sourceHidden は evaluateJavascript を呼ぶので使わない。
+  private fun handleRendererGone(
+    view: WebView,
+    didCrash: Boolean,
+  ) {
+    try {
+      Log.e(TAG, "render process gone: didCrash=$didCrash")
+      val columnId = columnWebViews.entries.firstOrNull { it.value === view }?.key
+      if (columnId != null) {
+        destroyColumnWebView(columnId)
+        columnRendererRecovery.onRendererGone(columnId)
+        return
       }
+      // ポップアップ / 退避中の投稿画面は閉じる（次に開くと新規作成になる）
+      val popupId =
+        popupWebViews.firstOrNull { it.second === view }?.first
+          ?: persistentComposeWebView?.takeIf { it.second === view }?.first
+      if (popupId != null) {
+        removePopupWebView(popupId)
+        return
+      }
+      // 補助 WebView など、どれでもない WebView
+      (view.parent as? ViewGroup)?.removeView(view)
+      view.destroy()
+    } catch (e: Exception) {
+      Log.e(TAG, "handleRendererGone failed: $e")
     }
   }
 
@@ -1210,6 +1261,9 @@ class MainActivity : TauriActivity() {
   ) : WebViewClient() {
     private var loginRetried = false
 
+    // ログイン復帰の遅延リロード。描画プロセスの死亡後に破棄済みの WebView へ届かないよう保持する。
+    private var loginRecovery: Runnable? = null
+
     override fun shouldOverrideUrlLoading(
       view: WebView,
       request: WebResourceRequest,
@@ -1228,8 +1282,26 @@ class MainActivity : TauriActivity() {
       if (!loginRetried && isLoginUrl(url) && !isLoginUrl(recoveryUrl)) {
         loginRetried = true
         Log.w(TAG, "ExternalLinkWebViewClient: login page detected, recovering to $recoveryUrl")
-        view.postDelayed({ view.loadUrl(recoveryUrl) }, LOGIN_RECOVERY_DELAY_MS)
+        val recovery = Runnable { view.loadUrl(recoveryUrl) }
+        loginRecovery = recovery
+        view.postDelayed(recovery, LOGIN_RECOVERY_DELAY_MS)
       }
+    }
+
+    // 描画プロセスが落ちたら true を返してアプリの異常終了を防ぐ（false だとアプリごと終了する）。
+    // 戻り値を didCrash で分けないこと。
+    @RequiresApi(Build.VERSION_CODES.O)
+    override fun onRenderProcessGone(
+      view: WebView,
+      detail: RenderProcessGoneDetail,
+    ): Boolean {
+      try {
+        loginRecovery?.let { view.removeCallbacks(it) }
+      } catch (e: Exception) {
+        Log.e(TAG, "onRenderProcessGone: removeCallbacks failed: $e")
+      }
+      handleRendererGone(view, detail.didCrash())
+      return true
     }
   }
 
@@ -1259,6 +1331,16 @@ class MainActivity : TauriActivity() {
             } else {
               openUrlInBrowser(url)
             }
+            return true
+          }
+
+          // 補助 WebView の描画プロセスが落ちたら true を返してアプリの異常終了を防ぐ。
+          @RequiresApi(Build.VERSION_CODES.O)
+          override fun onRenderProcessGone(
+            helperView: WebView,
+            detail: RenderProcessGoneDetail,
+          ): Boolean {
+            handleRendererGone(helperView, detail.didCrash())
             return true
           }
         }

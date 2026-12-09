@@ -22,7 +22,7 @@ Linux の独立 `WebviewWindow` は WebKitGTK の WebProcess で描画される�
 
 - **予防（スクロール）**: スクロールバー操作 → 全カラム再配置を `rafThrottle`（`src/lib/rafThrottle.ts`）で 1 フレーム 1 回に間引き、`resize_column_webview` の連続発火を抑える（`useDesktopColumns.handleScrollbarScroll`）。さらに再配置は直列化（上記）しているため、前回の再配置が終わるまで次の IPC は発行されない。
 - **自動復旧**: カラム作成時に webkit2gtk の `connect_web_process_terminated` を接続し、クラッシュ時に `column-webview-crashed`（payload=columnId）を emit する。TS 側 `useColumnCrashRecovery` が当該カラムを再生成して自動復旧する。無限ループを防ぐため復旧には二重のガードを設ける: (a) 直近再生成から `CRASH_RECOVERY_COOLDOWN_MS`（5秒）以内の重複クラッシュは無視、(b) 同一カラムの連続再生成が `MAX_CRASH_RECOVERY_ATTEMPTS`（3回）に達したら自動復旧を諦めて手動再読込に委ねる。ただし `CRASH_RECOVERY_STABILITY_RESET_MS`（60秒）以上安定稼働してからのクラッシュは新規事象として試行回数をリセットする（スリープ復帰などでの再発は再び自動復旧できる=バックオフ）。
-- **手動復旧**: カラムヘッダの「⟳ ページを再読み込み」ボタンはデスクトップでは `location.reload` ではなく WebView 自体の再生成（`recreateColumnWebview`）を行い、`location.reload` が効かない白画面からも復旧できる。モバイル（Android ネイティブ WebView）は従来どおりページ再読み込み。
+- **手動復旧**: カラムヘッダの「⟳ ページを再読み込み」ボタンはデスクトップでは `location.reload` ではなく WebView 自体の再生成（`recreateColumnWebview`）を行い、`location.reload` が効かない白画面からも復旧できる。モバイル（Android ネイティブ WebView）は通常ページ再読み込み（eval）だが、描画プロセスの異常終了で WebView を失ったカラム（`lostColumnRegistry`）と埋め込み設定が古いカラムは作り直す（`reloadColumnOrRecreate`。Android の復旧は `android-notes.md`「WebView レンダラーの異常終了」）。この自動復旧のクールダウン中の再クラッシュの扱いは Android のみ「明けた時点で 1 回作り直す」で、Linux の仕様（クールダウン中は無視）は変わらない。
 
 webkit2gtk は wry と同一バージョン（`=3.1.0`, `v2_40`。`gtk` は `=0.19.0`）を `[target.'cfg(target_os = "linux")'.dependencies]` でピン留めする（`PlatformWebview::inner()` の戻り型を一致させるため）。
 

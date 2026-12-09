@@ -728,6 +728,13 @@ Object.assign(window.MCX_DATA.catalogs, {
         files: [ANDROID_DIR + "SwipeGestureResolver.kt"],
       },
       {
+        name: "ColumnRendererRecovery.kt",
+        role: "カラムの描画プロセスが落ちたときの作り直し要求のタイミング（前面なら即時、背面なら前面に戻るまで保留）。Android 非依存の純粋クラス",
+        caller: "MainActivity.handleRendererGone / onPause / onResume",
+        kind: "状態",
+        files: [ANDROID_DIR + "ColumnRendererRecovery.kt"],
+      },
+      {
         name: "ColumnTouchResolver.kt",
         role: "指で操作されたカラムを選択中にする通知の判定（端の領域は指を離すまで保留、2 本目の指は無視）",
         caller: "MainActivity のカラム WebView の OnTouchListener",
@@ -1058,6 +1065,13 @@ Object.assign(window.MCX_DATA.catalogs, {
         summary:
           "指で操作されたカラム（label）を通知。Rust がカラム ID を取り出して mobile-column-touched を emit",
         caller: "MainActivity のカラム WebView の OnTouchListener",
+      },
+      {
+        name: "onColumnRendererGone",
+        summary:
+          "カラムの描画プロセスが落ちて破棄された通知（label）。Rust がカラム ID を取り出して column-webview-crashed を emit",
+        caller:
+          "ColumnRendererRecovery（MainActivity.handleRendererGone 経由）",
       },
       {
         name: "onSwipeNavigate",

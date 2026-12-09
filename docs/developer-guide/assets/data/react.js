@@ -1290,9 +1290,9 @@ Object.assign(window.MCX_DATA.catalogs, {
       },
       {
         name: "column-webview-crashed",
-        source: "Rust (Linux)",
+        source: "Rust (Linux / Android)",
         summary:
-          "WebProcess クラッシュ。当該カラムを再生成（クールダウン・試行上限あり）。",
+          "WebProcess クラッシュ・Android のレンダラー死亡。当該カラムを再生成（クールダウン・試行上限あり。Android はクールダウン明けに 1 回再生成）。",
         files: ["src/hooks/useWebviewEvents.ts"],
         docs: ["../development/linux-webview-notes.md"],
       },

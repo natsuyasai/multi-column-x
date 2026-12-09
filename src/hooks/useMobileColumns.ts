@@ -369,8 +369,12 @@ export function useMobileColumns(
     };
   }, [isMobile, navigateColumn, setSwipeProgress, handleSwipeAreaDoubleTap]);
 
+  // 非同期処理の途中で、その時点の選択中カラムを読むためのゲッター
+  const getActiveColumnId = useCallback(() => activeColumnIdRef.current, []);
+
   return {
     activeColumnId,
+    getActiveColumnId,
     setActiveColumnIdState,
     swipeState,
     setActiveColumn,

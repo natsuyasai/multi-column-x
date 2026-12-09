@@ -991,12 +991,16 @@ Object.assign(window.MCX_DATA.catalogs, {
       },
       {
         name: "column-webview-crashed",
-        summary: "カラム WebProcess のクラッシュ（Linux）",
-        source: "column.rs（WebKitGTK のシグナル）",
+        summary: "カラム WebProcess / レンダラーのクラッシュ（Linux・Android）",
+        source:
+          "column.rs（WebKitGTK のシグナル）/ android_bridge.rs（onColumnRendererGone）",
         listener: "React",
         detail:
-          "<p>payload はカラム ID。React が当該カラムを再生成して復旧する。</p>",
-        files: ["src-tauri/src/commands/webview/column.rs"],
+          "<p>payload はカラム ID。React が当該カラムを再生成して復旧する。Android ではレンダラー死亡で WebView を破棄した後に、AppBridge.onColumnRendererGone（JNI）から emit する。</p>",
+        files: [
+          "src-tauri/src/commands/webview/column.rs",
+          "src-tauri/src/android_bridge.rs",
+        ],
       },
       {
         name: "column-webview-focused",

@@ -293,6 +293,88 @@ describe("useColumns mobile", () => {
     expect(resizeCalls).toHaveLength(0);
   });
 
+  // create_column_webview の応答だけを止めて、作り直しの途中の状態を作る
+  function holdCreateColumnWebview() {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    mockInvoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "create_column_webview") await gate;
+      return undefined;
+    });
+    return release;
+  }
+
+  it("作り直しの途中のカラムを選択すると作り直しの後に表示される", async () => {
+    const { result } = renderHook(() => useColumns());
+    await act(async () => {
+      await result.current.setActiveColumn("col-1");
+    });
+    vi.clearAllMocks();
+    const release = holdCreateColumnWebview();
+
+    let recreating: Promise<void> = Promise.resolve();
+    await act(async () => {
+      recreating = result.current.recreateColumnWebview("col-2");
+      await vi.waitFor(() =>
+        expect(
+          mockInvoke.mock.calls.some((c) => c[0] === "create_column_webview"),
+        ).toBe(true),
+      );
+    });
+    // 作り直しが終わる前に、表示されていなかったカラムを選択する
+    await act(async () => {
+      await result.current.setActiveColumn("col-2");
+    });
+    mockInvoke.mockClear();
+    await act(async () => {
+      release();
+      await recreating;
+    });
+
+    const shown = mockInvoke.mock.calls.find(
+      (c) =>
+        c[0] === "resize_column_webview" &&
+        (c[1] as any).bounds.columnId === "col-2" &&
+        (c[1] as any).bounds.x === 0,
+    );
+    expect(shown).toBeDefined();
+  });
+
+  it("作り直しの途中で選択中のカラムを切り替えると切り替え先が表示されたままになる", async () => {
+    const { result } = renderHook(() => useColumns());
+    await act(async () => {
+      await result.current.setActiveColumn("col-1");
+    });
+    vi.clearAllMocks();
+    const release = holdCreateColumnWebview();
+
+    let recreating: Promise<void> = Promise.resolve();
+    await act(async () => {
+      recreating = result.current.recreateColumnWebview("col-1");
+      await vi.waitFor(() =>
+        expect(
+          mockInvoke.mock.calls.some((c) => c[0] === "create_column_webview"),
+        ).toBe(true),
+      );
+    });
+    await act(async () => {
+      await result.current.setActiveColumn("col-2");
+    });
+    await act(async () => {
+      release();
+      await recreating;
+    });
+
+    expect(result.current.activeColumnId).toBe("col-2");
+    const shownCalls = mockInvoke.mock.calls.filter(
+      (c) => c[0] === "resize_column_webview" && (c[1] as any).bounds.x === 0,
+    );
+    const lastShown = shownCalls[shownCalls.length - 1];
+    expect((lastShown?.[1] as any).bounds.columnId).toBe("col-2");
+  });
+
   it("handleRemoveColumn でアクティブ列を削除すると order が最小の列がアクティブになる", async () => {
     const { result } = renderHook(() => useColumns());
     // set col-1 active first
