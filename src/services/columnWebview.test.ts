@@ -4,6 +4,11 @@ import {
   isColumnBuildStale,
   resetColumnBuildRegistry,
 } from "@/lib/columnBuildRegistry";
+import {
+  isColumnLost,
+  markColumnLost,
+  resetLostColumnRegistry,
+} from "@/lib/lostColumnRegistry";
 import { useAppStore } from "@/store/useAppStore";
 import { WEBVIEW_SCRIPTS } from "../constants/ipc";
 import { DEFAULT_COLUMN_SETTINGS, DEFAULT_GLOBAL_SETTINGS } from "../types";
@@ -247,6 +252,89 @@ describe("columnWebview service", () => {
       await pending;
       expect(invoke).toHaveBeenCalledTimes(1);
     });
+  });
+});
+
+describe("columnWebview service（失われたカラムの記録）", () => {
+  const column = {
+    id: "col-1",
+    accountId: "acc-1",
+    pageType: "home",
+    width: 350,
+    order: 0,
+    gridRow: 1,
+    gridCol: 1,
+    heightMode: "auto",
+    settings: DEFAULT_COLUMN_SETTINGS,
+  } as Column;
+  const bounds = { x: 0, y: 36, width: 350, height: 800 };
+
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    vi.clearAllMocks();
+    vi.mocked(invoke).mockResolvedValue(undefined);
+    resetColumnBuildRegistry();
+    resetLostColumnRegistry();
+    useAppStore.setState({
+      globalSettings: { ...DEFAULT_GLOBAL_SETTINGS },
+      isMobile: true,
+    });
+  });
+
+  it("削除したカラムの失われた記録は消える", async () => {
+    markColumnLost("col-1");
+    await removeColumnWebview("col-1");
+    expect(isColumnLost("col-1")).toBe(false);
+  });
+
+  it("削除の呼び出しが失敗しても失われた記録は消える", async () => {
+    markColumnLost("col-1");
+    vi.mocked(invoke).mockRejectedValueOnce(new Error("失敗"));
+    await expect(removeColumnWebview("col-1")).rejects.toThrow("失敗");
+    expect(isColumnLost("col-1")).toBe(false);
+  });
+
+  it("作成を要求した時点で失われた記録は消える", async () => {
+    markColumnLost("col-1");
+    let seen: boolean | null = null;
+    vi.mocked(invoke).mockImplementationOnce(async () => {
+      seen = isColumnLost("col-1");
+    });
+    await createColumnWebview(column, "/data/acc-1", bounds);
+    expect(seen).toBe(false);
+  });
+
+  it("作成に失敗したモバイルのカラムは失われた状態になる", async () => {
+    vi.mocked(invoke).mockRejectedValueOnce(new Error("失敗"));
+    await expect(
+      createColumnWebview(column, "/data/acc-1", bounds),
+    ).rejects.toThrow("失敗");
+    expect(isColumnLost("col-1")).toBe(true);
+  });
+
+  it("作成に失敗してもデスクトップでは失われた状態にならない", async () => {
+    useAppStore.setState({ isMobile: false });
+    vi.mocked(invoke).mockRejectedValueOnce(new Error("失敗"));
+    await expect(
+      createColumnWebview(column, "/data/acc-1", bounds),
+    ).rejects.toThrow("失敗");
+    expect(isColumnLost("col-1")).toBe(false);
+  });
+
+  it("作成の応答を待つ間に記録された失われた状態は作成の成功で消えない", async () => {
+    let resolveInvoke: () => void = () => {};
+    vi.mocked(invoke).mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveInvoke = resolve;
+        }),
+    );
+    const pending = createColumnWebview(column, "/data/acc-1", bounds);
+    await vi.waitFor(() => expect(invoke).toHaveBeenCalledTimes(1));
+    markColumnLost("col-1");
+    resolveInvoke();
+    await pending;
+    expect(isColumnLost("col-1")).toBe(true);
   });
 });
 

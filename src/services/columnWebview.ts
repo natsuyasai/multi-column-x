@@ -3,6 +3,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { clearColumnBuild, recordColumnBuild } from "@/lib/columnBuildRegistry";
 import { columnBuildSignature } from "@/lib/columnBuildSignature";
+import { clearColumnLost, markColumnLost } from "@/lib/lostColumnRegistry";
 import { useAppStore } from "@/store/useAppStore";
 import {
   IPC_COMMANDS,
@@ -17,6 +18,8 @@ import type { Column, GlobalSettings } from "../types";
  * カラム WebView を作成する。
  * 全体設定は Rust が永続化済みの settings.json から読むため、作成前に保存完了を待つ。
  * 作成に成功したら、埋め込んだ設定の署名を記録する（失敗時は記録しない）。
+ * 作成を要求する時点で失われた記録を消し、モバイルで失敗したら付け直す。
+ * 成功時には消さない（応答待ちの間に届いたクラッシュの記録を守るため）。
  */
 export async function createColumnWebview(
   column: Column,
@@ -24,9 +27,15 @@ export async function createColumnWebview(
   bounds: ColumnBounds,
 ): Promise<void> {
   await useAppStore.getState().flushPendingSaves();
-  await invoke(IPC_COMMANDS.CREATE_COLUMN_WEBVIEW, {
-    args: { column, dataDirectory, ...bounds },
-  });
+  clearColumnLost(column.id);
+  try {
+    await invoke(IPC_COMMANDS.CREATE_COLUMN_WEBVIEW, {
+      args: { column, dataDirectory, ...bounds },
+    });
+  } catch (error) {
+    if (useAppStore.getState().isMobile) markColumnLost(column.id);
+    throw error;
+  }
   recordColumnBuild(
     column.id,
     columnBuildSignature(column, useAppStore.getState().globalSettings),
@@ -45,6 +54,8 @@ export async function resizeColumnWebview(
 
 /** カラム WebView を削除する */
 export async function removeColumnWebview(columnId: string): Promise<void> {
+  // invoke の結果によらず、失われた状態は解消する（失敗しても消えた状態でよい）
+  clearColumnLost(columnId);
   await invoke(IPC_COMMANDS.REMOVE_COLUMN_WEBVIEW, { columnId });
   clearColumnBuild(columnId);
 }

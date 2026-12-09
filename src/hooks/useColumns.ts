@@ -61,6 +61,7 @@ export function useColumns() {
 
   const {
     activeColumnId,
+    getActiveColumnId,
     setActiveColumnIdState,
     swipeState,
     setActiveColumn,
@@ -323,15 +324,17 @@ export function useColumns() {
           "recreateColumnWebview:createColumnWebview(mobile)",
         );
         // 再作成したカラムが現在の表示ペア（アクティブ or その隣）に含まれるなら
-        // setActiveColumn で再配置して可視化する（2カラム時、右隣カラムの再作成でも必要）
-        if (activeColumnId) {
+        // setActiveColumn で再配置して可視化する（2カラム時、右隣カラムの再作成でも必要）。
+        // 作成の待機中に選択やカラム構成が変わりうるため、開始時ではなくこの時点の値で判定する。
+        const latestActiveColumnId = getActiveColumnId();
+        if (latestActiveColumnId) {
           const displayLayout = mobileLayoutForViewport(
-            currentColumns,
-            activeColumnId,
+            useAppStore.getState().columns,
+            latestActiveColumnId,
             getWindowStartId(),
           );
-          if (displayLayout[columnId].x >= 0) {
-            await setActiveColumn(activeColumnId, { keepWindow: true });
+          if (displayLayout[columnId] && displayLayout[columnId].x >= 0) {
+            await setActiveColumn(latestActiveColumnId, { keepWindow: true });
           }
         }
         await hideIfDialogOpen();
@@ -366,7 +369,7 @@ export function useColumns() {
     [
       containerRef,
       scrollbarRef,
-      activeColumnId,
+      getActiveColumnId,
       setActiveColumn,
       getWindowStartId,
       recalculateAllBounds,
