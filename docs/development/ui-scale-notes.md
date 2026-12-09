@@ -4,8 +4,8 @@
 
 ## 対象ファイル
 
-- `src/lib/uiScale.ts` — 倍率決定の純粋ロジック（`resolveUiScale` / `resolveDeviceUiScale` / `clampUiScale`）、端末倍率のプローブ（`measureDeviceFontScale`）、`rootFontPx`（モジュール変数）と `remToPx`
-- `src/hooks/useUiScale.ts` — 倍率を `<html>` の `font-size` と `rootFontPx` へ反映するフック。Android の端末倍率を測定・再測定する
+- `src/lib/uiScale.ts` — 倍率決定の純粋ロジック（`resolveUiScale` / `resolveDeviceUiScale` / `clampUiScale`）、端末倍率の読み取り（`readDeviceFontScale`。値が渡されていなければプローブの `measureDeviceFontScale`）、`rootFontPx`（モジュール変数）と `remToPx`
+- `src/hooks/useUiScale.ts` — 倍率を `<html>` の `font-size` と `rootFontPx` へ反映するフック。Android の端末倍率を読み取り・再読み取りする
 - `src/lib/gridLayout.ts` — ネイティブ WebView の bounds に使う高さの rem 定数（`HEADER_HEIGHT_REM` など）と px を返す `get*Height()`
 - `src/lib/gridLayout.contract.test.ts` — SCSS の寸法と rem 定数の一致を検証する契約テスト
 - `src/App.tsx` — `useUiScale` の配線と、倍率変更時の bounds 再計算 effect
@@ -23,9 +23,12 @@
 
 - **「端末に合わせる」（`auto`）**
   - デスクトップは **1.0 固定**。WebView が OS の DPI で既に拡大済みのため、補正すると二重拡大になる。
-  - Android は WebView の既定フォントサイズを測る。`font-size: medium`（`html` の font-size に依存しないキーワード）を持つ不可視プローブ要素の computed font-size ÷ 16 を端末倍率とし、`[0.75, 1.5]` にクランプする（`clampUiScale`。NaN / 0 以下は 1）。実行中の変化は `resize` と `visibilitychange`（フォアグラウンド復帰）で再測定する。
-- **プリセット**（小 0.875 / 標準 1 / 大 1.125 / 特大 1.25）は端末値に**乗算せず置き換える**。未知の値は `auto` 扱いにフォールバックする。
-- **Android のプローブは実機未検証。** Chromium WebView が Android のフォントサイズ設定を既定フォントサイズへ反映する想定で実装している。反映されない場合のフォールバック案は、`MainActivity.kt` から `Configuration.fontScale` を返す Tauri コマンドを追加すること。その場合は **ACL 3点セット（`build.rs` の `AppManifest` と capability 2ファイル）の更新と、ProGuard keep ルールの同期が必要**（CLAUDE.md の ACL・ProGuard の項を参照）。実機で検証できたら、結果をこのノートに追記すること。
+  - Android は、端末の文字サイズ（`Configuration.fontScale`）を倍率とし、`[0.75, 1.5]` にクランプする（`clampUiScale`。NaN / 0 以下は 1）。メイン UI の WebView（`MainActivity.onWebViewCreate`）は `textZoom` を 100% に固定し、`fontScale` を document-start のスクリプトで `window.__mcxDeviceFontScale` として渡す（`MainUiFontScale.kt` の `mainUiFontScalePlan`）。`readDeviceFontScale`（`src/lib/uiScale.ts`）は、有限の正の数が渡されていればその値を使う。起動時のカラム配置より前に倍率が決まっている必要があるため、非同期の問い合わせにはしていない。初回だけでなく `resize` と `visibilitychange`（フォアグラウンド復帰）の再測定でも同じ値を読む。端末の文字サイズの変更は、画面の作り直し（Activity の再作成）で反映される。
+  - **プローブは値が無いときのフォールバック。** `font-size: medium`（`html` の font-size に依存しないキーワード）を持つ不可視プローブ要素の computed font-size ÷ 16 を端末倍率とする（`measureDeviceFontScale`）。`__mcxDeviceFontScale` が無い、または有限の正の数でない（0・負・文字列・NaN・無限大）場合に使う。読み込みの最初にスクリプトを実行する機能（`DOCUMENT_START_SCRIPT`）に対応していない WebView では、`textZoom` の固定と値の受け渡しを**両方とも行わず**、従来どおりこのプローブで測る（片方だけだと端末の文字サイズに追従しなくなる）。
+  - **修正前の二重拡大。** Android の WebView は端末の文字サイズを `textZoom` として全文字に掛ける（rem の箱には効かない）。プローブの computed 値はこの `textZoom` を含むため、測った倍率を `html` の font-size に掛けると、文字にだけ 2 回掛かっていた（`fontScale` 1.3 で `html` の指定 20.8px・計算値 27.04px。タブバーの高さは 145px → 190px の 1.31 倍、「ホーム」の文字幅は 97px → 165px の 1.70 倍。Pixel_9 エミュレータ、WebView 157 での実測）。メイン UI だけ `textZoom` を 100% にして解消する。カラム・ポップアップ・投稿画面・アカウント追加の WebView は変えない（X の画面の文字の大きさは変わらない）。
+  - **許可オリジン。** `addDocumentStartJavaScript` の許可オリジンは、リリースビルドでは `http://tauri.localhost` のみ（末尾のスラッシュやパスは付けない）。デバッグビルドは開発サーバーの URL を固定できないため `*`（渡すのは倍率の数値だけで機密ではない）。この分岐は `mainUiScriptOrigins(isDebug)` にあり、`onWebViewCreate` に `setOf("*")` を直接書かない（契約テストが検査する）。数値の文字列化は `Locale.ROOT` で端末の言語に依存させない（`1.3` が `1,3` にならない）。
+- **プリセット**（小 0.875 / 標準 1 / 大 1.125 / 特大 1.25）は端末値に**乗算せず置き換える**。未知の値は `auto` 扱いにフォールバックする。メイン UI の `textZoom` を 100% に固定しているため、手動のサイズでは端末の倍率が文字にも掛からず、選んだ大きさだけが効く（修正前は文字にだけ端末の倍率が重なっていた）。端末の文字サイズが 1.5 を超えると倍率は 1.5 で止まるため、文字は修正前（最大 1.5 × 2.0）より小さくなる。
+- **実機確認は PR で行う。** 上記の挙動（固定後の見え方、端末の文字サイズ変更時の反映）は Android の実機・エミュレータでの確認が必要で、確認できたら結果をこのノートに追記すること。
 
 ## ネイティブ WebView の bounds
 

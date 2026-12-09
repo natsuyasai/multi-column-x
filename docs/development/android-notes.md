@@ -446,6 +446,10 @@ Pixel_9 エミュレータ（Android 16、WebView Chrome 153）、411dp 縦・1 
 - **配置し直しは `keepWindow: "sameCount"`**。指で右側のカラムを選んだ後に、アクティブ位置を基準に配置し直すと表示中のカラムの組がずれる。そのためリサイズ・ダイアログを閉じる・UI 倍率変更で通る `recalculateAllBounds` の mobile 分岐は、表示列数が変わらない限り現在の組を保つ（列数が変わる場合は従来どおりアクティブ基準）。
 - 起動時・全再構築（`restoreMobileColumns`）の途中で通知が来た場合は、その選択で配置し直して復元を打ち切る（元の対象で上書きしない）。
 
+## メイン UI の文字サイズ（textZoom の固定）
+
+`MainActivity.onWebViewCreate` で、メイン UI の WebView だけ `settings.textZoom` を 100% に固定し、端末の文字サイズ（`Configuration.fontScale`）を document-start スクリプトで `window.__mcxDeviceFontScale` として渡す（`MainUiFontScale.kt`）。固定しないと端末の倍率が WebView の文字拡大と `html` の font-size で二重に掛かる。`DOCUMENT_START_SCRIPT` 非対応の WebView では固定も受け渡しも行わない（片方だけにしない）。カラム・ポップアップ・投稿画面・アカウント追加の WebView は変えない。倍率の決定ルールは `ui-scale-notes.md` を参照。`onWebViewCreate` のシグネチャは変わらないので ProGuard keep ルールの変更は不要。
+
 ## デバッグビルドでは検出できない不具合
 
 - デバッグビルドは R8（難読化・最適化）が無効なため、ProGuard keep ルール漏れなどの不具合はリリースビルドでしか再現しない。Android 実機確認が必要なタスク（JNI 呼び出し・ProGuard 絡みの変更）は、必ずリリースビルドで最終確認すること。

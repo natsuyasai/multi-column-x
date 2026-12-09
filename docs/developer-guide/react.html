@@ -667,9 +667,9 @@
             </li>
             <li>
               <b>UI スケール</b>: <code>useUiScale</code>。デスクトップの auto
-              は 1.0 固定、Android は端末のフォント倍率を測定。<code
-                >useAppBootstrap</code
-              >
+              は 1.0 固定、Android は端末のフォント倍率（Kotlin が渡す
+              <code>__mcxDeviceFontScale</code
+              >。無ければプローブで測定）を使う。<code>useAppBootstrap</code>
               の<b>直前</b>に呼ぶ。
             </li>
             <li>
