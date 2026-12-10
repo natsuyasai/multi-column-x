@@ -67,11 +67,12 @@ import com.natsuyasai.multicolumnx.media.MediaLayer
 import com.natsuyasai.multicolumnx.media.MediaPopupFlagSync
 import com.natsuyasai.multicolumnx.media.parseMediaLayerSpec
 import com.natsuyasai.multicolumnx.popup.PopupHelperSlot
-import com.natsuyasai.multicolumnx.swipe.SwipeBarOverlayView
+import com.natsuyasai.multicolumnx.swipe.SwipeBarController
 import com.natsuyasai.multicolumnx.update.ApkInstaller
 import com.natsuyasai.multicolumnx.util.ActivityUiThread
 import com.natsuyasai.multicolumnx.util.FileChooserCallbackHolder
 import com.natsuyasai.multicolumnx.util.WebViewTeardown
+import com.natsuyasai.multicolumnx.util.dpToPx
 import com.natsuyasai.multicolumnx.util.isComposePostUrl
 import com.natsuyasai.multicolumnx.util.isInternalUrl
 import com.natsuyasai.multicolumnx.util.isLoginUrl
@@ -131,10 +132,6 @@ class MainActivity : TauriActivity() {
   // 戻るボタン時の canGoBack 判定に使う。UI スレッドからのみアクセスする。
   private var activeColumnWebViewId: String? = null
 
-  // スワイプバーのネイティブオーバーレイ。初回 setSwipeBarOverlay 呼び出し時に生成する。
-  // UI スレッドからのみアクセスする。
-  private var swipeBarOverlay: SwipeBarOverlayView? = null
-
   // 指で操作されたカラムを選択中にするかの判定（全カラムで共有）。UI スレッドからのみアクセスする。
   private val columnTouchResolver = ColumnTouchResolver()
 
@@ -154,6 +151,15 @@ class MainActivity : TauriActivity() {
   private val uiThread = ActivityUiThread(this)
 
   private val apkInstaller = ApkInstaller(this, uiThread)
+
+  private val swipeBarController =
+    SwipeBarController(
+      context = this,
+      contentRoot = { contentRoot },
+      isDestroyed = { isDestroyed },
+      uiThread = uiThread,
+      restoreOverlayOrder = { restoreOverlayOrder() },
+    )
 
   private val videoDownloadController = VideoDownloadController(this, this, uiThread)
 
@@ -504,9 +510,6 @@ class MainActivity : TauriActivity() {
   fun notifyVideoDownloadFailed() {
     videoDownloadController.notifyFailed()
   }
-
-  // dp を px へ変換する（小数は切り捨て）。
-  private fun dpToPx(dp: Int): Int = (dp * resources.displayMetrics.density).toInt()
 
   // ポップアップ WebView を全画面オーバーレイとして追加する。
   // カラム WebView の上に重なり、戻るボタンで閉じられる。
@@ -962,10 +965,7 @@ class MainActivity : TauriActivity() {
   private fun showMainRendererGoneNotice() {
     if (isDestroyed) return
     safelyForTeardown { teardownWebViews() }
-    safelyForTeardown {
-      swipeBarOverlay?.let { (it.parent as? ViewGroup)?.removeView(it) }
-      swipeBarOverlay = null
-    }
+    safelyForTeardown { swipeBarController.remove() }
     val colors = obtainStyledAttributes(intArrayOf(android.R.attr.colorBackground, android.R.attr.textColorPrimary))
     val background = colors.getColor(0, Color.BLACK)
     val textColor = colors.getColor(1, Color.WHITE)
@@ -1085,11 +1085,7 @@ class MainActivity : TauriActivity() {
     runOnUiThread { mediaPopupFlagSync.setActive(active) }
   }
 
-  // スワイプバーのネイティブオーバーレイを更新する。yDp はカラム WebView と同じ座標系
-  // （mobileColumnLayout と同じ計算元）の絶対座標。Gravity.BOTTOM 等の相対配置は使わない
-  // （IME表示・回転でカラムとズレるため。詳細は plan.md「設計上の重要な決定 (A)」参照）。
-  // opacity<=0 のときは呼び出し側（Rust/React）が visible=false を渡し、View.GONE にして
-  // タッチも完全にカラム側へ通す想定（透明でもタッチを吸収する View.alpha の事故防止）。
+  // スワイプバーのネイティブオーバーレイを更新する（本体は SwipeBarController）。
   fun setSwipeBarOverlay(
     visible: Boolean,
     yDp: Int,
@@ -1097,43 +1093,12 @@ class MainActivity : TauriActivity() {
     opacityPercent: Int,
     darkTheme: Boolean,
   ) {
-    runOnUiThread {
-      if (isDestroyed) return@runOnUiThread
-      val overlay =
-        swipeBarOverlay ?: SwipeBarOverlayView(
-          this,
-          onNavigate = { direction -> AppBridge.onSwipeNavigate(direction) },
-          onDoubleTap = { AppBridge.onSwipeDoubleTap() },
-        ).also { view ->
-          view.onProgress = { direction -> AppBridge.onSwipeProgress(direction ?: "") }
-          contentRoot.addView(
-            view,
-            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dpToPx(heightDp)),
-          )
-          swipeBarOverlay = view
-        }
-
-      (overlay.layoutParams as? FrameLayout.LayoutParams)?.let { params ->
-        params.height = dpToPx(heightDp)
-        params.topMargin = dpToPx(yDp)
-        overlay.layoutParams = params
-      }
-      overlay.alpha = opacityPercent / 100f
-      overlay.setDarkTheme(darkTheme)
-      overlay.visibility = if (visible) View.VISIBLE else View.GONE
-      overlay.requestLayout()
-
-      restoreOverlayOrder()
-    }
+    swipeBarController.setSwipeBarOverlay(visible, yDp, heightDp, opacityPercent, darkTheme)
   }
 
-  // スワイプによるカラム遷移が実際に確定したときの視覚フラッシュ演出をトリガーする。
-  // React 側の navigateColumn が実際に遷移を決定したときのみ呼ばれる想定（自前で判定しない。
-  // 詳細は plan.md「設計上の重要な決定 (B)」参照）。
+  // スワイプによるカラム遷移が確定したときの視覚フラッシュ演出をトリガーする（本体は SwipeBarController）。
   fun setSwipeBarFlash(direction: String) {
-    runOnUiThread {
-      swipeBarOverlay?.flashSwitching(direction)
-    }
+    swipeBarController.setSwipeBarFlash(direction)
   }
 
   // View の重なり順（Z順）の不変条件「拡大表示 > popup > overlay(スワイプバー) > column > main」を
@@ -1142,7 +1107,7 @@ class MainActivity : TauriActivity() {
   // createColumnWebView / createPopupWebView の両方（contentRoot.addView 直後）から呼ぶことで、
   // recreateAllWebviews 等で新しい View が追加された場合も不変条件を保つ。
   internal fun restoreOverlayOrder() {
-    swipeBarOverlay?.bringToFront()
+    swipeBarController.bringToFront()
     popupWebViews.forEach { it.second.bringToFront() }
     persistentComposeWebView?.second?.bringToFront()
     mediaLayer.bringToFront()

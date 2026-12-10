@@ -16,7 +16,14 @@ import java.io.File
  */
 class ActivityTeardownContractTest {
   private val addAccountSource = SourceText.mask(File("src/main/java/com/natsuyasai/multicolumnx/account/AddAccount.kt").readText())
-  private val mainSource = SourceText.mask(File("src/main/java/com/natsuyasai/multicolumnx/MainActivity.kt").readText())
+  private val sourceRoot = "src/main/java/com/natsuyasai/multicolumnx/"
+  private val mainSource = SourceText.mask(File("${sourceRoot}MainActivity.kt").readText())
+
+  // WebView を作る・画面へ足す処理を持つファイル（MainActivity と、そこから分離したクラス）。
+  private val creatorFiles = listOf("MainActivity.kt", "swipe/SwipeBarController.kt")
+  private val creatorFunctions: List<Pair<String, Fn>> by lazy {
+    creatorFiles.flatMap { path -> functions(SourceText.mask(File(sourceRoot + path).readText())).map { path to it } }
+  }
 
   private class Fn(
     val name: String,
@@ -53,6 +60,22 @@ class ActivityTeardownContractTest {
     return found.single()
   }
 
+  /** 機能を分離したクラスに実装がある関数はそちらの本体を、無ければ MainActivity の本体を返す（1 つだけ見つかる想定）。 */
+  private fun implementation(name: String): Fn {
+    val found = creatorFunctions.filter { it.second.name == name }
+    val others = found.filter { it.first != "MainActivity.kt" }
+    val picked = others.ifEmpty { found }
+    assertEquals("$name の実装が 1 つだけ見つかる想定（検出: ${found.map { it.first }}）", 1, picked.size)
+    return picked.single().second
+  }
+
+  /** MainActivity の窓口と分離したクラスの実装を含む、同名の関数すべて。 */
+  private fun allDefinitions(name: String): List<Fn> {
+    val found = creatorFunctions.filter { it.second.name == name }.map { it.second }
+    assertTrue("$name の定義が見つかる想定", found.isNotEmpty())
+    return found
+  }
+
   @Test
   fun `onDestroyが全種類のWebViewを破棄対象にしsuperを必ず呼ぶ`() {
     val destroy = main("onDestroy").body
@@ -78,9 +101,9 @@ class ActivityTeardownContractTest {
 
   @Test
   fun `WebViewを作る入口は破棄済みの画面では何もしない`() {
-    val triggers = listOf("WebView(this", "newConfiguredWebView(", "contentRoot.addView(")
+    val triggers = listOf("WebView(this", "WebView(context", "newConfiguredWebView(", "contentRoot.addView(", "contentRoot().addView(")
     val targets =
-      functions(mainSource).filter { fn ->
+      creatorFunctions.map { it.second }.filter { fn ->
         fn.name != "newConfiguredWebView" && triggers.any { fn.body.contains(it) }
       }
     val names = targets.map { it.name }.toSet()
@@ -102,7 +125,7 @@ class ActivityTeardownContractTest {
   @Test
   fun `表示と拡大表示の入口も破棄済みの画面では何もしない`() {
     for (name in listOf("reshowPopupWebView", "showMediaLayer", "showColumnWebView")) {
-      assertTrue("$name は isDestroyed を確認する", main(name).body.contains("isDestroyed"))
+      assertTrue("$name は isDestroyed を確認する", implementation(name).body.contains("isDestroyed"))
     }
   }
 
@@ -120,7 +143,9 @@ class ActivityTeardownContractTest {
         "startBackupImport",
       )
     for (name in names) {
-      assertFalse("$name に isDestroyed の確認を付けない", main(name).body.contains("isDestroyed"))
+      for (fn in allDefinitions(name)) {
+        assertFalse("$name に isDestroyed の確認を付けない", fn.body.contains("isDestroyed"))
+      }
     }
   }
 
