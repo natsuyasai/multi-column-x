@@ -373,30 +373,60 @@ export function shouldAutoDismissLongPressToast(
     toastEl = null;
   }
 
+  // Tauri IPC の invoke（v2 の core.invoke、無ければ旧形式）。無い環境では undefined。
+  function resolveInvoke() {
+    return window.__TAURI__?.core?.invoke ?? window.__TAURI__?.invoke;
+  }
+
+  const DOWNLOAD_TOAST_STYLE = [
+    "position: fixed",
+    "bottom: 24px",
+    "left: 50%",
+    "transform: translateX(-50%)",
+    "z-index: 2147483647",
+    "pointer-events: none",
+    "background: #15202b",
+    "color: #e7e9ea",
+    "border: 1px solid #38444d",
+    "border-radius: 8px",
+    "padding: 8px 16px",
+    "font-family: sans-serif",
+    "font-size: 14px",
+    "line-height: 1.4",
+    "max-width: calc(100% - 32px)",
+    "box-shadow: 0 4px 16px rgba(0,0,0,0.5)",
+    "text-align: center",
+  ].join(";");
+
+  const MENU_ITEM_STYLE = ["padding: 8px 16px", "cursor: pointer"].join(";");
+
+  function buildMenuStyle(x: number, y: number): string {
+    return [
+      "position: fixed",
+      `left: ${x}px`,
+      `top: ${y}px`,
+      "z-index: 2147483647",
+      "background: #15202b",
+      "border: 1px solid #38444d",
+      "border-radius: 6px",
+      "padding: 4px 0",
+      "box-sizing: border-box",
+      "width: max-content",
+      "max-width: 100%",
+      "min-width: min(200px, 100%)",
+      "box-shadow: 0 4px 16px rgba(0,0,0,0.5)",
+      "font-family: sans-serif",
+      "font-size: 14px",
+      "color: #e7e9ea",
+    ].join(";");
+  }
+
   function createDownloadToastElement(): HTMLDivElement {
     const el = document.createElement("div");
     el.id = DOWNLOAD_TOAST_ID;
     el.setAttribute("role", "status");
     el.setAttribute("aria-live", "polite");
-    el.style.cssText = [
-      "position: fixed",
-      "bottom: 24px",
-      "left: 50%",
-      "transform: translateX(-50%)",
-      "z-index: 2147483647",
-      "pointer-events: none",
-      "background: #15202b",
-      "color: #e7e9ea",
-      "border: 1px solid #38444d",
-      "border-radius: 8px",
-      "padding: 8px 16px",
-      "font-family: sans-serif",
-      "font-size: 14px",
-      "line-height: 1.4",
-      "max-width: calc(100% - 32px)",
-      "box-shadow: 0 4px 16px rgba(0,0,0,0.5)",
-      "text-align: center",
-    ].join(";");
+    el.style.cssText = DOWNLOAD_TOAST_STYLE;
     return el;
   }
 
@@ -472,7 +502,7 @@ export function shouldAutoDismissLongPressToast(
     const variants = extractLongPressVideoVariantsFromPlayer(videoEl);
     if (!variants) return;
     const suggestedFileName = extractLongPressVideoIdFromPlayer(videoEl) ?? "";
-    const invoke = window.__TAURI__?.core?.invoke ?? window.__TAURI__?.invoke;
+    const invoke = resolveInvoke();
     const transport = chooseLongPressDownloadTransport({
       hasBridge: window.__mcxVideoDownloadBridge !== undefined,
       hasInvoke: invoke !== undefined,
@@ -506,14 +536,14 @@ export function shouldAutoDismissLongPressToast(
   }
 
   function tauriInvoke(cmd: string, args: Record<string, unknown>): void {
-    const invoke = window.__TAURI__?.core?.invoke ?? window.__TAURI__?.invoke;
+    const invoke = resolveInvoke();
     if (invoke) {
       invoke(cmd, args);
     }
   }
 
   function openLongPressPopup(url: string): void {
-    const invoke = window.__TAURI__?.core?.invoke ?? window.__TAURI__?.invoke;
+    const invoke = resolveInvoke();
     const transport = chooseLongPressPopupTransport({
       hasBridge: window.__mcxMediaPopupBridge !== undefined,
       hasInvoke: invoke !== undefined,
@@ -546,33 +576,13 @@ export function shouldAutoDismissLongPressToast(
         : null,
   };
 
-  function createMenu(x: number, y: number, videoEl: Element): void {
-    removeMenu();
-
-    const el = document.createElement("div");
-    el.id = "tv-video-long-press-menu";
-    el.style.cssText = [
-      "position: fixed",
-      `left: ${x}px`,
-      `top: ${y}px`,
-      "z-index: 2147483647",
-      "background: #15202b",
-      "border: 1px solid #38444d",
-      "border-radius: 6px",
-      "padding: 4px 0",
-      "box-sizing: border-box",
-      "width: max-content",
-      "max-width: 100%",
-      "min-width: min(200px, 100%)",
-      "box-shadow: 0 4px 16px rgba(0,0,0,0.5)",
-      "font-family: sans-serif",
-      "font-size: 14px",
-      "color: #e7e9ea",
-    ].join(";");
-
+  function createMenuItem(
+    textKey: string,
+    onSelect: () => void,
+  ): HTMLDivElement {
     const item = document.createElement("div");
-    applyText(item, "videoMenu.download");
-    item.style.cssText = ["padding: 8px 16px", "cursor: pointer"].join(";");
+    applyText(item, textKey);
+    item.style.cssText = MENU_ITEM_STYLE;
     item.addEventListener("mouseenter", () => {
       item.style.background = "#1d9bf0";
     });
@@ -583,30 +593,30 @@ export function shouldAutoDismissLongPressToast(
       e.preventDefault();
       e.stopPropagation();
       removeMenu();
-      requestVideoDownload(videoEl);
+      onSelect();
     });
+    return item;
+  }
 
-    el.appendChild(item);
+  function createMenu(x: number, y: number, videoEl: Element): void {
+    removeMenu();
+
+    const el = document.createElement("div");
+    el.id = "tv-video-long-press-menu";
+    el.style.cssText = buildMenuStyle(x, y);
+
+    el.appendChild(
+      createMenuItem("videoMenu.download", () => {
+        requestVideoDownload(videoEl);
+      }),
+    );
 
     if (isLongPressVideoPopupEnabled()) {
-      const popupItem = document.createElement("div");
-      applyText(popupItem, "videoMenu.popup");
-      popupItem.style.cssText = ["padding: 8px 16px", "cursor: pointer"].join(
-        ";",
+      el.appendChild(
+        createMenuItem("videoMenu.popup", () => {
+          requestVideoPopup(videoEl);
+        }),
       );
-      popupItem.addEventListener("mouseenter", () => {
-        popupItem.style.background = "#1d9bf0";
-      });
-      popupItem.addEventListener("mouseleave", () => {
-        popupItem.style.background = "";
-      });
-      popupItem.addEventListener("mousedown", (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        removeMenu();
-        requestVideoPopup(videoEl);
-      });
-      el.appendChild(popupItem);
     }
 
     document.documentElement.appendChild(el);
