@@ -148,7 +148,8 @@ object AppBridge {
 
   /**
    * バックアップの SAF 入出力（MainActivity.startBackupExport / startBackupImport）の完了を
-   * Rust 側へ通知する。status は saved / picked / cancelled / tooLarge / error。
+   * Rust 側へ通知する。status は saved / picked / cancelled / tooLarge / interrupted / error。
+   * interrupted は画面の破棄などでファイル選択を開けなかったとき。
    * detail は error のときの原因（それ以外は空文字列）。
    */
   @JvmStatic

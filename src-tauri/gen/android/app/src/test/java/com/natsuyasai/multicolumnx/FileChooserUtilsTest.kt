@@ -2,6 +2,7 @@ package com.natsuyasai.multicolumnx
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NormalizeAcceptTypesTest {
@@ -177,5 +178,40 @@ class PickChooserUrisTest {
         parsed = parsed,
       )
     assertEquals(parsed.toList(), result?.toList())
+  }
+}
+
+class StartFileChooserTest {
+  @Test
+  fun `ファイルの選択を開けなかったときは選択なしとして1回だけ解決し処理済みとして扱う`() {
+    var consumed = 0
+    var errors = 0
+
+    val handled =
+      startFileChooser(
+        set = {},
+        launch = { throw IllegalStateException("LifecycleOwner is destroyed") },
+        consume = { consumed++ },
+        onError = { errors++ },
+      )
+
+    assertEquals(1, consumed)
+    assertEquals(1, errors)
+    assertTrue(handled)
+  }
+
+  @Test
+  fun `ファイルの選択を開けたときはコールバックを解決せず処理済みとして扱う`() {
+    val calls = mutableListOf<String>()
+
+    val handled =
+      startFileChooser(
+        set = { calls.add("set") },
+        launch = { calls.add("launch") },
+        consume = { calls.add("consume") },
+      )
+
+    assertEquals(listOf("set", "launch"), calls)
+    assertTrue(handled)
   }
 }
