@@ -1,5 +1,5 @@
 ---
-description: "品質チェック（format, prettier --check, typecheck, lint, test, story, property, build, docs:build）をまとめて実行する"
+description: "品質チェック（format, prettier --check, typecheck, lint, lint:unused, test, story, property, build, docs:build）をまとめて実行する"
 user-invocable: true
 argument-hint: "（省略可）絞り込みたいチェック対象。省略時は下記手順を上から順にすべて実行する"
 ---
@@ -20,9 +20,13 @@ pnpm format
 # 2. 型チェック
 pnpm typecheck
 
-# 3. Lint（フロント src の TS/TSX）。自動修正可能なものは lint:fix で
+# 3. Lint（フロント src と inject の src-tauri/src/inject/_src）。自動修正可能なものは lint:fix で
 pnpm lint
 #    自動整列: pnpm lint:fix
+#    warn（max-lines-per-function / sonarjs/cognitive-complexity など）は段階解消中。新規コードでは増やさない
+
+# 3.5 未使用の export・ファイル・依存の検出（knip。CI でも実行）
+pnpm lint:unused
 
 # 4. 単体テスト（vitest / jsdom）
 #    inject の成果物（`src-tauri/src/inject/*.js`、gitignore 済み）を読む契約テストがあるため、

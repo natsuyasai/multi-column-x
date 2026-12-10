@@ -1,5 +1,5 @@
 # clippy の閾値設定（有効化する lint は Cargo.toml の [lints.clippy] を参照）。
-# `npm run lint:rust` は `-D warnings` のため、閾値を超えると CI が失敗する。
+# `pnpm run lint:rust` は `-D warnings` のため、閾値を超えると CI が失敗する。
 # 閾値は「現状の最大値に近い値で悪化を止める」ラチェット。下げられたら下げること。
 
 # 関数の行数（既定 100）。現状の最大は column.rs の create_column_webview（124 行。Linux 分岐を含み
