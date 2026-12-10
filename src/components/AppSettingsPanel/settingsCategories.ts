@@ -10,8 +10,7 @@ export type SettingsCategoryId =
   | "backup"
   | "maintenance"
   | "about";
-type SettingsNavGroupId =
-  "general" | "columns" | "dataExtensions" | "app";
+type SettingsNavGroupId = "general" | "columns" | "dataExtensions" | "app";
 /** draft=共有下書き＋フッターの適用 / own=ページ内で適用（カラム配置）/ instant=即時反映 */
 type CategoryApplyMode = "draft" | "own" | "instant";
 

@@ -197,6 +197,7 @@ pnpm typecheck             # 型チェック（tsc --noEmit）
 pnpm lint                  # ESLint（src の TS/TSX）/ pnpm lint:fix で自動修正
 pnpm docs:dev              # ユーザーガイド（VitePress）の開発サーバー
 pnpm docs:build            # ユーザーガイド（VitePress）のビルド。リンク切れ検出を兼ねる
+pnpm lint:unused           # knip（未使用の export / ファイル / 依存の検出。設定は knip.json）
 pnpm lint:rust             # Rust 静的解析（cargo clippy --all-targets -- -D warnings）
 pnpm test                  # Vitest 単体テスト（unit プロジェクト）
 pnpm test:story            # Storybook play function（chromium ブラウザ実行）
