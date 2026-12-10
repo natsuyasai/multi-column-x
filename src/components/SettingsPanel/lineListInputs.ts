@@ -8,7 +8,7 @@ import {
   parseAndValidateWordLines,
 } from "@/lib/lineListValidation";
 
-export type LineListField =
+type LineListField =
   "ngWords" | "repostHiddenUserIds" | "whitelistWords";
 
 export type LineListErrors = Record<LineListField, string | null>;

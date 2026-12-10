@@ -3,7 +3,7 @@
 
 export const MCX_PREVIEW_TOUCH_MOVE_PX = 10;
 /** 直前のスクロールからこの時間内に指を置いた場合は、勢いのついたスクロールを止める操作とみなす（ms）。 */
-export const MCX_PREVIEW_TOUCH_SCROLL_QUIET_MS = 150;
+const MCX_PREVIEW_TOUCH_SCROLL_QUIET_MS = 150;
 
 export interface McxPreviewTouchState {
   /** idle: 指が無い / pressing: 長押しの候補 / spent: 対象に触れているが出さない（条件外か、出した後） / other: 対象でない場所に触れている */

@@ -315,7 +315,7 @@ export function getColumnLabel(column: Column, t: AppTFunction): string {
 export type ExtensionBrowser = "chrome" | "edge";
 
 /** 拡張機能の取得元（フォルダ指定 / Chrome・Edge から検出） */
-export type ExtensionSource =
+type ExtensionSource =
   | { kind: "folder"; path: string }
   | {
       kind: "chrome";
@@ -338,7 +338,7 @@ export interface ExtensionEntry {
 }
 
 /** Chrome / Edge から検出した拡張機能の候補 */
-export interface DetectedExtension {
+interface DetectedExtension {
   chromeId: string;
   profile: string;
   browser: ExtensionBrowser;

@@ -21,16 +21,6 @@ import type { Column } from "../types";
 import { desktopGridBounds, useDesktopColumns } from "./useDesktopColumns";
 import { mobileLayoutForViewport, useMobileColumns } from "./useMobileColumns";
 
-// グリッド座標計算は src/lib/gridLayout.ts へ移動した。既存 import 互換のため re-export する。
-export {
-  getHeaderHeight,
-  getScrollbarHeight,
-  getMobileTabBarHeight,
-  getTopBarHeight,
-  calculateGridBounds,
-} from "../lib/gridLayout";
-export type { ColumnBounds } from "../lib/gridLayout";
-
 // モバイルの新規カラム WebView を画面外（非表示）で作成する。
 // handleAddColumn / recreateColumnWebview の mobile 分岐から共通利用する。
 // logTag は呼び出し元ごとの logError タグ文字列（呼び出し元の識別を維持するため引数で渡す）。

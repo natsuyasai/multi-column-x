@@ -53,7 +53,7 @@ export const ANDROID_TAP_EXEMPT: AndroidTapExemption[] = [
 const QUARTER_REM = 0.25;
 
 /** 浮動小数の誤差を許容して 0.25 の倍数かを判定する */
-export function isMultipleOfQuarter(value: number): boolean {
+function isMultipleOfQuarter(value: number): boolean {
   const ratio = value / QUARTER_REM;
   return Math.abs(ratio - Math.round(ratio)) < 1e-6;
 }

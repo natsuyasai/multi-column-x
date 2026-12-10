@@ -31,13 +31,8 @@ export function useWebviewScrollRelay(
   }, [scrollbarRef]);
 }
 
-// useColumnCrashRecovery と専用定数は useColumnCrashRecovery.ts に移した。既存 import 互換のため再エクスポートする。
-export {
-  CRASH_RECOVERY_COOLDOWN_MS,
-  CRASH_RECOVERY_STABILITY_RESET_MS,
-  MAX_CRASH_RECOVERY_ATTEMPTS,
-  useColumnCrashRecovery,
-} from "./useColumnCrashRecovery";
+// useColumnCrashRecovery は useColumnCrashRecovery.ts に移した。既存 import 互換のため再エクスポートする。
+export { useColumnCrashRecovery } from "./useColumnCrashRecovery";
 
 /**
  * カラム WebView がOSフォーカスを得た（Windowsのみ発火）ことを検知して、

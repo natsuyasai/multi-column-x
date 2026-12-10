@@ -12,18 +12,18 @@ import { useAppStore } from "../store/useAppStore";
  * 起動直後に必ずクラッシュするページなどで、再生成→クラッシュの無限ループに
  * 陥らないようにするためのガード。
  */
-export const CRASH_RECOVERY_COOLDOWN_MS = 5000;
+const CRASH_RECOVERY_COOLDOWN_MS = 5000;
 
 /**
  * 同一カラムを自動再生成する連続試行の上限。これを超えたら自動復旧を諦め手動再読込に委ねる。
  */
-export const MAX_CRASH_RECOVERY_ATTEMPTS = 3;
+const MAX_CRASH_RECOVERY_ATTEMPTS = 3;
 
 /**
  * 直近再生成からこの時間以上安定して稼働していたら、次のクラッシュは新規事象として
  * 試行回数をリセットする（スリープ復帰など）。
  */
-export const CRASH_RECOVERY_STABILITY_RESET_MS = 60000;
+const CRASH_RECOVERY_STABILITY_RESET_MS = 60000;
 
 interface CrashRecoveryRecord {
   attempts: number;

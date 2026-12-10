@@ -8,7 +8,7 @@ import { useAppStore } from "@/store/useAppStore";
 import { evalInColumn } from "./columnWebview";
 
 /** 対象カラムの埋め込み設定が構築時から変わっているか（カラムが無ければ false） */
-export function isColumnStaleNow(columnId: string): boolean {
+function isColumnStaleNow(columnId: string): boolean {
   const { columns, globalSettings } = useAppStore.getState();
   const column = columns.find((c) => c.id === columnId);
   if (!column) return false;

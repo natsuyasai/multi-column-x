@@ -1,7 +1,7 @@
 import type { AppUpdate, Updater, UpdateProgressCallback } from "./updater";
 
 /** バンドルに混入していないことを確認するための目印文字列。 */
-export const MOCK_MARKER = "mcx-updater-mock";
+const MOCK_MARKER = "mcx-updater-mock";
 
 export type MockUpdaterKind =
   "available" | "none" | "check-error" | "install-error" | "slow-progress";

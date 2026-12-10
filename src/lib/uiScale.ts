@@ -16,7 +16,7 @@ export function resolveDeviceUiScale(
   return isMobile ? clampUiScale(measured) : 1;
 }
 
-export const UI_SCALE_PRESETS: Record<Exclude<UiScale, "auto">, number> = {
+const UI_SCALE_PRESETS: Record<Exclude<UiScale, "auto">, number> = {
   small: 0.875,
   standard: 1,
   large: 1.125,

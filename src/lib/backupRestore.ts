@@ -234,7 +234,7 @@ const BACKUP_ERROR_KINDS = [
   "settingsUnreadable",
 ] as const;
 
-export type BackupErrorKind = (typeof BACKUP_ERROR_KINDS)[number];
+type BackupErrorKind = (typeof BACKUP_ERROR_KINDS)[number];
 
 export interface BackupErrorInfo {
   kind: BackupErrorKind;
