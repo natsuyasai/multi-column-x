@@ -181,8 +181,6 @@ pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_initContext<
     println!("[AppBridge] context initialized");
 }
 
-/// MainActivity.launchAddAccount(accountId) 経由で AddAccount Activity を起動する。
-/// accountId は AddAccount Activity に Intent Extra として渡され、WebView Profile の分離に使われる。
 /// MainActivity.launchComposeTweet() 経由で X アプリのツイート画面を Intent で起動する。
 /// X アプリが未インストールの場合はブラウザの x.com にフォールバックする。
 pub fn launch_compose_tweet_intent() -> Result<(), String> {
