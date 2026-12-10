@@ -336,24 +336,116 @@ describe("inject/media_preview_desktop", () => {
       moveTo(document.body, 150, 150);
     }
 
-    it("スクロール", async () => {
-      await load();
-      restOnBlank();
-      const media = place(postVideo());
-
-      window.dispatchEvent(new Event("scroll"));
-
-      await expectShownOnlyAfterMove(media);
-    });
-
-    it("スクロール（要素の中のスクロールで待ちを取り消す）", async () => {
+    it("スクロールで待ちを取り消し、止まったあと下にメディアが無ければ出ない", async () => {
       const media = place(postVideo());
       await load();
       hoverOver(media.image);
 
-      media.tweetPhoto.dispatchEvent(new Event("scroll"));
+      window.dispatchEvent(new Event("scroll"));
+      placeUnderPointer(document.body);
 
-      await expectShownOnlyAfterMove(media);
+      await wait(2000);
+      expect(showRequests()).toHaveLength(0);
+    });
+
+    describe("スクロールの後は、カーソルを動かさなくても下にメディアが来たら出る", () => {
+      it("スクロールが止まったあと0.5秒で出る（合成の移動が来ない場合）", async () => {
+        await load();
+        restOnBlank();
+        const media = place(postVideo());
+
+        window.dispatchEvent(new Event("scroll"));
+        placeUnderPointer(media.image);
+
+        await wait(649);
+        expect(showRequests()).toHaveLength(0);
+        await wait(1);
+        expect(showRequests()).toHaveLength(1);
+        // カーソルの画面座標は最後の移動のものを使う
+        expect(showRequests()[0].pointerX).toBe(150);
+      });
+
+      it("スクロールの後に同じ位置の合成の移動が来ても0.5秒で出る", async () => {
+        await load();
+        restOnBlank();
+        const media = place(postVideo());
+
+        window.dispatchEvent(new Event("scroll"));
+        moveTo(media.image, 150, 150);
+
+        await wait(500);
+        expect(showRequests()).toHaveLength(1);
+      });
+
+      it("要素の中のスクロールでも同じように出る", async () => {
+        const media = place(postVideo());
+        await load();
+        hoverOver(media.image);
+        await wait(500);
+        expect(showRequests()).toHaveLength(1);
+
+        media.tweetPhoto.dispatchEvent(new Event("scroll"));
+        const other = place(postPhoto("https://pbs.twimg.com/media/Other"));
+        placeUnderPointer(other.image);
+
+        await wait(650);
+        expect(showRequests()).toHaveLength(2);
+      });
+
+      it("スクロールが続く間は出さず、止まってから数える", async () => {
+        await load();
+        restOnBlank();
+        const media = place(postVideo());
+        placeUnderPointer(media.image);
+
+        for (let i = 0; i < 5; i++) {
+          window.dispatchEvent(new Event("scroll"));
+          await wait(100);
+        }
+        expect(showRequests()).toHaveLength(0);
+
+        await wait(549);
+        expect(showRequests()).toHaveLength(0);
+        await wait(1);
+        expect(showRequests()).toHaveLength(1);
+      });
+
+      it("カーソルが一度も動いていなければ何もしない", async () => {
+        await load();
+        const media = place(postVideo());
+        window.dispatchEvent(new Event("scroll"));
+        placeUnderPointer(media.image);
+
+        await wait(2000);
+
+        expect(showRequests()).toHaveLength(0);
+      });
+
+      it("ページの外へ出たあとは何もしない", async () => {
+        await load();
+        restOnBlank();
+        const media = place(postVideo());
+        window.dispatchEvent(new Event("scroll"));
+        placeUnderPointer(media.image);
+        pointer("pointerout", document.body, 150, 150);
+
+        await wait(2000);
+
+        expect(showRequests()).toHaveLength(0);
+      });
+
+      it("後始末すると、待っていた確認を取り消す", async () => {
+        await load();
+        restOnBlank();
+        const media = place(postVideo());
+        window.dispatchEvent(new Event("scroll"));
+        placeUnderPointer(media.image);
+
+        disposeMediaPreview();
+
+        await wait(2000);
+        expect(showRequests()).toHaveLength(0);
+      });
     });
 
     it("新着の挿入", async () => {
@@ -682,18 +774,17 @@ describe("inject/media_preview_desktop", () => {
       );
     });
 
-    it("スクロールすると閉じてカーソルが動くまで出し直さない", async () => {
+    it("スクロールすると閉じ、止まったあと下にメディアがあれば出し直す", async () => {
       const { requestId } = await showPhoto();
       const other = place(postPhoto("https://pbs.twimg.com/media/Other"));
 
       window.dispatchEvent(new Event("scroll"));
+      placeUnderPointer(other.image);
 
       expectClosed(requestId);
-      moveTo(other.image, 150, 150);
-      await wait(1000);
+      await wait(649);
       expect(showRequests()).toHaveLength(1);
-      moveTo(other.image, 170, 150);
-      await wait(500);
+      await wait(1);
       expect(showRequests()).toHaveLength(2);
     });
 

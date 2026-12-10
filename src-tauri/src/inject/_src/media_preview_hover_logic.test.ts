@@ -47,6 +47,7 @@ function hover() {
 const START = { type: "startTimer" } as const;
 const TIMER = { type: "timer" } as const;
 const INVALIDATE = { type: "invalidate" } as const;
+const SCROLL = { type: "scroll" } as const;
 const LEAVE = { type: "leave" } as const;
 
 function shows(actions: McxPreviewHoverAction[]): string[] {
@@ -138,7 +139,7 @@ describe("ホバーの判断", () => {
       expect(shows(machine.send(TIMER))).toEqual(["v"]);
     }
 
-    it("スクロール", () => {
+    it("画面の大きさの変更や対象の消失（無効化）", () => {
       const machine = hover();
       machine.send(move(0, null), move(100, null), INVALIDATE);
 
@@ -176,12 +177,102 @@ describe("ホバーの判断", () => {
       },
     );
 
-    it("スクロールの後に5px以内だけ動いても出ない", () => {
+    it("無効化の後に5px以内だけ動いても出ない", () => {
       const machine = hover();
       enter(machine);
       machine.send(INVALIDATE);
 
       expect(count(machine.send(move(102, "v")), "startTimer")).toBe(0);
+    });
+  });
+
+  describe("スクロールの後は、カーソルを動かさなくても下にメディアが来たら出る", () => {
+    it("スクロールで閉じ、同じ位置で対象が来ると0.5秒後に出る", () => {
+      const machine = shown("a");
+
+      const closed = machine.send(SCROLL);
+      expect(closed).toContainEqual({ type: "close" });
+      expect(closed).toContainEqual({ type: "cancelTimer" });
+
+      expect(machine.send(move(100, "v"))).toContainEqual(START);
+      expect(shows(machine.send(TIMER))).toEqual(["v"]);
+    });
+
+    it("スクロールの前に対象の無い所で止まっていても出る", () => {
+      const machine = hover();
+      machine.send(move(0, null), move(100, null), SCROLL);
+
+      expect(machine.send(move(100, "v"))).toContainEqual(START);
+      expect(shows(machine.send(TIMER))).toEqual(["v"]);
+    });
+
+    it("スクロールの後に5px以内だけ揺れても出る", () => {
+      const machine = hover();
+      enter(machine);
+      machine.send(SCROLL);
+
+      expect(count(machine.send(move(102, "v")), "startTimer")).toBe(1);
+    });
+
+    it("スクロールが続く間は、そのたびに待ちを取り消す", () => {
+      const machine = hover();
+      machine.send(move(0, null), move(100, null), SCROLL);
+      machine.send(move(100, "v"));
+
+      const actions = machine.send(SCROLL, SCROLL);
+
+      expect(count(actions, "cancelTimer")).toBe(2);
+      expect(shows(machine.send(TIMER))).toEqual([]);
+    });
+
+    it("スクロールの後の対象が無ければ何も始めない", () => {
+      const machine = hover();
+      machine.send(move(0, null), move(100, null), SCROLL);
+
+      expect(machine.send(move(100, null))).toEqual([]);
+    });
+
+    it("スクロールの後の最初の移動だけが対象で、次の同位置の移動では始めない", () => {
+      const machine = hover();
+      machine.send(move(0, null), move(100, null), SCROLL, move(100, null));
+
+      // 最初の移動で消費済み。新着の挿入などは従来どおり出さない
+      expect(count(machine.send(move(100, "v")), "startTimer")).toBe(0);
+    });
+
+    it("ボタンを押している間やブロックされた対象には始めない", () => {
+      const pressed = hover();
+      pressed.send(move(0, null), move(100, null), SCROLL);
+      expect(
+        count(pressed.send(move(100, "v", { buttons: 1 })), "startTimer"),
+      ).toBe(0);
+
+      const blocked = hover();
+      blocked.send(
+        move(0, null),
+        move(100, "v"),
+        { type: "press", key: "v" },
+        SCROLL,
+      );
+      expect(count(blocked.send(move(100, "v")), "startTimer")).toBe(0);
+    });
+
+    it.each([
+      ["本体の側で閉じた", { type: "ended" } as const],
+      ["別の対象を押した", { type: "press", key: "x" } as const],
+      ["無効化された", INVALIDATE],
+    ])("スクロールの後に%sあとの同位置の移動では始めない", (_name, input) => {
+      const machine = hover();
+      machine.send(move(0, null), move(100, null), SCROLL, input);
+
+      expect(count(machine.send(move(100, "v")), "startTimer")).toBe(0);
+    });
+
+    it("ポインタ位置が未確定の最初の移動では始めない", () => {
+      const machine = hover();
+      machine.send(SCROLL);
+
+      expect(machine.send(move(100, "v"))).toEqual([]);
     });
   });
 

@@ -24,6 +24,8 @@ export interface McxPreviewHoverState {
   activeKey: string | null;
   /** 押された対象。カーソルが一度離れるまで出さない */
   blockedKey: string | null;
+  /** スクロールの後、まだ move を処理していない。最初の move では同位置でも待ちを始める */
+  scrolled: boolean;
 }
 
 export type McxPreviewHoverInput =
@@ -38,7 +40,9 @@ export type McxPreviewHoverInput =
     }
   | { type: "press"; key: string | null }
   | { type: "leave" }
-  /** スクロール、画面の大きさ変更、対象の消失・移動 */
+  /** スクロール。閉じて待ちを取り消し、次の move では同位置でも待ちを始める */
+  | { type: "scroll" }
+  /** 画面の大きさ変更、対象の消失・移動 */
   | { type: "invalidate" }
   | { type: "timer" }
   /** 本体の側で閉じた、または受け付けられなかった */
@@ -63,6 +67,7 @@ export const MCX_PREVIEW_INITIAL_HOVER_STATE: McxPreviewHoverState = {
   pendingKey: null,
   activeKey: null,
   blockedKey: null,
+  scrolled: false,
 };
 
 function mcxPreviewCancel(
@@ -105,7 +110,9 @@ function mcxPreviewMove(
 ): void {
   const point = { x: input.x, y: input.y };
   const previous = state.last;
+  const scrolled = state.scrolled;
   state.last = point;
+  state.scrolled = false;
 
   if (input.pointerType !== "mouse" || input.buttons !== 0 || input.menuOpen) {
     state.anchor = point;
@@ -133,8 +140,11 @@ function mcxPreviewMove(
   if (input.key !== state.key) {
     mcxPreviewCancelAndClose(state, actions);
     state.key = input.key;
-    // カーソルは動かず下のメディアが変わった（新着の挿入や再描画の後の合成イベント）
-    if (previous && previous.x === point.x && previous.y === point.y) {
+    if (scrolled && canStart) {
+      // スクロールの後、カーソルは動かずに下へメディアが来た
+      mcxPreviewStartTimer(state, actions);
+    } else if (previous && previous.x === point.x && previous.y === point.y) {
+      // カーソルは動かず下のメディアが変わった（新着の挿入や再描画の後の合成イベント）
       state.fresh = false;
     } else if (canStart && state.fresh) {
       mcxPreviewStartTimer(state, actions);
@@ -169,6 +179,7 @@ export function mcxPreviewReduce(
       state.blockedKey = input.key;
       state.key = input.key;
       state.fresh = false;
+      state.scrolled = false;
       break;
     case "leave":
       mcxPreviewCancelAndClose(state, actions);
@@ -177,16 +188,25 @@ export function mcxPreviewReduce(
       state.key = null;
       state.blockedKey = null;
       state.fresh = false;
+      state.scrolled = false;
+      break;
+    case "scroll":
+      mcxPreviewCancelAndClose(state, actions);
+      state.key = null;
+      state.fresh = false;
+      state.scrolled = true;
       break;
     case "invalidate":
       mcxPreviewCancelAndClose(state, actions);
       state.key = null;
       state.fresh = false;
+      state.scrolled = false;
       break;
     case "ended":
       mcxPreviewCancel(state, actions);
       state.activeKey = null;
       state.fresh = false;
+      state.scrolled = false;
       break;
   }
   return { state, actions };

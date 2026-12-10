@@ -38,6 +38,7 @@ function inputArbitrary(
     fc.constantFrom<McxPreviewHoverInput>(
       { type: "leave" },
       { type: "invalidate" },
+      { type: "scroll" },
       { type: "ended" },
     ),
   );
@@ -80,12 +81,39 @@ describe("ホバーの判断の性質", () => {
     fc.assert(
       fc.property(
         anyInputs,
-        fc.constantFrom("invalidate" as const, "leave" as const),
+        fc.constantFrom(
+          "invalidate" as const,
+          "scroll" as const,
+          "leave" as const,
+        ),
         (inputs, type) => {
           const { steps } = run([...inputs, { type }, { type: "timer" }]);
           return steps[steps.length - 1].actions.length === 0;
         },
       ),
+    );
+  });
+
+  it("スクロールの後の最初の移動で始める待ちは、次のスクロールで必ず取り消される", () => {
+    fc.assert(
+      fc.property(anyInputs, (inputs) => {
+        const { steps } = run([
+          ...inputs,
+          { type: "scroll" },
+          {
+            type: "move",
+            x: 0,
+            y: 0,
+            key: "a",
+            pointerType: "mouse",
+            buttons: 0,
+            menuOpen: false,
+          },
+          { type: "scroll" },
+          { type: "timer" },
+        ]);
+        return steps[steps.length - 1].actions.length === 0;
+      }),
     );
   });
 

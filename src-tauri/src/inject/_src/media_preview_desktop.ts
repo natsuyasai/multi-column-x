@@ -19,6 +19,8 @@ import { mcxPreviewHoldVideos } from "./media_preview_video_hold";
 const MCX_PREVIEW_SHOW_COMMAND = "show_media_preview";
 const MCX_PREVIEW_KEEP_COMMAND = "keep_media_preview";
 const MCX_PREVIEW_CLOSE_COMMAND = "close_media_preview";
+/** 最後のスクロールからこの時間たったら、スクロールが止まったとみなす（ms）。 */
+const MCX_PREVIEW_SCROLL_SETTLE_MS = 150;
 /** 表示を要求している間、対象を確かめて生存を知らせる間隔（ms）。 */
 const MCX_PREVIEW_MONITOR_MS = 200;
 /** 元のメディアの位置や大きさがこれを超えて変わったら閉じる（px）。 */
@@ -39,6 +41,9 @@ interface McxPreviewRequest {
 export function mcxPreviewStartDesktop(): void {
   let hover = MCX_PREVIEW_INITIAL_HOVER_STATE;
   const pointer = { x: 0, y: 0 };
+  /** 最後の move の画面座標と種類（スクロールが止まったあとの確認で使う）。未確定なら null */
+  let lastMove: { x: number; y: number; pointerType: string } | null = null;
+  let scrollSettleTimer: ReturnType<typeof setTimeout> | null = null;
   let dwellTimer: ReturnType<typeof setTimeout> | null = null;
   let waitStartedAt = 0;
   let monitorTimer: ReturnType<typeof setInterval> | null = null;
@@ -77,7 +82,43 @@ export function mcxPreviewStartDesktop(): void {
     dwellTimer = null;
   }
 
+  function cancelScrollSettle(): void {
+    if (scrollSettleTimer !== null) clearTimeout(scrollSettleTimer);
+    scrollSettleTimer = null;
+  }
+
+  /**
+   * スクロールが止まったとき、ブラウザが合成の移動を発行しない場合に備えて、
+   * 同じ位置の移動を自分で入れてカーソルの下の対象を調べさせる。
+   */
+  function settleAfterScroll(): void {
+    scrollSettleTimer = null;
+    if (lastMove === null) return;
+    // 合成の移動で待ち始めた、または表示済みなら、そのまま任せる
+    if (hover.pendingKey !== null || hover.activeKey !== null) return;
+    dispatch({ type: "scroll" });
+    dispatch({
+      type: "move",
+      x: lastMove.x,
+      y: lastMove.y,
+      key: targetUnderPointer()?.key ?? null,
+      pointerType: lastMove.pointerType,
+      buttons: 0,
+      menuOpen: isMenuOpen(),
+    });
+  }
+
+  function onScroll(): void {
+    dispatch({ type: "scroll" });
+    cancelScrollSettle();
+    scrollSettleTimer = setTimeout(
+      settleAfterScroll,
+      MCX_PREVIEW_SCROLL_SETTLE_MS,
+    );
+  }
+
   function dispatch(input: McxPreviewHoverInput): void {
+    if (input.type === "leave") lastMove = null;
     const result = mcxPreviewReduce(hover, input);
     hover = result.state;
     let waitRestarted = false;
@@ -261,6 +302,11 @@ export function mcxPreviewStartDesktop(): void {
         const move = event as PointerEvent;
         pointer.x = move.clientX;
         pointer.y = move.clientY;
+        lastMove = {
+          x: move.screenX,
+          y: move.screenY,
+          pointerType: move.pointerType,
+        };
         dispatch({
           type: "move",
           x: move.screenX,
@@ -299,7 +345,7 @@ export function mcxPreviewStartDesktop(): void {
       },
     ],
     ["pagehide", () => dispatch({ type: "leave" })],
-    ["scroll", () => dispatch({ type: "invalidate" })],
+    ["scroll", onScroll],
     ["resize", () => dispatch({ type: "invalidate" })],
   ];
   // 元の操作を変えないよう、観測するだけにする
@@ -318,6 +364,7 @@ export function mcxPreviewStartDesktop(): void {
         window.removeEventListener(type, listener, options);
       }
       cancelDwell();
+      cancelScrollSettle();
       finishRequest(false);
       spinner.dispose();
     },
