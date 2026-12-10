@@ -68,12 +68,9 @@ describe("行リスト検証のエラー文言の言語", () => {
 
 describe("validateDraftLists", () => {
   it("両方正しければ解析済みの値をvalidで返す", () => {
-    const userIds = parseAndValidateUserIdLines("@abc
-", i18n.t);
+    const userIds = parseAndValidateUserIdLines("@abc", i18n.t);
     expect(userIds.kind).toBe("valid");
-    expect(validateDraftLists("spam
-/foo/i", "@abc
-", i18n.t)).toEqual({
+    expect(validateDraftLists("spam\n/foo/i", "@abc", i18n.t)).toEqual({
       kind: "valid",
       ngWords: ["spam", "/foo/i"],
       repostHiddenUserIds: userIds.kind === "valid" ? userIds.values : [],
