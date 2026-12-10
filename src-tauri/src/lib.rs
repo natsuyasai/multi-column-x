@@ -215,6 +215,95 @@ fn opener_js_links_on_click() -> bool {
     cfg!(mobile)
 }
 
+/// メインウィンドウ終了（`CloseRequested`）時の後始末。追跡解除 → 常駐ウィンドウの破棄・クローズの順で行う。
+#[cfg(desktop)]
+fn on_main_window_close_requested(window: &tauri::Window) {
+    save_window_bounds(window);
+
+    // アプリ終了処理に入る前に、公式設定ポップアップの追跡を止める。
+    // 終了時にポップアップが道連れで閉じられても OFFICIAL_SETTINGS_POPUP_CLOSED を
+    // 誤って emit させないため。
+    {
+        let state = window.app_handle().state::<AppState>();
+        *state
+            .official_settings_popup_label
+            .lock()
+            .expect("official_settings_popup_label mutex poisoned") = None;
+    }
+
+    // 閉じる対象のウィンドウは純粋関数で選定する。
+    // - 常駐コンポーズは CloseRequested を prevent_close + hide で握るため close() では
+    //   閉じられず、非表示のまま残ってアプリ終了を妨げる。destroy() で明示破棄する（全 OS）。
+    // - ポップアップは全デスクトップ OS で独立ウィンドウのため close() で閉じる。
+    // - カラムは Linux のみ独立ウィンドウ（Windows/macOS は子 WebView）のため Linux だけ close する。
+    let app = window.app_handle();
+    let all_labels: Vec<String> = app.webview_windows().keys().cloned().collect();
+    let plan = windows_to_close_on_main_exit(
+        all_labels.iter().map(String::as_str),
+        cfg!(target_os = "linux"),
+    );
+    for label in &plan.destroy {
+        if let Some(ww) = app.get_webview_window(label) {
+            let _ = ww.destroy();
+        }
+    }
+    for label in &plan.close {
+        if let Some(ww) = app.get_webview_window(label) {
+            let _ = ww.close();
+        }
+    }
+}
+
+/// 全ウィンドウ共通のウィンドウイベントハンドラ（メインウィンドウとポップアップの終了処理を振り分ける）。
+#[cfg(desktop)]
+fn handle_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
+    // 拡大表示は、元のウィンドウの移動・終了やフォーカスの変化に追従する
+    commands::media_preview::window_event(window.app_handle(), window.label(), event);
+
+    if let tauri::WindowEvent::CloseRequested { .. } = event {
+        if window.label() == crate::ipc_constants::labels::MAIN {
+            on_main_window_close_requested(window);
+        } else if window
+            .label()
+            .starts_with(crate::ipc_constants::labels::POPUP_PREFIX)
+        {
+            // 公式設定ポップアップが実際に閉じられた（アカウント切替による内部的な閉じ直しではない）
+            // ことを検出し、追跡中のラベルと一致すれば OFFICIAL_SETTINGS_POPUP_CLOSED を emit する。
+            crate::commands::webview::handle_popup_closed(window.app_handle(), window.label());
+        }
+    }
+}
+
+/// アプリ起動時の初期化（`Builder::setup`）。設定ファイルの復旧 → 自動保存無効のストア登録の順序を崩さないこと。
+fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    // 設定ファイルの検査・復旧は、プラグインが読み込み失敗を握りつぶす前（ストア生成前）に行う。
+    let data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let recovery = crate::commands::settings_file::recover_settings_file(
+        &data_dir,
+        crate::commands::time_util::unix_now_secs(),
+    );
+    app.manage(crate::commands::settings_file::SettingsRecoveryState(
+        std::sync::Mutex::new(Some(recovery)),
+    ));
+    // 自動保存を無効にしたストアを先に登録する（以降の app.store(SETTINGS_FILE) はこれを返す）。
+    // 自動保存が生きているとアトミック書き込みをすり抜けるため必須。
+    tauri_plugin_store::StoreBuilder::new(app, SETTINGS_FILE)
+        .disable_auto_save()
+        .build()
+        .map_err(|e| e.to_string())?;
+    #[cfg(desktop)]
+    restore_window_bounds(app)?;
+    // PC のメディア拡大表示で閲覧したメディアのキャッシュを残さない。
+    #[cfg(desktop)]
+    crate::commands::media_preview::clear_cache(app.handle());
+    // PC のメディア拡大表示の操作を直列に処理するタスクを起動する。
+    #[cfg(desktop)]
+    app.manage(crate::commands::media_preview::start(app.handle().clone()));
+    #[cfg(target_os = "android")]
+    crate::android_bridge::store_app_handle(app.handle().clone());
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // Tauri の mobile の開発プロキシ（`tauri android dev`）は起動時に reqwest クライアントを作る。
@@ -249,34 +338,7 @@ pub fn run() {
                 .build(),
         )
         .manage(AppState::new())
-        .setup(|app| {
-            // 設定ファイルの検査・復旧は、プラグインが読み込み失敗を握りつぶす前（ストア生成前）に行う。
-            let data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
-            let recovery = crate::commands::settings_file::recover_settings_file(
-                &data_dir,
-                crate::commands::time_util::unix_now_secs(),
-            );
-            app.manage(crate::commands::settings_file::SettingsRecoveryState(
-                std::sync::Mutex::new(Some(recovery)),
-            ));
-            // 自動保存を無効にしたストアを先に登録する（以降の app.store(SETTINGS_FILE) はこれを返す）。
-            // 自動保存が生きているとアトミック書き込みをすり抜けるため必須。
-            tauri_plugin_store::StoreBuilder::new(app, SETTINGS_FILE)
-                .disable_auto_save()
-                .build()
-                .map_err(|e| e.to_string())?;
-            #[cfg(desktop)]
-            restore_window_bounds(app)?;
-            // PC のメディア拡大表示で閲覧したメディアのキャッシュを残さない。
-            #[cfg(desktop)]
-            crate::commands::media_preview::clear_cache(app.handle());
-            // PC のメディア拡大表示の操作を直列に処理するタスクを起動する。
-            #[cfg(desktop)]
-            app.manage(crate::commands::media_preview::start(app.handle().clone()));
-            #[cfg(target_os = "android")]
-            crate::android_bridge::store_app_handle(app.handle().clone());
-            Ok(())
-        });
+        .setup(setup_app);
 
     // デスクトップのみ自動更新・再起動プラグインを登録する。
     // Android は APK 自己更新を別実装するため登録しない。
@@ -295,56 +357,7 @@ pub fn run() {
     );
 
     #[cfg(desktop)]
-    let builder = builder.on_window_event(|window, event| {
-        // 拡大表示は、元のウィンドウの移動・終了やフォーカスの変化に追従する
-        commands::media_preview::window_event(window.app_handle(), window.label(), event);
-
-        if let tauri::WindowEvent::CloseRequested { .. } = event {
-            if window.label() == crate::ipc_constants::labels::MAIN {
-                save_window_bounds(window);
-
-                // アプリ終了処理に入る前に、公式設定ポップアップの追跡を止める。
-                // 終了時にポップアップが道連れで閉じられても OFFICIAL_SETTINGS_POPUP_CLOSED を
-                // 誤って emit させないため。
-                {
-                    let state = window.app_handle().state::<AppState>();
-                    *state
-                        .official_settings_popup_label
-                        .lock()
-                        .expect("official_settings_popup_label mutex poisoned") = None;
-                }
-
-                // 閉じる対象のウィンドウは純粋関数で選定する。
-                // - 常駐コンポーズは CloseRequested を prevent_close + hide で握るため close() では
-                //   閉じられず、非表示のまま残ってアプリ終了を妨げる。destroy() で明示破棄する（全 OS）。
-                // - ポップアップは全デスクトップ OS で独立ウィンドウのため close() で閉じる。
-                // - カラムは Linux のみ独立ウィンドウ（Windows/macOS は子 WebView）のため Linux だけ close する。
-                let app = window.app_handle();
-                let all_labels: Vec<String> = app.webview_windows().keys().cloned().collect();
-                let plan = windows_to_close_on_main_exit(
-                    all_labels.iter().map(String::as_str),
-                    cfg!(target_os = "linux"),
-                );
-                for label in &plan.destroy {
-                    if let Some(ww) = app.get_webview_window(label) {
-                        let _ = ww.destroy();
-                    }
-                }
-                for label in &plan.close {
-                    if let Some(ww) = app.get_webview_window(label) {
-                        let _ = ww.close();
-                    }
-                }
-            } else if window
-                .label()
-                .starts_with(crate::ipc_constants::labels::POPUP_PREFIX)
-            {
-                // 公式設定ポップアップが実際に閉じられた（アカウント切替による内部的な閉じ直しではない）
-                // ことを検出し、追跡中のラベルと一致すれば OFFICIAL_SETTINGS_POPUP_CLOSED を emit する。
-                crate::commands::webview::handle_popup_closed(window.app_handle(), window.label());
-            }
-        }
-    });
+    let builder = builder.on_window_event(handle_window_event);
 
     // 再起動計画の置き場（`relaunch_app` が書き、`RunEvent::Exit` で取り出す）。
     #[cfg(desktop)]
@@ -657,12 +670,12 @@ mod tests {
         // is_tracked_popup 系テストが担保）。そのためポップアップを閉じる前に必ず解除する。
         let code = production_code();
         let start = code
-            .find("labels::MAIN {")
-            .expect("メイン分岐が見つからない");
+            .find("fn on_main_window_close_requested(")
+            .expect("メイン終了時の後始末関数が見つからない");
         let rest = &code[start..];
         let end = rest
-            .find("} else if")
-            .expect("メイン分岐の終端が見つからない");
+            .find("\n}\n")
+            .expect("メイン終了時の後始末関数の終端が見つからない");
         let body = &rest[..end];
 
         let untrack = body
