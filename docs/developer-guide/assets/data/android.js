@@ -735,6 +735,14 @@ Object.assign(window.MCX_DATA.catalogs, {
         files: [ANDROID_DIR + "ColumnRendererRecovery.kt"],
       },
       {
+        name: "MainRendererRecovery.kt",
+        role: "メイン UI（wry の WebView）の描画プロセスが落ちたときの判定（作り直す / 前面に戻るまで待つ / 案内を出す）。落ちた時刻の履歴は作り直しをまたぐため object（MainRendererGoneHistory）に持つ。Android 非依存の純粋クラス",
+        caller:
+          "MainActivity.onMainRendererGone（生成コードの RustWebViewClient.onRenderProcessGone から）/ onResume / 戻る操作",
+        kind: "状態",
+        files: [ANDROID_DIR + "MainRendererRecovery.kt"],
+      },
+      {
         name: "PopupHelperSlot.kt",
         role: "新しいウィンドウ用の補助 WebView を 1 つだけ覚え、行き先を受け取ったとき・次が作られたときに破棄する。破棄は次の処理に回す（画面の破棄では clear() でその場で破棄）。Android 非依存の純粋クラス",
         caller:
@@ -1354,7 +1362,7 @@ Object.assign(window.MCX_DATA.details, {
     title: "generated/（Tauri 自動生成）",
     layer: "android",
     summary: "編集不可。Tauri/wry が生成する Activity・WebView クライアント群",
-    body: "<p>WryActivity、RustWebView、RustWebViewClient など。ktlint 対象外。ProGuard の keep が必要な呼び出しだけ <code>proguard-rules.pro</code> に追記している。</p>",
+    body: "<p>WryActivity、RustWebView、RustWebViewClient など。ktlint 対象外。ProGuard の keep が必要な呼び出しだけ <code>proguard-rules.pro</code> に追記している。直接編集せず、差し込みが必要なときはリポジトリ直下の <code>.cargo/config.toml</code> の <code>WRY_RUSTWEBVIEWCLIENT_CLASS_EXTENSION</code>（wry の class extension）で拡張し、再生成した生成物も一緒にコミットする（例: RustWebViewClient の <code>onRenderProcessGone</code>。契約テストが一致を検査する）。</p>",
     files: [
       ANDROID_DIR + "generated/WryActivity.kt",
       ANDROID_DIR + "generated/RustWebView.kt",

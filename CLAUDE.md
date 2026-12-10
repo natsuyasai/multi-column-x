@@ -130,6 +130,10 @@ Linux ではカラムが独立 `WebviewWindow`（親クリップが効かない�
 
 `src-tauri/gen/android/**` を変更する場合の詳細（単体テストコマンド、`MainActivity.kt` とのシグネチャ同期ルール）は `docs/development/android-notes.md` を参照。**`MainActivity.kt` のメソッドシグネチャを変更したら、必ず `proguard-rules.pro` も同時に更新すること**（リリースビルドでしか症状が出ないため注意）。
 
+### Android の生成コード（`generated/*.kt`）
+
+`src-tauri/gen/android/app/src/main/java/**/generated/*.kt` は wry / Tauri の生成物なので直接編集しない。差し込みが必要なときは wry の class extension（`.cargo/config.toml` の `WRY_RUSTWEBVIEWCLIENT_CLASS_EXTENSION`）で拡張し、変えたら再生成した生成物も一緒にコミットする（CI は cargo を通さない。契約テストが一致を検査する）。詳細は `docs/development/android-notes.md`「メイン UI の描画プロセスの異常終了」を参照。
+
 ### Android のメディアのポップアップ（複数カラム表示時のみ）
 
 複数カラム表示フラグ（`__mcxMultiColumnActive`）の保持者は Kotlin の `MediaPopupFlagSync` だけ。**init script への埋め込みや `columnBuildSignature` への列数追加はしないこと**（リロードで作成時の値が復活する／回転で全カラムが再構築される）。ポップアップ要求は `__mcxMediaPopupBridge` → JNI → `open_media_popup_from_android` で、送信元は JS に申告させず Rust で URL を再検証する。詳細は `docs/development/android-notes.md`「メディアのポップアップ（複数カラム表示時）」を参照。
