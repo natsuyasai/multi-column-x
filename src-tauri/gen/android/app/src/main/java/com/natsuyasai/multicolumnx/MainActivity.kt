@@ -1481,7 +1481,9 @@ class MainActivity : TauriActivity() {
 
   // x.com / twitter.com のドメインに属する URL かどうかを判定する。
   // これらは WebView 内でそのまま表示し、外部 URL はシステムブラウザへ委譲する。
-  internal fun isInternalUrl(url: String): Boolean = com.natsuyasai.multicolumnx.util.isInternalUrl(url)
+  internal fun isInternalUrl(url: String): Boolean =
+    com.natsuyasai.multicolumnx.util
+      .isInternalUrl(url)
 
   // 指定 URL をシステムデフォルトブラウザで開く。
   private fun openUrlInBrowser(url: String) {
