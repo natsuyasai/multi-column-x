@@ -43,12 +43,11 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.natsuyasai.multicolumnx.account.AddAccount
 import com.natsuyasai.multicolumnx.account.WebViewProfiles
+import com.natsuyasai.multicolumnx.account.XUserIdDetector
 import com.natsuyasai.multicolumnx.account.getCookieProfileName
 import com.natsuyasai.multicolumnx.account.needsCookieFallback
 import com.natsuyasai.multicolumnx.account.parseCookieString
-import com.natsuyasai.multicolumnx.account.twidUserIdFromCookieString
-import com.natsuyasai.multicolumnx.backup.BackupRequestStarter
-import com.natsuyasai.multicolumnx.backup.copyWithLimit
+import com.natsuyasai.multicolumnx.backup.BackupLaunchers
 import com.natsuyasai.multicolumnx.bridge.ApiRateLimitBridge
 import com.natsuyasai.multicolumnx.bridge.BRIDGE_ALLOWED_ORIGIN_RULES
 import com.natsuyasai.multicolumnx.bridge.BridgeMessage
@@ -192,86 +191,15 @@ class MainActivity : TauriActivity() {
       callback(uris)
     }
 
-  // バックアップのエクスポート（SAF「名前を付けて保存」）で、コピー元となる一時ファイルのパス。
-  // UI スレッドからのみアクセスする。
-  private var pendingBackupExportTempPath: String? = null
-
-  // バックアップの読込（SAF「ファイルを開く」）で、選択結果のコピー先パスと上限バイト数。
-  // UI スレッドからのみアクセスする。
-  private var pendingBackupImportDestPath: String? = null
-  private var pendingBackupImportMaxBytes: Long = 0L
-
-  // 画面の作り直しと重なってランチャーを開けないときに、保留を戻して Rust へ中断を通知する。
-  // 通知はここで 1 回だけ行い、起動に成功した後の通知は各ランチャーのコールバックだけが担う。
-  private val backupRequestStarter =
-    BackupRequestStarter(
+  private val backupLaunchers =
+    BackupLaunchers(
+      caller = this,
+      context = this,
       isAlive = { !isDestroyed && !isFinishing },
-      notify = { status, detail -> AppBridge.onBackupFileResult(status, detail) },
-      onError = { message, e -> Log.e(TAG, message, e) },
+      uiThread = uiThread,
     )
 
-  // バックアップのエクスポート先を選ぶ SAF ダイアログ。
-  // registerForActivityResult は Activity 生成完了前に呼ぶ必要があるためプロパティ初期化子で登録する。
-  private val backupExportLauncher: ActivityResultLauncher<String> =
-    registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-      val tempPath = pendingBackupExportTempPath
-      pendingBackupExportTempPath = null
-      if (tempPath == null) {
-        // Activity の再生成などで要求が失われた場合も、Rust の待受を解放する。
-        AppBridge.onBackupFileResult("error", "request lost")
-        return@registerForActivityResult
-      }
-      if (uri == null) {
-        // キャンセルはエラー扱いにしない。
-        AppBridge.onBackupFileResult("cancelled", "")
-        return@registerForActivityResult
-      }
-      Thread {
-        try {
-          contentResolver.openOutputStream(uri)?.use { output ->
-            File(tempPath).inputStream().use { input -> input.copyTo(output) }
-          } ?: throw IllegalStateException("failed to open output stream")
-          AppBridge.onBackupFileResult("saved", "")
-        } catch (e: Exception) {
-          Log.e(TAG, "backupExport: failed to copy to $uri: ${e.message}")
-          AppBridge.onBackupFileResult("error", e.message ?: "export failed")
-        }
-      }.start()
-    }
-
-  // バックアップファイルを選ぶ SAF ダイアログ。選択結果は上限付きで一時ファイルへコピーする。
-  private val backupImportLauncher: ActivityResultLauncher<Array<String>> =
-    registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-      val destPath = pendingBackupImportDestPath
-      val maxBytes = pendingBackupImportMaxBytes
-      pendingBackupImportDestPath = null
-      if (destPath == null) {
-        AppBridge.onBackupFileResult("error", "request lost")
-        return@registerForActivityResult
-      }
-      if (uri == null) {
-        AppBridge.onBackupFileResult("cancelled", "")
-        return@registerForActivityResult
-      }
-      Thread {
-        try {
-          val withinLimit =
-            contentResolver.openInputStream(uri)?.use { input ->
-              File(destPath).outputStream().use { output -> copyWithLimit(input, output, maxBytes) }
-            } ?: throw IllegalStateException("failed to open input stream")
-          if (withinLimit) {
-            AppBridge.onBackupFileResult("picked", "")
-          } else {
-            File(destPath).delete()
-            AppBridge.onBackupFileResult("tooLarge", "")
-          }
-        } catch (e: Exception) {
-          Log.e(TAG, "backupImport: failed to copy from $uri: ${e.message}")
-          File(destPath).delete()
-          AppBridge.onBackupFileResult("error", e.message ?: "import failed")
-        }
-      }.start()
-    }
+  private val xUserIdDetector = XUserIdDetector(uiThread)
 
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
@@ -533,63 +461,23 @@ class MainActivity : TauriActivity() {
     videoDownloadController.saveDownloadedVideo(tempPath, suggestedFileName)
   }
 
-  // アカウントのプロファイルの CookieManager から twid Cookie を読み、X ユーザー ID を返す
-  // （バックアップ復元の自動候補に使う後追い補完）。取得できない場合は空文字列。
-  // プロファイル API 非対応端末の CookieManager は全アカウント共有でアカウントを特定できないため、取得しない。
-  // JNI スレッドから呼ばれる。ProfileStore の操作は UI スレッドで行う必要があるため runOnUiThreadSync で同期する。
-  fun detectXUserId(accountId: String): String {
-    if (!WebViewProfiles.isSupported) return ""
-    var detected = ""
-    runOnUiThreadSync {
-      val cookieManager =
-        WebViewProfiles.getProfileByName(getCookieProfileName(accountId))?.cookieManager
-      if (cookieManager != null) {
-        detected = twidUserIdFromCookieString(cookieManager.getCookie("https://x.com") ?: "") ?: ""
-      }
-    }
-    return detected
-  }
+  // アカウントのプロファイルの CookieManager から twid Cookie を読み、X ユーザー ID を返す（本体は XUserIdDetector）。
+  fun detectXUserId(accountId: String): String = xUserIdDetector.detectXUserId(accountId)
 
-  // バックアップのエクスポート: Rust が書いた一時ファイルを、SAF で選んだ場所へコピーする。
-  // 結果は AppBridge.onBackupFileResult で Rust へ通知する。
-  // JNI スレッドから呼ばれるため、ActivityResultLauncher.launch は UI スレッドで実行する。
+  // バックアップのエクスポート: Rust が書いた一時ファイルを、SAF で選んだ場所へコピーする（本体は BackupLaunchers）。
   fun startBackupExport(
     tempPath: String,
     suggestedFileName: String,
   ) {
-    runOnUiThread {
-      if (!File(tempPath).exists()) {
-        Log.e(TAG, "startBackupExport: temp file not found: $tempPath")
-        AppBridge.onBackupFileResult("error", "temp file not found")
-        return@runOnUiThread
-      }
-      backupRequestStarter.start(
-        setPending = { pendingBackupExportTempPath = tempPath },
-        clearPending = { pendingBackupExportTempPath = null },
-        launch = { backupExportLauncher.launch(suggestedFileName) },
-      )
-    }
+    backupLaunchers.startBackupExport(tempPath, suggestedFileName)
   }
 
   // バックアップの読込: SAF で選んだファイルを maxBytes を超えた時点で打ち切りながら destPath へコピーする。
-  // 結果は AppBridge.onBackupFileResult で Rust へ通知する。
   fun startBackupImport(
     destPath: String,
     maxBytes: Long,
   ) {
-    runOnUiThread {
-      backupRequestStarter.start(
-        setPending = {
-          pendingBackupImportDestPath = destPath
-          pendingBackupImportMaxBytes = maxBytes
-        },
-        clearPending = {
-          pendingBackupImportDestPath = null
-          pendingBackupImportMaxBytes = 0L
-        },
-        launch = { backupImportLauncher.launch(arrayOf("*/*")) },
-      )
-    }
+    backupLaunchers.startBackupImport(destPath, maxBytes)
   }
 
   // 動画ダウンロード（Android）の Foreground Service を起動する。ダウンロード開始時に Rust 側から呼ぶ。

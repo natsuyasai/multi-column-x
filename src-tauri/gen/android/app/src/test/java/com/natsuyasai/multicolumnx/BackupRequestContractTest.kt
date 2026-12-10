@@ -4,16 +4,25 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
-/** MainActivity のバックアップ要求が BackupRequestStarter を UI スレッドの中で使うことの契約テスト。 */
+/**
+ * バックアップ要求（BackupLaunchers）が BackupRequestStarter を UI スレッドの中で使うことと、
+ * MainActivity の窓口が BackupLaunchers へ委譲することの契約テスト。
+ */
 class BackupRequestContractTest {
-  private val source by lazy {
-    val file = File("src/main/java/com/natsuyasai/multicolumnx/MainActivity.kt")
+  private fun read(path: String): String {
+    val file = File(path)
     assertTrue("${file.path} が見つかりません", file.exists())
-    file.readText()
+    return file.readText()
   }
 
+  private val source by lazy { read("src/main/java/com/natsuyasai/multicolumnx/backup/BackupLaunchers.kt") }
+  private val activitySource by lazy { read("src/main/java/com/natsuyasai/multicolumnx/MainActivity.kt") }
+
   // 関数の開始位置から対応する閉じ括弧までの本体を取り出す。
-  private fun bodyOf(functionName: String): String {
+  private fun bodyOf(
+    functionName: String,
+    source: String = this.source,
+  ): String {
     val start = source.indexOf("fun $functionName(")
     assertTrue("$functionName が見つかりません", start >= 0)
     val open = source.indexOf('{', source.indexOf(')', start))
@@ -47,5 +56,11 @@ class BackupRequestContractTest {
   @Test
   fun `startBackupImportはrunOnUiThreadの中でBackupRequestStarterを使う`() {
     assertStartsInsideRunOnUiThread("startBackupImport")
+  }
+
+  @Test
+  fun `MainActivityのバックアップ窓口はBackupLaunchersへ委譲する`() {
+    assertTrue(bodyOf("startBackupExport", activitySource).contains("backupLaunchers.startBackupExport("))
+    assertTrue(bodyOf("startBackupImport", activitySource).contains("backupLaunchers.startBackupImport("))
   }
 }
