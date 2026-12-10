@@ -36,7 +36,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.RequiresApi
-import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.ScriptHandler
@@ -81,11 +80,8 @@ import com.natsuyasai.multicolumnx.util.normalizeAcceptTypes
 import com.natsuyasai.multicolumnx.util.pickChooserUris
 import com.natsuyasai.multicolumnx.util.runSyncOnThread
 import com.natsuyasai.multicolumnx.util.startFileChooser
-import com.natsuyasai.multicolumnx.videodownload.VideoDownloadForegroundService
-import com.natsuyasai.multicolumnx.videodownload.VideoSaveQueue
-import com.natsuyasai.multicolumnx.videodownload.showVideoDownloadFailureNotification
+import com.natsuyasai.multicolumnx.videodownload.VideoDownloadController
 import java.io.File
-import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 
 class MainActivity : TauriActivity() {
@@ -160,31 +156,7 @@ class MainActivity : TauriActivity() {
 
   private val apkInstaller = ApkInstaller(this, uiThread)
 
-  // saveDownloadedVideo の保存要求を要求順に 1 件ずつ SAF 保存ダイアログへ流すキュー。
-  // HLS の動画は映像と音声の要求が続けて届くため、1 件だけ保持すると後の要求が前を上書きしてしまう。
-  // UI スレッドからのみアクセスする。saveVideoLauncher はラムダ内で遅延参照する。
-  private val videoSaveQueue: VideoSaveQueue<Uri> =
-    VideoSaveQueue(
-      launch = { fileName -> saveVideoLauncher.launch(fileName) },
-      write = { uri, tempPath ->
-        val output =
-          contentResolver.openOutputStream(uri)
-            ?: throw IOException("failed to open output stream for $uri")
-        output.use { out -> File(tempPath).inputStream().use { input -> input.copyTo(out) } }
-      },
-      delete = { tempPath -> File(tempPath).delete() },
-      onError = { message, e -> Log.e(TAG, "saveDownloadedVideo: $message: ${e.message}") },
-    )
-
-  // SAF（Storage Access Framework）の「名前を付けて保存」ダイアログ。
-  // ダウンロードした動画/音声の一時ファイルをユーザーが選んだ場所へコピーする。
-  // registerForActivityResult は Activity 生成完了前（onCreate 前）に呼ぶ必要があるため
-  // プロパティ初期化子で登録する。
-  private val saveVideoLauncher: ActivityResultLauncher<String> =
-    registerForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
-      // uri == null はユーザーがキャンセルした場合。エラー扱いにしない。
-      videoSaveQueue.onResult(uri)
-    }
+  private val videoDownloadController = VideoDownloadController(this, this, uiThread)
 
   // <input type="file"> のファイル選択結果を受け取るまでコールバックを保持する。
   // UI スレッドからのみアクセスする。
@@ -550,8 +522,7 @@ class MainActivity : TauriActivity() {
   }
 
   // Rust 側で HTTP ダウンロード済みの一時ファイル（tempPath）を、SAF の保存ダイアログで
-  // ユーザーが選んだ場所へコピーする。動画ダウンロード機能（Android）で使う。
-  // JNI スレッドから呼ばれるため、ActivityResultLauncher.launch は UI スレッドで実行する。
+  // ユーザーが選んだ場所へコピーする。動画ダウンロード機能（Android）で使う（本体は VideoDownloadController）。
   // mimeType は CreateDocument("*/*") を使う現状は未使用だが、将来 MIME を絞り込む拡張に
   // 備えて JNI 呼び出しシグネチャとして受け取っておく。
   fun saveDownloadedVideo(
@@ -559,13 +530,7 @@ class MainActivity : TauriActivity() {
     suggestedFileName: String,
     @Suppress("UNUSED_PARAMETER") mimeType: String,
   ) {
-    runOnUiThread {
-      if (!File(tempPath).exists()) {
-        Log.e(TAG, "saveDownloadedVideo: temp file not found: $tempPath")
-        return@runOnUiThread
-      }
-      videoSaveQueue.enqueue(VideoSaveQueue.Request(tempPath, suggestedFileName))
-    }
+    videoDownloadController.saveDownloadedVideo(tempPath, suggestedFileName)
   }
 
   // アカウントのプロファイルの CookieManager から twid Cookie を読み、X ユーザー ID を返す
@@ -627,47 +592,33 @@ class MainActivity : TauriActivity() {
     }
   }
 
-  // 動画ダウンロード（Android）の Foreground Service を起動する。
-  // アプリがバックグラウンドに回ってもOSにプロセスをkillされにくくするため、
-  // ダウンロード開始時に Rust 側から呼ぶ。
+  // 動画ダウンロード（Android）の Foreground Service を起動する。ダウンロード開始時に Rust 側から呼ぶ。
   fun notifyVideoDownloadStarted() {
-    val intent = videoDownloadIntent(VideoDownloadForegroundService.ACTION_START)
-    ContextCompat.startForegroundService(this, intent)
+    videoDownloadController.notifyStarted()
   }
 
-  // 動画ダウンロードの進捗を通知に反映する。total が不明な場合は 0 以下を渡すこと
-  // （VideoDownloadForegroundService 側で indeterminate 表示に切り替える）。
+  // 動画ダウンロードの進捗を通知に反映する。total が不明な場合は 0 以下を渡すこと。
   fun notifyVideoDownloadProgress(
     fileIndex: Int,
     fileCount: Int,
     current: Long,
     total: Long,
   ) {
-    val intent =
-      videoDownloadIntent(VideoDownloadForegroundService.ACTION_UPDATE)
-        .putExtra(VideoDownloadForegroundService.EXTRA_FILE_INDEX, fileIndex)
-        .putExtra(VideoDownloadForegroundService.EXTRA_FILE_COUNT, fileCount)
-        .putExtra(VideoDownloadForegroundService.EXTRA_CURRENT, current)
-        .putExtra(VideoDownloadForegroundService.EXTRA_TOTAL, total)
-    startService(intent)
+    videoDownloadController.notifyProgress(fileIndex, fileCount, current, total)
   }
 
   // 動画ダウンロードの Foreground Service を終了する（成功/失敗いずれでも呼ぶ）。
   fun notifyVideoDownloadFinished() {
-    val intent = videoDownloadIntent(VideoDownloadForegroundService.ACTION_FINISH)
-    startService(intent)
+    videoDownloadController.notifyFinished()
+  }
+
+  // 動画ダウンロードの失敗を通知する。Rust 側で失敗したとき、notifyVideoDownloadFinished の前に呼ぶ。
+  fun notifyVideoDownloadFailed() {
+    videoDownloadController.notifyFailed()
   }
 
   // dp を px へ変換する（小数は切り捨て）。
   private fun dpToPx(dp: Int): Int = (dp * resources.displayMetrics.density).toInt()
-
-  private fun videoDownloadIntent(action: String): Intent = Intent(this, VideoDownloadForegroundService::class.java).setAction(action)
-
-  // 動画ダウンロードの失敗を通知する。Rust 側で失敗したとき、notifyVideoDownloadFinished の前に呼ぶ。
-  // JNI スレッドから呼ばれる（NotificationManagerCompat.notify はスレッドを問わない）。
-  fun notifyVideoDownloadFailed() {
-    showVideoDownloadFailureNotification(this)
-  }
 
   // ポップアップ WebView を全画面オーバーレイとして追加する。
   // カラム WebView の上に重なり、戻るボタンで閉じられる。
