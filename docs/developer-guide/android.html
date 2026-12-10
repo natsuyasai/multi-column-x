@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="mcx-synced-commit" content="50598718" />
+    <meta name="mcx-synced-commit" content="77e673c5" />
     <title>Android 層 | MCX 開発者ガイド</title>
     <link rel="stylesheet" href="assets/common.css" />
   </head>
@@ -462,7 +462,14 @@
               を破棄し、<code>ColumnRendererRecovery</code>
               が前面に戻るまで保留してから、<code>onColumnRendererGone</code> →
               <code>column-webview-crashed</code> で React が作り直す。メイン UI
-              の死亡は未対応。詳細は
+              の描画プロセスが落ちたときは、<code>MainRendererRecovery</code>
+              の判定で画面（Activity）を
+              <code>recreate()</code> して復旧する（背面なら前面に戻ってから。30
+              秒以内に 4 回目で案内を出して終了）。<code
+                >onRenderProcessGone</code
+              >
+              は生成コードなので <code>.cargo/config.toml</code>
+              から差し込む。詳細は
               <code>docs/development/android-notes.md</code>。
             </li>
             <li>

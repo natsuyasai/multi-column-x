@@ -55,7 +55,10 @@ class ActivityTeardownContractTest {
 
   @Test
   fun `onDestroyが全種類のWebViewを破棄対象にしsuperを必ず呼ぶ`() {
-    val body = main("onDestroy").body
+    val destroy = main("onDestroy").body
+    // 破棄の本体は、メイン UI 異常終了の案内でも使う共通の関数
+    assertTrue("onDestroy が teardownWebViews を呼ぶ", destroy.contains("teardownWebViews()"))
+    val body = main("teardownWebViews").body
     assertTrue("WebViewTeardown を使う", body.contains("WebViewTeardown"))
     for (name in listOf("columnWebViews", "popupWebViews", "persistentComposeWebView", "popupHelperSlot", "mainWebView")) {
       assertTrue("onDestroy が $name を扱う", body.contains(name))
@@ -67,10 +70,10 @@ class ActivityTeardownContractTest {
     // カラム・ポップアップ・退避中の投稿画面・メイン UI のそれぞれが破棄の対象になる
     assertTrue("破棄の対象を 4 種類登録する", Regex("""WebViewTeardown\.Target\(""").findAll(body).count() >= 4)
     assertTrue("登録した対象を実行する", body.contains(".run(targets)"))
-    val finallyAt = body.indexOf("finally")
-    assertTrue("super.onDestroy() を finally の中で呼ぶ", finallyAt >= 0 && body.indexOf("super.onDestroy()", finallyAt) > finallyAt)
-    assertEquals("super.onDestroy() は 1 回だけ", 1, Regex("""super\.onDestroy\(\)""").findAll(body).count())
-    assertFalse("構成の変更かどうかで分岐しない", body.contains("isChangingConfigurations"))
+    val finallyAt = destroy.indexOf("finally")
+    assertTrue("super.onDestroy() を finally の中で呼ぶ", finallyAt >= 0 && destroy.indexOf("super.onDestroy()", finallyAt) > finallyAt)
+    assertEquals("super.onDestroy() は 1 回だけ", 1, Regex("""super\.onDestroy\(\)""").findAll(destroy).count())
+    assertFalse("構成の変更かどうかで分岐しない", destroy.contains("isChangingConfigurations") || body.contains("isChangingConfigurations"))
   }
 
   @Test

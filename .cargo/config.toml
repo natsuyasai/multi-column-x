@@ -1,0 +1,17 @@
+# wry が生成する Android の RustWebViewClient（generated/RustWebViewClient.kt）へ差し込む処理。
+# 生成物は直接編集せず、ここを変えたら `pnpm run tauri:android:build:debug --target x86_64` で再生成して
+# generated/RustWebViewClient.kt も一緒にコミットする（契約テスト MainRendererInjectionContractTest が一致を検査する）。
+# force = true は、シェルに同名の環境変数があっても、この設定を使うため。
+[env]
+WRY_RUSTWEBVIEWCLIENT_CLASS_EXTENSION = { value = '''// メイン UI の描画プロセスが落ちたら画面ごと作り直す（MainActivity.onMainRendererGone）。
+    // 例外を外へ出すとアプリが落ちるため、常に処理済み（true）として返す。
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.O)
+    override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+        try {
+            (view.context as? MainActivity)?.onMainRendererGone(detail.didCrash())
+        } catch (e: Exception) {
+            Logger.error("onRenderProcessGone failed", e)
+        }
+        return true
+    }
+''', force = true }

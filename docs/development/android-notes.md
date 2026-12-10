@@ -480,9 +480,35 @@ Android ではクールダウン中の通知を捨てるとカラムが消えた
 
 ### 未対応・既知の制約
 
-- **メイン UI のレンダラーの死亡は未対応**（wry の生成コードへの差し込みが必要。別 PR）。メイン UI とカラムがレンダラーを共有する環境と、メイン UI が同時に落ちた場合は、この対応の後もアプリが終了する。
+- メイン UI のレンダラーの死亡は、次節「メイン UI の描画プロセスの異常終了」で対応済み（wry の生成コードへの差し込み + 画面の作り直し）。
 - 957MB に達したメモリ増大の原因は未特定で、この対応はレンダラーの死亡がアプリ全体の終了に広がるのを防ぐもの。
 - `minSdk` は 24 で、`onRenderProcessGone` は API 26 以降で呼ばれる（24 / 25 の動作は変わらない。override に `@RequiresApi(O)`）。
+
+### メイン UI の描画プロセスの異常終了
+
+メイン UI（タブバーや設定画面。wry の WebView）の描画プロセスが落ちると、`RustWebViewClient`（wry が `generated/RustWebViewClient.kt` に生成）が `onRenderProcessGone` を実装していないため、アプリごと終了していた。落ちた WebView は使い直せず `reload` でも戻らない。wry の WebView を作り直す経路は Activity の作り直しだけなので、`recreate()` で復旧する。
+
+**差し込みの仕組み**
+
+- `generated/*.kt` は wry が生成するため直接編集しない。リポジトリ直下の `.cargo/config.toml` の `[env]` で `WRY_RUSTWEBVIEWCLIENT_CLASS_EXTENSION`（wry の class extension）を設定し、生成される `RustWebViewClient` に `onRenderProcessGone` を差し込む。シェルに同名の環境変数があっても負けないよう `force = true`。
+- 差し込みは `MainActivity.onMainRendererGone(didCrash)` を 1 つ呼ぶだけで、try/catch で囲み、最後は必ず `return true`（例外が外へ出るとアプリが落ちる）。ロジックは非生成の `MainRendererRecovery` / `MainActivity` に置く。
+- **差し込みを変えたら再生成した `generated/RustWebViewClient.kt` も一緒にコミットする**（`pnpm run tauri:android:build:debug --target x86_64`。`--` は付けない）。CI は cargo を通さず、コミット済みの生成物で Kotlin のテストを行うため。契約テスト `MainRendererInjectionContractTest` が、設定の中身が生成物に含まれること・`return false` が無く `return true` で終わること・try/catch があることを検査する。
+- 生成物の差分は差し込み部分だけであること（wry を更新したときは、それ以外の差分が出うる）。
+
+**復旧の流れ**（判定は Android 非依存の `MainRendererRecovery`。時計は注入）
+
+- 前面: すぐ `recreate()`。メイン UI とカラムは新しい画面が作り直す。ポップアップと投稿画面は閉じる（書きかけは失われる。画面の作り直しの既存の動作）。
+- 背面: 落ちた時点では作り直さず、前面に戻った `onResume` で 1 回だけ作り直す（背面でその場で作り直すと、カラムに X のエラー画面が出ることを試作で確認した）。`onResume` の作り直しの分岐は `columnRendererRecovery.onForeground()` より先に置き、通ったら `return` する（カラムの保留は新しいメイン UI が全カラムを作り直すので通知しない。契約テスト `MainRendererGoneActivityContractTest` が順序を検査する）。
+- 30,000ms 以内に 4 回目が落ちたら作り直しをやめ、画面全体に案内と「閉じる」ボタンを出す（`showMainRendererGoneNotice`）。落ちた時刻の履歴は作り直しをまたいで残す必要があるため、`MainRendererGoneHistory`（プロセス内の object）に持つ。経過がちょうど 30,000ms の回は数える。背面で待った回も、落ちた時点で数える。
+- 案内は `onDestroy` と同じ範囲（カラム、ポップアップ、投稿画面、補助 WebView、拡大表示、スワイプ領域、落ちたメイン UI）を閉じて破棄してから、ネイティブの View で出す。配色は端末のダーク設定に従う（アプリのテーマには従わない）。文言は `res/values{,-ja}/strings.xml`（端末の言語）。「閉じる」と戻る操作は `finishAndRemoveTask()`（戻る操作は既存の処理より先に判定する。メイン UI が無いと既存の処理はアプリを背面に回すだけのため）。案内が出ている間に画面が作り直された場合（文字サイズの変更など）は通常の画面に戻る（すぐ落ちれば再び案内が出る）。
+
+**既知の制約**
+
+- アカウント追加・再認証の途中でメイン UI が落ちると、ログインに成功しても追加の結果は失われ、やり直しになる（結果を受け取って保存するのはメイン UI。ログイン用のデータフォルダが残りうる）。バックアップの書き出し・読み込みのファイル選択の途中で落ちた場合も、結果は失われる。
+- 作り直しのたびに Tauri の `AppPlugin` 由来の「破棄済みの WebView への呼び出し」の警告が出る（既知。下の「画面（Activity）の破棄」参照）。
+- 描画プロセスの異常終了の後に文字サイズを変えると WebView と Activity が 1 つずつ多く残る件は原因未調査。
+
+**開発環境の注意**: `.claude/worktrees` の下の作業ツリーは、親のチェックアウトの `.cargo/config.toml` も読む。この修正を含まない古いブランチの作業ツリーでは、差し込み先の関数（`MainActivity.onMainRendererGone`）が無くて Android のビルドが失敗する。
 
 ### 新しいウィンドウ用の補助 WebView の破棄
 

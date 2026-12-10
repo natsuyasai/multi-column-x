@@ -8,4 +8,6 @@
     <string name="video_download_channel_description">Shows the progress of video downloads</string>
     <string name="video_download_failed_title">Video download failed</string>
     <string name="video_download_failed_text">Please try again.</string>
+    <string name="main_renderer_gone_message">The screen can no longer be displayed. Please reopen the app.</string>
+    <string name="main_renderer_gone_close">Close</string>
 </resources>

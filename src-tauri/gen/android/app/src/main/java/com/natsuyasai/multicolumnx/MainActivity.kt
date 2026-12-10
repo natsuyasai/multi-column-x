@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
 import android.content.res.Configuration
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -13,6 +14,8 @@ import android.os.Message
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
+import android.util.TypedValue
+import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
@@ -25,7 +28,10 @@ import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.ActivityResultLauncher
@@ -75,6 +81,11 @@ class MainActivity : TauriActivity() {
   // 背面で落ちた分は前面に戻るまで保留する。UI スレッドからのみ操作する。
   private val columnRendererRecovery =
     ColumnRendererRecovery { AppBridge.onColumnRendererGone(it) }
+
+  // メイン UI の描画プロセスが落ちたとき、画面の作り直し・前面に戻るまでの保留・案内の表示を決める。
+  // 落ちた時刻の履歴は画面の作り直しをまたいで残す（プロセス内）。UI スレッドからのみ操作する。
+  private val mainRendererRecovery =
+    MainRendererRecovery({ SystemClock.elapsedRealtime() }, MainRendererGoneHistory.times)
 
   // ポップアップ WebView スタック（表示順に積む）。UI スレッドからのみ操作する。
   private val popupWebViews = ArrayDeque<Pair<String, WebView>>()
@@ -283,6 +294,12 @@ class MainActivity : TauriActivity() {
       this,
       object : OnBackPressedCallback(true) {
         override fun handleOnBackPressed() {
+          // 0. メイン UI の描画プロセスが落ちて案内を出しているときは、アプリを終了する
+          //    （メイン UI が無いと、以降の処理はアプリを背面に回すだけになるため先に判定する）
+          if (mainRendererRecovery.backAction()) {
+            finishAndRemoveTask()
+            return
+          }
           // 1. 拡大表示か長押しメニューが出ていれば閉じる
           if (mediaLayer.controller.handleBack()) return
           // 2. ポップアップが開いていれば最前面を閉じる
@@ -315,60 +332,65 @@ class MainActivity : TauriActivity() {
   // 先に表を空にしてから破棄する（途中で例外が出ても表に残さず、破棄済みの画面への要求にも使わせない）。
   override fun onDestroy() {
     try {
-      // 作っていなければ作らずに、拡大表示の重ね表示と画像の読み込みのスレッドを止める。
-      safelyForTeardown { if (mediaLayerHolder.isInitialized()) mediaLayer.destroy() }
-      // 未解決のファイル選択は null で解決する（WebView 側が待ち続けないように）
-      safelyForTeardown { fileChooserCallbacks.consume()?.invoke(null) }
-
-      val columns = columnWebViews.entries.map { it.key to it.value }
-      val popups = popupWebViews.toList()
-      val stashedCompose = persistentComposeWebView
-      val main = mainWebView
-      columnWebViews.clear()
-      popupWebViews.clear()
-      persistentComposeWebView = null
-      mainWebView = null
-      activeColumnWebViewId = null
-
-      val targets = mutableListOf<WebViewTeardown.Target<WebView>>()
-      for ((id, wv) in columns) {
-        targets.add(
-          WebViewTeardown.Target(wv, before = {
-            columnTouchResolver.forget(id)
-            forgetMediaSource(id)
-            mediaPopupFlagSync.unregisterColumn(id)
-          }),
-        )
-      }
-      for ((id, wv) in popups) {
-        targets.add(
-          WebViewTeardown.Target(
-            wv,
-            before = { forgetMediaSource(id) },
-            // 破棄に失敗しても 1 回は Rust へ閉じたことを伝える
-            after = { AppBridge.onPopupClosed(id) },
-          ),
-        )
-      }
-      // 退避中の投稿画面は、通常のポップアップと違い Rust へ閉じたことを伝えない（既存の破棄と同じ）
-      stashedCompose?.let { (id, wv) ->
-        targets.add(WebViewTeardown.Target(wv, before = { forgetMediaSource(id) }))
-      }
-      // メイン UI は最後に破棄する
-      main?.let { targets.add(WebViewTeardown.Target(it)) }
-
-      // 補助 WebView は slot が覚えているものをその場で破棄する（次の処理に回した分は slot から外れている）
-      safelyForTeardown { popupHelperSlot.clear() }
-      WebViewTeardown<WebView>(
-        detach = { wv -> (wv.parent as? ViewGroup)?.removeView(wv) },
-        destroy = { wv -> wv.destroy() },
-        onError = { e -> Log.e(TAG, "onDestroy: WebView の破棄に失敗: $e") },
-      ).run(targets)
+      teardownWebViews()
     } catch (e: Exception) {
       Log.e(TAG, "onDestroy failed: $e")
     } finally {
       super.onDestroy()
     }
+  }
+
+  // 画面が持つ WebView と拡大表示をすべて閉じて破棄する（onDestroy と、メイン UI 異常終了の案内の表示で使う）。
+  private fun teardownWebViews() {
+    // 作っていなければ作らずに、拡大表示の重ね表示と画像の読み込みのスレッドを止める。
+    safelyForTeardown { if (mediaLayerHolder.isInitialized()) mediaLayer.destroy() }
+    // 未解決のファイル選択は null で解決する（WebView 側が待ち続けないように）
+    safelyForTeardown { fileChooserCallbacks.consume()?.invoke(null) }
+
+    val columns = columnWebViews.entries.map { it.key to it.value }
+    val popups = popupWebViews.toList()
+    val stashedCompose = persistentComposeWebView
+    val main = mainWebView
+    columnWebViews.clear()
+    popupWebViews.clear()
+    persistentComposeWebView = null
+    mainWebView = null
+    activeColumnWebViewId = null
+
+    val targets = mutableListOf<WebViewTeardown.Target<WebView>>()
+    for ((id, wv) in columns) {
+      targets.add(
+        WebViewTeardown.Target(wv, before = {
+          columnTouchResolver.forget(id)
+          forgetMediaSource(id)
+          mediaPopupFlagSync.unregisterColumn(id)
+        }),
+      )
+    }
+    for ((id, wv) in popups) {
+      targets.add(
+        WebViewTeardown.Target(
+          wv,
+          before = { forgetMediaSource(id) },
+          // 破棄に失敗しても 1 回は Rust へ閉じたことを伝える
+          after = { AppBridge.onPopupClosed(id) },
+        ),
+      )
+    }
+    // 退避中の投稿画面は、通常のポップアップと違い Rust へ閉じたことを伝えない（既存の破棄と同じ）
+    stashedCompose?.let { (id, wv) ->
+      targets.add(WebViewTeardown.Target(wv, before = { forgetMediaSource(id) }))
+    }
+    // メイン UI は最後に破棄する
+    main?.let { targets.add(WebViewTeardown.Target(it)) }
+
+    // 補助 WebView は slot が覚えているものをその場で破棄する（次の処理に回した分は slot から外れている）
+    safelyForTeardown { popupHelperSlot.clear() }
+    WebViewTeardown<WebView>(
+      detach = { wv -> (wv.parent as? ViewGroup)?.removeView(wv) },
+      destroy = { wv -> wv.destroy() },
+      onError = { e -> Log.e(TAG, "onDestroy: WebView の破棄に失敗: $e") },
+    ).run(targets)
   }
 
   private fun safelyForTeardown(step: () -> Unit) {
@@ -382,6 +404,12 @@ class MainActivity : TauriActivity() {
   override fun onResume() {
     super.onResume()
     isInForeground = true
+    // 背面でメイン UI の描画プロセスが落ちていたら、ここで画面ごと作り直す。
+    // 新しいメイン UI が全カラムを作り直すため、カラムの作り直しの通知はせずに戻る
+    if (mainRendererRecovery.onForeground() == MainRendererRecovery.Action.RECREATE) {
+      recreate()
+      return
+    }
     mediaLayer.controller.foreground()
     // メイン画面の WebView の再開後に、背面で落ちたカラムの作り直しを要求する
     columnRendererRecovery.onForeground()
@@ -1100,6 +1128,71 @@ class MainActivity : TauriActivity() {
       wv.destroy()
       columnWebViews.remove(id)
     }
+  }
+
+  // メイン UI（wry の WebView）の描画プロセスが落ちたときに、生成コードの RustWebViewClient から呼ばれる。UI スレッド。
+  // 落ちた WebView は使い直せないため、画面ごと作り直す（古い WebView の破棄は onDestroy に任せる）。
+  // 例外を外へ出すとアプリが落ちるため、全体を try で囲む。
+  fun onMainRendererGone(didCrash: Boolean) {
+    try {
+      Log.e(TAG, "main renderer gone: didCrash=$didCrash foreground=$isInForeground")
+      when (mainRendererRecovery.onRendererGone(isInForeground)) {
+        MainRendererRecovery.Action.RECREATE -> if (!isDestroyed) recreate()
+        MainRendererRecovery.Action.GIVE_UP -> showMainRendererGoneNotice()
+        MainRendererRecovery.Action.DEFER -> Log.e(TAG, "main renderer gone: recreate deferred until resume")
+        MainRendererRecovery.Action.NONE -> Unit
+      }
+    } catch (e: Exception) {
+      Log.e(TAG, "onMainRendererGone failed: $e")
+    }
+  }
+
+  // 作り直しをやめたとき、画面の破棄（onDestroy）と同じ範囲を閉じて破棄し、案内と「閉じる」を画面全体に出す。
+  // 配色は端末のダーク設定に従う（テーマの属性色）。文言は端末の言語の文字列リソース。
+  private fun showMainRendererGoneNotice() {
+    if (isDestroyed) return
+    safelyForTeardown { teardownWebViews() }
+    safelyForTeardown {
+      swipeBarOverlay?.let { (it.parent as? ViewGroup)?.removeView(it) }
+      swipeBarOverlay = null
+    }
+    val density = resources.displayMetrics.density
+    val colors = obtainStyledAttributes(intArrayOf(android.R.attr.colorBackground, android.R.attr.textColorPrimary))
+    val background = colors.getColor(0, Color.BLACK)
+    val textColor = colors.getColor(1, Color.WHITE)
+    colors.recycle()
+
+    val padding = (24 * density).toInt()
+    val notice =
+      LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER
+        setBackgroundColor(background)
+        setPadding(padding, padding, padding, padding)
+        // 下に重なる操作を受けない
+        isClickable = true
+        isFocusable = true
+      }
+    notice.addView(
+      TextView(this).apply {
+        text = getString(R.string.main_renderer_gone_message)
+        setTextColor(textColor)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+        gravity = Gravity.CENTER
+      },
+      LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+    )
+    notice.addView(
+      Button(this).apply {
+        text = getString(R.string.main_renderer_gone_close)
+        minimumHeight = (48 * density).toInt()
+        setOnClickListener { finishAndRemoveTask() }
+      },
+      LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+        topMargin = padding
+      },
+    )
+    contentRoot.addView(notice, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
   }
 
   // 描画プロセスが落ちた WebView の後始末。UI スレッドから呼ぶこと。
