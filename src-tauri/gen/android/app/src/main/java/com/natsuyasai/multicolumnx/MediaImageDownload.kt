@@ -1,5 +1,6 @@
 package com.natsuyasai.multicolumnx
 
+import com.natsuyasai.multicolumnx.backup.copyWithLimit
 import java.io.ByteArrayOutputStream
 import java.io.FilterInputStream
 import java.io.IOException

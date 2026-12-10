@@ -1,4 +1,4 @@
-package com.natsuyasai.multicolumnx
+package com.natsuyasai.multicolumnx.backup
 
 /**
  * バックアップの書き出し・読み込みで、ファイル選択の画面を開く処理を安全に行う。

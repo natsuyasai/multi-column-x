@@ -32,7 +32,7 @@
         android:usesCleartextTraffic="${usesCleartextTraffic}"
         android:allowBackup="true"
         android:fullBackupOnly="true"
-        android:backupAgent=".MultiColumnXBackupAgent">
+        android:backupAgent=".backup.MultiColumnXBackupAgent">
         <activity
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
             android:launchMode="singleTask"

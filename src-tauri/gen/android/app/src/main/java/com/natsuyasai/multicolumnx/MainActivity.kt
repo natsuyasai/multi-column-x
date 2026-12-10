@@ -44,6 +44,8 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.ScriptHandler
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import com.natsuyasai.multicolumnx.backup.BackupRequestStarter
+import com.natsuyasai.multicolumnx.backup.copyWithLimit
 import com.natsuyasai.multicolumnx.column.ColumnRendererRecovery
 import com.natsuyasai.multicolumnx.column.ColumnTouchResolver
 import com.natsuyasai.multicolumnx.column.columnWebViewInitialVisibility

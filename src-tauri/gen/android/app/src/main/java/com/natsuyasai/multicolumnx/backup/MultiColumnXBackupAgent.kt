@@ -1,4 +1,4 @@
-package com.natsuyasai.multicolumnx
+package com.natsuyasai.multicolumnx.backup
 
 import android.app.backup.BackupAgent
 import android.app.backup.BackupDataInput
