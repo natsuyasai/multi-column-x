@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="mcx-synced-commit" content="77e673c5" />
+    <meta name="mcx-synced-commit" content="83d20085" />
     <title>Android 層 | MCX 開発者ガイド</title>
     <link rel="stylesheet" href="assets/common.css" />
   </head>
@@ -37,8 +37,17 @@
             / <code>backup</code> / <code>bridge</code> / <code>column</code> /
             <code>media</code> / <code>popup</code> / <code>swipe</code> /
             <code>update</code> / <code>util</code> /
-            <code>videodownload</code>）に置きます。<code>generated/</code> は
-            Tauri が自動生成するコードで、<b>編集してはいけません</b>（ktlint
+            <code>videodownload</code> / <code>web</code>）に置きます。
+            <code>MainActivity</code>
+            はライフサイクル・戻る操作・メイン画面の描画復旧・Rust
+            向けの窓口に絞り、機能ごとの処理は各パッケージのクラス（<code
+              >ColumnWebViewManager</code
+            >
+            / <code>PopupWebViewManager</code> / <code>MediaLayerHost</code> /
+            <code>WebViewFactory</code> など）へ委譲します。<code
+              >generated/</code
+            >
+            は Tauri が自動生成するコードで、<b>編集してはいけません</b>（ktlint
             の対象外です）。Rust 側の相手方は
             <code class="path">src-tauri/src/android_bridge.rs</code> です。
           </p>
@@ -502,7 +511,7 @@
           <p>
             ネイティブ WebView は <code>onShowFileChooser</code> を実装しないと
             <code>&lt;input type="file"&gt;</code> が無反応です。<code
-              >MainActivity</code
+              >FileChooserLauncher</code
             >
             が SAF の Intent を起動し、結果を
             <code>filePathCallback</code> に返します。
@@ -623,7 +632,7 @@
               の指の記録が長押し中の動かない 1 本指を裏付ける場合だけ、1
               回の押下につき 1
               つ通す（ページのスクリプトだけでは画面を覆えない）。Rust（<code>commands/media_layer.rs</code>）が設定・URL・項目を検証して文言を足し、<code
-                >MainActivity.showMediaLayer</code
+                >MediaLayerHost.showMediaLayer</code
               >
               は表示中のカラムか最前面のポップアップで、アプリが前面のときだけ、受け付けた押下が同じまま続いている間（1500ms
               以内）に出す。

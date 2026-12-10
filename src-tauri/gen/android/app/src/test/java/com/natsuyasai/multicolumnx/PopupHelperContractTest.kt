@@ -10,10 +10,17 @@ import java.io.File
  */
 class PopupHelperContractTest {
   private val mainActivity = File("src/main/java/com/natsuyasai/multicolumnx/MainActivity.kt")
+  private val chromeClient = File("src/main/java/com/natsuyasai/multicolumnx/web/ExternalLinkWebChromeClient.kt")
 
-  private fun code(): String {
-    assertTrue("${mainActivity.path} が見つかりません", mainActivity.exists())
-    return SourceText.mask(mainActivity.readText())
+  /** 補助 WebView を作る onCreateWindow を持つ WebChromeClient のソース。 */
+  private fun chromeClientCode(): String = maskedCode(chromeClient)
+
+  /** 描画プロセスの異常終了の後始末（handleRendererGone）を持つ MainActivity のソース。 */
+  private fun code(): String = maskedCode(mainActivity)
+
+  private fun maskedCode(file: File): String {
+    assertTrue("${file.path} が見つかりません", file.exists())
+    return SourceText.mask(file.readText())
   }
 
   /** `fun name(` で始まる宣言の本体（波括弧の中身）を返す。 */
@@ -33,7 +40,7 @@ class PopupHelperContractTest {
 
   @Test
   fun `補助画面は行き先を受け渡す前に覚えられ前のものが入れ替えで破棄される`() {
-    val body = body(code(), onCreateWindow)
+    val body = body(chromeClientCode(), onCreateWindow)
     val replace = body.indexOf("popupHelperSlot.replace(helper)")
     val transport = body.indexOf("transport.webView = helper")
     assertTrue("onCreateWindow が popupHelperSlot.replace(helper) を呼びません", replace >= 0)
@@ -43,7 +50,7 @@ class PopupHelperContractTest {
 
   @Test
   fun `補助画面が行き先を受け取ったあと遷移処理を済ませてから破棄の仕組みに渡す`() {
-    val onCreate = body(code(), onCreateWindow)
+    val onCreate = body(chromeClientCode(), onCreateWindow)
     val client = helperClient.find(onCreate)
     assertTrue("補助 WebView の WebViewClient が見つかりません", client != null)
     val open = client!!.range.last
@@ -67,7 +74,7 @@ class PopupHelperContractTest {
 
   @Test
   fun `補助画面の破棄の予約に画面に付いていないビューのpostを使わない`() {
-    val body = body(code(), onCreateWindow)
+    val body = body(chromeClientCode(), onCreateWindow)
     assertTrue("helper.post は画面に付いていない View では実行されません", !Regex("""helper\s*\.\s*post""").containsMatchIn(body))
     assertTrue("helperView.post は画面に付いていない View では実行されません", !Regex("""helperView\s*\.\s*post""").containsMatchIn(body))
   }

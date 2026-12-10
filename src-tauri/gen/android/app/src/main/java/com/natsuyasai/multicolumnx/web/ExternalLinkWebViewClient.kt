@@ -1,0 +1,80 @@
+package com.natsuyasai.multicolumnx.web
+
+import android.os.Build
+import android.util.Log
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.annotation.RequiresApi
+import com.natsuyasai.multicolumnx.util.isInternalUrl
+import com.natsuyasai.multicolumnx.util.isLoginUrl
+
+/**
+ * カラム / ポップアップ WebView 共通の WebViewClient。
+ * x.com 内のナビゲーションはそのまま WebView に委ね、外部 URL はシステムブラウザへ転送する。
+ * Profile API のプロファイル読み込みや Cookie 設定のタイミングにより Cookie が一時的に
+ * 利用できずログイン画面が表示される場合がある。検知したら遅延後に元 URL へリカバリする（1回限り）。
+ *
+ * @param openUrlInBrowser 外部 URL をシステムブラウザで開く
+ * @param onRendererGone 描画プロセスが落ちた WebView の後始末（UI スレッドで呼ばれる）
+ */
+class ExternalLinkWebViewClient(
+  private val recoveryUrl: String,
+  private val openUrlInBrowser: (String) -> Unit,
+  private val onRendererGone: (WebView, Boolean) -> Unit,
+) : WebViewClient() {
+  private var loginRetried = false
+
+  // ログイン復帰の遅延リロード。描画プロセスの死亡後に破棄済みの WebView へ届かないよう保持する。
+  private var loginRecovery: Runnable? = null
+
+  override fun shouldOverrideUrlLoading(
+    view: WebView,
+    request: WebResourceRequest,
+  ): Boolean {
+    val url = request.url.toString()
+    if (isInternalUrl(url)) return false
+    openUrlInBrowser(url)
+    return true
+  }
+
+  override fun onPageFinished(
+    view: WebView,
+    url: String,
+  ) {
+    super.onPageFinished(view, url)
+    if (!loginRetried && isLoginUrl(url) && !isLoginUrl(recoveryUrl)) {
+      loginRetried = true
+      Log.w(TAG, "ExternalLinkWebViewClient: login page detected, recovering to $recoveryUrl")
+      val recovery = Runnable { view.loadUrl(recoveryUrl) }
+      loginRecovery = recovery
+      view.postDelayed(recovery, LOGIN_RECOVERY_DELAY_MS)
+    }
+  }
+
+  // 描画プロセスが落ちたら true を返してアプリの異常終了を防ぐ（false だとアプリごと終了する）。
+  // 戻り値を didCrash で分けないこと。
+  @RequiresApi(Build.VERSION_CODES.O)
+  override fun onRenderProcessGone(
+    view: WebView,
+    detail: RenderProcessGoneDetail,
+  ): Boolean {
+    try {
+      loginRecovery?.let { view.removeCallbacks(it) }
+    } catch (e: Exception) {
+      Log.e(TAG, "onRenderProcessGone: removeCallbacks failed: $e")
+    }
+    onRendererGone(view, detail.didCrash())
+    return true
+  }
+
+  private companion object {
+    // ログのタグは分離前（MainActivity）と同じにして、既存の logcat の絞り込みを変えない。
+    private const val TAG = "MainActivity"
+
+    // ログイン画面検知からリカバリ用リロードまでの遅延。
+    // プロファイル/Cookie の反映完了を待つための経験的な値。
+    private const val LOGIN_RECOVERY_DELAY_MS = 1500L
+  }
+}
