@@ -1,4 +1,4 @@
-package com.natsuyasai.multicolumnx
+package com.natsuyasai.multicolumnx.column
 
 /**
  * カラム WebView への指の操作から、「選択中カラムの切り替え」を通知するかを判定するロジック。

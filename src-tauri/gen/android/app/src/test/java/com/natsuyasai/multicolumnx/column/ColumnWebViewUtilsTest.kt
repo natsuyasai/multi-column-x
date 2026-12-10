@@ -1,4 +1,4 @@
-package com.natsuyasai.multicolumnx
+package com.natsuyasai.multicolumnx.column
 
 import android.view.View
 import org.junit.Assert.assertEquals

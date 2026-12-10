@@ -44,6 +44,9 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.ScriptHandler
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import com.natsuyasai.multicolumnx.column.ColumnRendererRecovery
+import com.natsuyasai.multicolumnx.column.ColumnTouchResolver
+import com.natsuyasai.multicolumnx.column.columnWebViewInitialVisibility
 import com.natsuyasai.multicolumnx.popup.PopupHelperSlot
 import com.natsuyasai.multicolumnx.swipe.SwipeBarOverlayView
 import com.natsuyasai.multicolumnx.update.ApkHashVerifier

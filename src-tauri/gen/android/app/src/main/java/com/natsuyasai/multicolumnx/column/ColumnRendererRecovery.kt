@@ -1,4 +1,4 @@
-package com.natsuyasai.multicolumnx
+package com.natsuyasai.multicolumnx.column
 
 /**
  * カラムの描画プロセスが落ちたとき、作り直しの要求を出すタイミングを決める。
