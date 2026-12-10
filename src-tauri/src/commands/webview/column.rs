@@ -1,5 +1,7 @@
 //! カラム WebView の作成・削除・リサイズ・Cookie 切替。
-#[cfg(desktop)]
+#[cfg(all(desktop, not(target_os = "linux")))]
+use super::builder::account_child_webview;
+#[cfg(target_os = "linux")]
 use super::external_link;
 use super::parse_url;
 #[cfg(desktop)]
@@ -14,8 +16,6 @@ use crate::state::AppState;
 use std::path::{Path, PathBuf};
 #[cfg(any(target_os = "linux", windows))]
 use tauri::Emitter;
-#[cfg(all(desktop, not(target_os = "linux")))]
-use tauri::WebviewBuilder;
 #[cfg(desktop)]
 use tauri::WebviewUrl;
 use tauri::{AppHandle, Manager};
@@ -382,15 +382,13 @@ pub async fn create_column_webview(
 
     #[cfg(not(target_os = "linux"))]
     let child_webview = {
-        let builder = WebviewBuilder::new(&label, WebviewUrl::External(parse_url(&url)?))
-            .initialization_script(&init_script)
-            .on_new_window(external_link::new_window_handler(app.clone()))
-            .disable_drag_drop_handler()
-            .data_directory(data_dir);
-        // 同一 data_directory の WebView2 環境はフラグが食い違うと生成に失敗するため、
-        // アカウントの data_directory を使う全 builder で Windows 限定で有効にする。
-        #[cfg(windows)]
-        let builder = builder.browser_extensions_enabled(true);
+        let builder = account_child_webview(
+            &app,
+            &label,
+            WebviewUrl::External(parse_url(&url)?),
+            &init_script,
+            data_dir,
+        );
         window
             .add_child(
                 builder,

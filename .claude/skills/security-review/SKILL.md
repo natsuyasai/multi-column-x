@@ -31,7 +31,7 @@ CLAUDE.mdの「セキュリティルールに従うこと」を、本プロジ�
   - `default-src 'self'` を起点に、各ディレクティブが必要最小限に絞られているか確認
 - [ ] `withGlobalTauri: true` の影響範囲を確認（`window.__TAURI__` が WebView に露出する）。x.com を表示する column WebView から呼べるコマンドが、capability の `remote.urls` と許可リストで必要最小限に絞られているか（Tauri v2 では v1 の `dangerousRemoteDomainIpcAccess` ではなく capability の `remote` で制御する）
 - [ ] 外部 URL を WebView にロードする際、信頼ドメイン・URL スキームの検証があるか（ポップアップの URL 検証を含む）
-- [ ] カラム / ポップアップ / コンポーズの WebView builder に `.on_new_window(external_link::new_window_handler(app.clone()))` が付いており、http/https/mailto/tel 以外を既定ブラウザへ渡していないか（`src-tauri/src/commands/webview/external_link.rs`）
+- [ ] カラム / ポップアップ / コンポーズの WebView builder（`src-tauri/src/commands/webview/builder.rs` のヘルパー）に `.on_new_window(external_link::new_window_handler(app.clone()))` が付いており、http/https/mailto/tel 以外を既定ブラウザへ渡していないか（`src-tauri/src/commands/webview/external_link.rs`）
 
 ### 3. inject スクリプト（`src-tauri/src/inject/_src/`）
 

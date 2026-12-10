@@ -467,7 +467,13 @@
           <h3 id="webview-required">builder の必須設定</h3>
           <p>
             WebView builder
-            を新設・変更したら次を必ず付けます（契約テストが検査）。
+            を新設・変更したら次を必ず付けます（契約テストが検査）。カラム・ポップアップ・コンポーズは
+            <code>commands/webview/builder.rs</code> のヘルパー（<code
+              >account_webview_window</code
+            >
+            /
+            <code>account_child_webview</code
+            >）経由で作り、ヘルパーがまとめて付けます。
           </p>
           <table>
             <thead>
@@ -868,14 +874,14 @@
                   <code>src-tauri/src/commands/webview/mod.rs</code>
                 </td>
                 <td>
-                  全 WebView 生成箇所（column / popup / compose / media_preview
-                  の window.rs）に
+                  全 WebView 生成箇所（builder.rs のヘルパー・Linux
+                  のカラム・media_preview の window.rs）に
                   <code>on_new_window</code> /
                   <code>disable_drag_drop_handler</code
-                  >、アカウントのデータを使う column / popup / compose に
-                  Windows 限定の
+                  >、アカウントのデータを使うヘルパーに Windows 限定の
                   <code>browser_extensions_enabled</code>
-                  が付いている。カラムの作成・削除・配置変更を
+                  が付いている。column / popup / compose
+                  はヘルパー経由で生成している。カラムの作成・削除・配置変更を
                   拡大表示へ知らせている
                 </td>
               </tr>

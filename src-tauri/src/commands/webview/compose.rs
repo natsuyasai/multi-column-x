@@ -1,6 +1,6 @@
 //! ツイート作成ウィンドウ。
 #[cfg(not(target_os = "android"))]
-use super::external_link;
+use super::builder::account_webview_window;
 use super::parse_url;
 use super::popup::{build_popup_init, PopupInit};
 #[cfg(target_os = "android")]
@@ -45,22 +45,18 @@ pub(super) fn create_compose_window(
         init_script: popup_init,
     } = build_popup_init(app, labels::COMPOSE_PREFIX, account_id, "");
 
-    let builder = tauri::WebviewWindowBuilder::new(
+    let builder = account_webview_window(
         app,
         &compose_label,
         WebviewUrl::External(parse_url(COMPOSE_URL)?),
+        &popup_init,
+        data_dir,
     )
     .title(crate::commands::ui_language::current_ui_text(
         app,
         crate::commands::ui_language::UiText::WindowTitleCompose,
     ))
-    .inner_size(COMPOSE_WIDTH, COMPOSE_WINDOW_HEIGHT)
-    .initialization_script(&popup_init)
-    .on_new_window(external_link::new_window_handler(app.clone()))
-    .disable_drag_drop_handler()
-    .data_directory(data_dir);
-    #[cfg(windows)]
-    let builder = builder.browser_extensions_enabled(true);
+    .inner_size(COMPOSE_WIDTH, COMPOSE_WINDOW_HEIGHT);
     let mut builder = builder;
 
     if let Some(window) = app.get_window(labels::MAIN) {
@@ -217,18 +213,15 @@ pub async fn open_compose_window(
     #[cfg(not(target_os = "android"))]
     {
         let data_dir = std::path::PathBuf::from(&dataDirectory);
-        let builder = tauri::WebviewWindowBuilder::new(
+        account_webview_window(
             &app,
             &compose_label,
             WebviewUrl::External(parse_url(COMPOSE_URL)?),
+            &popup_init,
+            data_dir,
         )
-        .initialization_script(&popup_init)
-        .on_new_window(external_link::new_window_handler(app.clone()))
-        .disable_drag_drop_handler()
-        .data_directory(data_dir);
-        #[cfg(windows)]
-        let builder = builder.browser_extensions_enabled(true);
-        builder.build().map_err(|e| e.to_string())?;
+        .build()
+        .map_err(|e| e.to_string())?;
         Ok(())
     }
 }

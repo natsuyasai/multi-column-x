@@ -28,9 +28,13 @@ IPC・capability に頼らず、**Rust 側の `on_new_window`（Tauri 2.12 の `
 
 ### 落とし穴
 
-- **新しい WebView builder を追加したら必ず `.on_new_window(external_link::new_window_handler(app.clone()))` を付ける。**
-  `commands/webview/mod.rs` の契約テスト（`全てのwebview生成箇所に新規ウィンドウハンドラが付いている`）が
-  `column.rs` / `popup.rs` / `compose.rs` / `media_preview/window.rs` の builder 数とハンドラ数の一致を検査する。別ファイルに builder を足す場合はこのテストの対象にも加えること（拡張機能ページは `commands/extensions/mod.rs` に専用の同種テストがある）。
+- **カラム / ポップアップ / コンポーズの builder は `commands/webview/builder.rs` のヘルパー（`account_webview_window` / `account_child_webview`）で生成する。** ヘルパーが `.on_new_window(external_link::new_window_handler(app.clone()))`・`.disable_drag_drop_handler()`・`data_directory`・Windows の拡張機能フラグを付ける。
+  `commands/webview/mod.rs` の契約テストが次を検査する。
+  - `アカウントのwebviewはヘルパー経由で生成される`: `popup.rs` / `compose.rs` に `Builder::new` やハンドラ・フラグの直書きが無い
+  - `カラムの子webviewはヘルパー経由で生成されlinuxの独立ウィンドウだけが直接生成する`: `column.rs` の直接生成は Linux 限定の独立ウィンドウ 1 箇所だけ（デグレ多発領域のためヘルパー化しない）
+  - `アカウント用ヘルパーは全webviewに必要な設定を付ける`: ヘルパー本体に必須設定がそろっている
+  - `全てのwebview生成箇所に新規ウィンドウハンドラが付いている`: builder を直接生成するファイル（`builder.rs` / `column.rs` / `media_preview/window.rs`）で builder 数とハンドラ数が一致する
+- **それ以外の場所に新しい WebView builder を追加したら必ず `.on_new_window(external_link::new_window_handler(app.clone()))` を付け**、上記テストの対象にも加えること（拡張機能ページは `commands/extensions/mod.rs` に専用の同種テストがある）。
 - `commands/account.rs` のアカウント追加・再認証ウィンドウの builder は意図的に**対象外**（OAuth 系のポップアップログインが必要になり得るため、従来動作を維持）。
 - `window.open()` / `target=_blank` は全て Deny になる。従来の「WebView2 の新規ウィンドウをアプリ内で開く」挙動は無くなった。
 - Windows では、`NewWindowResponse<Wry>` など**ランタイム型を実体化するテストはテストバイナリが起動しない**（`STATUS_ENTRYPOINT_NOT_FOUND`）。
@@ -54,4 +58,4 @@ IPC・capability に頼らず、**Rust 側の `on_new_window`（Tauri 2.12 の `
 
 ## ファイルドロップ無効化（`.disable_drag_drop_handler()`）
 
-全 WebView builder（column / popup / compose / メディアの拡大表示）に `.disable_drag_drop_handler()` が必須。Windows で Tauri 既定のドラッグ&ドロップハンドラが X ページ側の HTML5 DnD を横取りし、画像ファイルの DnD 添付が効かなくなるため。契約テスト（`webview/mod.rs` の `全てのwebview生成箇所にファイルドロップ無効化が付いている`）が検査する。
+全 WebView builder（column / popup / compose / メディアの拡大表示）に `.disable_drag_drop_handler()` が必須（column / popup / compose は `commands/webview/builder.rs` のヘルパーが付ける）。Windows で Tauri 既定のドラッグ&ドロップハンドラが X ページ側の HTML5 DnD を横取りし、画像ファイルの DnD 添付が効かなくなるため。契約テスト（`webview/mod.rs` の `全てのwebview生成箇所にファイルドロップ無効化が付いている`）が検査する。

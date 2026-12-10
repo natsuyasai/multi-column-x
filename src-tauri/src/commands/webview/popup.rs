@@ -1,6 +1,6 @@
 //! メディア／リンクポップアップウィンドウの作成・セッション切替・クローズ。
 #[cfg(not(target_os = "android"))]
-use super::external_link;
+use super::builder::account_webview_window;
 use super::parse_url;
 use crate::commands::is_all_ascii_digits;
 #[cfg(not(target_os = "android"))]
@@ -332,23 +332,19 @@ pub async fn open_popup_window(
     } = build_popup_init(&app, labels::POPUP_PREFIX, &current_account_id, &url);
     let (pos, size) = get_popup_bounds(&app);
 
-    let builder = tauri::WebviewWindowBuilder::new(
+    let builder = account_webview_window(
         &app,
         &popup_label,
         WebviewUrl::External(parse_url(&url)?),
+        &popup_init,
+        data_dir,
     )
     .title(crate::commands::ui_language::current_ui_text(
         &app,
         crate::commands::ui_language::UiText::WindowTitleMedia,
     ))
     .inner_size(size.width, size.height)
-    .position(pos.x, pos.y)
-    .initialization_script(&popup_init)
-    .on_new_window(external_link::new_window_handler(app.clone()))
-    .disable_drag_drop_handler()
-    .data_directory(data_dir);
-    #[cfg(windows)]
-    let builder = builder.browser_extensions_enabled(true);
+    .position(pos.x, pos.y);
     builder.build().map_err(|e| e.to_string())?;
 
     Ok(())
@@ -407,18 +403,15 @@ pub(super) fn open_media_popup_mobile(
                 None => PathBuf::new(),
             }
         };
-        let builder = tauri::WebviewWindowBuilder::new(
+        account_webview_window(
             app,
             &popup_label,
             WebviewUrl::External(parse_url(url)?),
+            &popup_init,
+            data_dir,
         )
-        .initialization_script(&popup_init)
-        .on_new_window(external_link::new_window_handler(app.clone()))
-        .disable_drag_drop_handler()
-        .data_directory(data_dir);
-        #[cfg(windows)]
-        let builder = builder.browser_extensions_enabled(true);
-        builder.build().map_err(|e| e.to_string())?;
+        .build()
+        .map_err(|e| e.to_string())?;
         Ok(())
     }
 }
@@ -472,23 +465,19 @@ pub async fn open_link_popup_window(
 
     let (pos, size) = get_popup_bounds(&app);
 
-    let builder = tauri::WebviewWindowBuilder::new(
+    let builder = account_webview_window(
         &app,
         &popup_label,
         WebviewUrl::External(parse_url(&url)?),
+        &popup_init,
+        data_dir,
     )
     .title(crate::commands::ui_language::current_ui_text(
         &app,
         crate::commands::ui_language::UiText::WindowTitleLink,
     ))
     .inner_size(size.width, size.height)
-    .position(pos.x, pos.y)
-    .initialization_script(&popup_init)
-    .on_new_window(external_link::new_window_handler(app.clone()))
-    .disable_drag_drop_handler()
-    .data_directory(data_dir);
-    #[cfg(windows)]
-    let builder = builder.browser_extensions_enabled(true);
+    .position(pos.x, pos.y);
 
     builder.build().map_err(|e| e.to_string())?;
     track_official_settings_popup_if_matches(&app, &popup_label, &url);
@@ -544,18 +533,15 @@ pub async fn open_link_popup_window(
                 popup_session_for_caller(&registry, label).0
             }
         };
-        let builder = tauri::WebviewWindowBuilder::new(
+        account_webview_window(
             &app,
             &popup_label,
             WebviewUrl::External(parse_url(&url)?),
+            &popup_init,
+            data_dir,
         )
-        .initialization_script(&popup_init)
-        .on_new_window(external_link::new_window_handler(app.clone()))
-        .disable_drag_drop_handler()
-        .data_directory(data_dir);
-        #[cfg(windows)]
-        let builder = builder.browser_extensions_enabled(true);
-        builder.build().map_err(|e| e.to_string())?;
+        .build()
+        .map_err(|e| e.to_string())?;
         track_official_settings_popup_if_matches(&app, &popup_label, &url);
         Ok(())
     }
@@ -738,18 +724,17 @@ async fn switch_popup_session_window(
 
     let data_dir = PathBuf::from(&data_dir_str);
 
-    let builder =
-        tauri::WebviewWindowBuilder::new(&app, &new_label, WebviewUrl::External(parse_url(&url)?))
-            .title(crate::commands::ui_language::current_ui_text(
-                &app,
-                crate::commands::ui_language::UiText::WindowTitleMedia,
-            ))
-            .initialization_script(&popup_init)
-            .on_new_window(external_link::new_window_handler(app.clone()))
-            .disable_drag_drop_handler()
-            .data_directory(data_dir);
-    #[cfg(windows)]
-    let builder = builder.browser_extensions_enabled(true);
+    let builder = account_webview_window(
+        &app,
+        &new_label,
+        WebviewUrl::External(parse_url(&url)?),
+        &popup_init,
+        data_dir,
+    )
+    .title(crate::commands::ui_language::current_ui_text(
+        &app,
+        crate::commands::ui_language::UiText::WindowTitleMedia,
+    ));
     let builder = apply_popup_bounds(builder, &app, previous_bounds);
 
     builder.build().map_err(|e| e.to_string())?;

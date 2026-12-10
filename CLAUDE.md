@@ -115,7 +115,7 @@ Linux ではカラムが独立 `WebviewWindow`（親クリップが効かない�
 
 ### 外部リンクの新規ウィンドウ処理（`on_new_window`）
 
-デスクトップでは新規ウィンドウ要求を `on_new_window`（`src-tauri/src/commands/webview/external_link.rs`）で受け、http/https/mailto/tel だけ既定ブラウザで開いて常に Deny する（opener の自動クリックスクリプトはデスクトップでは無効）。**カラム / ポップアップ / コンポーズの WebView builder を新設・変更したら、必ず `.on_new_window(external_link::new_window_handler(app.clone()))` を付けること**（契約テストが検査する）。理由・実機 CDP 検証手順は `docs/development/external-link-new-window-notes.md` を参照。**WebView builder を新設・変更したら `.disable_drag_drop_handler()` も付けること**（Windows で Tauri 既定のファイルドロップ処理が X ページの HTML5 DnD を横取りするため。契約テストが検査する）。
+デスクトップでは新規ウィンドウ要求を `on_new_window`（`src-tauri/src/commands/webview/external_link.rs`）で受け、http/https/mailto/tel だけ既定ブラウザで開いて常に Deny する（opener の自動クリックスクリプトはデスクトップでは無効）。**カラム / ポップアップ / コンポーズの WebView builder は `src-tauri/src/commands/webview/builder.rs` のヘルパー（`account_webview_window` / `account_child_webview`）経由で生成し、`Builder::new` を直接書かないこと**（ヘルパーが `.on_new_window(external_link::new_window_handler(app.clone()))`・`.disable_drag_drop_handler()`・`data_directory`・Windows の拡張機能フラグをまとめて付ける。例外は Linux のカラム独立ウィンドウだけ。契約テストが検査する）。それ以外のファイルで builder を新設するなら `.on_new_window(external_link::new_window_handler(app.clone()))` を必ず付けること。理由・実機 CDP 検証手順は `docs/development/external-link-new-window-notes.md` を参照。**WebView builder を新設・変更したら `.disable_drag_drop_handler()` も付けること**（Windows で Tauri 既定のファイルドロップ処理が X ページの HTML5 DnD を横取りするため。契約テストが検査する）。
 
 ### Tauri コマンドの追加・削除（ACL）
 
@@ -164,7 +164,7 @@ X内部APIのレート制限ヘッダをツールバーのポップオーバー�
 
 ### ブラウザ拡張機能（Windows のみ）
 
-Windows の WebView2 に Chrome 拡張を読み込む機能。`src-tauri/src/commands/extensions/`、`src/components/AppSettingsPanel/ExtensionsTab.tsx`、`src/lib/extensionsSupport.ts`、`commands/webview/{column,compose,popup}.rs` を変更する場合は `docs/development/browser-extensions-notes.md` を参照（macOS / Linux を見送った理由もそこ）。**アカウントの data_directory を使う全 WebView builder に `#[cfg(windows)]` で `.browser_extensions_enabled(true)` が必須**（食い違うと `ERROR_INVALID_STATE`。契約テストが検査する）。コマンドの追加・削除は `build.rs` / `default.json` / `lib.rs` の `generate_handler!` の 3 点同時更新（上節の ACL）で、`column-webview.json` には足さない。状態は `settings.json` の `browserExtensions` キー（`appSettings` とは別。バックアップ対象外）に持ち、保存は `save_store_atomically` を使う。
+Windows の WebView2 に Chrome 拡張を読み込む機能。`src-tauri/src/commands/extensions/`、`src/components/AppSettingsPanel/ExtensionsTab.tsx`、`src/lib/extensionsSupport.ts`、`commands/webview/{column,compose,popup}.rs` を変更する場合は `docs/development/browser-extensions-notes.md` を参照（macOS / Linux を見送った理由もそこ）。**アカウントの data_directory を使う全 WebView builder に `#[cfg(windows)]` で `.browser_extensions_enabled(true)` が必須**（食い違うと `ERROR_INVALID_STATE`。カラム / ポップアップ / コンポーズは `commands/webview/builder.rs` のヘルパーが付ける。契約テストが検査する）。コマンドの追加・削除は `build.rs` / `default.json` / `lib.rs` の `generate_handler!` の 3 点同時更新（上節の ACL）で、`column-webview.json` には足さない。状態は `settings.json` の `browserExtensions` キー（`appSettings` とは別。バックアップ対象外）に持ち、保存は `save_store_atomically` を使う。
 
 ### 多言語対応（i18n）
 
