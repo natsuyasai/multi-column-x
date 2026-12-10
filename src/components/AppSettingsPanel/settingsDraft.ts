@@ -11,8 +11,8 @@ import type {
   UiScale,
 } from "../../types";
 
-export const SWIPE_AREA_MIN_HEIGHT = 16;
-export const SWIPE_AREA_MAX_HEIGHT = 56;
+const SWIPE_AREA_MIN_HEIGHT = 16;
+const SWIPE_AREA_MAX_HEIGHT = 56;
 
 /**
  * AppSettingsPanel の「一般」タブが編集する設定項目のドラフト state。

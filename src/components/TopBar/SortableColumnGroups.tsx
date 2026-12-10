@@ -34,7 +34,7 @@ type ColumnListVariant = "collapsed" | "expanded";
 const DRAG_MODIFIERS = [restrictToHorizontalAxis, restrictToParentElement];
 
 /** この距離（px）以上ポインタを動かして初めてドラッグを開始する。未満は通常のクリック */
-export const DRAG_ACTIVATION_DISTANCE = 8;
+const DRAG_ACTIVATION_DISTANCE = 8;
 
 interface ColumnEntryProps {
   column: Column;

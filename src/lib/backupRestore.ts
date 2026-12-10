@@ -223,15 +223,18 @@ export function validateBackupLists(
 }
 
 /** Rust の BackupError（tag = "kind"）に対応するエラー情報 */
-export type BackupErrorKind =
-  | "brokenJson"
-  | "formatMismatch"
-  | "futureVersion"
-  | "tooLarge"
-  | "limitExceeded"
-  | "invalidField"
-  | "io"
-  | "settingsUnreadable";
+const BACKUP_ERROR_KINDS = [
+  "brokenJson",
+  "formatMismatch",
+  "futureVersion",
+  "tooLarge",
+  "limitExceeded",
+  "invalidField",
+  "io",
+  "settingsUnreadable",
+] as const;
+
+export type BackupErrorKind = (typeof BACKUP_ERROR_KINDS)[number];
 
 export interface BackupErrorInfo {
   kind: BackupErrorKind;
@@ -308,17 +311,6 @@ export function describeBackupError(
   }
 }
 
-const BACKUP_ERROR_KINDS: readonly string[] = [
-  "brokenJson",
-  "formatMismatch",
-  "futureVersion",
-  "tooLarge",
-  "limitExceeded",
-  "invalidField",
-  "io",
-  "settingsUnreadable",
-] satisfies BackupErrorKind[];
-
 /**
  * invoke が reject した値を BackupErrorInfo に変換する。
  * Rust の BackupError（tag = "kind"）はそのまま通し、それ以外（文字列や Error）は io として扱う。
@@ -329,7 +321,7 @@ export function toBackupErrorInfo(error: unknown): BackupErrorInfo {
     error !== null &&
     "kind" in error &&
     typeof error.kind === "string" &&
-    BACKUP_ERROR_KINDS.includes(error.kind)
+    (BACKUP_ERROR_KINDS as readonly string[]).includes(error.kind)
   ) {
     return error as BackupErrorInfo;
   }

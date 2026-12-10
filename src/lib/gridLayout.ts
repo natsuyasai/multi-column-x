@@ -146,7 +146,7 @@ export function resolveSwipeAreaHeight(s: SwipeAreaSettings): number {
 export const MOBILE_TWO_COLUMN_MIN_WIDTH = 600;
 
 /** 複数カラム表示時の 1 列あたりの最小幅（dp）。これを下回る列数は自動で減らす */
-export const MOBILE_MIN_COLUMN_WIDTH = 300;
+const MOBILE_MIN_COLUMN_WIDTH = 300;
 export const MOBILE_COLUMN_COUNT_MIN = 2;
 export const MOBILE_COLUMN_COUNT_MAX = 6;
 

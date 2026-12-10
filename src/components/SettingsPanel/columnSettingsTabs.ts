@@ -3,7 +3,7 @@ import type { Column } from "@/types";
 
 export type ColumnSettingsTabId = "basic" | "view" | "filter" | "css";
 
-export const COLUMN_SETTINGS_TABS: readonly ColumnSettingsTabId[] = [
+const COLUMN_SETTINGS_TABS: readonly ColumnSettingsTabId[] = [
   "basic",
   "view",
   "filter",

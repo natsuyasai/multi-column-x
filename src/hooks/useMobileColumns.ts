@@ -29,7 +29,7 @@ export interface SwipeState {
 }
 
 /** 設定 ON && Profile API 対応（Android）を合成した2カラム有効判定 */
-export function resolveTwoColumnEnabled(): boolean {
+function resolveTwoColumnEnabled(): boolean {
   const { globalSettings, profileApiSupported } = useAppStore.getState();
   return globalSettings.mobileTwoColumnEnabled && profileApiSupported;
 }
