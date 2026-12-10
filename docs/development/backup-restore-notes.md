@@ -12,7 +12,7 @@
   - `mod.rs` — Tauri コマンド（`export_backup` / `read_backup` / `apply_restore`）
 - Rust（その他）: `commands/account.rs`（`detect_account_user_ids`、追加完了時の `xUserId` 取得）、`android_bridge.rs`（SAF の JNI）
 - TS: `src/lib/backupRestore.ts`（紐づけ・再採番・グリッド正規化・エラー文言）、`src/services/backup.ts`（IPC と復元手順 `performRestore`）、`src/hooks/useBackupFlow.ts`、`src/components/AppSettingsPanel/BackupTab.tsx`、`src/store/useAppStore.ts`（`restoreInProgress`）
-- Android: `MainActivity.kt`（`startBackupExport` / `startBackupImport` / `detectXUserId`）、`AppBridge.kt`（`onBackupFileResult`）、`BackupFileCopy.kt`、`AddAccount.kt`（`xUserId` をセンチネル本文へ）、`proguard-rules.pro`
+- Android: `MainActivity.kt`（`startBackupExport` / `startBackupImport` / `detectXUserId`。Rust 向けの窓口で、本体は `backup/BackupLaunchers.kt` / `account/XUserIdDetector.kt`）、`AppBridge.kt`（`onBackupFileResult`）、`BackupFileCopy.kt`、`AddAccount.kt`（`xUserId` をセンチネル本文へ）、`proguard-rules.pro`
 
 ## ファイル形式
 

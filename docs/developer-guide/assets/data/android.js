@@ -518,12 +518,67 @@ Object.assign(window.MCX_DATA.catalogs, {
     items: [
       {
         name: "MainActivity.kt",
-        role: "Tauri の Activity を継承。Rust から JNI で呼ばれる WebView 管理 API の本体",
+        role: "Tauri の Activity を継承。ライフサイクル・戻る操作・メイン画面の描画復旧と、Rust から JNI で呼ばれる窓口（本体は各クラスへ委譲）",
         caller: "Rust android_bridge.rs / AppBridge",
         kind: "Activity",
         detail:
-          "<p>カラム・ポップアップ・常駐コンポーズ WebView の生成/表示/破棄、スワイプバー、APK 更新、動画保存、バックアップ SAF、ファイル選択、戻るキー処理（ポップアップ → メイン画面へ <code>window.__mcxHandleBack()</code> を問い合わせ → カラム履歴 → バックグラウンド。判定は <code>MainPageBack.kt</code>）を持つ。約 1000 行と大きい。メソッドを変えたら <code>proguard-rules.pro</code> も更新。</p>",
+          "<p>ライフサイクル（生成・前面/背面・破棄・構成変更）、戻るキー処理（拡大表示 → ポップアップ → メイン画面へ <code>window.__mcxHandleBack()</code> を問い合わせ → カラム履歴 → バックグラウンド。判定は <code>MainPageBack.kt</code>）、メイン UI の描画プロセス復旧、Rust から文字列指定で呼ばれるメソッドの窓口を持つ。機能ごとの処理は <code>ColumnWebViewManager</code> / <code>PopupWebViewManager</code> / <code>MediaLayerHost</code> / <code>WebViewFactory</code> / <code>SwipeBarController</code> / <code>VideoDownloadController</code> / <code>BackupLaunchers</code> / <code>ApkInstaller</code> などへ委譲する。Rust から呼ばれるメソッドは名前・引数・戻り値を変えず MainActivity に残す（<code>proguard-rules.pro</code> の keep 対象）。</p>",
         files: [ANDROID_DIR + "MainActivity.kt"],
+      },
+      {
+        name: "ColumnWebViewManager.kt",
+        role: "カラム WebView の作成・表示・破棄、指の観測、描画プロセス異常終了の復旧、画面の破棄での取り出し",
+        caller: "MainActivity.createColumnWebView / showColumnWebView など",
+        kind: "WebView 管理",
+        files: [ANDROID_DIR + "column/ColumnWebViewManager.kt"],
+      },
+      {
+        name: "PopupWebViewManager.kt",
+        role: "ポップアップ WebView のスタックと、常駐コンポーズの退避・再表示",
+        caller: "MainActivity.createPopupWebView / 戻る操作",
+        kind: "WebView 管理",
+        files: [ANDROID_DIR + "popup/PopupWebViewManager.kt"],
+      },
+      {
+        name: "MediaLayerHost.kt",
+        role: "拡大表示の重ね表示・指の記録・複数カラム表示フラグの保持者。要求元の WebView は MediaSourceLookup で引く",
+        caller:
+          "MainActivity.showMediaLayer / setMediaPopupActive、各マネージャ",
+        kind: "状態",
+        files: [
+          ANDROID_DIR + "media/MediaLayerHost.kt",
+          ANDROID_DIR + "media/MediaSourceLookup.kt",
+        ],
+      },
+      {
+        name: "WebViewFactory.kt / ExternalLink*.kt / FileChooserLauncher.kt",
+        role: "カラム・ポップアップ共通の WebView 生成・URL ロード・Cookie 設定、外部リンクと新しいウィンドウの処理、ファイル選択（SAF）",
+        caller: "ColumnWebViewManager / PopupWebViewManager",
+        kind: "WebView 管理",
+        files: [
+          ANDROID_DIR + "web/WebViewFactory.kt",
+          ANDROID_DIR + "web/ExternalLinkWebViewClient.kt",
+          ANDROID_DIR + "web/ExternalLinkWebChromeClient.kt",
+          ANDROID_DIR + "web/FileChooserLauncher.kt",
+        ],
+      },
+      {
+        name: "SwipeBarController.kt",
+        role: "スワイプバーのオーバーレイの生成・更新・撤去",
+        caller: "MainActivity.setSwipeBarOverlay / setSwipeBarFlash",
+        kind: "UI",
+        files: [ANDROID_DIR + "swipe/SwipeBarController.kt"],
+      },
+      {
+        name: "VideoDownloadController.kt / ApkInstaller.kt / BackupLaunchers.kt",
+        role: "動画の SAF 保存と通知、APK の自己更新、バックアップの SAF ダイアログ（いずれも Rust 向けの窓口は MainActivity に残し委譲）",
+        caller: "MainActivity",
+        kind: "窓口の実装",
+        files: [
+          ANDROID_DIR + "videodownload/VideoDownloadController.kt",
+          ANDROID_DIR + "update/ApkInstaller.kt",
+          ANDROID_DIR + "backup/BackupLaunchers.kt",
+        ],
       },
       {
         name: "AddAccount.kt",
@@ -546,7 +601,8 @@ Object.assign(window.MCX_DATA.catalogs, {
       {
         name: "BridgeMessage.kt",
         role: "JS から届く JSON を型付きメッセージへパース（sealed class）。不正は null",
-        caller: "MainActivity の addWebMessageListener コールバック",
+        caller:
+          "exposeBridge（bridge/WebMessageBridge.kt）の addWebMessageListener コールバック",
         kind: "ブリッジ",
         files: [ANDROID_DIR + "bridge/BridgeMessage.kt"],
       },
@@ -581,7 +637,8 @@ Object.assign(window.MCX_DATA.catalogs, {
       {
         name: "MediaPopupFlagSync.kt",
         role: "複数カラム表示フラグの唯一の保持者。全カラムの document-start script 差し替えと eval で配布",
-        caller: "MainActivity.setMediaPopupActive / カラム作成・削除・表示",
+        caller:
+          "MediaLayerHost（setMediaPopupActive / カラム作成・削除・表示）",
         kind: "状態",
         files: [ANDROID_DIR + "media/MediaPopupFlagSync.kt"],
       },
@@ -598,21 +655,22 @@ Object.assign(window.MCX_DATA.catalogs, {
       {
         name: "MediaGestureGate.kt",
         role: "WebView ごとの指の記録。要求が長押し中の動かない 1 本指から来たかの受付（1 押下 1 要求）と、表示時に同じ押下かの確認、メニューを置く位置",
-        caller: "MainActivity の OnTouchListener / MediaPreviewBridge",
+        caller:
+          "MediaLayerHost（各 WebView の OnTouchListener）/ MediaPreviewBridge",
         kind: "状態",
         files: [ANDROID_DIR + "media/MediaGestureGate.kt"],
       },
       {
         name: "MediaLayerController.kt",
         role: "拡大表示と長押しメニューの状態と操作、ページへの通知（View に依存しない）",
-        caller: "MainActivity / MediaLayer",
+        caller: "MediaLayerHost / MediaLayer",
         kind: "状態",
         files: [ANDROID_DIR + "media/MediaLayerController.kt"],
       },
       {
         name: "MediaLayer.kt / MediaLayerView.kt",
         role: "重ね表示の画面側。長押しメニューと、画像・動画の拡大表示のネイティブ View",
-        caller: "MainActivity.showMediaLayer",
+        caller: "MediaLayerHost.showMediaLayer",
         kind: "UI",
         files: [
           ANDROID_DIR + "media/MediaLayer.kt",
@@ -622,7 +680,7 @@ Object.assign(window.MCX_DATA.catalogs, {
       {
         name: "MediaLayerSpec.kt / MediaLayerUrls.kt",
         role: "Rust が作った表示内容の読み取りと、URL のホストの再検証（純粋関数）",
-        caller: "MainActivity.showMediaLayer",
+        caller: "MediaLayerHost.showMediaLayer",
         kind: "共通",
         files: [
           ANDROID_DIR + "media/MediaLayerSpec.kt",
@@ -689,7 +747,7 @@ Object.assign(window.MCX_DATA.catalogs, {
       {
         name: "WebViewProfiles.kt",
         role: "WebView Profile API（アカウント別セッション分離）の判定・適用・Cookie 移行",
-        caller: "MainActivity, AddAccount",
+        caller: "WebViewFactory, AddAccount",
         kind: "セッション",
         files: [ANDROID_DIR + "account/WebViewProfiles.kt"],
       },
@@ -704,7 +762,7 @@ Object.assign(window.MCX_DATA.catalogs, {
         name: "TwidUtils.kt",
         role: "twid Cookie から X ユーザー ID を抽出、アカウント追加センチネル本文の生成",
         caller:
-          "AddAccount, MainActivity.detectXUserId。Rust 側 parse_twid_user_id と同一挙動",
+          "AddAccount, XUserIdDetector（MainActivity.detectXUserId から委譲）。Rust 側 parse_twid_user_id と同一挙動",
         kind: "セッション",
         files: [
           ANDROID_DIR + "account/TwidUtils.kt",
@@ -714,7 +772,7 @@ Object.assign(window.MCX_DATA.catalogs, {
       {
         name: "SwipeBarOverlayView.kt",
         role: "画面下部のスワイプ操作領域を描くネイティブ View（FrameLayout）",
-        caller: "MainActivity.setSwipeBarOverlay / setSwipeBarFlash",
+        caller: "SwipeBarController",
         kind: "UI",
         detail:
           "<p>配色は index.css のトークンの複製。<code>swipeBarColors.contract.test.ts</code> で一致を検査。</p>",
@@ -733,7 +791,8 @@ Object.assign(window.MCX_DATA.catalogs, {
       {
         name: "ColumnRendererRecovery.kt",
         role: "カラムの描画プロセスが落ちたときの作り直し要求のタイミング（前面なら即時、背面なら前面に戻るまで保留）。Android 非依存の純粋クラス",
-        caller: "MainActivity.handleRendererGone / onPause / onResume",
+        caller:
+          "ColumnWebViewManager（MainActivity.handleRendererGone / onPause / onResume から）",
         kind: "状態",
         files: [ANDROID_DIR + "column/ColumnRendererRecovery.kt"],
       },
@@ -749,7 +808,7 @@ Object.assign(window.MCX_DATA.catalogs, {
         name: "PopupHelperSlot.kt",
         role: "新しいウィンドウ用の補助 WebView を 1 つだけ覚え、行き先を受け取ったとき・次が作られたときに破棄する。破棄は次の処理に回す（画面の破棄では clear() でその場で破棄）。Android 非依存の純粋クラス",
         caller:
-          "MainActivity.ExternalLinkWebChromeClient.onCreateWindow / handleRendererGone / onDestroy",
+          "ExternalLinkWebChromeClient.onCreateWindow / MainActivity.handleRendererGone / onDestroy（WebViewFactory.popupHelperSlot）",
         kind: "状態",
         files: [ANDROID_DIR + "popup/PopupHelperSlot.kt"],
       },
@@ -763,35 +822,35 @@ Object.assign(window.MCX_DATA.catalogs, {
       {
         name: "ColumnTouchResolver.kt",
         role: "指で操作されたカラムを選択中にする通知の判定（端の領域は指を離すまで保留、2 本目の指は無視）",
-        caller: "MainActivity のカラム WebView の OnTouchListener",
+        caller: "ColumnWebViewManager のカラム WebView の OnTouchListener",
         kind: "状態",
         files: [ANDROID_DIR + "column/ColumnTouchResolver.kt"],
       },
       {
         name: "FileChooserUtils.kt",
         role: "accept 属性の MIME 正規化、選択結果 URI の解決、コールバック保持",
-        caller: "MainActivity.onShowFileChooser / fileChooserLauncher",
+        caller: "FileChooserLauncher",
         kind: "UI",
         files: [ANDROID_DIR + "util/FileChooserUtils.kt"],
       },
       {
         name: "ColumnWebViewUtils.kt",
         role: "カラム WebView の初期 visibility（INVISIBLE を使う理由を含む）",
-        caller: "MainActivity.createColumnWebView",
+        caller: "ColumnWebViewManager.createColumnWebView",
         kind: "UI",
         files: [ANDROID_DIR + "column/ColumnWebViewUtils.kt"],
       },
       {
         name: "UrlUtils.kt",
         role: "内部 URL／ログイン URL／コンポーズ URL の判定",
-        caller: "MainActivity（ExternalLinkWebViewClient など）",
+        caller: "ExternalLinkWebViewClient / ExternalLinkWebChromeClient など",
         kind: "UI",
         files: [ANDROID_DIR + "util/UrlUtils.kt"],
       },
       {
         name: "ThreadUtils.kt",
         role: "UI スレッドで実行し完了を待つ同期ヘルパー（最大 5 秒）",
-        caller: "MainActivity.runOnUiThreadSync",
+        caller: "UiThread（ActivityUiThread.runOnUiThreadSync）",
         kind: "共通",
         files: [ANDROID_DIR + "util/ThreadUtils.kt"],
       },
@@ -799,7 +858,7 @@ Object.assign(window.MCX_DATA.catalogs, {
         name: "VideoDownloadNotifications.kt",
         role: "動画 DL の通知チャンネル作成と失敗の通知（進捗の通知と共通のチャンネル）",
         caller:
-          "MainActivity.notifyVideoDownloadFailed / VideoDownloadForegroundService",
+          "VideoDownloadController.notifyFailed（MainActivity.notifyVideoDownloadFailed から）/ VideoDownloadForegroundService",
         kind: "動画",
         files: [ANDROID_DIR + "videodownload/VideoDownloadNotifications.kt"],
       },
@@ -816,7 +875,7 @@ Object.assign(window.MCX_DATA.catalogs, {
       {
         name: "ApkHashVerifier.kt",
         role: "APK の SHA-256 照合（ストリーミング計算）",
-        caller: "MainActivity.downloadAndInstallApk",
+        caller: "ApkInstaller（MainActivity.downloadAndInstallApk から）",
         kind: "更新",
         files: [ANDROID_DIR + "update/ApkHashVerifier.kt"],
       },
@@ -837,7 +896,7 @@ Object.assign(window.MCX_DATA.catalogs, {
       {
         name: "BackupFileCopy.kt",
         role: "上限バイト付きストリームコピー（バックアップ読込の打ち切り）",
-        caller: "MainActivity.backupImportLauncher",
+        caller: "BackupLaunchers（backupImportLauncher）",
         kind: "バックアップ",
         files: [ANDROID_DIR + "backup/BackupFileCopy.kt"],
       },
@@ -1064,7 +1123,7 @@ Object.assign(window.MCX_DATA.catalogs, {
       {
         name: "onPopupClosed",
         summary: "非常駐ポップアップの実破棄を通知",
-        caller: "removePopupWebView / closeTopPopupWebView",
+        caller: "PopupWebViewManager.removePopupWebView / closeTopPopupWebView",
       },
       {
         name: "onApiRateLimitReport",
@@ -1092,14 +1151,14 @@ Object.assign(window.MCX_DATA.catalogs, {
         name: "onColumnTouched",
         summary:
           "指で操作されたカラム（label）を通知。Rust がカラム ID を取り出して mobile-column-touched を emit",
-        caller: "MainActivity のカラム WebView の OnTouchListener",
+        caller: "ColumnWebViewManager のカラム WebView の OnTouchListener",
       },
       {
         name: "onColumnRendererGone",
         summary:
           "カラムの描画プロセスが落ちて破棄された通知（label）。Rust がカラム ID を取り出して column-webview-crashed を emit",
         caller:
-          "ColumnRendererRecovery（MainActivity.handleRendererGone 経由）",
+          "ColumnRendererRecovery（MainActivity.handleRendererGone → ColumnWebViewManager 経由）",
       },
       {
         name: "onSwipeNavigate",
@@ -1121,7 +1180,7 @@ Object.assign(window.MCX_DATA.catalogs, {
         name: "onBackupFileResult",
         summary:
           "SAF 入出力の完了（saved/picked/cancelled/tooLarge/interrupted/error）",
-        caller: "backupExport/ImportLauncher",
+        caller: "BackupLaunchers（backupExport/ImportLauncher）",
       },
     ].map((x) => ({
       ...x,
@@ -1252,12 +1311,16 @@ Object.assign(window.MCX_DATA.details, {
     title: "MainActivity",
     layer: "android",
     summary:
-      "Tauri の WryActivity/TauriActivity を継承し、全 WebView と各種 SAF ランチャを管理する",
+      "Tauri の WryActivity/TauriActivity を継承し、ライフサイクル・戻る操作・Rust 向けの窓口を持つ。機能ごとの処理は各クラスへ委譲",
     body:
-      "<p>メイン UI（React）の WebView は Tauri が管理し、その上に<b>カラム・ポップアップ・スワイプバー</b>をネイティブ View として重ねる。Z 順は <code>restoreOverlayOrder()</code> に集約（拡大表示 &gt; popup &gt; スワイプバー &gt; カラム &gt; メイン）。<code>registerForActivityResult</code> はプロパティ初期化子で登録する制約がある。</p>" +
-      "<p>メソッドは Rust から文字列指定で呼ばれるため、シグネチャ変更は <code>proguard-rules.pro</code> と同時更新が必須。</p>",
+      "<p>メイン UI（React）の WebView は Tauri が管理し、その上に<b>カラム・ポップアップ・スワイプバー</b>をネイティブ View として重ねる（<code>ColumnWebViewManager</code> / <code>PopupWebViewManager</code> / <code>SwipeBarController</code>）。Z 順は <code>MainActivity.restoreOverlayOrder()</code> に集約（拡大表示 &gt; popup &gt; スワイプバー &gt; カラム &gt; メイン）し、各クラスが View を足した直後にコールバックで呼ぶ。<code>registerForActivityResult</code> はプロパティ初期化子で登録する制約があるため、ランチャーを持つクラス（<code>VideoDownloadController</code> / <code>FileChooserLauncher</code> / <code>BackupLaunchers</code>）は MainActivity のプロパティ初期化子で生成する。</p>" +
+      "<p>メソッドは Rust から文字列指定で呼ばれるため、MainActivity に同じシグネチャで残して各クラスへ委譲する。シグネチャ変更は <code>proguard-rules.pro</code> と同時更新が必須。</p>",
     files: [
       ANDROID_DIR + "MainActivity.kt",
+      ANDROID_DIR + "column/ColumnWebViewManager.kt",
+      ANDROID_DIR + "popup/PopupWebViewManager.kt",
+      ANDROID_DIR + "media/MediaLayerHost.kt",
+      ANDROID_DIR + "web/WebViewFactory.kt",
       "src-tauri/gen/android/app/proguard-rules.pro",
     ],
     docs: ["../development/android-notes.md"],
@@ -1303,7 +1366,7 @@ Object.assign(window.MCX_DATA.details, {
       ANDROID_DIR + "media/MediaLayer.kt",
       ANDROID_DIR + "media/MediaLayerView.kt",
       ANDROID_DIR + "media/MediaLayerController.kt",
-      ANDROID_DIR + "MainActivity.kt",
+      ANDROID_DIR + "media/MediaLayerHost.kt",
       "src-tauri/src/commands/media_layer.rs",
     ],
     docs: ["../development/android-notes.md"],
@@ -1327,7 +1390,7 @@ Object.assign(window.MCX_DATA.details, {
     title: "WebViewProfiles",
     layer: "android",
     summary: "WebView Profile API でアカウントごとに Cookie を分離する",
-    body: "<p>プロファイル名は <code>account-{accountId}</code>。<code>setProfile</code> は WebView 使用前に呼ぶ制約があり、<code>newConfiguredWebView</code> の最初の操作で適用。非対応端末は共有 CookieManager に<code>x_cookies.txt</code> から Cookie を流し込む（loadUrl の前に必ず完了させる）。</p>",
+    body: "<p>プロファイル名は <code>account-{accountId}</code>。<code>setProfile</code> は WebView 使用前に呼ぶ制約があり、<code>WebViewFactory.newConfiguredWebView</code> の最初の操作で適用。非対応端末は共有 CookieManager に<code>x_cookies.txt</code> から Cookie を流し込む（loadUrl の前に必ず完了させる）。</p>",
     files: [ANDROID_DIR + "account/WebViewProfiles.kt"],
     related: ["android.mainactivity", "android.addaccount"],
   },
@@ -1346,7 +1409,7 @@ Object.assign(window.MCX_DATA.details, {
     title: "VideoDownloadForegroundService",
     layer: "android",
     summary: "動画 DL 中にプロセスを kill されにくくする Foreground Service",
-    body: "<p>1 つの Service が Intent の action（START/UPDATE/FINISH）で分岐。型は <code>dataSync</code>。通知文言は <code>res/values{,-ja}/strings.xml</code>（端末言語に従う）。失敗の通知はこの Service を経由せず <code>VideoDownloadNotifications.kt</code> から MainActivity が直接出す。</p>",
+    body: "<p>1 つの Service が Intent の action（START/UPDATE/FINISH）で分岐。型は <code>dataSync</code>。通知文言は <code>res/values{,-ja}/strings.xml</code>（端末言語に従う）。失敗の通知はこの Service を経由せず <code>VideoDownloadNotifications.kt</code> から <code>VideoDownloadController</code> が直接出す。</p>",
     files: [
       ANDROID_DIR + "videodownload/VideoDownloadForegroundService.kt",
       "src-tauri/gen/android/app/src/main/AndroidManifest.xml",

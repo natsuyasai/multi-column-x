@@ -8,15 +8,36 @@ Android 対応（アカウント追加、モバイルタブバー、APK 自己�
 - `src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/MainActivity.kt` / `src-tauri/gen/android/app/proguard-rules.pro` — ProGuard keep ルール同期
 - `src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/MainActivity.kt` / `MainPageBack.kt` — 端末の戻る操作
 - `src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/backup/BackupFileSelector.kt` / `backup/MultiColumnXBackupAgent.kt` — 端末引き継ぎ（Auto Backup）対応
-- `bridge/MediaPopupBridge.kt` / `media/MediaPopupFlagSync.kt` / `MainActivity.kt`、`src-tauri/src/android_bridge.rs`、`src-tauri/src/commands/webview/popup.rs`、`src/services/mediaPopup.ts`、`src-tauri/src/inject/_src/image_popup.ts` / `video_long_press_menu.ts` — メディアのポップアップ（複数カラム表示時）
-- `column/ColumnTouchResolver.kt` / `MainActivity.kt` / `AppBridge.kt`、`src-tauri/src/android_bridge.rs`、`src/hooks/useMobileColumns.ts` — 指で操作したカラムを選択中にする
-- `bridge/MediaPreviewBridge.kt` / `media/MediaGestureGate.kt` / `media/MediaLayer*.kt` / `media/MediaMenu.kt` / `media/MediaPreviewLoad.kt` / `media/MediaImageLoader.kt` / `media/MenuDismissDetector.kt` / `media/LayerTapDetector.kt` / `media/ScreenShape.kt` / `MainActivity.kt` / `AppBridge.kt`、`src-tauri/src/android_bridge.rs`、`src-tauri/src/commands/media_layer.rs` / `preview_media/`、`src-tauri/src/inject/_src/media_preview_touch*.ts` — メディアの拡大表示（長押し）
+- `bridge/MediaPopupBridge.kt` / `media/MediaPopupFlagSync.kt` / `media/MediaLayerHost.kt` / `column/ColumnWebViewManager.kt` / `MainActivity.kt`、`src-tauri/src/android_bridge.rs`、`src-tauri/src/commands/webview/popup.rs`、`src/services/mediaPopup.ts`、`src-tauri/src/inject/_src/image_popup.ts` / `video_long_press_menu.ts` — メディアのポップアップ（複数カラム表示時）
+- `column/ColumnTouchResolver.kt` / `column/ColumnWebViewManager.kt` / `AppBridge.kt`、`src-tauri/src/android_bridge.rs`、`src/hooks/useMobileColumns.ts` — 指で操作したカラムを選択中にする
+- `bridge/MediaPreviewBridge.kt` / `media/MediaGestureGate.kt` / `media/MediaLayer*.kt` / `media/MediaMenu.kt` / `media/MediaPreviewLoad.kt` / `media/MediaImageLoader.kt` / `media/MenuDismissDetector.kt` / `media/LayerTapDetector.kt` / `media/ScreenShape.kt` / `media/MediaLayerHost.kt` / `MainActivity.kt` / `AppBridge.kt`、`src-tauri/src/android_bridge.rs`、`src-tauri/src/commands/media_layer.rs` / `preview_media/`、`src-tauri/src/inject/_src/media_preview_touch*.ts` — メディアの拡大表示（長押し）
 
 ## Kotlin のパッケージ構成
 
-- Kotlin は機能単位のサブパッケージ（`account` / `backup` / `bridge` / `column` / `media` / `popup` / `swipe` / `update` / `util` / `videodownload`）に置く。構成は `project-structure.md` を参照。新規ファイルは該当機能のパッケージへ。
+- Kotlin は機能単位のサブパッケージ（`account` / `backup` / `bridge` / `column` / `media` / `popup` / `swipe` / `update` / `util` / `videodownload` / `web`）に置く。構成は `project-structure.md` を参照。新規ファイルは該当機能のパッケージへ。
 - `MainActivity` / `AppBridge` はルートパッケージ固定。マニフェスト（`.MainActivity`）・ProGuard の keep・adb の起動手順・Rust の JNI 関数名（`Java_com_natsuyasai_multicolumnx_AppBridge_*`）に結び付いているため動かさない。`generated/` も package はルートのまま。
 - マニフェストのクラス参照（`.account.AddAccount` / `.videodownload.VideoDownloadForegroundService` / `.backup.MultiColumnXBackupAgent`）と ProGuard の keep ルールのクラス名はパッケージ付きで書く。keep 対象が実在しなくても R8 はエラーにせず難読化してしまうため、`ProguardRulesContractTest` が `proguard-rules.pro` の keep 対象クラスの実在を検査する。
+
+## MainActivity の役割と機能別クラス
+
+`MainActivity` は **ライフサイクル（`onCreate` / `onPause` / `onResume` / `onDestroy` / `onConfigurationChanged`）・端末の戻る操作・メイン画面の描画プロセス復旧・Rust から呼ばれる窓口** に絞っている。機能ごとの処理は次のクラスに切り出し、`MainActivity` のプロパティ初期化子で生成して委譲する。
+
+| 機能                                                                                 | クラス（パッケージ）                                                                                            |
+| ------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
+| カラム WebView の作成・表示・破棄・指の観測・描画プロセス異常終了の復旧              | `ColumnWebViewManager`（`column`）                                                                              |
+| ポップアップのスタック・常駐コンポーズの退避と再表示                                 | `PopupWebViewManager`（`popup`）                                                                                |
+| 拡大表示の重ね表示・指の記録・複数カラム表示フラグ                                   | `MediaLayerHost`（`media`）                                                                                     |
+| WebView の生成・URL ロード・Cookie 設定・外部リンク / 新しいウィンドウ・ファイル選択 | `WebViewFactory` / `ExternalLinkWebViewClient` / `ExternalLinkWebChromeClient` / `FileChooserLauncher`（`web`） |
+| スワイプバーのオーバーレイ                                                           | `SwipeBarController`（`swipe`）                                                                                 |
+| バックアップの SAF ダイアログ・X ユーザー ID の検出                                  | `BackupLaunchers`（`backup`） / `XUserIdDetector`（`account`）                                                  |
+| 動画ダウンロードの SAF 保存・Foreground Service・失敗通知                            | `VideoDownloadController`（`videodownload`）                                                                    |
+| APK の自己更新                                                                       | `ApkInstaller`（`update`）                                                                                      |
+
+- **Rust から名前指定で呼ばれるメソッドは、`MainActivity` に同じシグネチャで残し、本体を各クラスへ委譲する**（ProGuard の keep が `MainActivity` のメンバーを名前で指定しているため。「Android ProGuard keep ルールの同期」参照）。メソッドの本体を移すときも、`MainActivity` 側の名前・引数・戻り値・`public` は変えない。
+- 新クラスは Activity 丸ごとではなく、必要な依存（`Context` / `() -> FrameLayout` / `UiThread` / 他クラス / コールバック）をコンストラクタで受け取る。`contentRoot` や `contentResolver` は Activity の初期化前（プロパティ初期化子の時点）には使えないため、ラムダか呼び出し時に参照する。
+- `registerForActivityResult` は Activity の生成完了前に呼ぶ必要があるため、ランチャーを持つクラス（`VideoDownloadController` / `FileChooserLauncher` / `BackupLaunchers`）は `MainActivity` のプロパティ初期化子で生成する（登録順はこの順で固定）。
+- View の重なり順（`restoreOverlayOrder`）と描画プロセス異常終了の振り分け（`handleRendererGone`）は複数クラスにまたがるため `MainActivity` に残し、各クラスへはコールバックで渡す。
+- 契約テスト（`ActivityTeardownContractTest` など）はソース文字列を読むため、処理を移したら読むファイルの一覧（`creatorFiles` など）も追従させる。
 
 ## Android の単体テスト実行
 
@@ -153,9 +174,9 @@ Kotlin の版を上げるときは、release ビルドのログに上記の lint
 
 ## 動画ダウンロード（column WebViewへの新規JavaScriptブリッジ追加）
 
-- 動画長押しメニュー（`video_long_press_menu.ts`）から Rust へダウンロード要求を送るため、column WebView にも popup と同様の `addJavascriptInterface` ブリッジ（`VideoDownloadRequestBridge`）を新設した。**column WebView には元々 Tauri IPC もこの種のブリッジも一切無かった**（モバイルタブバーの節参照）ため、column WebView に何らかの操作を Rust へ届けたくなった場合、popup 用ブリッジ（`PopupSessionBridge`）をそのまま転用することはできず、`MainActivity.createColumnWebView` 内で個別に `addJavascriptInterface` を登録する対応が必要になる。今後同様のニーズが出た場合の前例として記録する。
-- 保存処理は SAF（Storage Access Framework、`ActivityResultContracts.CreateDocument`）を使用。`registerForActivityResult` は **Activity 生成完了前（`onCreate` より前）に登録する制約**があるため、`MainActivity` のプロパティ初期化子で `ActivityResultLauncher` を宣言する必要がある。`onCreate` 内で呼ぶと実行時エラーになる。
-- Rust 側でダウンロード → Kotlin 側で SAF 保存という非同期の往復があるため、launch と結果コールバックの間で「どの一時ファイルを保存対象にしているか」を保持する必要がある。保持は `VideoSaveQueue`（`MainActivity` のプロパティ）で行い、要求順に 1 件ずつ保存ダイアログを出す。HLS の動画は映像と音声の保存要求が続けて届くため、当初のように保留中の要求を 1 件だけ持つ実装では後の音声の要求が映像の要求を上書きし、映像ファイルが 0B で作られて一時ファイルも残った。保存ダイアログの表示自体が失敗した要求は一時ファイルを削除して次へ進む（先頭で詰まると以降の保存がアプリ再起動までできなくなるため）。キューのロジックは JVM 単体テストできるよう Android 非依存の純粋クラスにしている（`VideoSaveQueueTest`）。この処理は Rust→Kotlin の一方向呼び出し（`downloadAndInstallApk` と同じパターン）であり、双方向の `@JavascriptInterface` ブリッジ（`PopupSessionBridge` パターン）とは異なる点に注意。混同すると不要なクラスを作ってしまう（保存処理は JS インターフェース用の新クラスではなく MainActivity 本体への直接追加が正しい設計）。
+- 動画長押しメニュー（`video_long_press_menu.ts`）から Rust へダウンロード要求を送るため、column WebView にも popup と同様の `addJavascriptInterface` ブリッジ（`VideoDownloadRequestBridge`）を新設した。**column WebView には元々 Tauri IPC もこの種のブリッジも一切無かった**（モバイルタブバーの節参照）ため、column WebView に何らかの操作を Rust へ届けたくなった場合、popup 用ブリッジ（`PopupSessionBridge`）をそのまま転用することはできず、`ColumnWebViewManager.createColumnWebView` 内で個別に `addJavascriptInterface` を登録する対応が必要になる。今後同様のニーズが出た場合の前例として記録する。
+- 保存処理は SAF（Storage Access Framework、`ActivityResultContracts.CreateDocument`）を使用。`registerForActivityResult` は **Activity 生成完了前（`onCreate` より前）に登録する制約**があるため、`MainActivity` のプロパティ初期化子で生成するクラス（`VideoDownloadController` / `FileChooserLauncher` / `BackupLaunchers`）のプロパティ初期化子で `ActivityResultLauncher` を宣言する必要がある。`onCreate` 内で呼ぶと実行時エラーになる。
+- Rust 側でダウンロード → Kotlin 側で SAF 保存という非同期の往復があるため、launch と結果コールバックの間で「どの一時ファイルを保存対象にしているか」を保持する必要がある。保持は `VideoSaveQueue`（`VideoDownloadController` のプロパティ）で行い、要求順に 1 件ずつ保存ダイアログを出す。HLS の動画は映像と音声の保存要求が続けて届くため、当初のように保留中の要求を 1 件だけ持つ実装では後の音声の要求が映像の要求を上書きし、映像ファイルが 0B で作られて一時ファイルも残った。保存ダイアログの表示自体が失敗した要求は一時ファイルを削除して次へ進む（先頭で詰まると以降の保存がアプリ再起動までできなくなるため）。キューのロジックは JVM 単体テストできるよう Android 非依存の純粋クラスにしている（`VideoSaveQueueTest`）。この処理は Rust→Kotlin の一方向呼び出し（`downloadAndInstallApk` と同じパターン）であり、双方向の `@JavascriptInterface` ブリッジ（`PopupSessionBridge` パターン）とは異なる点に注意。混同すると不要なクラスを作ってしまう（保存処理は JS インターフェース用の新クラスではなく `VideoDownloadController` への追加が正しい設計）。
 - X の動画がHLS配信のみ（mp4 progressiveが無い）場合、映像・音声が別々のHLSストリームに分離されている（fMP4/CMAF、`.m4s`セグメント）。ffmpeg等を同梱しない制約下では、映像・音声を1本の音声付き動画に多重化（mux）することはできず、別ファイルとして保存する設計にせざるを得ない。この制約は desktop 側にも共通する。
 
 ## 動画ダウンロード（進捗表示 + Foreground Serviceによるバックグラウンド中断対策）
@@ -165,14 +186,14 @@ Kotlin の版を上げるときは、release ビルドのログに上記の lint
 - Rust側からの進捗通知は `MainActivity` の `notifyVideoDownloadStarted()` / `notifyVideoDownloadProgress(fileIndex: Int, fileCount: Int, current: Long, total: Long)` / `notifyVideoDownloadFinished()` を JNI経由で呼ぶ（`call_activity_method`ヘルパー、`(IIJJ)V`のようなJNIメソッドシグネチャ文字列を手書きする必要がある。`I`=int, `J`=long, `V`=void）。`total` は「不明なら0以下」というセンチネル値で表現し、Kotlin側がその場合indeterminateプログレス表示に切り替える設計にした（Option型をJNI越しに渡す煩雑さを避けるため）。
 - `handle_android_video_download_request`（Rust）は複数箇所で `?` による早期returnがあるため、そのまま素直に書くと「開始は呼んだが終了(finished)を呼ばずに関数を抜けるパス」が生まれ、Foreground Serviceの通知が消えないまま残ってしまう。**処理本体を `async { ... }` ブロックに包んで結果を一旦ローカル変数で受け、成否に関わらず必ず `notify_video_download_finished()` を呼んでから元の結果を返す**、という構造にして防いだ。早期returnが多い非同期関数で「必ず後始末する」処理を挟みたい場合の定石として記録する。
 - 進捗表示自体（desktop側、`popup_toolbar.ts` の `window.__TAURI__.event.listen` でRustの `app.emit_to(window_label, event, payload)` を受信する経路）は、このプロジェクトで初めて使う経路だった（既存のinjectスクリプトは全て `invoke` による一方向通知のみ）。`src-tauri/capabilities/column-webview.json` が popup ウィンドウに許可している `core:default` パーミッションセットには `core:event:default` が含まれており（Tauri v2の `gen/schemas/desktop-schema.json` で確認可能）、追加のcapabilities設定変更なしに動作した。同様にRust→WebViewへイベントを送りたくなった場合、この経路をそのまま使ってよい。なお現在の宛先は `app.emit_to(webview.label(), …)`（呼び出し元 WebView のラベル）で、受け手の JS は `listen` に `{ target: 自ラベル }` を指定する必要がある（既定 target は宛先に関係なく全 emit を受け取るため）。Android は `download_video` を使わないため無関係。
-- 失敗の通知: Rust は失敗時に `notifyVideoDownloadFailed()` → `notifyVideoDownloadFinished()` の順に呼ぶ（`finish_android_video_download`。失敗の通知を先に出し、進捗の通知が消えた後に何も残らない時間を作らない）。失敗の通知は Service を経由せず `MainActivity` から直接出し、進捗とは別の ID（1002）、常駐させない（`ongoing=false` / `autoCancel=true`）。前回の失敗の通知は次のダウンロード開始時に消す。チャンネルは `IMPORTANCE_LOW` のままなのでヘッドアップ表示はしない。
+- 失敗の通知: Rust は失敗時に `notifyVideoDownloadFailed()` → `notifyVideoDownloadFinished()` の順に呼ぶ（`finish_android_video_download`。失敗の通知を先に出し、進捗の通知が消えた後に何も残らない時間を作らない）。失敗の通知は Service を経由せず `VideoDownloadController`（`MainActivity.notifyVideoDownloadFailed` から委譲）から直接出し、進捗とは別の ID（1002）、常駐させない（`ongoing=false` / `autoCancel=true`）。前回の失敗の通知は次のダウンロード開始時に消す。チャンネルは `IMPORTANCE_LOW` のままなのでヘッドアップ表示はしない。
 - 通知チャンネルの作成は `VideoDownloadNotifications.kt` に共通化した。ダウンロードが開始前（payload 解析・計画の失敗など）に失敗すると Service が一度も起動せずチャンネルが作られておらず、チャンネルの無い通知は捨てられて何も出ないため、失敗の通知側でも作成を保証する必要がある。
 - Service に FAIL アクションを足さなかったのは、`ACTION_FINISH` で `stopSelf` した後の `startService` はバックグラウンドからの起動制限で失敗しうるため（失敗の通知は Service の寿命に依存させない）。
 - ポップアップの「動画をダウンロード」ボタン（`popup_toolbar.ts`）は、Android では `__mcxPopupBridge` に `downloadVideo` を送り、`PopupSessionBridge` → `AppBridge.onVideoDownloadRequest` で長押しメニューと同じ Rust 処理に渡る。ブリッジも Tauri IPC も無い（届ける手段が無い）ポップアップではボタンを出さない。以前は desktop 専用コマンド `download_video` を呼んでいたため、Android では押しても無反応だった。
 
 ### 既知の挙動: 同名で再保存すると「(1)」が付き、保存直後に一時 0B に見える（OS 仕様・記録のみ）
 
-- 保存は SAF `ActivityResultContracts.CreateDocument("*/*")`（`MainActivity.saveVideoLauncher`）で文書を作成し、その後 `openOutputStream` + `copyTo`（`MainActivity` が `VideoSaveQueue` に渡す `write`）で一時ファイルの中身を書き込む。
+- 保存は SAF `ActivityResultContracts.CreateDocument("*/*")`（`VideoDownloadController.saveVideoLauncher`）で文書を作成し、その後 `openOutputStream` + `copyTo`（`VideoDownloadController` が `VideoSaveQueue` に渡す `write`）で一時ファイルの中身を書き込む。
 - 同じ名前の動画を再保存すると、保存先に同名があるため名前の末尾に「(1)」が付く。また、文書の作成からコピー完了までの間は 0B のファイルとして見える。どちらも OS（DocumentsUI / ドキュメントプロバイダ）の仕様で、アプリは介入できない。`IS_PENDING` は MediaStore へ直接書く場合専用で、SAF には使えない。
 - 別件の注意（今回は対象外）: コピーは SAF のコールバック（`saveVideoLauncher` → `VideoSaveQueue.onResult`）の中、つまり UI スレッド上で行われる。大きなファイルでは ANR のリスクがある。必要なら別課題として扱う。
 
@@ -259,7 +280,7 @@ Android では、画像・動画のポップアップ表示（全画面）を**�
 
 ### 複数カラム表示フラグは Kotlin だけが持つ
 
-- 実装: `MediaPopupFlagSync.kt`（状態と配布）、`MainActivity.setMediaPopupActive`、`src/services/mediaPopup.ts`（`syncMobileMediaPopupActive`）、Rust コマンド `set_mobile_media_popup_active`（パススルー。Rust に状態は持たない）。
+- 実装: `MediaPopupFlagSync.kt`（状態と配布）、`MainActivity.setMediaPopupActive`（本体は `MediaLayerHost.setMediaPopupActive`）、`src/services/mediaPopup.ts`（`syncMobileMediaPopupActive`）、Rust コマンド `set_mobile_media_popup_active`（パススルー。Rust に状態は持たない）。
 - 値の源泉は `useMobileColumns` が `mobileColumnLayout` の結果から `isMultiColumnLayout(layout)`（表示中が 2 枚以上）で求める。実効列数と常に一致する単一の定義になる。`setActiveColumn`（回転・設定変更・スワイプで通る）と `restoreMobileColumns`（カラム作成前）で同期する。
 - **init script に作成時の値を埋め込んではいけない**。column WebView の init script は `addDocumentStartJavaScript` で作成時に固定され、リロード（手動更新・`applyColumnScale`・ログイン復旧）のたびに再実行される。埋め込み値や eval だけの上書きだと、「2 列で作成 → 回転で 1 列 → リロード」で作成時の `true` が復活し、1 列なのにポップアップが開く。
 - そこで Kotlin が唯一の保持者となり、(a) 既存文書へ `evaluateJavascript`、(b) 各カラムの小さな document-start script（`window.__mcxMultiColumnActive = <bool>;`）を `ScriptHandler.remove()` → 再追加で差し替え、(c) 新規カラム作成時（`registerColumn` が現在値で登録）と `showColumnWebView`（paused 中の eval 取りこぼしの保険）で再適用する。UI スレッドで直列化するので作成と更新が競合しない。値が変わったときだけ配布し、既定は無効。
@@ -273,7 +294,7 @@ Android では、画像・動画のポップアップ表示（全画面）を**�
 - **送信元カラムを JS に申告させない**。`MediaPopupBridge` が閉包で持つ `columnId`（= Rust の registry ラベル）を使い、ポップアップは送信元カラム自身のアカウントで開く（`ApiRateLimitBridge` と同型）。
 - JNI 経由は `require_registered = true` で、URL を `validate_media_page_url`（https + X ホスト + パスが `/<user>/status/<id>/photo|video/<n>` または `/i/status/<id>[/photo|video/<n>]`）に限定し、`column-` で始まらないラベル・registry 未登録のラベル（削除済みカラム等）を拒否する。侵害された column の JS から任意 URL を開かれないための再検証であり、Tauri コマンド版（`require_registered = false`）は従来の `validate_media_popup_url` のまま。
 - ポップアップ生成は UI スレッド同期を伴うため、JNI ハンドラは `tauri::async_runtime::spawn` へ逃がして即 return する。ダブルタップで 2 枚開かないよう、`MediaPopupBridge` は同一 URL の要求を 1 秒（`DUPLICATE_WINDOW_MS`）以内なら無視する。
-- JS 名 `__mcxMediaPopupBridge` は `MainActivity.kt`（`MEDIA_POPUP_BRIDGE_JS_NAME`）と inject で一致させる。新ブリッジにしたのは、`VideoDownloadRequestBridge`（動画 DL 専用）へ相乗りすると責務が混ざり、JS 名＝権限境界の単位も分けにくくなるため。
+- JS 名 `__mcxMediaPopupBridge` は `ColumnWebViewManager.kt`（`MEDIA_POPUP_BRIDGE_JS_NAME`）と inject で一致させる。新ブリッジにしたのは、`VideoDownloadRequestBridge`（動画 DL 専用）へ相乗りすると責務が混ざり、JS 名＝権限境界の単位も分けにくくなるため。
 
 ### inject 側の判定
 
@@ -339,7 +360,7 @@ media_preview_touch.ts ──postMessage──▶ MediaPreviewBridge（指の記
 3. `MediaPreviewBridge`: 受け取った 1 通は解析より前に長さ（payload の上限の 2 倍＋余裕）を確かめ、文字列でないメッセージ・読めない JSON・`payload` が文字列でないものは例外にせず捨てる（`readMediaPreviewMessage`）。そのうえで payload が 65536 文字以下、直前の受付から 500ms 以上、payload の `requestId` が読め、指の記録の裏付けがある要求だけを通す。送信元は JS に申告させず、閉包の id を使う。投稿ウィンドウには公開しない。
 4. 指の記録（`MediaGestureGate`）: 指が乗っている場合は押下から 300〜5000ms、離した後の場合は 300ms 以上押していて離してから 300ms 以内。2 本指は拒否し、**別の WebView に同時に置かれた指も 2 本指とみなす**（10 秒より古い記録は数えない）。置いた位置からシステムの touch slop（`ViewConfiguration.scaledTouchSlop`）を超えて動いた押下も拒否する。**1 回の押下から受け付けるのは 1 つ**で、受け付けた要求番号と時刻を記録する。
 5. Rust（`build_layer_spec`）: 送信元ラベルが `column-` / `popup-`、設定が ON（要求のたびに読む）、payload の大きさと要求番号の範囲、URL のホスト（`preview_media::url`）、`mode` と種類の組み合わせを確かめる。ダウンロードの内容は、メニューで variants が 1〜32 件かつ全件が許可ホストの場合だけ残す。ポップアップの URL は、メニューで送信元がカラムかつ `validate_media_page_url` を通る場合だけ残す（どちらも落とすのは項目だけで、要求は失敗にしない）。
-6. `MainActivity.showMediaLayer`: 内容を読めて、送信元が表示中のカラムか最前面のポップアップで、アプリが前面（`isInForeground`）の場合だけ出す。**表示する時点でも `MediaGestureGate.confirmShow` で、受け付けた押下が同じ要求番号のまま続いていて、受け付けから 1500ms 以内で、2 本指にも slop 超の移動にもなっていないこと**を確かめる（Rust を往復する間に指が置き直された要求を出さない。離した後でも期限内なら出す）。出ている間の要求は無視する（同時に 1 つ）。
+6. `MediaLayerHost.showMediaLayer`（`MainActivity.showMediaLayer` から委譲）: 内容を読めて、送信元が表示中のカラムか最前面のポップアップで、アプリが前面（`isInForeground`）の場合だけ出す。**表示する時点でも `MediaGestureGate.confirmShow` で、受け付けた押下が同じ要求番号のまま続いていて、受け付けから 1500ms 以内で、2 本指にも slop 超の移動にもなっていないこと**を確かめる（Rust を往復する間に指が置き直された要求を出さない。離した後でも期限内なら出す）。出ている間の要求は無視する（同時に 1 つ）。
    - 要求の番号はページの申告だが、指の記録との突き合わせにだけ使う。同じ番号を使い回しても、結果は「本物の長押しの 1 回分」を超えない。
 7. 出したら、長押し中の WebView の操作を取り消す（`cancelSourceGesture`: 合成した `ACTION_CANCEL` を `onTouchEvent` へ渡し、指が離れるまで残りの操作を渡さない）。
 
@@ -434,16 +455,16 @@ Pixel_9 エミュレータ（Android 16、WebView Chrome 153）、411dp 縦・1 
 - 拡大表示の中のサムネイルの `ImageView` は `VideoView` より後に追加する（SurfaceView の上に描くため）。
 - `org.json` の `optString` は JSON の null を文字列 `"null"` にし、数値やオブジェクトも文字列にする。拡大表示のブリッジは `opt("payload") as? String` で文字列だけを通す。`isNull` を先に見る。
 - `addWebMessageListener` の `message.data` は文字列以外のメッセージで例外を投げうる。拡大表示のブリッジは `readMediaPreviewMessage` で包む（他のブリッジは対象外）。
-- `MediaGestureGate` は Activity の初期化後でないと `ViewConfiguration` を作れないため、`MainActivity` では `by lazy`。`MainActivity.onDestroy` は `mediaLayerHolder.isInitialized()` を確かめてから `destroy()` する（作っていなければ作らない）。
+- `MediaGestureGate` は Activity の初期化後でないと `ViewConfiguration` を作れないため、`MediaLayerHost` では `by lazy`。`MainActivity.onDestroy` は `MediaLayerHost.destroyIfCreated()`（`mediaLayerHolder.isInitialized()` を確かめてから `destroy()`）を呼ぶ（作っていなければ作らない）。
 - URL の許可条件は Rust（`preview_media/url.rs`）と Kotlin（`MediaLayerUrls.kt`）の両方にある。`MediaPlayer` が内部で追うリダイレクトは、別のドメインへのものだけヘッダで拒否している（同じドメイン内は追う。検証するのは最初の URL）。
 - ログに要求の内容と URL を出さない。
-- JS 名 `__mcxMediaPreviewBridge` は `MainActivity.kt`（`MEDIA_PREVIEW_BRIDGE_JS_NAME`）・inject・`types.d.ts` で一致させる。
+- JS 名 `__mcxMediaPreviewBridge` は `MediaLayerHost.kt`（`MEDIA_PREVIEW_BRIDGE_JS_NAME`）・inject・`types.d.ts` で一致させる。
 
 ## 指で操作したカラムを選択中にする
 
 複数カラム表示中は、指で操作したカラムをそのまま選択中カラムにする（タブバーの選択表示・戻る操作の対象・スワイプやダブルタップの起点が追従する）。表示中のカラムの組は変えない。
 
-経路: カラム WebView の `OnTouchListener`（`MainActivity.attachColumnTouchListener`）→ 判定 `ColumnTouchResolver` → `AppBridge.onColumnTouched(label)` → JNI（`android_bridge.rs`。ラベル `column-<カラムID>` からカラム ID を取り出す）→ event `mobile-column-touched`（payload はカラム ID）→ `useMobileColumns` が検証して `setActiveColumn(id, { keepWindow: true })`。Tauri コマンドは増えないので ACL の変更はなく、Rust から呼ぶ `MainActivity` のメソッドも増えないので ProGuard keep ルールの変更も不要（`AppBridge` の `external fun` は native メソッドの keep ルールで保護される）。
+経路: カラム WebView の `OnTouchListener`（`ColumnWebViewManager.attachColumnTouchListener`）→ 判定 `ColumnTouchResolver` → `AppBridge.onColumnTouched(label)` → JNI（`android_bridge.rs`。ラベル `column-<カラムID>` からカラム ID を取り出す）→ event `mobile-column-touched`（payload はカラム ID）→ `useMobileColumns` が検証して `setActiveColumn(id, { keepWindow: true })`。Tauri コマンドは増えないので ACL の変更はなく、Rust から呼ぶ `MainActivity` のメソッドも増えないので ProGuard keep ルールの変更も不要（`AppBridge` の `external fun` は native メソッドの keep ルールで保護される）。
 
 - **リスナーは `false` を返す**。`true` を返すとスクロール・タップ・長押しが WebView に届かなくなる。例外は、拡大表示の重ね表示を出すときに取り消した操作の残りだけ（次に指を置くまで `true`。「メディアの拡大表示（長押し）」）。
 - **Kotlin はタッチ時に `activeColumnWebViewId` を書き換えない**。選択中カラムの正は React で、React はダイアログ表示中・非表示カラム・削除済みカラムの通知を無視する。Kotlin 側で先に書き換えると、無視された場合に戻る操作の対象などがずれる。切り替わった場合は `setActiveColumn` がアクティブを最後に `showColumnWebView` するので、そこで更新される。
@@ -469,7 +490,7 @@ Pixel_9 エミュレータ（Android 16 / x86_64、WebView 157）で、レンダ
 
 ### 作り直しの経路
 
-`MainActivity.handleRendererGone` → `ColumnRendererRecovery` → `AppBridge.onColumnRendererGone(label)` → JNI（`android_bridge.rs`。ラベルからカラム ID を取り出す）→ 既存の event `column-webview-crashed`（payload はカラム ID。Linux と共通）→ `useColumnCrashRecovery` → `recreateColumnWebview`。Tauri コマンドは増えないので ACL の変更はなく、Rust から呼ぶ `MainActivity` のメソッドも増えないので ProGuard keep ルールの変更も不要。JNI 関数は **`MAIN_ACTIVITY` のロックを取らない**（Rust がロックを持って UI スレッドを待つ経路と互いに待つため）。`TAURI_APP` は clone してロックを放してから emit する。
+`MainActivity.handleRendererGone` → `ColumnWebViewManager.handleRendererGone` → `ColumnRendererRecovery` → `AppBridge.onColumnRendererGone(label)` → JNI（`android_bridge.rs`。ラベルからカラム ID を取り出す）→ 既存の event `column-webview-crashed`（payload はカラム ID。Linux と共通）→ `useColumnCrashRecovery` → `recreateColumnWebview`。Tauri コマンドは増えないので ACL の変更はなく、Rust から呼ぶ `MainActivity` のメソッドも増えないので ProGuard keep ルールの変更も不要。JNI 関数は **`MAIN_ACTIVITY` のロックを取らない**（Rust がロックを持って UI スレッドを待つ経路と互いに待つため）。`TAURI_APP` は clone してロックを放してから emit する。
 
 ### 保留（バックグラウンドで落ちたとき）
 
@@ -518,7 +539,7 @@ Android ではクールダウン中の通知を捨てるとカラムが消えた
 
 ### 新しいウィンドウ用の補助 WebView の破棄
 
-`target="_blank"` / `window.open` のたびに、リンクの行き先を知るための画面に出ない補助 WebView が作られる（`ExternalLinkWebChromeClient.onCreateWindow`）。以前は `destroy()` を呼ばず残っていた。`PopupHelperSlot`（Android 非依存。UI スレッド専用。`MainActivity.popupHelperSlot`）が **補助 WebView を 1 つだけ覚え**、次の経路で破棄する。
+`target="_blank"` / `window.open` のたびに、リンクの行き先を知るための画面に出ない補助 WebView が作られる（`ExternalLinkWebChromeClient.onCreateWindow`）。以前は `destroy()` を呼ばず残っていた。`PopupHelperSlot`（Android 非依存。UI スレッド専用。`WebViewFactory.popupHelperSlot`）が **補助 WebView を 1 つだけ覚え**、次の経路で破棄する。
 
 - 作成時: `replace(helper)`（transport へ渡す前）。前のものが残っていれば破棄する（行き先が届かなかった場合の備え。時間では打ち切らない。遅れて行き先が決まるページを壊さないため）。
 - 行き先を受け取ったとき（補助クライアントの `shouldOverrideUrlLoading`）: 既存の遷移処理（x.com は元の画面で開き、外部は既定のブラウザ）の後に `finish(helperView)`。覚えているものと同じときだけ破棄し、入れ替わり済みの前のものや 2 回目以降は何もしない。

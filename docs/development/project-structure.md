@@ -245,21 +245,22 @@ Kotlin 層（Android）: 機能単位のサブパッケージに置く（`MainAc
 
 ```
 src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/
-├── MainActivity.kt                  # カラム/ポップアップ WebView 管理・バックボタン処理（拡大表示・長押しメニュー→ポップアップ→メイン画面へ問い合わせ→カラム履歴→バックグラウンド）
+├── MainActivity.kt                  # ライフサイクル・戻る操作（拡大表示・長押しメニュー→ポップアップ→メイン画面へ問い合わせ→カラム履歴→バックグラウンド）・メイン画面の描画復旧・Rust 向けの窓口（本体は下の各クラスへ委譲）
 ├── AppBridge.kt                     # Rust JNI 呼び出しの窓口
 ├── MainPageBack.kt                  # メイン画面への「戻る操作」問い合わせ JS と結果判定（純粋関数）
 ├── MainRendererRecovery.kt          # メイン画面の描画プロセス終了からの復旧判定
 ├── MainUiFontScale.kt               # アプリ UI 表示サイズ（フォント倍率）の適用
-├── account/                         # AddAccount（ログイン用 Activity・センチネルファイル書き込みで完了通知）/ ReauthUtils（再認証）/ TwidUtils（X ユーザー ID 抽出）/ WebViewProfiles（WebView Profile API の判定・適用）
-├── backup/                          # BackupFileCopy / BackupFileSelector / BackupRequestStarter / MultiColumnXBackupAgent（Auto Backup・SAF 入出力）
-├── bridge/                          # JS ブリッジ: BridgeMessage / BridgeOrigins（形式・許可オリジン）/ ApiRateLimitBridge / MediaPopupBridge / MediaPreviewBridge / PopupSessionBridge / VideoDownloadRequestBridge
-├── column/                          # ColumnTouchResolver / ColumnWebViewUtils / ColumnRendererRecovery（カラム WebView の操作判定・生成・復旧）
-├── media/                           # 拡大表示と長押しメニュー: MediaLayer* / MediaMenu / MediaImageLoader / MediaGestureGate / MediaPopupFlagSync / MediaPreviewLoad / LayerTapDetector / MenuDismissDetector / ScreenShape など
-├── popup/                           # PopupHelperSlot（ポップアップ用ヘルパー WebView の枠）
-├── swipe/                           # SwipeBarOverlayView / SwipeGestureResolver（スワイプ切替バーの描画・ジェスチャー判定）
-├── update/                          # ApkHashVerifier（APK 自己更新の SHA-256 検証）
-├── util/                            # FileChooserUtils / ThreadUtils / UrlUtils / WebViewTeardown
-├── videodownload/                   # VideoDownloadForegroundService / VideoDownloadNotifications / VideoSaveQueue（動画ダウンロード）
+├── account/                         # AddAccount（ログイン用 Activity・センチネルファイル書き込みで完了通知）/ ReauthUtils（再認証）/ TwidUtils（X ユーザー ID 抽出）/ XUserIdDetector（プロファイルの Cookie から X ユーザー ID を取得）/ WebViewProfiles（WebView Profile API の判定・適用）
+├── backup/                          # BackupLaunchers（SAF ダイアログの起動と結果処理）/ BackupFileCopy / BackupFileSelector / BackupRequestStarter / MultiColumnXBackupAgent（Auto Backup・SAF 入出力）
+├── bridge/                          # JS ブリッジ: BridgeMessage / BridgeOrigins（形式・許可オリジン）/ WebMessageBridge（exposeBridge）/ ApiRateLimitBridge / MediaPopupBridge / MediaPreviewBridge / PopupSessionBridge / VideoDownloadRequestBridge
+├── column/                          # ColumnWebViewManager（カラム WebView の作成・表示・破棄・指の観測・描画プロセス異常終了の復旧）/ ColumnTouchResolver / ColumnWebViewUtils / ColumnRendererRecovery
+├── media/                           # 拡大表示と長押しメニュー: MediaLayerHost（重ね表示・指の記録・複数カラム表示フラグの保持者）/ MediaSourceLookup / MediaLayer* / MediaMenu / MediaImageLoader / MediaGestureGate / MediaPopupFlagSync / MediaPreviewLoad / LayerTapDetector / MenuDismissDetector / ScreenShape など
+├── popup/                           # PopupWebViewManager（ポップアップのスタック・常駐コンポーズの退避と再表示）/ PopupHelperSlot（ポップアップ用ヘルパー WebView の枠）
+├── swipe/                           # SwipeBarController（オーバーレイの生成・更新・撤去）/ SwipeBarOverlayView / SwipeGestureResolver（スワイプ切替バーの描画・ジェスチャー判定）
+├── update/                          # ApkInstaller（APK の自己更新のダウンロードとインストーラ起動）/ ApkHashVerifier（SHA-256 検証）
+├── util/                            # UiThread（UI スレッド実行の窓口）/ DisplayUtils（dpToPx）/ FileChooserUtils / ThreadUtils / UrlUtils / WebViewTeardown
+├── videodownload/                   # VideoDownloadController（SAF 保存・Foreground Service・失敗通知の窓口）/ VideoDownloadForegroundService / VideoDownloadNotifications / VideoSaveQueue（動画ダウンロード）
+├── web/                             # WebViewFactory（カラム/ポップアップ共通の WebView 生成・URL ロード・Cookie 設定）/ ExternalLinkWebViewClient / ExternalLinkWebChromeClient（外部リンク・新しいウィンドウ）/ FileChooserLauncher（ファイル選択）/ WebViewDetach
 └── generated/                       # Tauri 自動生成（TauriActivity.kt / WryActivity.kt / Rust.kt / RustWebView*.kt / Ipc.kt / Logger.kt / PermissionHelper.kt / proguard-wry.pro）。直接編集しない。package はルートのまま
 ```
 
