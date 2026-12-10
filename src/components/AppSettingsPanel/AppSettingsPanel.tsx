@@ -5,10 +5,7 @@ import {
   currentPlatformName,
   isExtensionsSupported,
 } from "@/lib/extensionsSupport";
-import {
-  parseAndValidateUserIdLines,
-  parseAndValidateWordLines,
-} from "@/lib/lineListValidation";
+import { validateDraftLists } from "@/lib/lineListValidation";
 import { nextDraftOnSmallImageChange } from "@/lib/scrollRestoreSetting";
 import type { ReplaceColumnsAndRecreate } from "@/services/backup";
 import {
@@ -71,6 +68,7 @@ import {
   toGlobalSettingsPatch,
   type SettingsDraft,
 } from "./settingsDraft";
+import { useDataDirectoryDeletionRetry } from "./useDataDirectoryDeletionRetry";
 
 interface AppSettingsPanelProps {
   settings: GlobalSettings;
@@ -176,29 +174,9 @@ export const AppSettingsPanel: React.FC<AppSettingsPanelProps> = ({
     string | null
   >(null);
 
-  const [retryingDataDirectoryDeletion, setRetryingDataDirectoryDeletion] =
-    useState(false);
-  const [
-    dataDirectoryDeletionRetryResult,
-    setDataDirectoryDeletionRetryResult,
-  ] = useState<"idle" | "success" | "remaining">("idle");
-  const [
-    dataDirectoryDeletionRemainingCount,
-    setDataDirectoryDeletionRemainingCount,
-  ] = useState(0);
-
-  const handleRetryDataDirectoryDeletion = async () => {
-    setRetryingDataDirectoryDeletion(true);
-    try {
-      const { remaining } = await onRetryDataDirectoryDeletion();
-      setDataDirectoryDeletionRemainingCount(remaining);
-      setDataDirectoryDeletionRetryResult(
-        remaining === 0 ? "success" : "remaining",
-      );
-    } finally {
-      setRetryingDataDirectoryDeletion(false);
-    }
-  };
+  const dataDirectoryDeletionRetry = useDataDirectoryDeletionRetry(
+    onRetryDataDirectoryDeletion,
+  );
 
   const set = <K extends keyof SettingsDraft>(
     key: K,
@@ -222,27 +200,27 @@ export const AppSettingsPanel: React.FC<AppSettingsPanelProps> = ({
   };
 
   const handleApply = () => {
-    const ngWords = parseAndValidateWordLines(draft.globalNgWordsText, t);
-    if (ngWords.kind === "invalid") {
-      setNgWordsError(ngWords.error);
+    const validation = validateDraftLists(
+      draft.globalNgWordsText,
+      draft.globalRepostHiddenUserIdsText,
+      t,
+    );
+    if (validation.kind === "invalid") {
+      if (validation.field === "ngWords") {
+        setNgWordsError(validation.error);
+      } else {
+        setNgWordsError(null);
+        setRepostHiddenUserIdsError(validation.error);
+      }
       showValidationErrorCategory();
       return;
     }
     setNgWordsError(null);
-    const repostHiddenUserIds = parseAndValidateUserIdLines(
-      draft.globalRepostHiddenUserIdsText,
-      t,
-    );
-    if (repostHiddenUserIds.kind === "invalid") {
-      setRepostHiddenUserIdsError(repostHiddenUserIds.error);
-      showValidationErrorCategory();
-      return;
-    }
     setRepostHiddenUserIdsError(null);
     onApply(
       toGlobalSettingsPatch(draft, {
-        ngWords: ngWords.values,
-        repostHiddenUserIds: repostHiddenUserIds.values,
+        ngWords: validation.ngWords,
+        repostHiddenUserIds: validation.repostHiddenUserIds,
       }),
     );
     onClose();
@@ -386,12 +364,12 @@ export const AppSettingsPanel: React.FC<AppSettingsPanelProps> = ({
             pendingDataDirectoryDeletionCount={
               pendingDataDirectoryDeletionCount
             }
-            retryingDataDirectoryDeletion={retryingDataDirectoryDeletion}
-            dataDirectoryDeletionRetryResult={dataDirectoryDeletionRetryResult}
+            retryingDataDirectoryDeletion={dataDirectoryDeletionRetry.retrying}
+            dataDirectoryDeletionRetryResult={dataDirectoryDeletionRetry.result}
             dataDirectoryDeletionRemainingCount={
-              dataDirectoryDeletionRemainingCount
+              dataDirectoryDeletionRetry.remainingCount
             }
-            onRetryDataDirectoryDeletion={handleRetryDataDirectoryDeletion}
+            onRetryDataDirectoryDeletion={dataDirectoryDeletionRetry.retry}
           />
         );
       case "about":
