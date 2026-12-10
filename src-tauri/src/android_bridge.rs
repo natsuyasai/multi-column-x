@@ -1,7 +1,7 @@
 //! Kotlin から Activity 参照を受け取り、AddAccount 起動に使う JNI ブリッジ。
 //! MainActivity.onCreate → AppBridge.initContext(this) → ここの JNI 関数 の順で初期化される。
 
-use jni::objects::{GlobalRef, JClass, JObject, JValue};
+use jni::objects::{GlobalRef, JClass, JObject, JString, JValue};
 use jni::sys::jboolean;
 use jni::{JNIEnv, JavaVM};
 use std::sync::atomic::{AtomicI32, Ordering};
@@ -14,6 +14,11 @@ static TAURI_APP: Mutex<Option<tauri::AppHandle>> = Mutex::new(None);
 
 /// 現在開いているポップアップウィンドウ数。back ボタン処理の可否判定に使う。
 static POPUP_COUNT: AtomicI32 = AtomicI32::new(0);
+
+/// JNI の Java 文字列を Rust の String にする。取得できなければ None。
+fn jstring_to_string(env: &mut JNIEnv, s: &JString) -> Option<String> {
+    env.get_string(s).ok().map(Into::into)
+}
 
 /// アプリ起動時に AppHandle を保存する。
 pub fn store_app_handle(app: tauri::AppHandle) {
@@ -65,17 +70,14 @@ pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_closeTopPopu
 pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onPopupSwitchSession<'local>(
     mut env: JNIEnv<'local>,
     _class: JClass<'local>,
-    popup_id: jni::objects::JString<'local>,
-    account_id: jni::objects::JString<'local>,
-    url: jni::objects::JString<'local>,
+    popup_id: JString<'local>,
+    account_id: JString<'local>,
+    url: JString<'local>,
 ) {
-    fn to_string(env: &mut JNIEnv, s: &jni::objects::JString) -> Option<String> {
-        env.get_string(s).ok().map(|v| v.into())
-    }
     let (Some(popup_id), Some(account_id), Some(url)) = (
-        to_string(&mut env, &popup_id),
-        to_string(&mut env, &account_id),
-        to_string(&mut env, &url),
+        jstring_to_string(&mut env, &popup_id),
+        jstring_to_string(&mut env, &account_id),
+        jstring_to_string(&mut env, &url),
     ) else {
         return;
     };
@@ -107,13 +109,13 @@ pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onPopupSwitc
 pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onMediaPopupRequest<'local>(
     mut env: JNIEnv<'local>,
     _class: JClass<'local>,
-    label: jni::objects::JString<'local>,
-    url: jni::objects::JString<'local>,
+    label: JString<'local>,
+    url: JString<'local>,
 ) {
-    fn to_string(env: &mut JNIEnv, s: &jni::objects::JString) -> Option<String> {
-        env.get_string(s).ok().map(|v| v.into())
-    }
-    let (Some(label), Some(url)) = (to_string(&mut env, &label), to_string(&mut env, &url)) else {
+    let (Some(label), Some(url)) = (
+        jstring_to_string(&mut env, &label),
+        jstring_to_string(&mut env, &url),
+    ) else {
         return;
     };
     let app = TAURI_APP.lock().expect("TAURI_APP mutex poisoned").clone();
@@ -296,15 +298,12 @@ pub fn create_column_webview(
 pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onApiRateLimitReport<'local>(
     mut env: JNIEnv<'local>,
     _class: JClass<'local>,
-    label: jni::objects::JString<'local>,
-    payload_json: jni::objects::JString<'local>,
+    label: JString<'local>,
+    payload_json: JString<'local>,
 ) {
-    fn to_string(env: &mut JNIEnv, s: &jni::objects::JString) -> Option<String> {
-        env.get_string(s).ok().map(|v| v.into())
-    }
     let (Some(label), Some(payload_json)) = (
-        to_string(&mut env, &label),
-        to_string(&mut env, &payload_json),
+        jstring_to_string(&mut env, &label),
+        jstring_to_string(&mut env, &payload_json),
     ) else {
         return;
     };
@@ -332,15 +331,12 @@ pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onOfficialSe
 >(
     mut env: JNIEnv<'local>,
     _class: JClass<'local>,
-    account_id: jni::objects::JString<'local>,
-    snapshot: jni::objects::JString<'local>,
+    account_id: JString<'local>,
+    snapshot: JString<'local>,
 ) {
-    fn to_string(env: &mut JNIEnv, s: &jni::objects::JString) -> Option<String> {
-        env.get_string(s).ok().map(|v| v.into())
-    }
     let (Some(account_id), Some(snapshot)) = (
-        to_string(&mut env, &account_id),
-        to_string(&mut env, &snapshot),
+        jstring_to_string(&mut env, &account_id),
+        jstring_to_string(&mut env, &snapshot),
     ) else {
         return;
     };
@@ -370,12 +366,9 @@ pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onOfficialSe
 pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onPopupClosed<'local>(
     mut env: JNIEnv<'local>,
     _class: JClass<'local>,
-    popup_id: jni::objects::JString<'local>,
+    popup_id: JString<'local>,
 ) {
-    fn to_string(env: &mut JNIEnv, s: &jni::objects::JString) -> Option<String> {
-        env.get_string(s).ok().map(|v| v.into())
-    }
-    let Some(popup_id) = to_string(&mut env, &popup_id) else {
+    let Some(popup_id) = jstring_to_string(&mut env, &popup_id) else {
         return;
     };
     let app = TAURI_APP.lock().expect("TAURI_APP mutex poisoned").clone();
@@ -622,7 +615,7 @@ pub fn set_swipe_bar_flash(direction: &str) -> Result<(), String> {
 pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onSwipeNavigate<'local>(
     mut env: JNIEnv<'local>,
     _class: JClass<'local>,
-    direction: jni::objects::JString<'local>,
+    direction: JString<'local>,
 ) {
     use tauri::Emitter;
     let direction: String = match env.get_string(&direction) {
@@ -649,7 +642,7 @@ pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onSwipeNavig
 pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onSwipeProgress<'local>(
     mut env: JNIEnv<'local>,
     _class: JClass<'local>,
-    direction: jni::objects::JString<'local>,
+    direction: JString<'local>,
 ) {
     use tauri::Emitter;
     let direction: String = match env.get_string(&direction) {
@@ -691,7 +684,7 @@ pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onSwipeDoubl
 pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onColumnTouched<'local>(
     mut env: JNIEnv<'local>,
     _class: JClass<'local>,
-    label: jni::objects::JString<'local>,
+    label: JString<'local>,
 ) {
     use tauri::Emitter;
     let label: String = match env.get_string(&label) {
@@ -723,7 +716,7 @@ pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onColumnTouc
 pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onColumnRendererGone<'local>(
     mut env: JNIEnv<'local>,
     _class: JClass<'local>,
-    label: jni::objects::JString<'local>,
+    label: JString<'local>,
 ) {
     let label: String = match env.get_string(&label) {
         Ok(s) => s.into(),
@@ -897,12 +890,9 @@ pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onVideoDownl
 >(
     mut env: JNIEnv<'local>,
     _class: JClass<'local>,
-    payload_json: jni::objects::JString<'local>,
+    payload_json: JString<'local>,
 ) {
-    fn to_string(env: &mut JNIEnv, s: &jni::objects::JString) -> Option<String> {
-        env.get_string(s).ok().map(|v| v.into())
-    }
-    let Some(payload_json) = to_string(&mut env, &payload_json) else {
+    let Some(payload_json) = jstring_to_string(&mut env, &payload_json) else {
         return;
     };
     let app = TAURI_APP.lock().expect("TAURI_APP mutex poisoned").clone();
@@ -933,14 +923,13 @@ pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onMediaPrevi
 >(
     mut env: JNIEnv<'local>,
     _class: JClass<'local>,
-    label: jni::objects::JString<'local>,
-    payload: jni::objects::JString<'local>,
+    label: JString<'local>,
+    payload: JString<'local>,
 ) {
-    fn to_string(env: &mut JNIEnv, s: &jni::objects::JString) -> Option<String> {
-        env.get_string(s).ok().map(|v| v.into())
-    }
-    let (Some(label), Some(payload)) = (to_string(&mut env, &label), to_string(&mut env, &payload))
-    else {
+    let (Some(label), Some(payload)) = (
+        jstring_to_string(&mut env, &label),
+        jstring_to_string(&mut env, &payload),
+    ) else {
         return;
     };
     let app = TAURI_APP.lock().expect("TAURI_APP mutex poisoned").clone();
@@ -1054,14 +1043,11 @@ pub fn start_backup_import(dest_path: &str, max_bytes: i64) -> Result<(), String
 pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onBackupFileResult<'local>(
     mut env: JNIEnv<'local>,
     _class: JClass<'local>,
-    status: jni::objects::JString<'local>,
-    detail: jni::objects::JString<'local>,
+    status: JString<'local>,
+    detail: JString<'local>,
 ) {
-    fn to_string(env: &mut JNIEnv, s: &jni::objects::JString) -> String {
-        env.get_string(s).map(String::from).unwrap_or_default()
-    }
-    let status = to_string(&mut env, &status);
-    let detail = to_string(&mut env, &detail);
+    let status = jstring_to_string(&mut env, &status).unwrap_or_default();
+    let detail = jstring_to_string(&mut env, &detail).unwrap_or_default();
     crate::commands::backup::file_io::deliver_bridge_result(
         crate::commands::backup::file_io::BridgeResult::from_bridge(&status, &detail),
     );
