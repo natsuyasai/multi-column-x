@@ -1,4 +1,4 @@
-package com.natsuyasai.multicolumnx
+package com.natsuyasai.multicolumnx.bridge
 
 import java.net.URI
 import java.util.Locale

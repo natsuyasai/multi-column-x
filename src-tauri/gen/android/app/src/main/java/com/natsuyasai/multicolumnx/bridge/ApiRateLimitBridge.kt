@@ -1,4 +1,4 @@
-package com.natsuyasai.multicolumnx
+package com.natsuyasai.multicolumnx.bridge
 
 /**
  * column WebView 内の JS（api_rate_limit_monitor）から addWebMessageListener 経由で届く

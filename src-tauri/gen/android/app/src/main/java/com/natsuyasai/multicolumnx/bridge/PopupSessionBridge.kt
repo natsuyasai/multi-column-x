@@ -1,4 +1,4 @@
-package com.natsuyasai.multicolumnx
+package com.natsuyasai.multicolumnx.bridge
 
 /**
  * ポップアップ WebView 内の JS（popup_toolbar）から addWebMessageListener 経由で届く

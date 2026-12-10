@@ -1,6 +1,7 @@
-package com.natsuyasai.multicolumnx
+package com.natsuyasai.multicolumnx.bridge
 
 import android.os.SystemClock
+import com.natsuyasai.multicolumnx.MediaGestureGate
 import org.json.JSONException
 import org.json.JSONObject
 

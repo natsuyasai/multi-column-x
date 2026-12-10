@@ -1,4 +1,4 @@
-package com.natsuyasai.multicolumnx
+package com.natsuyasai.multicolumnx.bridge
 
 import org.json.JSONException
 import org.json.JSONObject

@@ -52,6 +52,17 @@ import com.natsuyasai.multicolumnx.account.parseCookieString
 import com.natsuyasai.multicolumnx.account.twidUserIdFromCookieString
 import com.natsuyasai.multicolumnx.backup.BackupRequestStarter
 import com.natsuyasai.multicolumnx.backup.copyWithLimit
+import com.natsuyasai.multicolumnx.bridge.ApiRateLimitBridge
+import com.natsuyasai.multicolumnx.bridge.BRIDGE_ALLOWED_ORIGIN_RULES
+import com.natsuyasai.multicolumnx.bridge.BridgeMessage
+import com.natsuyasai.multicolumnx.bridge.MediaPopupBridge
+import com.natsuyasai.multicolumnx.bridge.MediaPreviewBridge
+import com.natsuyasai.multicolumnx.bridge.PopupSessionBridge
+import com.natsuyasai.multicolumnx.bridge.VideoDownloadRequestBridge
+import com.natsuyasai.multicolumnx.bridge.acceptBridgeMessage
+import com.natsuyasai.multicolumnx.bridge.parseBridgeMessage
+import com.natsuyasai.multicolumnx.bridge.readMediaPreviewMessage
+import com.natsuyasai.multicolumnx.bridge.shouldExposeBridge
 import com.natsuyasai.multicolumnx.column.ColumnRendererRecovery
 import com.natsuyasai.multicolumnx.column.ColumnTouchResolver
 import com.natsuyasai.multicolumnx.column.columnWebViewInitialVisibility
