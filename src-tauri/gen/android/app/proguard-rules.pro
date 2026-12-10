@@ -69,5 +69,5 @@
 }
 
 # 端末引き継ぎ用バックアップエージェント（OSがリフレクションでクラス名指定して呼び出すため必須）
--keep class com.natsuyasai.multicolumnx.MultiColumnXBackupAgent { *; }
--keep class com.natsuyasai.multicolumnx.BackupFileSelector { *; }
+-keep class com.natsuyasai.multicolumnx.backup.MultiColumnXBackupAgent { *; }
+-keep class com.natsuyasai.multicolumnx.backup.BackupFileSelector { *; }

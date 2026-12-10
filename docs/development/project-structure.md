@@ -241,46 +241,30 @@ multi-column-x/
             └── mod.rs                # build_init_script / build_popup_init_script
 ```
 
-Kotlin 層（Android）:
+Kotlin 層（Android）: 機能単位のサブパッケージに置く（`MainActivity` / `AppBridge` は JNI・マニフェスト・ProGuard 依存のためルート固定）。
 
 ```
 src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/
-├── MainActivity.kt                  # カラム/ポップアップ WebView 管理・バックボタン処理（拡大表示・長押しメニュー→ポップアップ→メイン画面へ問い合わせ→カラム履歴→バックグラウンド）
-├── MainPageBack.kt                  # メイン画面への「戻る操作」問い合わせ JS と結果判定（純粋関数）
-├── AddAccount.kt                    # ログイン用 Activity（センチネルファイル書き込みで完了通知）
-├── ApiRateLimitBridge.kt            # APIレート制限ヘッダの JS ブリッジ
-├── ApkHashVerifier.kt               # APK 自己更新の SHA-256 検証
+├── MainActivity.kt                  # ライフサイクル・戻る操作（拡大表示・長押しメニュー→ポップアップ→メイン画面へ問い合わせ→カラム履歴→バックグラウンド）・メイン画面の描画復旧・Rust 向けの窓口（本体は下の各クラスへ委譲）
 ├── AppBridge.kt                     # Rust JNI 呼び出しの窓口
-├── BackupFileCopy.kt                # バックアップ入出力（SAF）の上限付きストリームコピー
-├── BackupFileSelector.kt / MultiColumnXBackupAgent.kt  # Auto Backup 対象ファイルの選定
-├── BridgeMessage.kt / BridgeOrigins.kt  # JS ブリッジのメッセージ形式・許可オリジン
-├── ColumnTouchResolver.kt           # カラム WebView への操作から「選択中カラムの切り替え」を通知するかの判定（純粋ロジック）
-├── ColumnWebViewUtils.kt            # カラム WebView 生成・操作ヘルパー
-├── FileChooserUtils.kt              # ファイル選択ダイアログ処理
-├── LayerTapDetector.kt / MenuDismissDetector.kt  # 拡大表示と長押しメニューを閉じる操作の判定（純粋ロジック）
-├── MediaGestureGate.kt              # 拡大表示の要求が長押し中の指から来たかを確かめる指の記録
-├── MediaImageLoader.kt              # 拡大表示の画像の読み込み（ディスクに残さない）
-├── MediaLayer.kt / MediaLayerView.kt  # 拡大表示と長押しメニューのネイティブの重ね表示
-├── MediaLayerController.kt          # 重ね表示の状態と操作・ページへの通知（View に依存しない）
-├── MediaLayerSpec.kt / MediaLayerUrls.kt  # 重ね表示の内容の読み取りと URL の再検証
-├── MediaMenu.kt                     # 長押しメニューの項目と位置
-├── MediaPopupBridge.kt              # メディアのポップアップ要求の JS ブリッジ（送信元カラム固定・重複抑止）
-├── MediaPopupFlagSync.kt            # 複数カラム表示フラグの保持と全カラムへの配布
-├── MediaPreviewBridge.kt            # 長押しの拡大表示の要求の JS ブリッジ（指の記録・間隔・長さの確認）
-├── MediaPreviewLoad.kt              # 拡大表示の読み込みの状態
-├── PopupSessionBridge.kt            # ポップアップのセッション切替ブリッジ
-├── ReauthUtils.kt                   # 既存アカウント再認証ヘルパー
-├── ScreenShape.kt                   # 画面の向きと大きさ（変わったら拡大表示を閉じる）
-├── SwipeBarOverlayView.kt / SwipeGestureResolver.kt  # スワイプ切替バーの描画・ジェスチャー判定
-├── ThreadUtils.kt                   # UI スレッド実行ヘルパー
-├── TwidUtils.kt                     # X ユーザー ID 抽出ユーティリティ
-├── UrlUtils.kt                      # URL ユーティリティ
-├── VideoDownloadForegroundService.kt / VideoDownloadRequestBridge.kt  # 動画ダウンロード（フォアグラウンドサービス）
-├── VideoDownloadNotifications.kt    # 動画ダウンロードの通知チャンネル・通知の共通定義
-├── VideoSaveQueue.kt                # ダウンロード済みファイルの SAF 保存要求を 1 件ずつ処理するキュー
-├── WebViewProfiles.kt               # WebView Profile API のサポート判定・適用
-└── generated/                       # Tauri 自動生成（TauriActivity.kt / WryActivity.kt / Rust.kt / RustWebView*.kt / Ipc.kt / Logger.kt / PermissionHelper.kt / proguard-wry.pro）。直接編集しない
+├── MainPageBack.kt                  # メイン画面への「戻る操作」問い合わせ JS と結果判定（純粋関数）
+├── MainRendererRecovery.kt          # メイン画面の描画プロセス終了からの復旧判定
+├── MainUiFontScale.kt               # アプリ UI 表示サイズ（フォント倍率）の適用
+├── account/                         # AddAccount（ログイン用 Activity・センチネルファイル書き込みで完了通知）/ ReauthUtils（再認証）/ TwidUtils（X ユーザー ID 抽出）/ XUserIdDetector（プロファイルの Cookie から X ユーザー ID を取得）/ WebViewProfiles（WebView Profile API の判定・適用）
+├── backup/                          # BackupLaunchers（SAF ダイアログの起動と結果処理）/ BackupFileCopy / BackupFileSelector / BackupRequestStarter / MultiColumnXBackupAgent（Auto Backup・SAF 入出力）
+├── bridge/                          # JS ブリッジ: BridgeMessage / BridgeOrigins（形式・許可オリジン）/ WebMessageBridge（exposeBridge）/ ApiRateLimitBridge / MediaPopupBridge / MediaPreviewBridge / PopupSessionBridge / VideoDownloadRequestBridge
+├── column/                          # ColumnWebViewManager（カラム WebView の作成・表示・破棄・指の観測・描画プロセス異常終了の復旧）/ ColumnTouchResolver / ColumnWebViewUtils / ColumnRendererRecovery
+├── media/                           # 拡大表示と長押しメニュー: MediaLayerHost（重ね表示・指の記録・複数カラム表示フラグの保持者）/ MediaSourceLookup / MediaLayer* / MediaMenu / MediaImageLoader / MediaGestureGate / MediaPopupFlagSync / MediaPreviewLoad / LayerTapDetector / MenuDismissDetector / ScreenShape など
+├── popup/                           # PopupWebViewManager（ポップアップのスタック・常駐コンポーズの退避と再表示）/ PopupHelperSlot（ポップアップ用ヘルパー WebView の枠）
+├── swipe/                           # SwipeBarController（オーバーレイの生成・更新・撤去）/ SwipeBarOverlayView / SwipeGestureResolver（スワイプ切替バーの描画・ジェスチャー判定）
+├── update/                          # ApkInstaller（APK の自己更新のダウンロードとインストーラ起動）/ ApkHashVerifier（SHA-256 検証）
+├── util/                            # UiThread（UI スレッド実行の窓口）/ DisplayUtils（dpToPx）/ FileChooserUtils / ThreadUtils / UrlUtils / WebViewTeardown
+├── videodownload/                   # VideoDownloadController（SAF 保存・Foreground Service・失敗通知の窓口）/ VideoDownloadForegroundService / VideoDownloadNotifications / VideoSaveQueue（動画ダウンロード）
+├── web/                             # WebViewFactory（カラム/ポップアップ共通の WebView 生成・URL ロード・Cookie 設定）/ ExternalLinkWebViewClient / ExternalLinkWebChromeClient（外部リンク・新しいウィンドウ）/ FileChooserLauncher（ファイル選択）/ WebViewDetach
+└── generated/                       # Tauri 自動生成（TauriActivity.kt / WryActivity.kt / Rust.kt / RustWebView*.kt / Ipc.kt / Logger.kt / PermissionHelper.kt / proguard-wry.pro）。直接編集しない。package はルートのまま
 ```
+
+テスト（`src/test/java/.../multicolumnx/`）はテスト対象と同じパッケージに置く（契約テストはルート）。
 
 ## ユーザーガイドサイト（docs/.vitepress）
 

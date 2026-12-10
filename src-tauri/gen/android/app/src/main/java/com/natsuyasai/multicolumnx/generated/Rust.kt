@@ -9,9 +9,9 @@
 package com.natsuyasai.multicolumnx
 
 import android.content.Intent
-import android.webkit.WebView
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
+import android.webkit.WebView
 
 object Rust {
     init {

@@ -97,7 +97,7 @@ object AppBridge {
 
   /**
    * ポップアップ WebView が実際に破棄されたとき（終了ボタン／戻るボタン経由の非常駐破棄）に
-   * MainActivity の removePopupWebView / closeTopPopupWebView から呼ぶ。
+   * PopupWebViewManager の removePopupWebView / closeTopPopupWebView から呼ぶ。
    * アカウント切替による内部的な閉じ直しでも呼ばれるが、Rust 側の追跡ラベルは
    * 破棄前に付け替え済みのため、公式設定ポップアップの実クローズのみが検出される。
    */

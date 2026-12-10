@@ -9,8 +9,8 @@
 package com.natsuyasai.multicolumnx
 
 import android.annotation.SuppressLint
-import android.webkit.*
 import android.content.Context
+import android.webkit.*
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import kotlin.collections.Map

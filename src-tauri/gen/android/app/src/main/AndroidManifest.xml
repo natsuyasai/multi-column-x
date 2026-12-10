@@ -32,7 +32,7 @@
         android:usesCleartextTraffic="${usesCleartextTraffic}"
         android:allowBackup="true"
         android:fullBackupOnly="true"
-        android:backupAgent=".MultiColumnXBackupAgent">
+        android:backupAgent=".backup.MultiColumnXBackupAgent">
         <activity
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
             android:launchMode="singleTask"
@@ -48,12 +48,12 @@
         </activity>
 
         <activity
-            android:name=".AddAccount"
+            android:name=".account.AddAccount"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
             android:exported="false" />
 
         <service
-            android:name=".VideoDownloadForegroundService"
+            android:name=".videodownload.VideoDownloadForegroundService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 

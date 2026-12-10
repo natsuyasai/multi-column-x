@@ -320,8 +320,8 @@ Object.assign(window.MCX_DATA.flows, {
         detail:
           "<p>Android のカラムはネイティブ WebView で Tauri IPC が無いため、<code>addWebMessageListener</code> で公開された専用ブリッジに <code>{ type: 'reportApiRateLimit', payload }</code> を送ります。オリジンは x.com / twitter.com 系に限定されます。</p>",
         files: [
-          "src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/ApiRateLimitBridge.kt",
-          "src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/BridgeOrigins.kt",
+          "src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/bridge/ApiRateLimitBridge.kt",
+          "src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/bridge/BridgeOrigins.kt",
         ],
       },
       {
@@ -1053,7 +1053,7 @@ Object.assign(window.MCX_DATA.details, {
     files: [
       "src-tauri/src/inject/_src/popup_toolbar.ts",
       "src-tauri/src/inject/_src/popup_toolbar_space.ts",
-      "src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/PopupSessionBridge.kt",
+      "src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/bridge/PopupSessionBridge.kt",
     ],
     related: ["inject.tauri-ipc", "inject.android-bridge"],
   },
@@ -1137,12 +1137,12 @@ Object.assign(window.MCX_DATA.details, {
     body: "<p>公開名: <code>__mcxPopupBridge</code>（ポップアップのアカウント切替・閉じる・公式設定）、<code>__mcxVideoDownloadBridge</code>（動画ダウンロード）、<code>__mcxApiRateLimitBridge</code>（レート制限）、<code>__mcxMediaPopupBridge</code>（複数カラム表示中のメディアのポップアップ要求）、<code>__mcxMediaPreviewBridge</code>（長押しの拡大表示の要求。ポップアップにも公開し、指の記録で確認する）。JS は <code>postMessage(JSON.stringify({ type, … }))</code> を送ります。</p><p>セキュリティ: <code>addJavascriptInterface</code> はオリジン制約が無く任意のオリジンから呼べるため使わず、オリジンを x.com / twitter.com 系に限定できる <code>addWebMessageListener</code> を使います（メインフレームのみ、コールバック内でもオリジンを二重チェック。端末が非対応ならブリッジ自体を公開しない）。</p>",
     files: [
       "src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/MainActivity.kt",
-      "src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/BridgeOrigins.kt",
-      "src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/PopupSessionBridge.kt",
-      "src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/VideoDownloadRequestBridge.kt",
-      "src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/ApiRateLimitBridge.kt",
-      "src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/MediaPopupBridge.kt",
-      "src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/MediaPreviewBridge.kt",
+      "src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/bridge/BridgeOrigins.kt",
+      "src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/bridge/PopupSessionBridge.kt",
+      "src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/bridge/VideoDownloadRequestBridge.kt",
+      "src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/bridge/ApiRateLimitBridge.kt",
+      "src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/bridge/MediaPopupBridge.kt",
+      "src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/bridge/MediaPreviewBridge.kt",
     ],
     docs: ["../development/android-notes.md"],
     related: ["inject.tauri-ipc"],

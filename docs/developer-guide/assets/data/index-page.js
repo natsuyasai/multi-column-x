@@ -136,7 +136,7 @@ Object.assign(window.MCX_DATA.details, {
       "アカウントごとに Cookie を分離するため、WebView の Profile API（account-<id>）を適用する。非対応端末は Cookie 切替で代替。",
     body: "<p><code>WebViewProfiles</code> が <code>WebViewFeature.MULTI_PROFILE</code> の対応を判定し、対応端末では <code>account-&lt;accountId&gt;</code> プロファイルを WebView 生成直後に適用します。非対応端末ではグローバル <code>CookieManager</code> にアクティブカラムのアカウントの Cookie を設定する方式になり、複数カラム同時表示は制限されます（<code>is_webview_profile_supported</code> が可否判定に使われる）。</p>",
     files: [
-      "src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/WebViewProfiles.kt",
+      "src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/account/WebViewProfiles.kt",
     ],
     docs: ["../development/android-notes.md"],
     related: ["index.android-main"],
@@ -148,13 +148,13 @@ Object.assign(window.MCX_DATA.details, {
       "ネイティブ WebView には Tauri IPC が無いので、X 系オリジンに限定した addWebMessageListener で JS → Kotlin → Rust の経路を作る。",
     body: "<p>カラム WebView 作成時に <code>__mcxVideoDownloadBridge</code>（動画ダウンロード要求）、<code>__mcxApiRateLimitBridge</code>（レート制限報告）、<code>__mcxMediaPopupBridge</code>（複数カラム表示中の画像・動画ポップアップ要求）、<code>__mcxMediaPreviewBridge</code>（長押しの拡大表示の要求）を公開し、ポップアップには <code>__mcxPopupBridge</code> と <code>__mcxMediaPreviewBridge</code> を公開します。受信側は <code>isAllowedBridgeOrigin</code> でオリジン（x.com / twitter.com とそのサブドメイン）を二重チェックし、端末が <code>WEB_MESSAGE_LISTENER</code> 非対応ならブリッジを公開しません。受け取った内容は <code>AppBridge.on…</code>（JNI）で Rust へ渡されます。</p>",
     files: [
-      "src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/BridgeOrigins.kt",
-      "src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/BridgeMessage.kt",
-      "src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/ApiRateLimitBridge.kt",
-      "src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/VideoDownloadRequestBridge.kt",
-      "src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/MediaPopupBridge.kt",
-      "src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/MediaPreviewBridge.kt",
-      "src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/PopupSessionBridge.kt",
+      "src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/bridge/BridgeOrigins.kt",
+      "src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/bridge/BridgeMessage.kt",
+      "src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/bridge/ApiRateLimitBridge.kt",
+      "src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/bridge/VideoDownloadRequestBridge.kt",
+      "src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/bridge/MediaPopupBridge.kt",
+      "src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/bridge/MediaPreviewBridge.kt",
+      "src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/bridge/PopupSessionBridge.kt",
     ],
     docs: ["../development/android-notes.md"],
     related: ["index.inject", "index.android-bridge-rs"],
@@ -166,7 +166,7 @@ Object.assign(window.MCX_DATA.details, {
       "アカウント追加用の別 Activity。ログイン完了をセンチネルファイルで Rust に知らせる。",
     body: "<p>Android の Tauri では <code>add_child()</code> が使えず、ログイン画面は別 Activity で表示します。完了時に <code>add_account_login_complete</code> ファイルを書き込み、Rust 側（<code>open_add_account_window</code> mobile 版）がそれを 500ms ごとにポーリングして検知します。</p>",
     files: [
-      "src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/AddAccount.kt",
+      "src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/account/AddAccount.kt",
       "src-tauri/src/commands/account.rs",
     ],
     docs: ["../development/android-notes.md"],
@@ -390,7 +390,7 @@ Object.assign(window.MCX_DATA.flows, {
         detail:
           "<p>x.com は SPA で pushState 遷移のため URL 監視では検知できず、Activity 内の JS ポーリングで完了を判定します。この間メインの WebView は suspend されます。</p>",
         files: [
-          "src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/AddAccount.kt",
+          "src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/account/AddAccount.kt",
         ],
       },
       {
@@ -639,7 +639,7 @@ Object.assign(window.MCX_DATA.catalogs, {
         detail:
           "<p>Android のカラムには Tauri IPC が無いため、inject から Rust へ届けたい情報はこの経路を使う。</p>",
         files: [
-          "src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/BridgeOrigins.kt",
+          "src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/bridge/BridgeOrigins.kt",
         ],
       },
       {

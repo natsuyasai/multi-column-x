@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="mcx-synced-commit" content="77e673c5" />
+    <meta name="mcx-synced-commit" content="83d20085" />
     <title>機能追加ハウツー | MCX 開発者ガイド</title>
     <link rel="stylesheet" href="assets/common.css" />
   </head>
@@ -1143,7 +1143,11 @@
                 <code class="path"
                   >src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/MainActivity.kt</code
                 >
-                または専用クラス。純粋に切り出せるロジックは JVM
+                は Rust
+                向けの窓口（委譲のみ）に留め、処理の本体は機能別のクラス（例:
+                <code>ColumnWebViewManager</code> /
+                <code>VideoDownloadController</code
+                >）に書く。純粋に切り出せるロジックは JVM
                 単体テストが書ける形（例:
                 <code>BackupFileSelector</code>）にする。
               </div>
@@ -1181,15 +1185,17 @@
                 は任意オリジンから呼べてしまうため、新規ブリッジは
                 <code>WebViewCompat.addWebMessageListener</code>
                 を使い、許可オリジン (<code class="path"
-                  >src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/BridgeOrigins.kt</code
+                  >src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/bridge/BridgeOrigins.kt</code
                 >
                 の <code>BRIDGE_ALLOWED_ORIGIN_RULES</code>) とコールバック内の
                 <code>isAllowedBridgeOrigin</code>
                 で二重チェックする（メインフレームのみ受理、メッセージは
                 <code class="path"
-                  >src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/BridgeMessage.kt</code
+                  >src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/bridge/BridgeMessage.kt</code
                 >
-                でパース）。既存の <code>MainActivity.kt</code> の実装に倣う。
+                でパース）。既存の <code>bridge/WebMessageBridge.kt</code> の
+                <code>exposeBridge</code> と
+                <code>ColumnWebViewManager</code> の実装に倣う。
               </div>
             </li>
             <li>
@@ -1300,7 +1306,7 @@
               <b>Android のスワイプバーの色を同期する</b>
               <div class="ck-body">
                 <code class="path"
-                  >src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/SwipeBarOverlayView.kt</code
+                  >src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/swipe/SwipeBarOverlayView.kt</code
                 >
                 に複製した色を、<code class="path"
                   >src/lib/swipeBarColors.contract.test.ts</code
