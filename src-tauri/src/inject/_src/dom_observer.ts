@@ -6,9 +6,11 @@
 //
 // このファイルは「document.body の childList+subtree 監視だけで済み、コールバックが
 // MutationRecord の詳細に依存しない（毎回 DOM を再スキャンするだけ）」スクリプトのために、
-// 単一の MutationObserver を共有するハブを提供する。受け取った MutationRecord は
-// requestAnimationFrame で1フレーム1回にまとめて全購読者へ配る（rAF はペイント前に実行
-// されるため、非表示処理等がちらつかない）。
+// 単一の MutationObserver を共有するハブを提供する。変化の記録（MutationRecord）は読まず・
+// 溜めず、「変化があった」ことだけを覚えて requestAnimationFrame で1フレーム1回、全購読者へ
+// 引数なしで通知する（rAF はペイント前に実行されるため、非表示処理等がちらつかない）。
+// 記録を溜めないのは、隠れたページでは rAF が止まり、溜めた記録が（取り除かれた要素への
+// 強参照ごと）解放されなくなるため。
 //
 // 移行しないスクリプト（attributes監視・document.body以外を監視・addedNodesを個別処理・
 // 自身のobserverをdisconnect/reconnectする等、MutationRecordの詳細やタイミングに依存する
@@ -23,20 +25,18 @@
   // 多重注入に備えて冪等にする。既にハブが存在する場合は何もしない。
   if (window.__mcxDomObserver) return;
 
-  const subscribers = new Set<(mutations: MutationRecord[]) => void>();
-  let buffer: MutationRecord[] = [];
+  const subscribers = new Set<() => void>();
+  // 「変化があった」印を兼ねる（立っている間は rAF が予約済み）。
   let rafScheduled = false;
   let observer: MutationObserver | null = null;
 
   function flush(): void {
+    // 通知より前に下ろす（通知中に起きた変化を次のフレームで拾うため）。
     rafScheduled = false;
-    if (buffer.length === 0) return;
-    const mutations = buffer;
-    buffer = [];
     // 購読者の例外は個別に握りつぶし、他の購読者への通知を止めない。
     subscribers.forEach((callback) => {
       try {
-        callback(mutations);
+        callback();
       } catch (e) {
         console.error("[dom_observer]", e);
       }
@@ -49,20 +49,13 @@
     requestAnimationFrame(flush);
   }
 
-  function handleMutations(mutations: MutationRecord[]): void {
-    buffer.push(...mutations);
-    scheduleFlush();
-  }
-
   function startObserving(): void {
     if (observer) return;
-    observer = new MutationObserver(handleMutations);
+    observer = new MutationObserver(scheduleFlush);
     observer.observe(document.body, { childList: true, subtree: true });
   }
 
-  function subscribe(
-    callback: (mutations: MutationRecord[]) => void,
-  ): () => void {
+  function subscribe(callback: () => void): () => void {
     subscribers.add(callback);
     return function unsubscribe(): void {
       subscribers.delete(callback);

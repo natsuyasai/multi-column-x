@@ -7,6 +7,8 @@ import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.Message
 import android.os.SystemClock
 import android.provider.Settings
@@ -14,8 +16,10 @@ import android.util.Log
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.MimeTypeMap
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -26,6 +30,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
@@ -45,6 +50,14 @@ class MainActivity : TauriActivity() {
 
   private val columnWebViews = ConcurrentHashMap<String, WebView>()
 
+  // 新しいウィンドウ用の補助 WebView。UI スレッド専用。破棄は Handler で次の処理に回す
+  // （画面に付いていない View の post は実行されないため、View の post は使わない）。
+  private val popupHelperSlot =
+    PopupHelperSlot<WebView>(
+      defer = { task -> Handler(Looper.getMainLooper()).post(task) },
+      destroy = { it.destroy() },
+    )
+
   // 複数カラム表示フラグ（メディアのポップアップ表示の有効条件）の唯一の保持者。
   // 値の更新・カラムの登録解除はすべて UI スレッドで行い、作成と更新の競合を避ける。
   private val mediaPopupFlagSync =
@@ -57,6 +70,11 @@ class MainActivity : TauriActivity() {
       removeOnLoad = { it.remove() },
       evaluateNow = { id, script -> columnWebViews[id]?.evaluateJavascript(script, null) },
     )
+
+  // カラムの描画プロセスが落ちたとき、Rust（→ React）へ作り直しを要求するタイミングを決める。
+  // 背面で落ちた分は前面に戻るまで保留する。UI スレッドからのみ操作する。
+  private val columnRendererRecovery =
+    ColumnRendererRecovery { AppBridge.onColumnRendererGone(it) }
 
   // ポップアップ WebView スタック（表示順に積む）。UI スレッドからのみ操作する。
   private val popupWebViews = ArrayDeque<Pair<String, WebView>>()
@@ -285,21 +303,88 @@ class MainActivity : TauriActivity() {
 
   // バックグラウンドになったら拡大表示を閉じて音を止める。ページへの通知は戻ってから送る。
   override fun onPause() {
+    columnRendererRecovery.onBackground()
     isInForeground = false
     mediaLayer.controller.background()
     super.onPause()
   }
 
-  // 作っていなければ作らずに、拡大表示の重ね表示と画像の読み込みのスレッドを止める。
+  // この画面が持つ WebView をすべて画面から外して破棄する（構成の変更による作り直しでも、
+  // アプリの終了でも同じ）。wry は WebView の destroy() を呼ばないため、ここで破棄しないと残り続ける。
+  // 破棄は同期的に行う（post すると破棄済みの画面に対する処理になる）。
+  // 先に表を空にしてから破棄する（途中で例外が出ても表に残さず、破棄済みの画面への要求にも使わせない）。
   override fun onDestroy() {
-    if (mediaLayerHolder.isInitialized()) mediaLayer.destroy()
-    super.onDestroy()
+    try {
+      // 作っていなければ作らずに、拡大表示の重ね表示と画像の読み込みのスレッドを止める。
+      safelyForTeardown { if (mediaLayerHolder.isInitialized()) mediaLayer.destroy() }
+      // 未解決のファイル選択は null で解決する（WebView 側が待ち続けないように）
+      safelyForTeardown { fileChooserCallbacks.consume()?.invoke(null) }
+
+      val columns = columnWebViews.entries.map { it.key to it.value }
+      val popups = popupWebViews.toList()
+      val stashedCompose = persistentComposeWebView
+      val main = mainWebView
+      columnWebViews.clear()
+      popupWebViews.clear()
+      persistentComposeWebView = null
+      mainWebView = null
+      activeColumnWebViewId = null
+
+      val targets = mutableListOf<WebViewTeardown.Target<WebView>>()
+      for ((id, wv) in columns) {
+        targets.add(
+          WebViewTeardown.Target(wv, before = {
+            columnTouchResolver.forget(id)
+            forgetMediaSource(id)
+            mediaPopupFlagSync.unregisterColumn(id)
+          }),
+        )
+      }
+      for ((id, wv) in popups) {
+        targets.add(
+          WebViewTeardown.Target(
+            wv,
+            before = { forgetMediaSource(id) },
+            // 破棄に失敗しても 1 回は Rust へ閉じたことを伝える
+            after = { AppBridge.onPopupClosed(id) },
+          ),
+        )
+      }
+      // 退避中の投稿画面は、通常のポップアップと違い Rust へ閉じたことを伝えない（既存の破棄と同じ）
+      stashedCompose?.let { (id, wv) ->
+        targets.add(WebViewTeardown.Target(wv, before = { forgetMediaSource(id) }))
+      }
+      // メイン UI は最後に破棄する
+      main?.let { targets.add(WebViewTeardown.Target(it)) }
+
+      // 補助 WebView は slot が覚えているものをその場で破棄する（次の処理に回した分は slot から外れている）
+      safelyForTeardown { popupHelperSlot.clear() }
+      WebViewTeardown<WebView>(
+        detach = { wv -> (wv.parent as? ViewGroup)?.removeView(wv) },
+        destroy = { wv -> wv.destroy() },
+        onError = { e -> Log.e(TAG, "onDestroy: WebView の破棄に失敗: $e") },
+      ).run(targets)
+    } catch (e: Exception) {
+      Log.e(TAG, "onDestroy failed: $e")
+    } finally {
+      super.onDestroy()
+    }
+  }
+
+  private fun safelyForTeardown(step: () -> Unit) {
+    try {
+      step()
+    } catch (e: Exception) {
+      Log.e(TAG, "onDestroy step failed: $e")
+    }
   }
 
   override fun onResume() {
     super.onResume()
     isInForeground = true
     mediaLayer.controller.foreground()
+    // メイン画面の WebView の再開後に、背面で落ちたカラムの作り直しを要求する
+    columnRendererRecovery.onForeground()
   }
 
   // 回転や画面の大きさの変化では Activity は作り直されないため、ここで拡大表示を閉じる。
@@ -557,7 +642,10 @@ class MainActivity : TauriActivity() {
     initScript: String,
     accountId: String,
   ) {
+    // 破棄済みの画面には作らない（破棄する人がいない WebView になる）
+    if (isDestroyed) return
     runOnUiThreadSync {
+      if (isDestroyed) return@runOnUiThreadSync
       val (webView, profileApplied) =
         newConfiguredWebView(initScript, accountId, "popup $id").also { (wv, _) ->
           wv.webViewClient = ExternalLinkWebViewClient(url)
@@ -691,7 +779,9 @@ class MainActivity : TauriActivity() {
     url: String,
   ): Boolean {
     var shown = false
+    if (isDestroyed) return false
     runOnUiThreadSync {
+      if (isDestroyed) return@runOnUiThreadSync
       val pair = persistentComposeWebView
       if (pair != null && pair.first == id) {
         persistentComposeWebView = null
@@ -720,7 +810,10 @@ class MainActivity : TauriActivity() {
     visible: Boolean,
     accountId: String,
   ) {
+    // 破棄済みの画面には作らない。カラムは新しい画面のメイン UI が起動時に作り直す
+    if (isDestroyed) return
     runOnUiThreadSync {
+      if (isDestroyed) return@runOnUiThreadSync
       // React WebView がリロードされても native WebView は残存するため、
       // 同一 id が既に存在する場合は再作成・再ロードをスキップする。
       // 位置・表示は後続の resize_column_webview（setActiveColumn）が確定させる。
@@ -728,6 +821,8 @@ class MainActivity : TauriActivity() {
         Log.d(TAG, "createColumnWebView: $id already exists, skipping reload")
         return@runOnUiThreadSync
       }
+      // 以前に保留した作り直しの要求は、この作成で不要になる
+      columnRendererRecovery.forget(id)
 
       val (webView, profileApplied) =
         newConfiguredWebView(initScript, accountId, "column $id").also { (wv, _) ->
@@ -909,6 +1004,7 @@ class MainActivity : TauriActivity() {
     specJson: String,
   ) {
     runOnUiThread {
+      if (isDestroyed) return@runOnUiThread
       val spec = parseMediaLayerSpec(specJson) ?: return@runOnUiThread
       val source = visibleSourceWebView(sourceId) ?: return@runOnUiThread
       if (!isInForeground) return@runOnUiThread
@@ -974,14 +1070,53 @@ class MainActivity : TauriActivity() {
   // カラム WebView を削除する。
   fun removeColumnWebView(id: String) {
     runOnUiThreadSync {
-      columnTouchResolver.forget(id)
-      forgetMediaSource(id)
-      mediaPopupFlagSync.unregisterColumn(id)
-      columnWebViews[id]?.let { wv ->
-        contentRoot.removeView(wv)
-        wv.destroy()
-        columnWebViews.remove(id)
+      columnRendererRecovery.forget(id)
+      destroyColumnWebView(id)
+    }
+  }
+
+  // カラム WebView を画面から外して破棄し、管理表からも外す。UI スレッドから呼ぶこと。
+  // 描画プロセスの死亡時にも使う（表に残すと createColumnWebView が「既に存在する」と判断して作り直さない）。
+  private fun destroyColumnWebView(id: String) {
+    columnTouchResolver.forget(id)
+    forgetMediaSource(id)
+    mediaPopupFlagSync.unregisterColumn(id)
+    columnWebViews[id]?.let { wv ->
+      contentRoot.removeView(wv)
+      wv.destroy()
+      columnWebViews.remove(id)
+    }
+  }
+
+  // 描画プロセスが落ちた WebView の後始末。UI スレッドから呼ぶこと。
+  // 落ちた WebView は使えないため、種別に応じて破棄する。例外を外へ出すとアプリが落ちるため内側で処理する。
+  // sourceHidden は evaluateJavascript を呼ぶので使わない。
+  private fun handleRendererGone(
+    view: WebView,
+    didCrash: Boolean,
+  ) {
+    try {
+      Log.e(TAG, "render process gone: didCrash=$didCrash")
+      val columnId = columnWebViews.entries.firstOrNull { it.value === view }?.key
+      if (columnId != null) {
+        destroyColumnWebView(columnId)
+        columnRendererRecovery.onRendererGone(columnId)
+        return
       }
+      // ポップアップ / 退避中の投稿画面は閉じる（次に開くと新規作成になる）
+      val popupId =
+        popupWebViews.firstOrNull { it.second === view }?.first
+          ?: persistentComposeWebView?.takeIf { it.second === view }?.first
+      if (popupId != null) {
+        removePopupWebView(popupId)
+        return
+      }
+      // 補助 WebView など、どれでもない WebView。ここで破棄するので、覚えている参照も消す
+      popupHelperSlot.forget(view)
+      (view.parent as? ViewGroup)?.removeView(view)
+      view.destroy()
+    } catch (e: Exception) {
+      Log.e(TAG, "handleRendererGone failed: $e")
     }
   }
 
@@ -995,6 +1130,7 @@ class MainActivity : TauriActivity() {
     heightDp: Int,
   ) {
     runOnUiThread {
+      if (isDestroyed) return@runOnUiThread
       activeColumnWebViewId = id
       columnWebViews[id]?.let { wv ->
         val density = resources.displayMetrics.density
@@ -1047,6 +1183,7 @@ class MainActivity : TauriActivity() {
     darkTheme: Boolean,
   ) {
     runOnUiThread {
+      if (isDestroyed) return@runOnUiThread
       val density = resources.displayMetrics.density
       val overlay =
         swipeBarOverlay ?: SwipeBarOverlayView(
@@ -1229,6 +1366,9 @@ class MainActivity : TauriActivity() {
   ) : WebViewClient() {
     private var loginRetried = false
 
+    // ログイン復帰の遅延リロード。描画プロセスの死亡後に破棄済みの WebView へ届かないよう保持する。
+    private var loginRecovery: Runnable? = null
+
     override fun shouldOverrideUrlLoading(
       view: WebView,
       request: WebResourceRequest,
@@ -1247,8 +1387,26 @@ class MainActivity : TauriActivity() {
       if (!loginRetried && isLoginUrl(url) && !isLoginUrl(recoveryUrl)) {
         loginRetried = true
         Log.w(TAG, "ExternalLinkWebViewClient: login page detected, recovering to $recoveryUrl")
-        view.postDelayed({ view.loadUrl(recoveryUrl) }, LOGIN_RECOVERY_DELAY_MS)
+        val recovery = Runnable { view.loadUrl(recoveryUrl) }
+        loginRecovery = recovery
+        view.postDelayed(recovery, LOGIN_RECOVERY_DELAY_MS)
       }
+    }
+
+    // 描画プロセスが落ちたら true を返してアプリの異常終了を防ぐ（false だとアプリごと終了する）。
+    // 戻り値を didCrash で分けないこと。
+    @RequiresApi(Build.VERSION_CODES.O)
+    override fun onRenderProcessGone(
+      view: WebView,
+      detail: RenderProcessGoneDetail,
+    ): Boolean {
+      try {
+        loginRecovery?.let { view.removeCallbacks(it) }
+      } catch (e: Exception) {
+        Log.e(TAG, "onRenderProcessGone: removeCallbacks failed: $e")
+      }
+      handleRendererGone(view, detail.didCrash())
+      return true
     }
   }
 
@@ -1263,8 +1421,12 @@ class MainActivity : TauriActivity() {
       resultMsg: Message,
     ): Boolean {
       if (!isUserGesture) return false
+      // 破棄済みの画面では補助 WebView を作らない（破棄する人がいなくなる）
+      if (isDestroyed) return false
       // ヘルパー WebView を使って新しいウィンドウのリクエスト URL を取得する。
       val helper = WebView(this@MainActivity)
+      // 前の補助 WebView が残っていれば破棄する（行き先が届かなかった場合に備える）
+      popupHelperSlot.replace(helper)
       helper.webViewClient =
         object : WebViewClient() {
           override fun shouldOverrideUrlLoading(
@@ -1278,6 +1440,18 @@ class MainActivity : TauriActivity() {
             } else {
               openUrlInBrowser(url)
             }
+            // 行き先を受け取ったので破棄する（UI スレッドの次の処理で）
+            popupHelperSlot.finish(helperView)
+            return true
+          }
+
+          // 補助 WebView の描画プロセスが落ちたら true を返してアプリの異常終了を防ぐ。
+          @RequiresApi(Build.VERSION_CODES.O)
+          override fun onRenderProcessGone(
+            helperView: WebView,
+            detail: RenderProcessGoneDetail,
+          ): Boolean {
+            handleRendererGone(helperView, detail.didCrash())
             return true
           }
         }

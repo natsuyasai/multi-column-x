@@ -728,6 +728,28 @@ Object.assign(window.MCX_DATA.catalogs, {
         files: [ANDROID_DIR + "SwipeGestureResolver.kt"],
       },
       {
+        name: "ColumnRendererRecovery.kt",
+        role: "カラムの描画プロセスが落ちたときの作り直し要求のタイミング（前面なら即時、背面なら前面に戻るまで保留）。Android 非依存の純粋クラス",
+        caller: "MainActivity.handleRendererGone / onPause / onResume",
+        kind: "状態",
+        files: [ANDROID_DIR + "ColumnRendererRecovery.kt"],
+      },
+      {
+        name: "PopupHelperSlot.kt",
+        role: "新しいウィンドウ用の補助 WebView を 1 つだけ覚え、行き先を受け取ったとき・次が作られたときに破棄する。破棄は次の処理に回す（画面の破棄では clear() でその場で破棄）。Android 非依存の純粋クラス",
+        caller:
+          "MainActivity.ExternalLinkWebChromeClient.onCreateWindow / handleRendererGone / onDestroy",
+        kind: "状態",
+        files: [ANDROID_DIR + "PopupHelperSlot.kt"],
+      },
+      {
+        name: "WebViewTeardown.kt",
+        role: "画面（Activity）の破棄で、持っている WebView を画面から外して 1 回ずつ破棄する。段階ごとに例外を処理し、失敗しても残りへ進む。Android 非依存の純粋クラス",
+        caller: "MainActivity.onDestroy / AddAccount.onDestroy",
+        kind: "状態",
+        files: [ANDROID_DIR + "WebViewTeardown.kt"],
+      },
+      {
         name: "ColumnTouchResolver.kt",
         role: "指で操作されたカラムを選択中にする通知の判定（端の領域は指を離すまで保留、2 本目の指は無視）",
         caller: "MainActivity のカラム WebView の OnTouchListener",
@@ -1058,6 +1080,13 @@ Object.assign(window.MCX_DATA.catalogs, {
         summary:
           "指で操作されたカラム（label）を通知。Rust がカラム ID を取り出して mobile-column-touched を emit",
         caller: "MainActivity のカラム WebView の OnTouchListener",
+      },
+      {
+        name: "onColumnRendererGone",
+        summary:
+          "カラムの描画プロセスが落ちて破棄された通知（label）。Rust がカラム ID を取り出して column-webview-crashed を emit",
+        caller:
+          "ColumnRendererRecovery（MainActivity.handleRendererGone 経由）",
       },
       {
         name: "onSwipeNavigate",

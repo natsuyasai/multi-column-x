@@ -446,6 +446,76 @@ Pixel_9 エミュレータ（Android 16、WebView Chrome 153）、411dp 縦・1 
 - **配置し直しは `keepWindow: "sameCount"`**。指で右側のカラムを選んだ後に、アクティブ位置を基準に配置し直すと表示中のカラムの組がずれる。そのためリサイズ・ダイアログを閉じる・UI 倍率変更で通る `recalculateAllBounds` の mobile 分岐は、表示列数が変わらない限り現在の組を保つ（列数が変わる場合は従来どおりアクティブ基準）。
 - 起動時・全再構築（`restoreMobileColumns`）の途中で通知が来た場合は、その選択で配置し直して復元を打ち切る（元の対象で上書きしない）。
 
+## WebView レンダラーの異常終了
+
+カラム（x.com）を描画するレンダラープロセスが OOM やシステムの強制終了で死ぬと、以前はアプリごと終了していた（`Render process (<pid>)'s crash wasn't handled by all associated webviews, triggering application crash.` で SIGABRT）。`WebViewClient.onRenderProcessGone` の既定は false で、落ちたレンダラーを使う WebView のうち 1 つでも true を返さないとアプリが終了するため。
+
+### プロセス構成の実測
+
+Pixel_9 エミュレータ（Android 16 / x86_64、WebView 157）で、レンダラーは 2 本だった。メイン UI 専用と、全カラム・投稿画面で共有するもの。そのためカラム側が死んでもメイン UI の JS は生きており、カラムの作り直しを指示できる。アカウントが複数のときの分かれ方は未確認。メイン UI とカラムがレンダラーを共有する環境（Profile API 非対応端末、プロファイルの適用に失敗した場合）は推論で、実機未確認。
+
+### 規則
+
+- **すべての `WebViewClient` は `onRenderProcessGone` を実装し、必ず true を返す**（`ExternalLinkWebViewClient`・`onCreateWindow` の補助クライアント・`AddAccount.kt` の無名クライアント）。`didCrash()` で戻り値を分けない（システムによる強制終了でも落とさないため）。後始末は try/catch で囲み、例外を外へ出さない。契約テスト `RenderProcessGoneContractTest` が、生成コードを除く全 `*.kt` の WebViewClient 宣言ごとに、override があり、`return false` が無く `return true` で終わることを検査する。WebViewClient を新設したら必ず実装すること。
+- 落ちた WebView は使えないため、カラムは `columnWebViews` から外して破棄する（表に残すと `createColumnWebView` が「既に存在する」と判断して作り直さない）。ポップアップは閉じる（Rust へも通知）、投稿画面は破棄する（次に開くと再表示に失敗して新規作成になる。書きかけは失われる）、それ以外の補助 WebView は親から外して破棄する。死亡処理では `sourceHidden` を使わない（`evaluateJavascript` を呼ぶため）。
+- **ログイン復帰の遅延リロード（`postDelayed`）は保持して、死亡時に `removeCallbacks` する**（破棄済みの WebView へ届かないように）。
+- アカウント追加・再認証は、戻る操作のキャンセルと同じ終了処理（reauth は `reauth_cancelled`、追加は `finishWithResult(false)`）にして Rust 側の待機を終わらせる。既に破棄された古い画面や Activity の破棄・終了後の通知では終了処理をしない。
+
+### 作り直しの経路
+
+`MainActivity.handleRendererGone` → `ColumnRendererRecovery` → `AppBridge.onColumnRendererGone(label)` → JNI（`android_bridge.rs`。ラベルからカラム ID を取り出す）→ 既存の event `column-webview-crashed`（payload はカラム ID。Linux と共通）→ `useColumnCrashRecovery` → `recreateColumnWebview`。Tauri コマンドは増えないので ACL の変更はなく、Rust から呼ぶ `MainActivity` のメソッドも増えないので ProGuard keep ルールの変更も不要。JNI 関数は **`MAIN_ACTIVITY` のロックを取らない**（Rust がロックを持って UI スレッドを待つ経路と互いに待つため）。`TAURI_APP` は clone してロックを放してから emit する。
+
+### 保留（バックグラウンドで落ちたとき）
+
+破棄はすぐ行い、作り直しの要求は `ColumnRendererRecovery`（Android 非依存の純粋クラス）が前面に戻るまで保留する。`onPause` の先頭で背面扱いにし、`onResume` は `super.onResume()` の後（メイン画面の WebView の再開後）で前面扱いにして保留分を 1 回ずつ要求する。裏で全カラムを読み込み直すと、メモリ不足で再び落ちて自動復旧の上限を使い切るため。カラムの削除・作成時は `forget` で保留を捨てる。
+
+### 失われた記録（TS 側）
+
+Android ではクールダウン中の通知を捨てるとカラムが消えたままになるため、通知時に「WebView を失った」記録（`src/lib/lostColumnRegistry.ts`。Android のみ）を残す。
+
+- `reloadColumnOrRecreate` は、記録があるカラムを eval ではなく作り直す（自動更新などの eval 経路は変えない）。構築署名（`isColumnBuildStale`）には混ぜない（無関係な設定適用で作り直されてしまうため）。
+- 記録は `removeColumnWebview` の最初（invoke の前）と `createColumnWebview` の invoke の直前に消し、作成が失敗したら付け直す。**作成の成功時には消さない**（応答待ちの間に届いたクラッシュの記録を守るため）。
+- 作り直し直後（5 秒以内）の再クラッシュは、Android のみクールダウンが明けた時点で 1 回だけ作り直す（予約は 1 カラムにつき 1 件。上限なら予約しない。予約の発火時に記録が無ければ何もしない。アプリが背面なら `visibilitychange` で前面に戻るまで待つ）。Linux はクールダウン中を従来どおり無視する。
+- `useColumnCrashRecovery` は試行回数・最新の再作成関数・予約を ref に持ち、listen は 1 回だけ。モバイルの `recreateColumnWebview` は、作成の await 後に `getActiveColumnId()`（ref）とその時点の store で配置を判定する。
+
+### 未対応・既知の制約
+
+- **メイン UI のレンダラーの死亡は未対応**（wry の生成コードへの差し込みが必要。別 PR）。メイン UI とカラムがレンダラーを共有する環境と、メイン UI が同時に落ちた場合は、この対応の後もアプリが終了する。
+- 957MB に達したメモリ増大の原因は未特定で、この対応はレンダラーの死亡がアプリ全体の終了に広がるのを防ぐもの。
+- `minSdk` は 24 で、`onRenderProcessGone` は API 26 以降で呼ばれる（24 / 25 の動作は変わらない。override に `@RequiresApi(O)`）。
+
+### 新しいウィンドウ用の補助 WebView の破棄
+
+`target="_blank"` / `window.open` のたびに、リンクの行き先を知るための画面に出ない補助 WebView が作られる（`ExternalLinkWebChromeClient.onCreateWindow`）。以前は `destroy()` を呼ばず残っていた。`PopupHelperSlot`（Android 非依存。UI スレッド専用。`MainActivity.popupHelperSlot`）が **補助 WebView を 1 つだけ覚え**、次の経路で破棄する。
+
+- 作成時: `replace(helper)`（transport へ渡す前）。前のものが残っていれば破棄する（行き先が届かなかった場合の備え。時間では打ち切らない。遅れて行き先が決まるページを壊さないため）。
+- 行き先を受け取ったとき（補助クライアントの `shouldOverrideUrlLoading`）: 既存の遷移処理（x.com は元の画面で開き、外部は既定のブラウザ）の後に `finish(helperView)`。覚えているものと同じときだけ破棄し、入れ替わり済みの前のものや 2 回目以降は何もしない。
+- 描画プロセスの異常終了: `handleRendererGone` の「どれでもない WebView」の分岐で `forget(view)` してから既存の破棄をする（覚えている参照を消すだけ）。
+- **破棄は `Handler(Looper.getMainLooper()).post` で次の処理に回す**。コールバックの途中で破棄しないため。`helper.post` は使わない（画面に付いていない View の `post` は実行されない）。`runOnUiThread` も使わない（UI スレッドでは即時実行になる）。契約テスト `PopupHelperContractTest` が呼び出し位置を検査する。
+
+既知の制約: 覚えるのは 1 つだけなので、前のリンクの行き先が届く前に次のウィンドウを開くと、前のリンクは開かれない。新しいウィンドウは操作 1 回につき 1 つ（操作によらないものは拒否）で、行き先は通常すぐ届くため許容する。画面（Activity）の破棄時の片付けは別件。
+
+### 画面（Activity）の破棄で WebView を残さない
+
+文字サイズの変更などで `MainActivity` が作り直されると、以前は古い画面のカラム・ポップアップ・退避中の投稿画面・補助 WebView・メイン UI の WebView が `destroy()` されずに残り続けた（wry は WebView の `destroy()` を呼ばない。構成の変更による作り直しでは古い WebView への参照も次の作成まで持つ）。実測（GC 後、4 カラム、文字サイズを 4 回切り替え）では WebViews が 5 → 25、Activities が 1 → 5、PSS が 199MB → 250MB まで増えた。
+
+- 破棄の本体は `MainActivity.onDestroy`。構成の変更かどうかでは分けない（`isChangingConfigurations` を使わない。契約テスト `ActivityTeardownContractTest` が検査する）。全体を try で囲み、`super.onDestroy()` は finally で必ず呼ぶ。破棄は同期的に行い、post しない。
+- 順序: ①拡大表示（`mediaLayer`、初期化済みのときだけ）→ ②未解決のファイル選択を null で解決 → ③各管理表（`columnWebViews` / `popupWebViews` / `persistentComposeWebView` / `mainWebView` / `activeColumnWebViewId`）から対象を写し取って**表を先に空にする**（途中で例外が出ても表に残さない）→ ④補助 WebView（`PopupHelperSlot.clear()`。覚えているものをその場で破棄。次の処理に回した分は slot から外れているので二重破棄にならない）→ ⑤`WebViewTeardown` でカラム → ポップアップ → 退避中の投稿画面 → メイン UI（最後）の順に、親から外して破棄。
+- `WebViewTeardown`（Android 非依存、単体テストあり）は対象ごとに before → 外す → 破棄 → after を個別の try で囲む。同じ参照は 1 回だけ。カラムの before は `ColumnTouchResolver` / メディア要求元 / `MediaPopupFlagSync` の解除（ScriptHandler の解除は destroy より前）。ポップアップの after は `AppBridge.onPopupClosed(id)`（破棄に失敗しても 1 回伝える。公式設定のポップアップの追跡を残さないため）。退避中の投稿画面は伝えない（既存の破棄と同じ）。
+- 外すときは `contentRoot` ではなく `view.parent` から外す（`contentRoot` は新しい画面を指しうる）。
+- `ColumnRendererRecovery` の保留分は捨ててよい（新しい画面のメイン UI が全カラムを作り直す）。開いていたポップアップと投稿画面は閉じ、書きかけの内容は失われる（仕様）。
+- **破棄済みの画面に届いた要求（`isDestroyed`）**: 作り直しの途中に Rust から古い画面へ届いた作成の要求は、破棄の後に実行されると誰も破棄しない WebView を作る（ウィンドウを引き継ぐ作り直しでは新しい画面の上に重なりうる）。そのため WebView を作る・表示する入口は何もしない: `createColumnWebView` / `createPopupWebView`（呼ぶ前と UI スレッドの処理の中の両方）、`onCreateWindow`（false）、`reshowPopupWebView`（false）、`showMediaLayer`、`showColumnWebView`、`setSwipeBarOverlay`。契約テストが「`WebView(this` / `newConfiguredWebView(` / `contentRoot.addView(` を含む関数は、それより前に `isDestroyed` を確認する」ことを検査する。`isDestroyed` は `onDestroy` の中で既に true。
+- **確認を付けない入口**: `removeColumnWebView` / `removePopupWebView` / `hidePopupWebView` / `closeTopPopupWebView`（付けると、破棄の処理が何もしなくなる）、`launchAddAccount` / `launchReauthAccount`（何もしないと Rust が結果を待ち続ける）、`startBackupExport` / `startBackupImport`（破棄済みの画面に届いた場合の扱いは別件で調べる。今回は触らない）。契約テストが「付けない」ことも検査する。
+- `AddAccount` にも `onDestroy` を足し、`webViewRef` を取り出して null にしてから親から外して破棄する（`WebViewTeardown` を使う）。センチネルの書き込みやプロファイルの削除はしない。描画プロセスの死亡処理と同じ参照を見るので二重破棄にならない。
+- **許容する残留**: Tauri とプラグイン（通知など）が、最初の Activity と、その破棄済みのメイン UI の WebView オブジェクトを持ち続ける（外部ライブラリ。増え続けはしない）。そのため GC 後の Activities は 2、WebViews は「カラム数 + 2」まで許容し、2 回目以降の作り直しで増えないことを確認する。
+- **既知の警告（Tauri 由来。動作への影響なし）**: 作り直すたびに logcat へ `W cr_AwContents: Application attempted to call on a destroyed WebView` が 1 回出る。Tauri の `AppPlugin`（`tauri` クレート同梱の `mobile/android/.../AppPlugin.kt`）は、最初の `onWebViewCreated` で受け取ったメイン UI の WebView を `private var webView` に持ち続け（`PluginManager` は読み込み済みのプラグインを読み込み直さない）、新しい画面の `RustWebViewClient.doUpdateVisitedHistory` → `TauriActivity.onWebViewHistoryChanged` → `PluginManager` → `AppPlugin.updateCallback` で、破棄済みの古い WebView の `canGoBack()` を呼ぶ。修正前は古い WebView を破棄していなかったので出なかった。`updateCallback` が切り替えるのは古い画面に登録された戻る操作のコールバックだけで、アプリの戻る操作は `MainActivity` が自前で処理しているため影響しない。破棄の前に WebView のコールバックを外しても消えないことを実測で確かめた。アプリ側で消すには、履歴更新の通知を止める（Tauri の全プラグインへの通知が止まる）か、リフレクションで `AppPlugin` の private なフィールドを書き換える（Tauri の更新で壊れうる）しかないため、どちらも採らない。
+- **`configChanges` に `fontScale` を足して作り直しを避ける方法は採らない**。実測で、表示中のメイン UI とカラムの文字サイズが追従しなくなり、新しく作った WebView とだけ大きさが食い違った。作り直しによって端末の設定に追従する現在の挙動を保つ。
+- 別件（今回は含めない）: 文字サイズを変えた後にアプリ UI の文字が二重に拡大されて見える件（`html` の指定 20.8px に対し計算値 27.04px）。
+
+### 再現・検証方法
+
+CDP でカラムの WebView に `Page.crash` を送る（`chrome://crash` への遷移でも再現する）。エミュレータでは `adb forward` で WebView の devtools ソケットへ接続する。表示中・非表示のカラム、ホームキーでバックグラウンドにした状態、連続クラッシュ（上限で止まったカラムを再読み込みで戻せること）を確認する。
+
 ## デバッグビルドでは検出できない不具合
 
 - デバッグビルドは R8（難読化・最適化）が無効なため、ProGuard keep ルール漏れなどの不具合はリリースビルドでしか再現しない。Android 実機確認が必要なタスク（JNI 呼び出し・ProGuard 絡みの変更）は、必ずリリースビルドで最終確認すること。

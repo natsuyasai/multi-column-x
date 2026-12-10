@@ -716,6 +716,44 @@ pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onColumnTouc
     }
 }
 
+/// AppBridge.onColumnRendererGone(label) から呼ばれる JNI エントリポイント。
+/// カラム WebView の描画プロセスが落ちて破棄されたことを、カラム ID を添えて React 側へ伝える
+/// （Linux の WebProcess クラッシュと同じ column-webview-crashed イベントで、作り直しを促す）。
+/// MAIN_ACTIVITY のロックは取らない（Rust がロックを持って UI スレッドを待つ経路と互いに待つため）。
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onColumnRendererGone<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    label: jni::objects::JString<'local>,
+) {
+    let label: String = match env.get_string(&label) {
+        Ok(s) => s.into(),
+        Err(e) => {
+            eprintln!("[AppBridge.onColumnRendererGone] get_string: {e}");
+            return;
+        }
+    };
+    let Some(column_id) = crate::commands::webview::column_id_from_label(&label) else {
+        eprintln!("[AppBridge.onColumnRendererGone] not a column label: {label}");
+        return;
+    };
+    emit_column_webview_crashed(column_id);
+}
+
+/// column-webview-crashed を emit する。TAURI_APP は clone してロックを放してから emit する。
+#[cfg(target_os = "android")]
+fn emit_column_webview_crashed(column_id: &str) {
+    use tauri::Emitter;
+    let app = TAURI_APP.lock().expect("TAURI_APP mutex poisoned").clone();
+    if let Some(app) = app {
+        let _ = app.emit(
+            crate::ipc_constants::events::COLUMN_WEBVIEW_CRASHED,
+            column_id.to_string(),
+        );
+    }
+}
+
 /// MainActivity.setAccountCookies を呼び出して CookieManager を指定アカウントに切り替える。
 /// showColumnWebView とは独立しているため、WebView の表示状態に影響しない。
 pub fn set_account_cookies(account_id: &str) -> Result<(), String> {

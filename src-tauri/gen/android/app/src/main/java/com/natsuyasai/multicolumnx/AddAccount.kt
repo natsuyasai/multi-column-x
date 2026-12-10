@@ -3,14 +3,18 @@ package com.natsuyasai.multicolumnx
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.graphics.Bitmap
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.OnBackPressedCallback
+import androidx.annotation.RequiresApi
 import androidx.appcompat.app.AppCompatActivity
 import androidx.webkit.Profile
 import java.io.File
@@ -97,6 +101,16 @@ class AddAccount : AppCompatActivity() {
               super.onPageFinished(view, url)
               isPageLoading = false
             }
+
+            // 描画プロセスが落ちたら true を返してアプリの異常終了を防ぎ、戻る操作のキャンセルと同じ扱いで終える。
+            @RequiresApi(Build.VERSION_CODES.O)
+            override fun onRenderProcessGone(
+              view: WebView,
+              detail: RenderProcessGoneDetail,
+            ): Boolean {
+              handleRenderProcessGone(view, detail.didCrash())
+              return true
+            }
           }
 
         loadUrl("https://x.com/login")
@@ -129,6 +143,47 @@ class AddAccount : AppCompatActivity() {
         }
       },
     )
+  }
+
+  // 描画プロセスの死亡の後始末。例外を外へ出すとアプリが落ちるため、すべて内側で処理する。
+  private fun handleRenderProcessGone(
+    view: WebView,
+    didCrash: Boolean,
+  ) {
+    try {
+      Log.e(TAG, "render process gone: didCrash=$didCrash")
+      // 既に破棄済みの古い画面からの通知では、終了処理をしない
+      if (view !== webViewRef) return
+      webViewRef = null
+      (view.parent as? ViewGroup)?.removeView(view)
+      view.destroy()
+      if (isDestroyed || isFinishing) return
+      if (mode == "reauth") {
+        finishReauthWithSentinel("reauth_cancelled")
+      } else {
+        finishWithResult(success = false)
+      }
+    } catch (e: Exception) {
+      Log.e(TAG, "handleRenderProcessGone failed: $e")
+    }
+  }
+
+  // この画面が閉じられたら、ログイン用の WebView を画面から外して破棄する
+  // （描画プロセスの死亡処理と同じ参照を見るため、二重には破棄されない）。
+  override fun onDestroy() {
+    try {
+      val wv = webViewRef
+      webViewRef = null
+      if (wv != null) {
+        WebViewTeardown<WebView>(
+          detach = { (it.parent as? ViewGroup)?.removeView(it) },
+          destroy = { it.destroy() },
+          onError = { e -> Log.e(TAG, "onDestroy: WebView の破棄に失敗: $e") },
+        ).run(listOf(WebViewTeardown.Target(wv)))
+      }
+    } finally {
+      super.onDestroy()
+    }
   }
 
   override fun onResume() {

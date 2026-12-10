@@ -139,6 +139,14 @@ object AppBridge {
   external fun onColumnTouched(label: String)
 
   /**
+   * カラム WebView の描画プロセスが落ち、WebView を破棄したときに [ColumnRendererRecovery] 経由で呼ぶ
+   * （アプリが前面にあるときだけ。背面で落ちた分は前面に戻ってから）。label はカラムのラベル（column-<カラムID>）。
+   * Rust 側はカラム ID を取り出して column-webview-crashed イベントを React へ emit し、作り直しを促す。
+   */
+  @JvmStatic
+  external fun onColumnRendererGone(label: String)
+
+  /**
    * バックアップの SAF 入出力（MainActivity.startBackupExport / startBackupImport）の完了を
    * Rust 側へ通知する。status は saved / picked / cancelled / tooLarge / interrupted / error。
    * interrupted は画面の破棄などでファイル選択を開けなかったとき。
