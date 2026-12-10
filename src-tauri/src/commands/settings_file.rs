@@ -114,7 +114,7 @@ pub(crate) fn recover_settings_file(dir: &Path, unix_secs: u64) -> SettingsRecov
         match fs::copy(&prev, &main) {
             Ok(_) => return SettingsRecovery::Restored,
             Err(e) => {
-                log::error!("failed to restore the settings from the previous generation: {e}")
+                log::error!("failed to restore the settings from the previous generation: {e}");
             }
         }
     }

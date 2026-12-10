@@ -8,6 +8,12 @@ const LOGIN_POLL_MS: u64 = 500;
 /// ログイン完了を待つ最大ポーリング回数（最大 10 分）。desktop 用。
 #[cfg(desktop)]
 const LOGIN_MAX_POLLS: u64 = 10 * 60 * 1000 / LOGIN_POLL_MS;
+/// AddAccount.kt のセンチネルファイルを確認するポーリング間隔（ミリ秒）。mobile 用。
+#[cfg(mobile)]
+const SENTINEL_POLL_MS: u64 = 500;
+/// センチネルファイルを待つ最大ポーリング回数（最大 10 分）。mobile 用。
+#[cfg(mobile)]
+const SENTINEL_MAX_POLLS: u64 = 10 * 60 * 1000 / SENTINEL_POLL_MS;
 
 /// アカウントごとのデータフォルダのパス（`<app_data>/accounts/account-<id>`）を作る純粋関数。
 #[cfg(desktop)]
@@ -142,10 +148,8 @@ pub async fn open_add_account_window(
     // AddAccount.kt がセンチネルファイルを書き込むまでブロックして待機する。
     // メイン WebView の JavaScript は AddAccount がアクティブな間 suspend されるが、
     // tokio ランタイムは継続して動作するためこのループは正常に実行される。
-    const POLL_MS: u64 = 500;
-    const MAX_POLLS: u64 = 10 * 60 * 1000 / POLL_MS; // 最大 10 分
-    for i in 0..MAX_POLLS {
-        tokio::time::sleep(std::time::Duration::from_millis(POLL_MS)).await;
+    for i in 0..SENTINEL_MAX_POLLS {
+        tokio::time::sleep(std::time::Duration::from_millis(SENTINEL_POLL_MS)).await;
 
         if success_sentinel.exists() {
             log::info!("[open_add_account] success sentinel found at poll #{i}");
@@ -464,10 +468,8 @@ pub async fn reauth_account_window(
     log::info!("[reauth_account_window] entering poll loop");
 
     // AddAccount.kt がセンチネルファイルを書き込むまでブロックして待機する。
-    const POLL_MS: u64 = 500;
-    const MAX_POLLS: u64 = 10 * 60 * 1000 / POLL_MS; // 最大 10 分
-    for i in 0..MAX_POLLS {
-        tokio::time::sleep(std::time::Duration::from_millis(POLL_MS)).await;
+    for i in 0..SENTINEL_MAX_POLLS {
+        tokio::time::sleep(std::time::Duration::from_millis(SENTINEL_POLL_MS)).await;
 
         if complete_sentinel.exists() {
             log::info!("[reauth_account_window] complete sentinel found at poll #{i}");

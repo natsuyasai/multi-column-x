@@ -321,7 +321,6 @@ mod tests {
     }
 
     fn snapshot(dir: &Path) -> Vec<(String, Option<String>)> {
-        let mut out = Vec::new();
         fn walk(base: &Path, dir: &Path, out: &mut Vec<(String, Option<String>)>) {
             for e in fs::read_dir(dir).unwrap().flatten() {
                 let p = e.path();
@@ -338,6 +337,7 @@ mod tests {
                 }
             }
         }
+        let mut out = Vec::new();
         walk(dir, dir, &mut out);
         out.sort();
         out

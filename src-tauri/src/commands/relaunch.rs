@@ -156,7 +156,7 @@ pub(crate) fn plan_relaunch(
     ) else {
         return RelaunchPlan::TauriRestart;
     };
-    let appimage = env.get("APPIMAGE").map(String::as_str).unwrap_or("");
+    let appimage = env.get("APPIMAGE").map_or("", String::as_str);
     let appdir = appdir.to_string_lossy().into_owned();
     if appimage.is_empty() || appdir.is_empty() || !appimage.starts_with('/') {
         return RelaunchPlan::TauriRestart;

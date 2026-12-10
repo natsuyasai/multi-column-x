@@ -183,8 +183,7 @@ pub(super) fn popup_session_for_caller(
 ) -> (PathBuf, String) {
     let data_dir = registry
         .get_data_directory(caller_label)
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(""));
+        .map_or_else(|| PathBuf::from(""), PathBuf::from);
     let account_id = registry
         .get_account_id(caller_label)
         .unwrap_or("")

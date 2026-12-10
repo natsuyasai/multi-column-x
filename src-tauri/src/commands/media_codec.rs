@@ -14,8 +14,7 @@ fn element_available(name: &str) -> bool {
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .status()
-        .map(|status| status.success())
-        .unwrap_or(false)
+        .is_ok_and(|status| status.success())
 }
 
 /// H.264/AACデコーダの有無をJS側に渡すためのステータス。

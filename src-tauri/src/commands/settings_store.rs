@@ -259,8 +259,7 @@ pub(crate) fn load_use_x_app_for_compose(app: &AppHandle) -> bool {
 pub(crate) fn load_accounts_json(app: &AppHandle) -> String {
     load_app_settings_value(app)
         .and_then(|v| v.get("accounts").cloned())
-        .map(|accounts| accounts_to_json(&accounts))
-        .unwrap_or_else(|| "[]".to_string())
+        .map_or_else(|| "[]".to_string(), |accounts| accounts_to_json(&accounts))
 }
 
 #[cfg(test)]

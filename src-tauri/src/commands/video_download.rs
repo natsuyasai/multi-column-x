@@ -96,8 +96,7 @@ impl<'a> ProgressEmitter<'a> {
         let now = std::time::Instant::now();
         let elapsed = self
             .last_emit_at
-            .map(|t| now.duration_since(t))
-            .unwrap_or(std::time::Duration::MAX);
+            .map_or(std::time::Duration::MAX, |t| now.duration_since(t));
 
         if video::should_emit_progress(
             self.is_first_call,
@@ -396,8 +395,7 @@ impl AndroidProgressNotifier {
         let now = std::time::Instant::now();
         let elapsed = self
             .last_emit_at
-            .map(|t| now.duration_since(t))
-            .unwrap_or(std::time::Duration::MAX);
+            .map_or(std::time::Duration::MAX, |t| now.duration_since(t));
 
         if video::should_emit_progress(
             self.is_first_call,
@@ -409,12 +407,33 @@ impl AndroidProgressNotifier {
                 self.file_index,
                 self.file_count,
                 current as i64,
-                total.map(|t| t as i64).unwrap_or(0),
+                total.map_or(0, |t| t as i64),
             );
             self.last_emit_at = Some(now);
         }
         self.is_first_call = false;
     }
+}
+
+/// HLS の1トラックを `temp_path` へダウンロードし、進捗を Android に通知する
+/// （失敗時は一時ファイルを削除する）。
+#[cfg(target_os = "android")]
+async fn download_hls_track_with_progress(
+    client: &reqwest::Client,
+    playlist_url: &str,
+    temp_path: &std::path::Path,
+    file_index: i32,
+    file_count: i32,
+) -> Result<(), String> {
+    video::download_to_file_or_cleanup(temp_path, |mut file| async move {
+        let mut notifier = AndroidProgressNotifier::new(file_index, file_count);
+        let mut on_progress = |current: u32, total: u32| {
+            let is_last = current >= total;
+            notifier.update(current as u64, Some(total as u64), is_last);
+        };
+        hls::download_track_to_writer(client, playlist_url, &mut file, &mut on_progress).await
+    })
+    .await
 }
 
 /// Android専用: JNIエントリポイント（android_bridge.rs の
@@ -504,24 +523,13 @@ pub async fn handle_android_video_download_request(
 
                 let video_file_name = format!("{base_name}_video.mp4");
                 let video_temp_path = cache_dir.join(&video_file_name);
-                video::download_to_file_or_cleanup(&video_temp_path, |mut file| {
-                    let client = &client;
-                    let video_playlist_url = &tracks.video_playlist_url;
-                    async move {
-                        let mut notifier = AndroidProgressNotifier::new(1, file_count);
-                        let mut on_progress = |current: u32, total: u32| {
-                            let is_last = current >= total;
-                            notifier.update(current as u64, Some(total as u64), is_last);
-                        };
-                        hls::download_track_to_writer(
-                            client,
-                            video_playlist_url,
-                            &mut file,
-                            &mut on_progress,
-                        )
-                        .await
-                    }
-                })
+                download_hls_track_with_progress(
+                    &client,
+                    &tracks.video_playlist_url,
+                    &video_temp_path,
+                    1,
+                    file_count,
+                )
                 .await?;
                 crate::android_bridge::save_downloaded_video(
                     &video_temp_path.to_string_lossy(),
@@ -532,23 +540,13 @@ pub async fn handle_android_video_download_request(
                 if let Some(audio_url) = tracks.audio_playlist_url {
                     let audio_file_name = format!("{base_name}_audio.m4a");
                     let audio_temp_path = cache_dir.join(&audio_file_name);
-                    video::download_to_file_or_cleanup(&audio_temp_path, |mut file| {
-                        let client = &client;
-                        async move {
-                            let mut notifier = AndroidProgressNotifier::new(2, file_count);
-                            let mut on_progress = |current: u32, total: u32| {
-                                let is_last = current >= total;
-                                notifier.update(current as u64, Some(total as u64), is_last);
-                            };
-                            hls::download_track_to_writer(
-                                client,
-                                &audio_url,
-                                &mut file,
-                                &mut on_progress,
-                            )
-                            .await
-                        }
-                    })
+                    download_hls_track_with_progress(
+                        &client,
+                        &audio_url,
+                        &audio_temp_path,
+                        2,
+                        file_count,
+                    )
                     .await?;
                     crate::android_bridge::save_downloaded_video(
                         &audio_temp_path.to_string_lossy(),
