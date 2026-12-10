@@ -28,8 +28,17 @@
             <code
               >src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/</code
             >
-            直下です。その中の <code>generated/</code> は Tauri
-            が自動生成するコードで、<b>編集してはいけません</b>（ktlint
+            配下です。<code>MainActivity</code> /
+            <code>AppBridge</code>
+            だけがルートに残り（JNI・マニフェスト・ProGuard
+            に結び付いているため）、それ以外は機能単位のサブパッケージ （<code
+              >account</code
+            >
+            / <code>backup</code> / <code>bridge</code> / <code>column</code> /
+            <code>media</code> / <code>popup</code> / <code>swipe</code> /
+            <code>update</code> / <code>util</code> /
+            <code>videodownload</code>）に置きます。<code>generated/</code> は
+            Tauri が自動生成するコードで、<b>編集してはいけません</b>（ktlint
             の対象外です）。Rust 側の相手方は
             <code class="path">src-tauri/src/android_bridge.rs</code> です。
           </p>

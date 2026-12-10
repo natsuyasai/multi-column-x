@@ -7,10 +7,16 @@ Android 対応（アカウント追加、モバイルタブバー、APK 自己�
 - `src-tauri/gen/android/` 配下（app モジュール全体） — 単体テスト実行方法
 - `src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/MainActivity.kt` / `src-tauri/gen/android/app/proguard-rules.pro` — ProGuard keep ルール同期
 - `src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/MainActivity.kt` / `MainPageBack.kt` — 端末の戻る操作
-- `src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/BackupFileSelector.kt` / `MultiColumnXBackupAgent.kt` — 端末引き継ぎ（Auto Backup）対応
-- `MediaPopupBridge.kt` / `MediaPopupFlagSync.kt` / `MainActivity.kt`、`src-tauri/src/android_bridge.rs`、`src-tauri/src/commands/webview/popup.rs`、`src/services/mediaPopup.ts`、`src-tauri/src/inject/_src/image_popup.ts` / `video_long_press_menu.ts` — メディアのポップアップ（複数カラム表示時）
-- `ColumnTouchResolver.kt` / `MainActivity.kt` / `AppBridge.kt`、`src-tauri/src/android_bridge.rs`、`src/hooks/useMobileColumns.ts` — 指で操作したカラムを選択中にする
-- `MediaPreviewBridge.kt` / `MediaGestureGate.kt` / `MediaLayer*.kt` / `MediaMenu.kt` / `MediaPreviewLoad.kt` / `MediaImageLoader.kt` / `MenuDismissDetector.kt` / `LayerTapDetector.kt` / `ScreenShape.kt` / `MainActivity.kt` / `AppBridge.kt`、`src-tauri/src/android_bridge.rs`、`src-tauri/src/commands/media_layer.rs` / `preview_media/`、`src-tauri/src/inject/_src/media_preview_touch*.ts` — メディアの拡大表示（長押し）
+- `src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/backup/BackupFileSelector.kt` / `backup/MultiColumnXBackupAgent.kt` — 端末引き継ぎ（Auto Backup）対応
+- `bridge/MediaPopupBridge.kt` / `media/MediaPopupFlagSync.kt` / `MainActivity.kt`、`src-tauri/src/android_bridge.rs`、`src-tauri/src/commands/webview/popup.rs`、`src/services/mediaPopup.ts`、`src-tauri/src/inject/_src/image_popup.ts` / `video_long_press_menu.ts` — メディアのポップアップ（複数カラム表示時）
+- `column/ColumnTouchResolver.kt` / `MainActivity.kt` / `AppBridge.kt`、`src-tauri/src/android_bridge.rs`、`src/hooks/useMobileColumns.ts` — 指で操作したカラムを選択中にする
+- `bridge/MediaPreviewBridge.kt` / `media/MediaGestureGate.kt` / `media/MediaLayer*.kt` / `media/MediaMenu.kt` / `media/MediaPreviewLoad.kt` / `media/MediaImageLoader.kt` / `media/MenuDismissDetector.kt` / `media/LayerTapDetector.kt` / `media/ScreenShape.kt` / `MainActivity.kt` / `AppBridge.kt`、`src-tauri/src/android_bridge.rs`、`src-tauri/src/commands/media_layer.rs` / `preview_media/`、`src-tauri/src/inject/_src/media_preview_touch*.ts` — メディアの拡大表示（長押し）
+
+## Kotlin のパッケージ構成
+
+- Kotlin は機能単位のサブパッケージ（`account` / `backup` / `bridge` / `column` / `media` / `popup` / `swipe` / `update` / `util` / `videodownload`）に置く。構成は `project-structure.md` を参照。新規ファイルは該当機能のパッケージへ。
+- `MainActivity` / `AppBridge` はルートパッケージ固定。マニフェスト（`.MainActivity`）・ProGuard の keep・adb の起動手順・Rust の JNI 関数名（`Java_com_natsuyasai_multicolumnx_AppBridge_*`）に結び付いているため動かさない。`generated/` も package はルートのまま。
+- マニフェストのクラス参照（`.account.AddAccount` / `.videodownload.VideoDownloadForegroundService` / `.backup.MultiColumnXBackupAgent`）と ProGuard の keep ルールのクラス名はパッケージ付きで書く。keep 対象が実在しなくても R8 はエラーにせず難読化してしまうため、`ProguardRulesContractTest` が `proguard-rules.pro` の keep 対象クラスの実在を検査する。
 
 ## Android の単体テスト実行
 

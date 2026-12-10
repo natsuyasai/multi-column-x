@@ -9,7 +9,7 @@
 - `src/App.tsx` — ダイアログ表示時の WebView 退避（`dialogOpen` effect）
 - `src/hooks/useMobileSwipeBarSync.ts` — モバイルスワイプバーのネイティブオーバーレイ同期（`syncMobileSwipeBar`）
 - `src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/MainActivity.kt` — カラム／ポップアップ／スワイプバーオーバーレイの View 管理、Z順の不変条件（`restoreOverlayOrder()`）
-- `src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/SwipeBarOverlayView.kt` — スワイプバーのネイティブ描画・タッチ判定
+- `src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/swipe/SwipeBarOverlayView.kt` — スワイプバーのネイティブ描画・タッチ判定
 
 ## グリッドレイアウト・カラム WebView の座標計算
 

@@ -41,7 +41,7 @@ Object.assign(window.MCX_DATA.flows, {
         label: "startActivity(Intent, accountId)",
         detail:
           "<p><code>AddAccount</code> は <code>accountId</code> を Intent Extra で受け取る。この間メイン WebView は Android に suspend され、JS は動かない。Rust 側の tokio ループだけが生きている。</p>",
-        files: [ANDROID_DIR + "AddAccount.kt"],
+        files: [ANDROID_DIR + "account/AddAccount.kt"],
       },
       {
         from: "add",
@@ -50,8 +50,8 @@ Object.assign(window.MCX_DATA.flows, {
         detail:
           "<p><code>WebViewProfiles.apply</code> でアカウント専用プロファイルを適用し、<code>x.com/login</code> を表示。500ms ごとに <code>location.pathname</code> を JS 評価し、<code>/home</code> になればログイン完了とみなす（SPA の pushState は onPageStarted で検知できないため）。</p>",
         files: [
-          ANDROID_DIR + "AddAccount.kt",
-          ANDROID_DIR + "WebViewProfiles.kt",
+          ANDROID_DIR + "account/AddAccount.kt",
+          ANDROID_DIR + "account/WebViewProfiles.kt",
         ],
       },
       {
@@ -60,7 +60,10 @@ Object.assign(window.MCX_DATA.flows, {
         label: "add_account_login_complete を書く",
         detail:
           "<p>Cookie スナップショット <code>x_cookies.txt</code> を保存し、twid Cookie から X ユーザー ID を取り出してセンチネルの本文に書く（<code>addAccountSentinelBody</code>）。キャンセル時は <code>add_account_login_cancelled</code>。</p>",
-        files: [ANDROID_DIR + "AddAccount.kt", ANDROID_DIR + "TwidUtils.kt"],
+        files: [
+          ANDROID_DIR + "account/AddAccount.kt",
+          ANDROID_DIR + "account/TwidUtils.kt",
+        ],
       },
       {
         from: "add",
@@ -116,7 +119,7 @@ Object.assign(window.MCX_DATA.flows, {
         label: "startActivity",
         detail:
           "<p>AddAccount は reauth モードでは対象アカウントのライブプロファイルを使わず、<code>reauth-tmp-{uuid}</code> の一時プロファイルでまっさらなログインをさせる。</p>",
-        files: [ANDROID_DIR + "ReauthUtils.kt"],
+        files: [ANDROID_DIR + "account/ReauthUtils.kt"],
       },
       {
         from: "add",
@@ -124,7 +127,7 @@ Object.assign(window.MCX_DATA.flows, {
         label: "/home 到達 → twid から xUserId 取得 → 照合",
         detail:
           "<p><code>reauthSentinelName</code> が判定: xUserId が取れない／expected と不一致なら <code>reauth_mismatch</code>、それ以外は <code>reauth_complete</code>。誤アカウントで上書きされる事故を防ぐ。</p>",
-        files: [ANDROID_DIR + "ReauthUtils.kt"],
+        files: [ANDROID_DIR + "account/ReauthUtils.kt"],
       },
       {
         from: "add",
@@ -179,8 +182,8 @@ Object.assign(window.MCX_DATA.flows, {
         detail:
           "<p>長さ（解析より前）・間隔・指の記録（<code>MediaGestureGate</code>）を確かめた要求だけを渡す。1 回の押下から受け付けるのは 1 つで、指が動いた押下や 2 本指は拒否する。送信元は閉包の id。</p>",
         files: [
-          ANDROID_DIR + "MediaPreviewBridge.kt",
-          ANDROID_DIR + "MediaGestureGate.kt",
+          ANDROID_DIR + "bridge/MediaPreviewBridge.kt",
+          ANDROID_DIR + "media/MediaGestureGate.kt",
           "src-tauri/src/android_bridge.rs",
         ],
       },
@@ -210,7 +213,7 @@ Object.assign(window.MCX_DATA.flows, {
         label: "evaluateJavascript: onShown(requestId)",
         detail:
           "<p>表示を受け付けた直後に、どの閉じた通知よりも先に送る。ページは応答待ちを表示中にして自動更新の持ち越しを続ける。</p>",
-        files: [ANDROID_DIR + "MediaLayerController.kt"],
+        files: [ANDROID_DIR + "media/MediaLayerController.kt"],
       },
       {
         from: "main",
@@ -218,7 +221,7 @@ Object.assign(window.MCX_DATA.flows, {
         label: "evaluateJavascript: onPlaying(requestId)",
         detail:
           "<p>動画の再生が始まった場合（GIF では送らない）。同じカラムの対象の動画と、音が出ているほかの動画を一時停止する。</p>",
-        files: [ANDROID_DIR + "MediaLayerController.kt"],
+        files: [ANDROID_DIR + "media/MediaLayerController.kt"],
       },
       {
         from: "main",
@@ -226,7 +229,7 @@ Object.assign(window.MCX_DATA.flows, {
         label: "evaluateJavascript: onClosed / onPopupSelected",
         detail:
           "<p>タップ・戻る・回転・カラムの非表示などで閉じたら知らせ、動画の再開と持ち越しの解除をする。バックグラウンドで閉じた場合はアプリに戻ってから送る。</p>",
-        files: [ANDROID_DIR + "MediaLayerController.kt"],
+        files: [ANDROID_DIR + "media/MediaLayerController.kt"],
       },
     ],
   },
@@ -257,9 +260,9 @@ Object.assign(window.MCX_DATA.flows, {
           "<p><code>video_long_press_menu.ts</code> が variants と推奨ファイル名を JSON 文字列にして送る。<code>addWebMessageListener</code> のコールバックで、メインフレーム確認 → オリジン二重チェック → <code>parseBridgeMessage</code> の順に検証してから <code>VideoDownloadRequestBridge.handle</code> に渡る。</p>",
         files: [
           "src-tauri/src/inject/_src/video_long_press_menu.ts",
-          ANDROID_DIR + "BridgeOrigins.kt",
-          ANDROID_DIR + "BridgeMessage.kt",
-          ANDROID_DIR + "VideoDownloadRequestBridge.kt",
+          ANDROID_DIR + "bridge/BridgeOrigins.kt",
+          ANDROID_DIR + "bridge/BridgeMessage.kt",
+          ANDROID_DIR + "bridge/VideoDownloadRequestBridge.kt",
         ],
       },
       {
@@ -280,7 +283,7 @@ Object.assign(window.MCX_DATA.flows, {
           "<p>payload 解析・ダウンロード計画の成功後に呼ぶ。MainActivity が <code>ACTION_START</code> の Intent で <code>startForegroundService</code>。通知（進捗なし）を出してフォアグラウンド昇格する。</p>",
         files: [
           "src-tauri/src/commands/video_download.rs",
-          ANDROID_DIR + "VideoDownloadForegroundService.kt",
+          ANDROID_DIR + "videodownload/VideoDownloadForegroundService.kt",
         ],
       },
       {
@@ -316,7 +319,7 @@ Object.assign(window.MCX_DATA.flows, {
           "<p>失敗の通知は MainActivity が直接出す（Service を経由しない）。進捗とは別 ID（1002）で常駐せず、次のダウンロード開始時に消える。チャンネル作成は <code>VideoDownloadNotifications.kt</code> に共通化してあり、開始前に失敗してもチャンネルが無くて捨てられることはない。<code>IMPORTANCE_LOW</code> のためヘッドアップ表示はしない。</p>",
         files: [
           "src-tauri/src/commands/video_download.rs",
-          ANDROID_DIR + "VideoDownloadNotifications.kt",
+          ANDROID_DIR + "videodownload/VideoDownloadNotifications.kt",
         ],
       },
       {
@@ -389,7 +392,7 @@ Object.assign(window.MCX_DATA.flows, {
           "<p>View 操作は UI スレッド必須。<code>runSyncOnThread</code> が <code>CountDownLatch</code> で最大 5 秒待ち、呼び出し元は生成完了後に戻る。プロファイル適用 → 設定 → ブリッジ登録 → <code>addView</code> → <code>restoreOverlayOrder()</code> → URL ロード、の順。</p>",
         files: [
           ANDROID_DIR + "MainActivity.kt",
-          ANDROID_DIR + "ThreadUtils.kt",
+          ANDROID_DIR + "util/ThreadUtils.kt",
         ],
       },
       {
@@ -443,7 +446,7 @@ Object.assign(window.MCX_DATA.flows, {
         label: "別スレッドで DL → ApkHashVerifier.verify",
         detail:
           "<p><code>getExternalFilesDir/updates/update.apk</code> へ保存し、SHA-256 を照合。不一致ならファイルを削除してインストールしない。</p>",
-        files: [ANDROID_DIR + "ApkHashVerifier.kt"],
+        files: [ANDROID_DIR + "update/ApkHashVerifier.kt"],
       },
       {
         from: "main",
@@ -496,7 +499,7 @@ Object.assign(window.MCX_DATA.flows, {
           "<p>status は <code>saved / picked / cancelled / tooLarge / interrupted / error</code>（interrupted は画面の破棄などでファイル選択を開けなかったとき。Rust は「ファイル選択が中断された」エラーにする）。Rust は <code>deliver_bridge_result</code> で待受に渡す。インポート側は Kotlin が上限バイト（<code>copyWithLimit</code>）で打ち切り、Rust も <code>read_limited</code> で再検査する二重防御。</p>",
         files: [
           "src-tauri/src/android_bridge.rs",
-          ANDROID_DIR + "BackupFileCopy.kt",
+          ANDROID_DIR + "backup/BackupFileCopy.kt",
         ],
       },
     ],
@@ -528,7 +531,7 @@ Object.assign(window.MCX_DATA.catalogs, {
         caller:
           "MainActivity.launchAddAccount / launchReauthAccount、Rust commands/account.rs",
         kind: "Activity",
-        files: [ANDROID_DIR + "AddAccount.kt"],
+        files: [ANDROID_DIR + "account/AddAccount.kt"],
       },
       {
         name: "AppBridge.kt",
@@ -545,14 +548,14 @@ Object.assign(window.MCX_DATA.catalogs, {
         role: "JS から届く JSON を型付きメッセージへパース（sealed class）。不正は null",
         caller: "MainActivity の addWebMessageListener コールバック",
         kind: "ブリッジ",
-        files: [ANDROID_DIR + "BridgeMessage.kt"],
+        files: [ANDROID_DIR + "bridge/BridgeMessage.kt"],
       },
       {
         name: "BridgeOrigins.kt",
         role: "許可オリジン規則と二重チェック、機能非対応時の公開抑止",
         caller: "MainActivity",
         kind: "ブリッジ",
-        files: [ANDROID_DIR + "BridgeOrigins.kt"],
+        files: [ANDROID_DIR + "bridge/BridgeOrigins.kt"],
       },
       {
         name: "ApiRateLimitBridge.kt",
@@ -560,7 +563,7 @@ Object.assign(window.MCX_DATA.catalogs, {
         caller: "inject api_rate_limit_monitor.ts → Rust report 経路",
         kind: "ブリッジ",
         files: [
-          ANDROID_DIR + "ApiRateLimitBridge.kt",
+          ANDROID_DIR + "bridge/ApiRateLimitBridge.kt",
           "src-tauri/src/inject/_src/api_rate_limit_monitor.ts",
         ],
       },
@@ -571,7 +574,7 @@ Object.assign(window.MCX_DATA.catalogs, {
           "inject image_popup.ts / video_long_press_menu.ts → Rust popup.rs",
         kind: "ブリッジ",
         files: [
-          ANDROID_DIR + "MediaPopupBridge.kt",
+          ANDROID_DIR + "bridge/MediaPopupBridge.kt",
           "src-tauri/src/inject/_src/image_popup.ts",
         ],
       },
@@ -580,7 +583,7 @@ Object.assign(window.MCX_DATA.catalogs, {
         role: "複数カラム表示フラグの唯一の保持者。全カラムの document-start script 差し替えと eval で配布",
         caller: "MainActivity.setMediaPopupActive / カラム作成・削除・表示",
         kind: "状態",
-        files: [ANDROID_DIR + "MediaPopupFlagSync.kt"],
+        files: [ANDROID_DIR + "media/MediaPopupFlagSync.kt"],
       },
       {
         name: "MediaPreviewBridge.kt",
@@ -588,7 +591,7 @@ Object.assign(window.MCX_DATA.catalogs, {
         caller: "inject media_preview_touch.ts → Rust media_layer.rs",
         kind: "ブリッジ",
         files: [
-          ANDROID_DIR + "MediaPreviewBridge.kt",
+          ANDROID_DIR + "bridge/MediaPreviewBridge.kt",
           "src-tauri/src/inject/_src/media_preview_touch.ts",
         ],
       },
@@ -597,14 +600,14 @@ Object.assign(window.MCX_DATA.catalogs, {
         role: "WebView ごとの指の記録。要求が長押し中の動かない 1 本指から来たかの受付（1 押下 1 要求）と、表示時に同じ押下かの確認、メニューを置く位置",
         caller: "MainActivity の OnTouchListener / MediaPreviewBridge",
         kind: "状態",
-        files: [ANDROID_DIR + "MediaGestureGate.kt"],
+        files: [ANDROID_DIR + "media/MediaGestureGate.kt"],
       },
       {
         name: "MediaLayerController.kt",
         role: "拡大表示と長押しメニューの状態と操作、ページへの通知（View に依存しない）",
         caller: "MainActivity / MediaLayer",
         kind: "状態",
-        files: [ANDROID_DIR + "MediaLayerController.kt"],
+        files: [ANDROID_DIR + "media/MediaLayerController.kt"],
       },
       {
         name: "MediaLayer.kt / MediaLayerView.kt",
@@ -612,8 +615,8 @@ Object.assign(window.MCX_DATA.catalogs, {
         caller: "MainActivity.showMediaLayer",
         kind: "UI",
         files: [
-          ANDROID_DIR + "MediaLayer.kt",
-          ANDROID_DIR + "MediaLayerView.kt",
+          ANDROID_DIR + "media/MediaLayer.kt",
+          ANDROID_DIR + "media/MediaLayerView.kt",
         ],
       },
       {
@@ -622,8 +625,8 @@ Object.assign(window.MCX_DATA.catalogs, {
         caller: "MainActivity.showMediaLayer",
         kind: "共通",
         files: [
-          ANDROID_DIR + "MediaLayerSpec.kt",
-          ANDROID_DIR + "MediaLayerUrls.kt",
+          ANDROID_DIR + "media/MediaLayerSpec.kt",
+          ANDROID_DIR + "media/MediaLayerUrls.kt",
         ],
       },
       {
@@ -632,8 +635,8 @@ Object.assign(window.MCX_DATA.catalogs, {
         caller: "MediaLayerController / MediaLayerView",
         kind: "状態",
         files: [
-          ANDROID_DIR + "MediaMenu.kt",
-          ANDROID_DIR + "MediaPreviewLoad.kt",
+          ANDROID_DIR + "media/MediaMenu.kt",
+          ANDROID_DIR + "media/MediaPreviewLoad.kt",
         ],
       },
       {
@@ -642,8 +645,8 @@ Object.assign(window.MCX_DATA.catalogs, {
         caller: "MediaLayer",
         kind: "UI",
         files: [
-          ANDROID_DIR + "MediaImageLoader.kt",
-          ANDROID_DIR + "MediaImageDownload.kt",
+          ANDROID_DIR + "media/MediaImageLoader.kt",
+          ANDROID_DIR + "media/MediaImageDownload.kt",
         ],
       },
       {
@@ -652,8 +655,8 @@ Object.assign(window.MCX_DATA.catalogs, {
         caller: "MediaLayerView",
         kind: "状態",
         files: [
-          ANDROID_DIR + "LayerTapDetector.kt",
-          ANDROID_DIR + "MenuDismissDetector.kt",
+          ANDROID_DIR + "media/LayerTapDetector.kt",
+          ANDROID_DIR + "media/MenuDismissDetector.kt",
         ],
       },
       {
@@ -661,7 +664,7 @@ Object.assign(window.MCX_DATA.catalogs, {
         role: "画面の向きと大きさ。変わったら重ね表示を閉じる",
         caller: "MainActivity.onConfigurationChanged",
         kind: "状態",
-        files: [ANDROID_DIR + "ScreenShape.kt"],
+        files: [ANDROID_DIR + "media/ScreenShape.kt"],
       },
       {
         name: "PopupSessionBridge.kt",
@@ -669,7 +672,7 @@ Object.assign(window.MCX_DATA.catalogs, {
         caller: "inject popup_toolbar.ts",
         kind: "ブリッジ",
         files: [
-          ANDROID_DIR + "PopupSessionBridge.kt",
+          ANDROID_DIR + "bridge/PopupSessionBridge.kt",
           "src-tauri/src/inject/_src/popup_toolbar.ts",
         ],
       },
@@ -679,7 +682,7 @@ Object.assign(window.MCX_DATA.catalogs, {
         caller: "inject video_long_press_menu.ts → Rust video_download.rs",
         kind: "ブリッジ",
         files: [
-          ANDROID_DIR + "VideoDownloadRequestBridge.kt",
+          ANDROID_DIR + "bridge/VideoDownloadRequestBridge.kt",
           "src-tauri/src/inject/_src/video_long_press_menu.ts",
         ],
       },
@@ -688,14 +691,14 @@ Object.assign(window.MCX_DATA.catalogs, {
         role: "WebView Profile API（アカウント別セッション分離）の判定・適用・Cookie 移行",
         caller: "MainActivity, AddAccount",
         kind: "セッション",
-        files: [ANDROID_DIR + "WebViewProfiles.kt"],
+        files: [ANDROID_DIR + "account/WebViewProfiles.kt"],
       },
       {
         name: "ReauthUtils.kt",
         role: "再認証の一時プロファイル名と、結果センチネル名の判定（純粋関数）",
         caller: "AddAccount",
         kind: "セッション",
-        files: [ANDROID_DIR + "ReauthUtils.kt"],
+        files: [ANDROID_DIR + "account/ReauthUtils.kt"],
       },
       {
         name: "TwidUtils.kt",
@@ -704,7 +707,7 @@ Object.assign(window.MCX_DATA.catalogs, {
           "AddAccount, MainActivity.detectXUserId。Rust 側 parse_twid_user_id と同一挙動",
         kind: "セッション",
         files: [
-          ANDROID_DIR + "TwidUtils.kt",
+          ANDROID_DIR + "account/TwidUtils.kt",
           "src-tauri/src/commands/account.rs",
         ],
       },
@@ -716,7 +719,7 @@ Object.assign(window.MCX_DATA.catalogs, {
         detail:
           "<p>配色は index.css のトークンの複製。<code>swipeBarColors.contract.test.ts</code> で一致を検査。</p>",
         files: [
-          ANDROID_DIR + "SwipeBarOverlayView.kt",
+          ANDROID_DIR + "swipe/SwipeBarOverlayView.kt",
           "src/lib/swipeBarColors.contract.test.ts",
         ],
       },
@@ -725,14 +728,14 @@ Object.assign(window.MCX_DATA.catalogs, {
         role: "スワイプ方向・タップ・ダブルタップ判定の純粋関数",
         caller: "SwipeBarOverlayView",
         kind: "UI",
-        files: [ANDROID_DIR + "SwipeGestureResolver.kt"],
+        files: [ANDROID_DIR + "swipe/SwipeGestureResolver.kt"],
       },
       {
         name: "ColumnRendererRecovery.kt",
         role: "カラムの描画プロセスが落ちたときの作り直し要求のタイミング（前面なら即時、背面なら前面に戻るまで保留）。Android 非依存の純粋クラス",
         caller: "MainActivity.handleRendererGone / onPause / onResume",
         kind: "状態",
-        files: [ANDROID_DIR + "ColumnRendererRecovery.kt"],
+        files: [ANDROID_DIR + "column/ColumnRendererRecovery.kt"],
       },
       {
         name: "MainRendererRecovery.kt",
@@ -748,49 +751,49 @@ Object.assign(window.MCX_DATA.catalogs, {
         caller:
           "MainActivity.ExternalLinkWebChromeClient.onCreateWindow / handleRendererGone / onDestroy",
         kind: "状態",
-        files: [ANDROID_DIR + "PopupHelperSlot.kt"],
+        files: [ANDROID_DIR + "popup/PopupHelperSlot.kt"],
       },
       {
         name: "WebViewTeardown.kt",
         role: "画面（Activity）の破棄で、持っている WebView を画面から外して 1 回ずつ破棄する。段階ごとに例外を処理し、失敗しても残りへ進む。Android 非依存の純粋クラス",
         caller: "MainActivity.onDestroy / AddAccount.onDestroy",
         kind: "状態",
-        files: [ANDROID_DIR + "WebViewTeardown.kt"],
+        files: [ANDROID_DIR + "util/WebViewTeardown.kt"],
       },
       {
         name: "ColumnTouchResolver.kt",
         role: "指で操作されたカラムを選択中にする通知の判定（端の領域は指を離すまで保留、2 本目の指は無視）",
         caller: "MainActivity のカラム WebView の OnTouchListener",
         kind: "状態",
-        files: [ANDROID_DIR + "ColumnTouchResolver.kt"],
+        files: [ANDROID_DIR + "column/ColumnTouchResolver.kt"],
       },
       {
         name: "FileChooserUtils.kt",
         role: "accept 属性の MIME 正規化、選択結果 URI の解決、コールバック保持",
         caller: "MainActivity.onShowFileChooser / fileChooserLauncher",
         kind: "UI",
-        files: [ANDROID_DIR + "FileChooserUtils.kt"],
+        files: [ANDROID_DIR + "util/FileChooserUtils.kt"],
       },
       {
         name: "ColumnWebViewUtils.kt",
         role: "カラム WebView の初期 visibility（INVISIBLE を使う理由を含む）",
         caller: "MainActivity.createColumnWebView",
         kind: "UI",
-        files: [ANDROID_DIR + "ColumnWebViewUtils.kt"],
+        files: [ANDROID_DIR + "column/ColumnWebViewUtils.kt"],
       },
       {
         name: "UrlUtils.kt",
         role: "内部 URL／ログイン URL／コンポーズ URL の判定",
         caller: "MainActivity（ExternalLinkWebViewClient など）",
         kind: "UI",
-        files: [ANDROID_DIR + "UrlUtils.kt"],
+        files: [ANDROID_DIR + "util/UrlUtils.kt"],
       },
       {
         name: "ThreadUtils.kt",
         role: "UI スレッドで実行し完了を待つ同期ヘルパー（最大 5 秒）",
         caller: "MainActivity.runOnUiThreadSync",
         kind: "共通",
-        files: [ANDROID_DIR + "ThreadUtils.kt"],
+        files: [ANDROID_DIR + "util/ThreadUtils.kt"],
       },
       {
         name: "VideoDownloadNotifications.kt",
@@ -798,7 +801,7 @@ Object.assign(window.MCX_DATA.catalogs, {
         caller:
           "MainActivity.notifyVideoDownloadFailed / VideoDownloadForegroundService",
         kind: "動画",
-        files: [ANDROID_DIR + "VideoDownloadNotifications.kt"],
+        files: [ANDROID_DIR + "videodownload/VideoDownloadNotifications.kt"],
       },
       {
         name: "VideoDownloadForegroundService.kt",
@@ -806,35 +809,37 @@ Object.assign(window.MCX_DATA.catalogs, {
         caller:
           "MainActivity.notifyVideoDownload*（Rust video_download.rs から）",
         kind: "動画",
-        files: [ANDROID_DIR + "VideoDownloadForegroundService.kt"],
+        files: [
+          ANDROID_DIR + "videodownload/VideoDownloadForegroundService.kt",
+        ],
       },
       {
         name: "ApkHashVerifier.kt",
         role: "APK の SHA-256 照合（ストリーミング計算）",
         caller: "MainActivity.downloadAndInstallApk",
         kind: "更新",
-        files: [ANDROID_DIR + "ApkHashVerifier.kt"],
+        files: [ANDROID_DIR + "update/ApkHashVerifier.kt"],
       },
       {
         name: "MultiColumnXBackupAgent.kt",
         role: "Auto Backup のカスタムエージェント（onFullBackup のみ実装）",
         caller: "OS（AndroidManifest の android:backupAgent）",
         kind: "バックアップ",
-        files: [ANDROID_DIR + "MultiColumnXBackupAgent.kt"],
+        files: [ANDROID_DIR + "backup/MultiColumnXBackupAgent.kt"],
       },
       {
         name: "BackupFileSelector.kt",
         role: "Auto Backup 対象ファイルの選別（キャッシュ・Service Worker 等を除外）",
         caller: "MultiColumnXBackupAgent",
         kind: "バックアップ",
-        files: [ANDROID_DIR + "BackupFileSelector.kt"],
+        files: [ANDROID_DIR + "backup/BackupFileSelector.kt"],
       },
       {
         name: "BackupFileCopy.kt",
         role: "上限バイト付きストリームコピー（バックアップ読込の打ち切り）",
         caller: "MainActivity.backupImportLauncher",
         kind: "バックアップ",
-        files: [ANDROID_DIR + "BackupFileCopy.kt"],
+        files: [ANDROID_DIR + "backup/BackupFileCopy.kt"],
       },
     ],
   },
@@ -1141,7 +1146,7 @@ Object.assign(window.MCX_DATA.catalogs, {
         handler: "VideoDownloadRequestBridge",
         files: [
           "src-tauri/src/inject/_src/video_long_press_menu.ts",
-          ANDROID_DIR + "VideoDownloadRequestBridge.kt",
+          ANDROID_DIR + "bridge/VideoDownloadRequestBridge.kt",
         ],
       },
       {
@@ -1151,7 +1156,7 @@ Object.assign(window.MCX_DATA.catalogs, {
         handler: "MediaPopupBridge",
         files: [
           "src-tauri/src/inject/_src/image_popup.ts",
-          ANDROID_DIR + "MediaPopupBridge.kt",
+          ANDROID_DIR + "bridge/MediaPopupBridge.kt",
         ],
       },
       {
@@ -1161,7 +1166,7 @@ Object.assign(window.MCX_DATA.catalogs, {
         handler: "MediaPreviewBridge",
         files: [
           "src-tauri/src/inject/_src/media_preview_touch.ts",
-          ANDROID_DIR + "MediaPreviewBridge.kt",
+          ANDROID_DIR + "bridge/MediaPreviewBridge.kt",
         ],
       },
       {
@@ -1171,7 +1176,7 @@ Object.assign(window.MCX_DATA.catalogs, {
         handler: "ApiRateLimitBridge",
         files: [
           "src-tauri/src/inject/_src/api_rate_limit_monitor.ts",
-          ANDROID_DIR + "ApiRateLimitBridge.kt",
+          ANDROID_DIR + "bridge/ApiRateLimitBridge.kt",
         ],
       },
       {
@@ -1182,7 +1187,7 @@ Object.assign(window.MCX_DATA.catalogs, {
         handler: "PopupSessionBridge",
         files: [
           "src-tauri/src/inject/_src/popup_toolbar.ts",
-          ANDROID_DIR + "PopupSessionBridge.kt",
+          ANDROID_DIR + "bridge/PopupSessionBridge.kt",
         ],
       },
     ],
@@ -1225,7 +1230,7 @@ Object.assign(window.MCX_DATA.catalogs, {
     ].map((x) => ({
       ...x,
       files: [
-        ANDROID_DIR + "AddAccount.kt",
+        ANDROID_DIR + "account/AddAccount.kt",
         "src-tauri/src/commands/account.rs",
       ],
     })),
@@ -1278,13 +1283,13 @@ Object.assign(window.MCX_DATA.details, {
       "JS からの postMessage を検証し、型付きメッセージとして各ハンドラへ振り分ける",
     body: "<p>検証は 4 段: ① WebView が <code>WEB_MESSAGE_LISTENER</code> に対応しているか（非対応なら公開しない）② <code>allowedOriginRules</code>（x.com / twitter.com とそのサブドメイン）③ コールバック内でメインフレーム確認と <code>isAllowedBridgeOrigin</code> の二重チェック ④ <code>parseBridgeMessage</code>（不正 JSON・未知 type・必須欠落は null で無視）。</p>",
     files: [
-      ANDROID_DIR + "BridgeMessage.kt",
-      ANDROID_DIR + "BridgeOrigins.kt",
-      ANDROID_DIR + "PopupSessionBridge.kt",
-      ANDROID_DIR + "ApiRateLimitBridge.kt",
-      ANDROID_DIR + "VideoDownloadRequestBridge.kt",
-      ANDROID_DIR + "MediaPopupBridge.kt",
-      ANDROID_DIR + "MediaPreviewBridge.kt",
+      ANDROID_DIR + "bridge/BridgeMessage.kt",
+      ANDROID_DIR + "bridge/BridgeOrigins.kt",
+      ANDROID_DIR + "bridge/PopupSessionBridge.kt",
+      ANDROID_DIR + "bridge/ApiRateLimitBridge.kt",
+      ANDROID_DIR + "bridge/VideoDownloadRequestBridge.kt",
+      ANDROID_DIR + "bridge/MediaPopupBridge.kt",
+      ANDROID_DIR + "bridge/MediaPreviewBridge.kt",
     ],
     related: ["android.appbridge"],
   },
@@ -1295,9 +1300,9 @@ Object.assign(window.MCX_DATA.details, {
       "長押しメニューと画像・動画の拡大表示を、画面全体のネイティブ View で出す",
     body: "<p>状態は <code>MediaLayerController</code>、View は <code>MediaLayer</code> / <code>MediaLayerView</code>。WebView を使わず、同時に 1 つだけ。触れた操作はすべて受けて下へ渡さない。</p><p>出すときは長押し中の WebView の操作を合成した <code>ACTION_CANCEL</code> で取り消し、残りの指の操作を渡さない。WebView を外す経路では <code>forgetMediaSource</code>（通知は送らない）を、カラムの非表示（<code>hideColumnWebView</code>）では <code>sourceHidden</code>（閉じて <code>onClosed</code> を送る）を呼ぶ。</p>",
     files: [
-      ANDROID_DIR + "MediaLayer.kt",
-      ANDROID_DIR + "MediaLayerView.kt",
-      ANDROID_DIR + "MediaLayerController.kt",
+      ANDROID_DIR + "media/MediaLayer.kt",
+      ANDROID_DIR + "media/MediaLayerView.kt",
+      ANDROID_DIR + "media/MediaLayerController.kt",
       ANDROID_DIR + "MainActivity.kt",
       "src-tauri/src/commands/media_layer.rs",
     ],
@@ -1311,9 +1316,9 @@ Object.assign(window.MCX_DATA.details, {
       "ログイン専用の別 Activity。完了は センチネルファイルで Rust に伝える",
     body: "<p>add / reauth の 2 モード。500ms ごとの JS ポーリングで <code>/home</code> 到達を検出。Rust から <code>window.close()</code> しても閉じないため、Kotlin 側が自分で <code>finish()</code> する。</p>",
     files: [
-      ANDROID_DIR + "AddAccount.kt",
-      ANDROID_DIR + "ReauthUtils.kt",
-      ANDROID_DIR + "TwidUtils.kt",
+      ANDROID_DIR + "account/AddAccount.kt",
+      ANDROID_DIR + "account/ReauthUtils.kt",
+      ANDROID_DIR + "account/TwidUtils.kt",
     ],
     docs: ["../development/android-notes.md"],
     related: ["android.mainactivity", "android.profiles"],
@@ -1323,7 +1328,7 @@ Object.assign(window.MCX_DATA.details, {
     layer: "android",
     summary: "WebView Profile API でアカウントごとに Cookie を分離する",
     body: "<p>プロファイル名は <code>account-{accountId}</code>。<code>setProfile</code> は WebView 使用前に呼ぶ制約があり、<code>newConfiguredWebView</code> の最初の操作で適用。非対応端末は共有 CookieManager に<code>x_cookies.txt</code> から Cookie を流し込む（loadUrl の前に必ず完了させる）。</p>",
-    files: [ANDROID_DIR + "WebViewProfiles.kt"],
+    files: [ANDROID_DIR + "account/WebViewProfiles.kt"],
     related: ["android.mainactivity", "android.addaccount"],
   },
   "android.swipebar": {
@@ -1332,8 +1337,8 @@ Object.assign(window.MCX_DATA.details, {
     summary: "カラム下端のスワイプ領域をネイティブ View で実装",
     body: "<p>タッチは View 自身が全て吸収（<code>onInterceptTouchEvent=true</code>）。判定ロジックは<code>SwipeGestureResolver</code>の純粋関数に分離して単体テストする。遷移の確定は Kotlin が判断せず、React の <code>navigateColumn</code> が決めた時のみ <code>setSwipeBarFlash</code> で演出する。配色は index.css のトークンの複製で、契約テストで一致を保証。</p>",
     files: [
-      ANDROID_DIR + "SwipeBarOverlayView.kt",
-      ANDROID_DIR + "SwipeGestureResolver.kt",
+      ANDROID_DIR + "swipe/SwipeBarOverlayView.kt",
+      ANDROID_DIR + "swipe/SwipeGestureResolver.kt",
     ],
     related: ["android.mainactivity"],
   },
@@ -1343,7 +1348,7 @@ Object.assign(window.MCX_DATA.details, {
     summary: "動画 DL 中にプロセスを kill されにくくする Foreground Service",
     body: "<p>1 つの Service が Intent の action（START/UPDATE/FINISH）で分岐。型は <code>dataSync</code>。通知文言は <code>res/values{,-ja}/strings.xml</code>（端末言語に従う）。失敗の通知はこの Service を経由せず <code>VideoDownloadNotifications.kt</code> から MainActivity が直接出す。</p>",
     files: [
-      ANDROID_DIR + "VideoDownloadForegroundService.kt",
+      ANDROID_DIR + "videodownload/VideoDownloadForegroundService.kt",
       "src-tauri/gen/android/app/src/main/AndroidManifest.xml",
     ],
     related: ["android.mainactivity"],
@@ -1354,8 +1359,8 @@ Object.assign(window.MCX_DATA.details, {
     summary: "Auto Backup から巨大な再生成可能データを除外する",
     body: '<p><code>android:fullBackupOnly="true"</code> が必須（無いと onFullBackup が呼ばれず空の復元になる）。</p>',
     files: [
-      ANDROID_DIR + "MultiColumnXBackupAgent.kt",
-      ANDROID_DIR + "BackupFileSelector.kt",
+      ANDROID_DIR + "backup/MultiColumnXBackupAgent.kt",
+      ANDROID_DIR + "backup/BackupFileSelector.kt",
     ],
     docs: ["../development/android-notes.md"],
   },
