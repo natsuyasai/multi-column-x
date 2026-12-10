@@ -565,6 +565,14 @@ class MainActivity : TauriActivity() {
     columnWebViewManager.hideColumnWebView(id)
   }
 
+  // Rust が検証と文言を済ませた内容で重ね表示を出す（本体は MediaLayerHost）。JNI スレッドから呼ばれる。
+  fun showMediaLayer(
+    sourceId: String,
+    specJson: String,
+  ) {
+    mediaLayerHost.showMediaLayer(sourceId, specJson)
+  }
+
   // 実効表示列数が 2 以上か（メディアのポップアップ表示の有効条件）をカラムへ配布する。
   // React → Tauri コマンド → Rust JNI から呼ばれる。
   fun setMediaPopupActive(active: Boolean) {
