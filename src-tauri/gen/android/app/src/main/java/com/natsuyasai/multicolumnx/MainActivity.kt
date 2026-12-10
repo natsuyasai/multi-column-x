@@ -636,9 +636,7 @@ class MainActivity : TauriActivity() {
   // アプリがバックグラウンドに回ってもOSにプロセスをkillされにくくするため、
   // ダウンロード開始時に Rust 側から呼ぶ。
   fun notifyVideoDownloadStarted() {
-    val intent =
-      Intent(this, VideoDownloadForegroundService::class.java)
-        .setAction(VideoDownloadForegroundService.ACTION_START)
+    val intent = videoDownloadIntent(VideoDownloadForegroundService.ACTION_START)
     ContextCompat.startForegroundService(this, intent)
   }
 
@@ -651,8 +649,7 @@ class MainActivity : TauriActivity() {
     total: Long,
   ) {
     val intent =
-      Intent(this, VideoDownloadForegroundService::class.java)
-        .setAction(VideoDownloadForegroundService.ACTION_UPDATE)
+      videoDownloadIntent(VideoDownloadForegroundService.ACTION_UPDATE)
         .putExtra(VideoDownloadForegroundService.EXTRA_FILE_INDEX, fileIndex)
         .putExtra(VideoDownloadForegroundService.EXTRA_FILE_COUNT, fileCount)
         .putExtra(VideoDownloadForegroundService.EXTRA_CURRENT, current)
@@ -662,11 +659,11 @@ class MainActivity : TauriActivity() {
 
   // 動画ダウンロードの Foreground Service を終了する（成功/失敗いずれでも呼ぶ）。
   fun notifyVideoDownloadFinished() {
-    val intent =
-      Intent(this, VideoDownloadForegroundService::class.java)
-        .setAction(VideoDownloadForegroundService.ACTION_FINISH)
+    val intent = videoDownloadIntent(VideoDownloadForegroundService.ACTION_FINISH)
     startService(intent)
   }
+
+  private fun videoDownloadIntent(action: String): Intent = Intent(this, VideoDownloadForegroundService::class.java).setAction(action)
 
   // 動画ダウンロードの失敗を通知する。Rust 側で失敗したとき、notifyVideoDownloadFinished の前に呼ぶ。
   // JNI スレッドから呼ばれる（NotificationManagerCompat.notify はスレッドを問わない）。
