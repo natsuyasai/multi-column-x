@@ -17,6 +17,11 @@ const structureRules = {
   "max-params": ["error", 5],
   "no-else-return": "error",
   "no-lonely-if": "error",
+  // 既存の長い関数は段階的に分割するため警告に留める（新規コードでは 150 行以内に収めること）
+  "max-lines-per-function": [
+    "warn",
+    { max: 150, skipBlankLines: true, skipComments: true },
+  ],
 };
 
 // pageType と "external" の直接比較を禁止する（isExternalColumn を使わせる）。
@@ -161,6 +166,8 @@ export default tseslint.config(
       "@typescript-eslint/no-non-null-assertion": "off",
       // テストのヘルパーは引数が多くなりがちなため対象外にする
       "max-params": "off",
+      // describe ブロックは長くなるのが自然なため対象外にする
+      "max-lines-per-function": "off",
     },
   },
   storybook.configs["flat/recommended"],
