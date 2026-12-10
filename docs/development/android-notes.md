@@ -542,6 +542,10 @@ Android ではクールダウン中の通知を捨てるとカラムが消えた
 
 CDP でカラムの WebView に `Page.crash` を送る（`chrome://crash` への遷移でも再現する）。エミュレータでは `adb forward` で WebView の devtools ソケットへ接続する。表示中・非表示のカラム、ホームキーでバックグラウンドにした状態、連続クラッシュ（上限で止まったカラムを再読み込みで戻せること）を確認する。
 
+## メイン UI の文字サイズ（textZoom の固定）
+
+`MainActivity.onWebViewCreate` で、メイン UI の WebView だけ `settings.textZoom` を 100% に固定し、端末の文字サイズ（`Configuration.fontScale`）を document-start スクリプトで `window.__mcxDeviceFontScale` として渡す（`MainUiFontScale.kt`）。固定しないと端末の倍率が WebView の文字拡大と `html` の font-size で二重に掛かる。`DOCUMENT_START_SCRIPT` 非対応の WebView では固定も受け渡しも行わない（片方だけにしない）。カラム・ポップアップ・投稿画面・アカウント追加の WebView は変えない。倍率の決定ルールは `ui-scale-notes.md` を参照。`onWebViewCreate` のシグネチャは変わらないので ProGuard keep ルールの変更は不要。
+
 ## デバッグビルドでは検出できない不具合
 
 - デバッグビルドは R8（難読化・最適化）が無効なため、ProGuard keep ルール漏れなどの不具合はリリースビルドでしか再現しない。Android 実機確認が必要なタスク（JNI 呼び出し・ProGuard 絡みの変更）は、必ずリリースビルドで最終確認すること。

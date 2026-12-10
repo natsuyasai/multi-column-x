@@ -500,6 +500,16 @@
           </p>
           <ul>
             <li>
+              選択を開けない（選択アプリが無い・画面の破棄と重なったなど）ときは、<code
+                >startFileChooser</code
+              >
+              がすべての例外を受け止めてコールバックを null で解決し、<code
+                >true</code
+              >
+              を返す（<code>false</code> だと WebView
+              側でも解決されて二重になるおそれがある）。
+            </li>
+            <li>
               複数 MIME は <code>EXTRA_MIME_TYPES</code> で渡す（<code
                 >createIntent()</code
               >

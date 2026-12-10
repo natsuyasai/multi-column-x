@@ -3,6 +3,7 @@ import {
   ROOT_FONT_BASE_PX,
   clampUiScale,
   measureDeviceFontScale,
+  readDeviceFontScale,
   remToPx,
   resolveDeviceUiScale,
   resolveUiScale,
@@ -191,5 +192,41 @@ describe("measureDeviceFontScale", () => {
 
     expect(() => measureDeviceFontScale()).toThrow("boom");
     expect(document.body.children.length).toBe(before);
+  });
+});
+
+describe("readDeviceFontScale", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    delete window.__mcxDeviceFontScale;
+  });
+
+  function mockComputedFontSize(fontSize: string) {
+    return vi
+      .spyOn(window, "getComputedStyle")
+      .mockReturnValue({ fontSize } as CSSStyleDeclaration);
+  }
+
+  it("端末の文字サイズが渡されていれば既定の文字が拡大されていなくてもその値を返す", () => {
+    mockComputedFontSize("16px");
+    window.__mcxDeviceFontScale = 1.3;
+    expect(readDeviceFontScale()).toBe(1.3);
+  });
+
+  it("端末の文字サイズが渡されていないときはプローブから倍率を求める", () => {
+    mockComputedFontSize("20.8px");
+    expect(readDeviceFontScale()).toBeCloseTo(1.3, 5);
+  });
+
+  it.each([
+    ["0", 0],
+    ["負の数", -1],
+    ["数値の文字列", "1.3"],
+    ["数値でない値", Number.NaN],
+    ["無限大", Number.POSITIVE_INFINITY],
+  ])("渡された値が%sのときはプローブから倍率を求める", (_name, value) => {
+    mockComputedFontSize("20.8px");
+    window.__mcxDeviceFontScale = value;
+    expect(readDeviceFontScale()).toBeCloseTo(1.3, 5);
   });
 });

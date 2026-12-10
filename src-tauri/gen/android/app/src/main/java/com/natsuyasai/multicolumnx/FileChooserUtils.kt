@@ -96,3 +96,26 @@ class FileChooserCallbackHolder<T> {
     return callback
   }
 }
+
+/**
+ * ファイル選択を開始する。開けなかったとき（画面の破棄と重なった場合の IllegalStateException なども含む）は、
+ * 保持中のコールバックを consume で「選択なし」として 1 回だけ解決する。
+ *
+ * 戻り値は WebChromeClient.onShowFileChooser の戻り値。選択を処理したものとして常に true を返す
+ * （自分でコールバックを解決したのに false を返すと、WebView 側でも解決されて二重になるおそれがある）。
+ */
+fun startFileChooser(
+  set: () -> Unit,
+  launch: () -> Unit,
+  consume: () -> Unit,
+  onError: (Exception) -> Unit = {},
+): Boolean {
+  set()
+  try {
+    launch()
+  } catch (e: Exception) {
+    consume()
+    onError(e)
+  }
+  return true
+}

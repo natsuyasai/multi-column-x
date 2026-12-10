@@ -493,7 +493,7 @@ Object.assign(window.MCX_DATA.flows, {
         label: "JNI: AppBridge.onBackupFileResult(status, detail)",
         kind: "call",
         detail:
-          "<p>status は <code>saved / picked / cancelled / tooLarge / error</code>。Rust は <code>deliver_bridge_result</code> で待受に渡す。インポート側は Kotlin が上限バイト（<code>copyWithLimit</code>）で打ち切り、Rust も <code>read_limited</code> で再検査する二重防御。</p>",
+          "<p>status は <code>saved / picked / cancelled / tooLarge / interrupted / error</code>（interrupted は画面の破棄などでファイル選択を開けなかったとき。Rust は「ファイル選択が中断された」エラーにする）。Rust は <code>deliver_bridge_result</code> で待受に渡す。インポート側は Kotlin が上限バイト（<code>copyWithLimit</code>）で打ち切り、Rust も <code>read_limited</code> で再検査する二重防御。</p>",
         files: [
           "src-tauri/src/android_bridge.rs",
           ANDROID_DIR + "BackupFileCopy.kt",
@@ -1114,7 +1114,8 @@ Object.assign(window.MCX_DATA.catalogs, {
       },
       {
         name: "onBackupFileResult",
-        summary: "SAF 入出力の完了（saved/picked/cancelled/tooLarge/error）",
+        summary:
+          "SAF 入出力の完了（saved/picked/cancelled/tooLarge/interrupted/error）",
         caller: "backupExport/ImportLauncher",
       },
     ].map((x) => ({

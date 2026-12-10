@@ -2,7 +2,6 @@ package com.natsuyasai.multicolumnx
 
 import android.annotation.SuppressLint
 import android.app.Activity
-import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
@@ -187,6 +186,15 @@ class MainActivity : TauriActivity() {
   // UI スレッドからのみアクセスする。
   private var pendingBackupImportDestPath: String? = null
   private var pendingBackupImportMaxBytes: Long = 0L
+
+  // 画面の作り直しと重なってランチャーを開けないときに、保留を戻して Rust へ中断を通知する。
+  // 通知はここで 1 回だけ行い、起動に成功した後の通知は各ランチャーのコールバックだけが担う。
+  private val backupRequestStarter =
+    BackupRequestStarter(
+      isAlive = { !isDestroyed && !isFinishing },
+      notify = { status, detail -> AppBridge.onBackupFileResult(status, detail) },
+      onError = { message, e -> Log.e(TAG, message, e) },
+    )
 
   // バックアップのエクスポート先を選ぶ SAF ダイアログ。
   // registerForActivityResult は Activity 生成完了前に呼ぶ必要があるためプロパティ初期化子で登録する。
@@ -431,6 +439,20 @@ class MainActivity : TauriActivity() {
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)
     mainWebView = webView
+    // メイン UI の文字の拡大（textZoom）を 100% に固定し、端末の文字サイズは document-start スクリプトで渡す。
+    // 固定と受け渡しは対で行う。先にスクリプトを登録し、失敗したら固定しない（片方だけの状態にしない）。
+    mainUiFontScalePlan(
+      WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT),
+      resources.configuration.fontScale,
+      BuildConfig.DEBUG,
+    )?.let { plan ->
+      try {
+        WebViewCompat.addDocumentStartJavaScript(webView, plan.script, plan.origins)
+        webView.settings.textZoom = plan.textZoom
+      } catch (e: Exception) {
+        Log.w(TAG, "onWebViewCreate: failed to fix font scale: ${e.message}")
+      }
+    }
   }
 
   // AddAccount Activity を account_id を Intent Extra として渡して起動する。
@@ -581,8 +603,11 @@ class MainActivity : TauriActivity() {
         AppBridge.onBackupFileResult("error", "temp file not found")
         return@runOnUiThread
       }
-      pendingBackupExportTempPath = tempPath
-      backupExportLauncher.launch(suggestedFileName)
+      backupRequestStarter.start(
+        setPending = { pendingBackupExportTempPath = tempPath },
+        clearPending = { pendingBackupExportTempPath = null },
+        launch = { backupExportLauncher.launch(suggestedFileName) },
+      )
     }
   }
 
@@ -593,9 +618,17 @@ class MainActivity : TauriActivity() {
     maxBytes: Long,
   ) {
     runOnUiThread {
-      pendingBackupImportDestPath = destPath
-      pendingBackupImportMaxBytes = maxBytes
-      backupImportLauncher.launch(arrayOf("*/*"))
+      backupRequestStarter.start(
+        setPending = {
+          pendingBackupImportDestPath = destPath
+          pendingBackupImportMaxBytes = maxBytes
+        },
+        clearPending = {
+          pendingBackupImportDestPath = null
+          pendingBackupImportMaxBytes = 0L
+        },
+        launch = { backupImportLauncher.launch(arrayOf("*/*")) },
+      )
     }
   }
 
@@ -1560,16 +1593,15 @@ class MainActivity : TauriActivity() {
       if (intent.type.isNullOrEmpty() || intent.type?.startsWith(".") == true) {
         intent.type = mimeTypes.firstOrNull() ?: "*/*"
       }
-      fileChooserCallbacks.set { uris -> filePathCallback.onReceiveValue(uris) }
-      return try {
-        fileChooserLauncher.launch(intent)
-        true
-      } catch (e: ActivityNotFoundException) {
-        // 選択アプリが無い端末。null を返さないと以降ファイル選択が無反応になる。
-        Log.w(TAG, "onShowFileChooser: no activity to handle ${intent.type}: ${e.message}")
-        fileChooserCallbacks.consume()?.invoke(null)
-        false
-      }
+      // 選択を開けない（選択アプリが無い・画面の破棄と重なったなど）ときは null で解決する。
+      // 解決しないとページ側が待ち続けて以降のファイル選択が無反応になり、例外はアプリを落とす。
+      // 自分で解決したときも true を返す（false だと WebView 側でも解決されて二重になるおそれがある）。
+      return startFileChooser(
+        set = { fileChooserCallbacks.set { uris -> filePathCallback.onReceiveValue(uris) } },
+        launch = { fileChooserLauncher.launch(intent) },
+        consume = { fileChooserCallbacks.consume()?.invoke(null) },
+        onError = { e -> Log.w(TAG, "onShowFileChooser: failed to launch ${intent.type}: ${e.message}") },
+      )
     }
   }
 

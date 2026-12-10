@@ -1,7 +1,9 @@
 //! ファイル入出力層（`file_io.rs`）と日時・ファイル名整形の単体テスト。
 use std::fs;
 
-use super::file_io::{deliver_bridge_result, read_limited, register_bridge_waiter, BridgeResult};
+use super::file_io::{
+    deliver_bridge_result, into_wait_outcome, read_limited, register_bridge_waiter, BridgeResult,
+};
 use super::format::{export_file_name, io_coded, rfc3339_utc, BackupError, MAX_FILE_BYTES};
 
 #[test]
@@ -53,6 +55,30 @@ fn ブリッジの状態文字列を完了通知に変換する() {
     assert_eq!(
         BridgeResult::from_bridge("error", "原因"),
         BridgeResult::Failed("原因".to_string())
+    );
+}
+
+#[test]
+fn ブリッジの中断の状態文字列は中断の完了通知に変換する() {
+    assert_eq!(
+        BridgeResult::from_bridge("interrupted", ""),
+        BridgeResult::Interrupted
+    );
+}
+
+#[test]
+fn 中断の通知はファイル選択が中断されたというエラーになる() {
+    assert_eq!(
+        into_wait_outcome(BridgeResult::Interrupted),
+        Err(io_coded("selectionCancelled", ""))
+    );
+}
+
+#[test]
+fn 利用者のキャンセルの通知はエラーにならずそのまま通る() {
+    assert_eq!(
+        into_wait_outcome(BridgeResult::Cancelled),
+        Ok(BridgeResult::Cancelled)
     );
 }
 

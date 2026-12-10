@@ -57,6 +57,8 @@
 
 - desktop: `tauri-plugin-dialog` のダイアログを oneshot で受け、Rust のファイル I/O（`read_limited` で上限 + 1 バイト打ち切り）。
 - Android: Kotlin の SAF（`CreateDocument` / `OpenDocument`）。`registerForActivityResult` は Activity 生成前に呼ぶ必要があるためプロパティ初期化子で登録する。読込は Kotlin が上限を超えた時点でコピーを打ち切り（`copyWithLimit`）、Rust が `read_limited` で再検査する（二重防御）。完了は `AppBridge.onBackupFileResult(status, detail)` → `file_io::deliver_bridge_result` → 待受（oneshot、10 分でタイムアウト）。
+  - 画面（Activity）の作り直しと要求が重なると、破棄済みの画面でランチャーを起動して例外になりアプリが落ちる。`startBackupExport` / `startBackupImport` は `runOnUiThread` の中で `BackupRequestStarter` を通し、画面が破棄済み・終了中、または `launch` が例外のときは、保留中の要求（一時ファイルのパス・コピー先と上限）を戻して `onBackupFileResult("interrupted", "")` を 1 回だけ通知する。Rust は `BridgeResult::Interrupted` を `into_wait_outcome` で「ファイル選択が中断された」エラー（`selectionCancelled`）にして待ちを終える。利用者のキャンセル（`cancelled`）はエラーにしない。起動に成功した後の通知は各ランチャーのコールバックだけが担う（二重に通知しない）。
+  - 同じ理由で、WebView の `onShowFileChooser`（`startFileChooser`）も `launch` の例外すべてを受け止め、コールバックを null で解決する。自分で解決したときは `true` を返す（以前の `ActivityNotFoundException` の分岐は `false` だったが、`false` だと WebView 側でも解決されて二重になるおそれがあるため揃えた）。
 - `MainActivity.kt` の `startBackupExport` / `startBackupImport` / `detectXUserId` は `proguard-rules.pro` に keep がある。シグネチャを変えたら同時に更新する（リリースビルドでしか症状が出ない）。`AppBridge` の native は `proguard-wry.pro` の `native <methods>` で保護される。
 
 ## ACL

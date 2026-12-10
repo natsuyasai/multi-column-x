@@ -13,11 +13,13 @@ beforeEach(() => {
     () => ({ fontSize: deviceFontPx }) as CSSStyleDeclaration,
   );
   document.documentElement.style.fontSize = "";
+  delete window.__mcxDeviceFontScale;
 });
 
 afterEach(() => {
   vi.restoreAllMocks();
   document.documentElement.style.fontSize = "";
+  delete window.__mcxDeviceFontScale;
 });
 
 const rootFontSize = () => document.documentElement.style.fontSize;
@@ -79,6 +81,55 @@ describe("useUiScale", () => {
     });
     expect(rootFontSize()).toBe(`${16 * 1.3}px`);
   });
+
+  it("端末の文字サイズが渡されていれば既定の文字が拡大されていなくてもその値が倍率になる", () => {
+    window.__mcxDeviceFontScale = 1.3;
+    const { result } = renderHook(() => useUiScale("auto", true));
+    expect(result.current).toBeCloseTo(1.3);
+    expect(rootFontSize()).toBe(`${16 * 1.3}px`);
+  });
+
+  it("画面の大きさが変わっても渡された端末の文字サイズが倍率のまま変わらない", () => {
+    window.__mcxDeviceFontScale = 1.3;
+    const { result } = renderHook(() => useUiScale("auto", true));
+    act(() => {
+      window.dispatchEvent(new Event("resize"));
+    });
+    expect(result.current).toBeCloseTo(1.3);
+    expect(rootFontSize()).toBe(`${16 * 1.3}px`);
+  });
+
+  it("アプリが背面から前面に戻っても渡された端末の文字サイズが倍率のまま変わらない", () => {
+    window.__mcxDeviceFontScale = 1.3;
+    const { result } = renderHook(() => useUiScale("auto", true));
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(result.current).toBeCloseTo(1.3);
+    expect(rootFontSize()).toBe(`${16 * 1.3}px`);
+  });
+
+  it("端末の文字サイズが渡されていないときは既定の文字の大きさから倍率を求める", () => {
+    deviceFontPx = "20.8px";
+    const { result } = renderHook(() => useUiScale("auto", true));
+    expect(result.current).toBeCloseTo(1.3);
+  });
+
+  it.each([
+    ["0", 0],
+    ["負の数", -1],
+    ["数値の文字列", "1.3"],
+    ["数値でない値", Number.NaN],
+    ["無限大", Number.POSITIVE_INFINITY],
+  ])(
+    "渡された端末の文字サイズが%sのときは既定の文字の大きさから倍率を求める",
+    (_name, value) => {
+      deviceFontPx = "20.8px";
+      window.__mcxDeviceFontScale = value;
+      const { result } = renderHook(() => useUiScale("auto", true));
+      expect(result.current).toBeCloseTo(1.3);
+    },
+  );
 
   it("デスクトップでは端末の倍率が変わっても追加補正せず標準のまま", () => {
     deviceFontPx = "20.8px";
