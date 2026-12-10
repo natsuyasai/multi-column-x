@@ -10,6 +10,10 @@ import sonarjs from "eslint-plugin-sonarjs";
 import globals from "globals";
 import tseslint from "typescript-eslint";
 
+// lint 対象のソース。inject は X の画面に注入するスクリプトのソース（ビルド成果物は対象外）。
+const SRC_FILES = ["src/**/*.{ts,tsx}"];
+const INJECT_FILES = ["src-tauri/src/inject/_src/**/*.{ts,tsx}"];
+
 // 構造（複雑さ・ネスト・引数）に関するルール。src と inject の両方に適用する。
 const structureRules = {
   "no-nested-ternary": "error",
@@ -54,13 +58,15 @@ const restrictExternalPageType = [
 
 export default tseslint.config(
   {
-    // Rust / Android / ビルド成果物 / 設定ファイルは対象外（フロントの src のみを lint する）
+    // Rust / Android / ビルド成果物 / 設定ファイルは対象外（フロントの src と inject のソースを lint する）
     ignores: [
       "dist",
-      "src-tauri",
       "node_modules",
       "**/*.config.{js,ts}",
-      "src-tauri/src/inject/**",
+      // Rust / Android / ビルド成果物（inject のビルド成果物 *.js 含む）。ソースの inject/_src は対象にする
+      "src-tauri/target/**",
+      "src-tauri/gen/**",
+      "src-tauri/src/inject/*.js",
       ".storybook/**",
     ],
   },
@@ -121,12 +127,37 @@ export default tseslint.config(
     },
   },
   {
-    // SonarJS（バグ・コードスメル検出）。recommended を土台に、プロジェクト方針に合わせて調整する。
-    ...sonarjs.configs.recommended,
-    files: ["src/**/*.{ts,tsx}"],
+    // inject スクリプト（X の画面に注入）。React 向け・i18n 直書き禁止のルールは適用しない
+    // （X の画面と照合する日本語が意図的に含まれるため）。
+    files: INJECT_FILES,
+    extends: [js.configs.recommended, ...tseslint.configs.recommended],
+    languageOptions: {
+      ecmaVersion: 2022,
+      globals: { ...globals.browser },
+      parserOptions: {
+        ecmaFeatures: { jsx: true },
+      },
+    },
+    rules: {
+      "no-empty": ["error", { allowEmptyCatch: true }],
+      // 日本語コメントに全角スペースを含めるため、コメントは対象外にする
+      "no-irregular-whitespace": ["error", { skipComments: true }],
+      // inject は共有の型定義（types.d.ts）を /// <reference> で取り込む（連結スクリプトのため import できない）
+      "@typescript-eslint/triple-slash-reference": "off",
+      ...structureRules,
+      "@typescript-eslint/no-unused-vars": [
+        "error",
+        { argsIgnorePattern: "^_", varsIgnorePattern: "^_" },
+      ],
+    },
   },
   {
-    files: ["src/**/*.{ts,tsx}"],
+    // SonarJS（バグ・コードスメル検出）。recommended を土台に、プロジェクト方針に合わせて調整する。
+    ...sonarjs.configs.recommended,
+    files: [...SRC_FILES, ...INJECT_FILES],
+  },
+  {
+    files: [...SRC_FILES, ...INJECT_FILES],
     rules: {
       // 認知的複雑度は既存コードに超過があるため段階的に解消する（新規コードでは 15 以内に収めること）
       "sonarjs/cognitive-complexity": "warn",
@@ -190,7 +221,11 @@ export default tseslint.config(
   },
   {
     // テスト・Story はインタラクション記述の都合上ルールを一部緩める
-    files: ["src/**/*.{test,stories}.{ts,tsx}", "src/test-utils/**/*.ts"],
+    files: [
+      "src/**/*.{test,stories}.{ts,tsx}",
+      "src/test-utils/**/*.ts",
+      "src-tauri/src/inject/_src/**/*.test.{ts,tsx}",
+    ],
     rules: {
       "@typescript-eslint/no-explicit-any": "off",
       "@typescript-eslint/no-non-null-assertion": "off",
@@ -211,6 +246,8 @@ export default tseslint.config(
       "sonarjs/regex-complexity": "off",
       "sonarjs/cognitive-complexity": "off",
       "sonarjs/no-nested-template-literals": "off",
+      "sonarjs/no-clear-text-protocols": "off", // 無効な URL を使ったテストデータ
+      "sonarjs/code-eval": "off", // 連結済みスクリプトの評価を検証する契約テストで eval を使う
     },
   },
   storybook.configs["flat/recommended"],
