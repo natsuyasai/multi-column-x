@@ -79,9 +79,8 @@ function loadActiveColumnId(): string | null {
  * アクティブカラムを必ず最後に送るために使う。
  */
 function orderActiveLast(columns: Column[], activeId: string): Column[] {
-  return [...columns].sort((a, b) =>
-    a.id === activeId ? 1 : b.id === activeId ? -1 : 0,
-  );
+  const sortKey = (column: Column) => (column.id === activeId ? 1 : 0);
+  return [...columns].sort((a, b) => sortKey(a) - sortKey(b));
 }
 
 /** レイアウト結果のうち画面内に表示されるカラム数 */

@@ -18,12 +18,11 @@ import { getColumnLabel } from "@/types";
 import type { Column } from "@/types";
 import styles from "./App.module.scss";
 import { AccountManager } from "./components/AccountManager/AccountManager";
-import { AccountNameDialog } from "./components/AccountNameDialog/AccountNameDialog";
 import { AddColumnDialog } from "./components/AddColumnDialog/AddColumnDialog";
+import { AppConfirmDialogs } from "./components/AppConfirmDialogs/AppConfirmDialogs";
 import { AppSettingsPanel } from "./components/AppSettingsPanel/AppSettingsPanel";
+import { AppUpdateDialogs } from "./components/AppUpdateDialogs/AppUpdateDialogs";
 import { ColumnHeader } from "./components/ColumnHeader/ColumnHeader";
-import { ConfirmDialog } from "./components/ConfirmDialog/ConfirmDialog";
-import { H264SetupDialog } from "./components/H264SetupDialog/H264SetupDialog";
 import { LinkPopupDialog } from "./components/LinkPopupDialog/LinkPopupDialog";
 import { MobileTabBar } from "./components/MobileTabBar/MobileTabBar";
 import { NoAccountsPrompt } from "./components/NoAccountsPrompt/NoAccountsPrompt";
@@ -31,8 +30,6 @@ import { SettingsPanel } from "./components/SettingsPanel/SettingsPanel";
 import { ShortcutHelpDialog } from "./components/ShortcutHelpDialog/ShortcutHelpDialog";
 import { TabActionDialog } from "./components/TabActionDialog/TabActionDialog";
 import { TopBar } from "./components/TopBar/TopBar";
-import { UpdateDialog } from "./components/UpdateDialog/UpdateDialog";
-import { WhatsNewDialog } from "./components/WhatsNewDialog/WhatsNewDialog";
 import { WEBVIEW_SCRIPTS } from "./constants/ipc";
 import { useAccounts } from "./hooks/useAccounts";
 import { useAppBootstrap } from "./hooks/useAppBootstrap";
@@ -66,6 +63,19 @@ import { getHeaderHeight, getTopBarHeight } from "./lib/gridLayout";
 import { reloadColumnOrRecreate } from "./services/columnReload";
 import { evalInColumn } from "./services/columnWebview";
 import { useAppStore } from "./store/useAppStore";
+
+/** カラム WebView を退避させるべきダイアログ・ポップオーバーが 1 つでも開いているか */
+function isAnyDialogOpen(open: Record<string, boolean>): boolean {
+  return Object.values(open).some(Boolean);
+}
+
+/** id が未指定（null）なら undefined、指定ありなら該当カラムを返す */
+function findColumnById(
+  columns: Column[],
+  id: string | null,
+): Column | undefined {
+  return id ? columns.find((c) => c.id === id) : undefined;
+}
 
 const App: React.FC = () => {
   const {
@@ -244,9 +254,7 @@ const App: React.FC = () => {
     setPendingColumnRemovalId(null);
     if (id) void handleRemoveColumn(id);
   }, [pendingColumnRemovalId, handleRemoveColumn]);
-  const pendingColumnRemoval = pendingColumnRemovalId
-    ? columns.find((c) => c.id === pendingColumnRemovalId)
-    : undefined;
+  const pendingColumnRemoval = findColumnById(columns, pendingColumnRemovalId);
 
   const handleOpenLinkPopup = useCallback(() => {
     setShowLinkPopupDialog(true);
@@ -268,17 +276,18 @@ const App: React.FC = () => {
 
   // ダイアログ表示中は列WebViewをオフスクリーンへ退避（native WebViewはz-indexを無視するため）
   // 更新ポップアップ・アカウント名入力ダイアログも同様に退避対象に含める。
-  const anyDialogOpen =
-    dialogOpen ||
-    !!updater.available ||
-    !!whatsNew.selection ||
-    h264Setup.isDialogOpen ||
-    !!pendingAccountName ||
-    !!pendingRemoval ||
-    !!pendingColumnRemoval ||
-    !!accountNotice ||
-    !!settingsLoadNotice ||
-    apiRateLimitPopoverOpen;
+  const anyDialogOpen = isAnyDialogOpen({
+    dialogOpen,
+    updateAvailable: !!updater.available,
+    whatsNewOpen: !!whatsNew.selection,
+    h264DialogOpen: h264Setup.isDialogOpen,
+    accountNameOpen: !!pendingAccountName,
+    accountRemovalOpen: !!pendingRemoval,
+    columnRemovalOpen: !!pendingColumnRemoval,
+    accountNoticeOpen: !!accountNotice,
+    settingsLoadNoticeOpen: !!settingsLoadNotice,
+    apiRateLimitPopoverOpen,
+  });
 
   // TopBar の開閉で高さが変わったら、DOM 反映直後（描画前）にカラム WebView を追従させる。
   // ダイアログ表示中（WebView 退避中）は閉じたときの復元（anyDialogOpen effect）に任せる。
@@ -538,12 +547,8 @@ const App: React.FC = () => {
     void handleExtensionsChanged();
   }, [handleExtensionsChanged]);
 
-  const settingsColumn = settingsColumnId
-    ? columns.find((c) => c.id === settingsColumnId)
-    : undefined;
-  const tabActionColumn = tabActionColumnId
-    ? columns.find((c) => c.id === tabActionColumnId)
-    : undefined;
+  const settingsColumn = findColumnById(columns, settingsColumnId);
+  const tabActionColumn = findColumnById(columns, tabActionColumnId);
 
   const removeColumnLabel = (target: Column) =>
     isMobile
@@ -694,68 +699,22 @@ const App: React.FC = () => {
         />
       )}
 
-      {pendingAccountName && (
-        <AccountNameDialog
-          defaultValue={pendingAccountName.defaultValue}
-          title={t("messages:app.accountNameTitle")}
-          onSubmit={submitAccountName}
-          onCancel={cancelAccountName}
-        />
-      )}
-
-      {pendingRemoval && (
-        <ConfirmDialog
-          variant="danger"
-          title={t("messages:app.removeAccount.title")}
-          message={t("messages:app.removeAccount.message", {
-            label: pendingRemoval.label,
-          })}
-          confirmLabel={t("messages:app.removeAccount.confirm")}
-          onConfirm={confirmRemoval}
-          onCancel={cancelRemoval}
-        />
-      )}
-
-      {pendingColumnRemoval && (
-        <ConfirmDialog
-          variant="danger"
-          title={t("messages:app.removeColumn.title")}
-          message={
-            isExternalColumn(pendingColumnRemoval)
-              ? t("messages:app.removeColumn.messageExternal", {
-                  label: removeColumnLabel(pendingColumnRemoval),
-                })
-              : t("messages:app.removeColumn.message", {
-                  label: removeColumnLabel(pendingColumnRemoval),
-                })
-          }
-          confirmLabel={t("messages:app.removeColumn.confirm")}
-          onConfirm={confirmColumnRemoval}
-          onCancel={cancelColumnRemoval}
-        />
-      )}
-
-      {accountNotice && (
-        <ConfirmDialog
-          singleButton
-          title={accountNotice.title}
-          message={accountNotice.message}
-          confirmLabel="OK"
-          onConfirm={dismissAccountNotice}
-          onCancel={dismissAccountNotice}
-        />
-      )}
-
-      {settingsLoadNotice && (
-        <ConfirmDialog
-          singleButton
-          title={t("messages:app.settingsLoadFailedTitle")}
-          message={settingsLoadNotice}
-          confirmLabel="OK"
-          onConfirm={dismissSettingsLoadNotice}
-          onCancel={dismissSettingsLoadNotice}
-        />
-      )}
+      <AppConfirmDialogs
+        pendingAccountName={pendingAccountName}
+        onSubmitAccountName={submitAccountName}
+        onCancelAccountName={cancelAccountName}
+        pendingRemoval={pendingRemoval}
+        onConfirmRemoval={confirmRemoval}
+        onCancelRemoval={cancelRemoval}
+        pendingColumnRemoval={pendingColumnRemoval}
+        getColumnRemovalLabel={removeColumnLabel}
+        onConfirmColumnRemoval={confirmColumnRemoval}
+        onCancelColumnRemoval={cancelColumnRemoval}
+        accountNotice={accountNotice}
+        onDismissAccountNotice={dismissAccountNotice}
+        settingsLoadNotice={settingsLoadNotice}
+        onDismissSettingsLoadNotice={dismissSettingsLoadNotice}
+      />
 
       {showAppSettings && (
         <AppSettingsPanel
@@ -825,37 +784,12 @@ const App: React.FC = () => {
         />
       )}
 
-      {updater.available && (
-        <UpdateDialog
-          update={updater.available}
-          installing={updater.installing}
-          progress={updater.progress}
-          installError={updater.installError}
-          onInstall={updater.install}
-          onLater={updater.dismiss}
-        />
-      )}
-
-      {whatsNew.selection && (
-        <WhatsNewDialog
-          entries={whatsNew.selection.entries}
-          hasMore={whatsNew.selection.hasMore}
-          onOpenReleasePage={handleOpenReleasePage}
-          onClose={whatsNew.dismiss}
-        />
-      )}
-
-      {h264Setup.isDialogOpen && (
-        <H264SetupDialog
-          downloadState={h264Setup.downloadState}
-          downloadError={h264Setup.downloadError}
-          relaunchError={h264Setup.relaunchError}
-          onDownload={h264Setup.download}
-          onDismiss={h264Setup.dismiss}
-          onClose={h264Setup.close}
-          onRelaunch={h264Setup.relaunchApp}
-        />
-      )}
+      <AppUpdateDialogs
+        updater={updater}
+        whatsNew={whatsNew}
+        h264Setup={h264Setup}
+        onOpenReleasePage={handleOpenReleasePage}
+      />
 
       {showShortcutHelp && (
         <ShortcutHelpDialog onClose={handleCloseShortcutHelp} />

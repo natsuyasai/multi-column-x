@@ -15,6 +15,12 @@ import type {
 } from "../types";
 import { DEFAULT_GLOBAL_SETTINGS } from "../types";
 
+/** 設定の読み込み失敗時にユーザーへ見せる通知文（退避先があればそのパスを含める） */
+function loadFailedNotice(backupPath: string | null): string {
+  if (!backupPath) return i18n.t("messages:settings.loadFailed.withoutBackup");
+  return i18n.t("messages:settings.loadFailed.withBackup", { backupPath });
+}
+
 export function migrateColumn(
   col: Partial<Column> &
     Pick<
@@ -161,11 +167,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
         },
         isLoaded: true,
         settingsSaveBlocked: false,
-        settingsLoadNotice: loadFailed
-          ? backupPath
-            ? i18n.t("messages:settings.loadFailed.withBackup", { backupPath })
-            : i18n.t("messages:settings.loadFailed.withoutBackup")
-          : null,
+        settingsLoadNotice: loadFailed ? loadFailedNotice(backupPath) : null,
       });
     } catch {
       // 既定状態のまま保存すると保存済みの設定を空で上書きしてしまうため、保存を止める。
