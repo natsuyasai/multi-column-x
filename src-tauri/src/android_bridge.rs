@@ -30,6 +30,11 @@ fn current_app_handle() -> Option<tauri::AppHandle> {
     TAURI_APP.lock().expect("TAURI_APP mutex poisoned").clone()
 }
 
+/// Java 文字列を生成する。失敗時はエラーを文字列にして返す。
+fn new_jstring<'local>(env: &mut JNIEnv<'local>, s: &str) -> Result<JString<'local>, String> {
+    env.new_string(s).map_err(|e| e.to_string())
+}
+
 /// ポップアップ/コンポーズウィンドウが開かれたときに呼ぶ。
 pub fn increment_popup_count() {
     POPUP_COUNT.fetch_add(1, Ordering::Relaxed);
@@ -201,7 +206,7 @@ pub fn launch_compose_tweet_intent() -> Result<(), String> {
 /// accountId は AddAccount Activity に Intent Extra として渡され、WebView Profile の分離に使われる。
 pub fn launch_add_account_activity(account_id: &str) -> Result<(), String> {
     call_activity_method(|env, activity| {
-        let j_account_id = env.new_string(account_id).map_err(|e| e.to_string())?;
+        let j_account_id = new_jstring(env, account_id)?;
         env.call_method(
             activity,
             "launchAddAccount",
@@ -220,10 +225,10 @@ pub fn launch_reauth_account_activity(
     expected_user_id: Option<&str>,
 ) -> Result<(), String> {
     call_activity_method(|env, activity| {
-        let j_account_id = env.new_string(account_id).map_err(|e| e.to_string())?;
+        let j_account_id = new_jstring(env, account_id)?;
         // expected_user_id が None のときは Java null を渡す（Kotlin 側 String? = null）
         let j_expected: JObject = match expected_user_id {
-            Some(s) => env.new_string(s).map_err(|e| e.to_string())?.into(),
+            Some(s) => new_jstring(env, s)?.into(),
             None => JObject::null(),
         };
         env.call_method(
@@ -241,8 +246,8 @@ pub fn launch_reauth_account_activity(
 /// アプリ内 APK 自己更新（Android）で使う。expected_sha256 はダウンロード後の検証に使う。
 pub fn download_and_install_apk(url: &str, expected_sha256: &str) -> Result<(), String> {
     call_activity_method(|env, activity| {
-        let j_url = env.new_string(url).map_err(|e| e.to_string())?;
-        let j_expected = env.new_string(expected_sha256).map_err(|e| e.to_string())?;
+        let j_url = new_jstring(env, url)?;
+        let j_expected = new_jstring(env, expected_sha256)?;
         env.call_method(
             activity,
             "downloadAndInstallApk",
@@ -269,10 +274,10 @@ pub fn create_column_webview(
     account_id: &str,
 ) -> Result<(), String> {
     call_activity_method(|env, activity| {
-        let j_id = env.new_string(id).map_err(|e| e.to_string())?;
-        let j_url = env.new_string(url).map_err(|e| e.to_string())?;
-        let j_script = env.new_string(init_script).map_err(|e| e.to_string())?;
-        let j_account_id = env.new_string(account_id).map_err(|e| e.to_string())?;
+        let j_id = new_jstring(env, id)?;
+        let j_url = new_jstring(env, url)?;
+        let j_script = new_jstring(env, init_script)?;
+        let j_account_id = new_jstring(env, account_id)?;
         env.call_method(
             activity,
             "createColumnWebView",
@@ -386,7 +391,7 @@ pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onPopupClose
 /// MainActivity.removeColumnWebView を呼び出してカラム WebView を削除する。
 pub fn remove_column_webview(id: &str) -> Result<(), String> {
     call_activity_method(|env, activity| {
-        let j_id = env.new_string(id).map_err(|e| e.to_string())?;
+        let j_id = new_jstring(env, id)?;
         env.call_method(
             activity,
             "removeColumnWebView",
@@ -408,7 +413,7 @@ pub fn show_column_webview(
     height_dp: i32,
 ) -> Result<(), String> {
     call_activity_method(|env, activity| {
-        let j_id = env.new_string(id).map_err(|e| e.to_string())?;
+        let j_id = new_jstring(env, id)?;
         env.call_method(
             activity,
             "showColumnWebView",
@@ -429,7 +434,7 @@ pub fn show_column_webview(
 /// MainActivity.hideColumnWebView を呼び出してカラム WebView を非表示にする。
 pub fn hide_column_webview(id: &str) -> Result<(), String> {
     call_activity_method(|env, activity| {
-        let j_id = env.new_string(id).map_err(|e| e.to_string())?;
+        let j_id = new_jstring(env, id)?;
         env.call_method(
             activity,
             "hideColumnWebView",
@@ -444,8 +449,8 @@ pub fn hide_column_webview(id: &str) -> Result<(), String> {
 /// MainActivity.evalInColumnWebView を呼び出してカラム WebView で JS を評価する。
 pub fn eval_in_column_webview(id: &str, script: &str) -> Result<(), String> {
     call_activity_method(|env, activity| {
-        let j_id = env.new_string(id).map_err(|e| e.to_string())?;
-        let j_script = env.new_string(script).map_err(|e| e.to_string())?;
+        let j_id = new_jstring(env, id)?;
+        let j_script = new_jstring(env, script)?;
         env.call_method(
             activity,
             "evalInColumnWebView",
@@ -465,10 +470,10 @@ pub fn create_popup_webview(
     account_id: &str,
 ) -> Result<(), String> {
     call_activity_method(|env, activity| {
-        let j_id = env.new_string(id).map_err(|e| e.to_string())?;
-        let j_url = env.new_string(url).map_err(|e| e.to_string())?;
-        let j_script = env.new_string(init_script).map_err(|e| e.to_string())?;
-        let j_account_id = env.new_string(account_id).map_err(|e| e.to_string())?;
+        let j_id = new_jstring(env, id)?;
+        let j_url = new_jstring(env, url)?;
+        let j_script = new_jstring(env, init_script)?;
+        let j_account_id = new_jstring(env, account_id)?;
         env.call_method(
             activity,
             "createPopupWebView",
@@ -488,7 +493,7 @@ pub fn create_popup_webview(
 /// MainActivity.removePopupWebView を呼び出してポップアップ WebView を削除する。
 pub fn remove_popup_webview(id: &str) -> Result<(), String> {
     call_activity_method(|env, activity| {
-        let j_id = env.new_string(id).map_err(|e| e.to_string())?;
+        let j_id = new_jstring(env, id)?;
         env.call_method(
             activity,
             "removePopupWebView",
@@ -504,7 +509,7 @@ pub fn remove_popup_webview(id: &str) -> Result<(), String> {
 /// アプリ終了以外の「閉じる」操作（戻るボタン / close_popup_window）から呼ばれる。
 pub fn hide_popup_webview(id: &str) -> Result<(), String> {
     call_activity_method(|env, activity| {
-        let j_id = env.new_string(id).map_err(|e| e.to_string())?;
+        let j_id = new_jstring(env, id)?;
         env.call_method(
             activity,
             "hidePopupWebView",
@@ -533,8 +538,8 @@ pub fn reshow_popup_webview(id: &str, url: &str) -> Result<bool, String> {
     if env.exception_check().unwrap_or(false) {
         let _ = env.exception_clear();
     }
-    let j_id = env.new_string(id).map_err(|e| e.to_string())?;
-    let j_url = env.new_string(url).map_err(|e| e.to_string())?;
+    let j_id = new_jstring(&mut env, id)?;
+    let j_url = new_jstring(&mut env, url)?;
     let result = env
         .call_method(
             activity_ref.as_obj(),
@@ -600,7 +605,7 @@ pub fn set_media_popup_active(active: bool) -> Result<(), String> {
 /// 呼ばれる想定（Kotlin側でジェスチャー完了時に自前判定してはいけない。理由は plan.md 参照）。
 pub fn set_swipe_bar_flash(direction: &str) -> Result<(), String> {
     call_activity_method(|env, activity| {
-        let j_direction = env.new_string(direction).map_err(|e| e.to_string())?;
+        let j_direction = new_jstring(env, direction)?;
         env.call_method(
             activity,
             "setSwipeBarFlash",
@@ -749,7 +754,7 @@ fn emit_column_webview_crashed(column_id: &str) {
 /// showColumnWebView とは独立しているため、WebView の表示状態に影響しない。
 pub fn set_account_cookies(account_id: &str) -> Result<(), String> {
     call_activity_method(|env, activity| {
-        let j_id = env.new_string(account_id).map_err(|e| e.to_string())?;
+        let j_id = new_jstring(env, account_id)?;
         env.call_method(
             activity,
             "setAccountCookies",
@@ -802,11 +807,9 @@ pub fn save_downloaded_video(
     mime_type: &str,
 ) -> Result<(), String> {
     call_activity_method(|env, activity| {
-        let j_temp_path = env.new_string(temp_path).map_err(|e| e.to_string())?;
-        let j_suggested = env
-            .new_string(suggested_file_name)
-            .map_err(|e| e.to_string())?;
-        let j_mime = env.new_string(mime_type).map_err(|e| e.to_string())?;
+        let j_temp_path = new_jstring(env, temp_path)?;
+        let j_suggested = new_jstring(env, suggested_file_name)?;
+        let j_mime = new_jstring(env, mime_type)?;
         env.call_method(
             activity,
             "saveDownloadedVideo",
@@ -959,8 +962,8 @@ pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onMediaPrevi
 #[cfg(target_os = "android")]
 pub fn show_media_layer(source: &str, spec: &str) -> Result<(), String> {
     call_activity_method(|env, activity| {
-        let j_source = env.new_string(source).map_err(|e| e.to_string())?;
-        let j_spec = env.new_string(spec).map_err(|e| e.to_string())?;
+        let j_source = new_jstring(env, source)?;
+        let j_spec = new_jstring(env, spec)?;
         env.call_method(
             activity,
             "showMediaLayer",
@@ -977,7 +980,7 @@ pub fn show_media_layer(source: &str, spec: &str) -> Result<(), String> {
 pub fn detect_x_user_id(account_id: &str) -> Result<Option<String>, String> {
     let mut detected = None;
     call_activity_method(|env, activity| {
-        let j_account_id = env.new_string(account_id).map_err(|e| e.to_string())?;
+        let j_account_id = new_jstring(env, account_id)?;
         let result = env
             .call_method(
                 activity,
@@ -1004,10 +1007,8 @@ pub fn detect_x_user_id(account_id: &str) -> Result<Option<String>, String> {
 /// 利用者が選んだ場所へコピーしてもらう。結果は onBackupFileResult で通知される。
 pub fn start_backup_export(temp_path: &str, suggested_file_name: &str) -> Result<(), String> {
     call_activity_method(|env, activity| {
-        let j_temp_path = env.new_string(temp_path).map_err(|e| e.to_string())?;
-        let j_suggested = env
-            .new_string(suggested_file_name)
-            .map_err(|e| e.to_string())?;
+        let j_temp_path = new_jstring(env, temp_path)?;
+        let j_suggested = new_jstring(env, suggested_file_name)?;
         env.call_method(
             activity,
             "startBackupExport",
@@ -1024,7 +1025,7 @@ pub fn start_backup_export(temp_path: &str, suggested_file_name: &str) -> Result
 /// 打ち切りながら destPath へコピーしてもらう。結果は onBackupFileResult で通知される。
 pub fn start_backup_import(dest_path: &str, max_bytes: i64) -> Result<(), String> {
     call_activity_method(|env, activity| {
-        let j_dest_path = env.new_string(dest_path).map_err(|e| e.to_string())?;
+        let j_dest_path = new_jstring(env, dest_path)?;
         env.call_method(
             activity,
             "startBackupImport",
