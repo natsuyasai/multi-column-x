@@ -35,7 +35,7 @@ class MainRendererGoneActivityContractTest {
     val recreate = b.indexOf("recreate()")
     val returned = b.indexOf("return", recreate)
     val media = b.indexOf("mediaLayerHost.foreground()")
-    val column = b.indexOf("columnRendererRecovery.onForeground()")
+    val column = b.indexOf("columnWebViewManager.onForeground()")
     assertTrue("super.onResume() が先頭側にある", superResume in 0 until foreground)
     assertTrue("前面扱いにした後で判定する", foreground in 0 until recoveryCheck)
     assertTrue("作り直しの後で return する", recoveryCheck in 0 until recreate && recreate in 0 until returned)

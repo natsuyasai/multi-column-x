@@ -1,6 +1,5 @@
 package com.natsuyasai.multicolumnx
 
-import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
@@ -10,8 +9,6 @@ import android.os.SystemClock
 import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
-import android.view.MotionEvent
-import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
 import android.widget.Button
@@ -28,14 +25,7 @@ import com.natsuyasai.multicolumnx.account.AddAccount
 import com.natsuyasai.multicolumnx.account.WebViewProfiles
 import com.natsuyasai.multicolumnx.account.XUserIdDetector
 import com.natsuyasai.multicolumnx.backup.BackupLaunchers
-import com.natsuyasai.multicolumnx.bridge.ApiRateLimitBridge
-import com.natsuyasai.multicolumnx.bridge.MediaPopupBridge
-import com.natsuyasai.multicolumnx.bridge.VideoDownloadRequestBridge
-import com.natsuyasai.multicolumnx.bridge.exposeBridge
-import com.natsuyasai.multicolumnx.bridge.shouldExposeBridge
-import com.natsuyasai.multicolumnx.column.ColumnRendererRecovery
-import com.natsuyasai.multicolumnx.column.ColumnTouchResolver
-import com.natsuyasai.multicolumnx.column.columnWebViewInitialVisibility
+import com.natsuyasai.multicolumnx.column.ColumnWebViewManager
 import com.natsuyasai.multicolumnx.media.MediaLayerHost
 import com.natsuyasai.multicolumnx.media.MediaSourceLookup
 import com.natsuyasai.multicolumnx.popup.PopupWebViewManager
@@ -44,35 +34,18 @@ import com.natsuyasai.multicolumnx.update.ApkInstaller
 import com.natsuyasai.multicolumnx.util.ActivityUiThread
 import com.natsuyasai.multicolumnx.util.WebViewTeardown
 import com.natsuyasai.multicolumnx.util.dpToPx
-import com.natsuyasai.multicolumnx.util.runSyncOnThread
 import com.natsuyasai.multicolumnx.videodownload.VideoDownloadController
 import com.natsuyasai.multicolumnx.web.FileChooserLauncher
 import com.natsuyasai.multicolumnx.web.WebViewFactory
-import com.natsuyasai.multicolumnx.web.detachAndDestroy
-import java.util.concurrent.ConcurrentHashMap
 
 class MainActivity : TauriActivity() {
   internal val contentRoot: FrameLayout
     get() = window.decorView.findViewById(android.R.id.content)
 
-  private val columnWebViews = ConcurrentHashMap<String, WebView>()
-
-  // カラムの描画プロセスが落ちたとき、Rust（→ React）へ作り直しを要求するタイミングを決める。
-  // 背面で落ちた分は前面に戻るまで保留する。UI スレッドからのみ操作する。
-  private val columnRendererRecovery =
-    ColumnRendererRecovery { AppBridge.onColumnRendererGone(it) }
-
   // メイン UI の描画プロセスが落ちたとき、画面の作り直し・前面に戻るまでの保留・案内の表示を決める。
   // 落ちた時刻の履歴は画面の作り直しをまたいで残す（プロセス内）。UI スレッドからのみ操作する。
   private val mainRendererRecovery =
     MainRendererRecovery({ SystemClock.elapsedRealtime() }, MainRendererGoneHistory.times)
-
-  // 現在表示中のカラム WebView の ID（showColumnWebView 呼び出し時に更新）。
-  // 戻るボタン時の canGoBack 判定に使う。UI スレッドからのみアクセスする。
-  private var activeColumnWebViewId: String? = null
-
-  // 指で操作されたカラムを選択中にするかの判定（全カラムで共有）。UI スレッドからのみアクセスする。
-  private val columnTouchResolver = ColumnTouchResolver()
 
   private var isInForeground = false
 
@@ -81,7 +54,7 @@ class MainActivity : TauriActivity() {
   // 拡大表示の要求元（カラム・ポップアップ）の WebView を引く。
   private val mediaSources: MediaSourceLookup =
     object : MediaSourceLookup {
-      override fun columnWebView(id: String): WebView? = columnWebViews[id]
+      override fun columnWebView(id: String): WebView? = columnWebViewManager.columnWebView(id)
 
       override fun popupWebView(id: String): WebView? = popupWebViewManager.popupWebView(id)
 
@@ -131,6 +104,18 @@ class MainActivity : TauriActivity() {
     )
 
   private val xUserIdDetector = XUserIdDetector(uiThread)
+
+  private val columnWebViewManager: ColumnWebViewManager =
+    ColumnWebViewManager(
+      context = this,
+      webViewFactory = webViewFactory,
+      mediaLayerHost = mediaLayerHost,
+      uiThread = uiThread,
+      contentRoot = { contentRoot },
+      windowWidth = { window.decorView.width },
+      isDestroyed = { isDestroyed },
+      restoreOverlayOrder = { restoreOverlayOrder() },
+    )
 
   private val popupWebViewManager: PopupWebViewManager =
     PopupWebViewManager(
@@ -203,7 +188,7 @@ class MainActivity : TauriActivity() {
 
   // バックグラウンドになったら拡大表示を閉じて音を止める。ページへの通知は戻ってから送る。
   override fun onPause() {
-    columnRendererRecovery.onBackground()
+    columnWebViewManager.onBackground()
     isInForeground = false
     mediaLayerHost.background()
     super.onPause()
@@ -230,20 +215,16 @@ class MainActivity : TauriActivity() {
     // 未解決のファイル選択は null で解決する（WebView 側が待ち続けないように）
     safelyForTeardown { fileChooserLauncher.resolvePendingWithNull() }
 
-    val columns = columnWebViews.entries.map { it.key to it.value }
+    val columns = columnWebViewManager.takeAllForTeardown()
     val popupSnapshot = popupWebViewManager.takeAllForTeardown()
     val main = mainWebView
-    columnWebViews.clear()
     mainWebView = null
-    activeColumnWebViewId = null
 
     val targets = mutableListOf<WebViewTeardown.Target<WebView>>()
     for ((id, wv) in columns) {
       targets.add(
         WebViewTeardown.Target(wv, before = {
-          columnTouchResolver.forget(id)
-          mediaLayerHost.forgetMediaSource(id)
-          mediaLayerHost.unregisterColumn(id)
+          columnWebViewManager.forgetColumnState(id)
         }),
       )
     }
@@ -292,7 +273,7 @@ class MainActivity : TauriActivity() {
     }
     mediaLayerHost.foreground()
     // メイン画面の WebView の再開後に、背面で落ちたカラムの作り直しを要求する
-    columnRendererRecovery.onForeground()
+    columnWebViewManager.onForeground()
   }
 
   // 回転や画面の大きさの変化では Activity は作り直されないため、ここで拡大表示を閉じる。
@@ -304,11 +285,7 @@ class MainActivity : TauriActivity() {
   // メイン画面が戻る操作を処理しなかったときの従来の戻る処理
   private fun handleNativeBack() {
     // アクティブなカラム WebView が戻れる履歴を持っていれば戻る
-    val activeWv = activeColumnWebViewId?.let { columnWebViews[it] }
-    if (activeWv != null && activeWv.canGoBack()) {
-      activeWv.goBack()
-      return
-    }
+    if (columnWebViewManager.goBackIfPossible()) return
     // それ以外はアプリをバックグラウンドへ（終了しない）
     moveTaskToBack(true)
   }
@@ -471,8 +448,7 @@ class MainActivity : TauriActivity() {
     url: String,
   ): Boolean = popupWebViewManager.reshowPopupWebView(id, url)
 
-  // カラム WebView を content FrameLayout のオーバーレイとして追加する。
-  // メイン React WebView の上に重なり、タブバー分の高さを残す。
+  // カラム WebView を content FrameLayout のオーバーレイとして追加する（本体は ColumnWebViewManager）。
   // Profile API 対応端末はプロファイルで分離。非対応端末は loadUrl 前に Cookie を設定する。
   fun createColumnWebView(
     id: String,
@@ -483,137 +459,12 @@ class MainActivity : TauriActivity() {
     visible: Boolean,
     accountId: String,
   ) {
-    // 破棄済みの画面には作らない。カラムは新しい画面のメイン UI が起動時に作り直す
-    if (isDestroyed) return
-    runOnUiThreadSync {
-      if (isDestroyed) return@runOnUiThreadSync
-      // React WebView がリロードされても native WebView は残存するため、
-      // 同一 id が既に存在する場合は再作成・再ロードをスキップする。
-      // 位置・表示は後続の resize_column_webview（setActiveColumn）が確定させる。
-      if (columnWebViews.containsKey(id)) {
-        Log.d(TAG, "createColumnWebView: $id already exists, skipping reload")
-        return@runOnUiThreadSync
-      }
-      // 以前に保留した作り直しの要求は、この作成で不要になる
-      columnRendererRecovery.forget(id)
-
-      val (webView, profileApplied) =
-        webViewFactory.newConfiguredWebView(initScript, accountId, "column $id").also { (wv, _) ->
-          wv.webViewClient = webViewFactory.newLinkWebViewClient(url)
-          wv.webChromeClient = webViewFactory.newLinkWebChromeClient()
-          wv.visibility = columnWebViewInitialVisibility(visible)
-          // ネイティブ WebView には Tauri IPC が無いため、動画長押しメニューの
-          // ダウンロード要求を Rust へ届けるブリッジを公開する（loadUrl 前に設定が必要）。
-          // addJavascriptInterface はオリジン制約が無く任意のオリジンから呼べてしまうため、
-          // オリジンを X 系ドメインに限定できる addWebMessageListener を使う。
-          // 端末が非対応の場合は安全側に倒し、ブリッジ自体を公開しない。
-          if (shouldExposeBridge(WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER))) {
-            val videoDownloadBridge =
-              VideoDownloadRequestBridge { payloadJson ->
-                AppBridge.onVideoDownloadRequest(payloadJson)
-              }
-            exposeBridge(wv, VIDEO_DOWNLOAD_BRIDGE_JS_NAME) { videoDownloadBridge.handle(it) }
-
-            // ネイティブ WebView には Tauri IPC が無いため、APIレート制限監視の
-            // 報告を Rust へ届けるブリッジを公開する（loadUrl 前に設定が必要）。
-            val apiRateLimitBridge =
-              ApiRateLimitBridge(id) { label, payloadJson ->
-                AppBridge.onApiRateLimitReport(label, payloadJson)
-              }
-            exposeBridge(wv, API_RATE_LIMIT_BRIDGE_JS_NAME) { apiRateLimitBridge.handle(it) }
-
-            // 複数カラム表示中の画像・動画ポップアップ要求を Rust へ届けるブリッジ。
-            // 送信元カラムは JS の申告でなく、ここで閉包に持つ id（= Rust のカラムラベル）を使う。
-            val mediaPopupBridge =
-              MediaPopupBridge(id, onRequest = { label, url ->
-                AppBridge.onMediaPopupRequest(label, url)
-              })
-            exposeBridge(wv, MEDIA_POPUP_BRIDGE_JS_NAME) { mediaPopupBridge.handle(it) }
-            mediaLayerHost.exposeMediaPreviewBridge(wv, id)
-          } else {
-            Log.w(TAG, "WEB_MESSAGE_LISTENER unsupported; column native bridge disabled ($id)")
-          }
-        }
-
-      val params = FrameLayout.LayoutParams(dpToPx(widthDp), dpToPx(heightDp))
-
-      contentRoot.addView(webView, params)
-      restoreOverlayOrder()
-      columnWebViews[id] = webView
-      attachColumnTouchListener(id, webView)
-      // 最初の文書ロードに現在の複数カラム表示フラグを載せる（loadUrl より前に登録する）。
-      mediaLayerHost.registerColumn(id)
-
-      webViewFactory.loadUrlForAccount(webView, url, accountId, profileApplied)
-    }
-  }
-
-  // カラム WebView への指の操作を観測して、操作されたカラムを Rust へ通知する。
-  // スクロール・タップ・長押しは WebView が処理するため、取り消した操作の残り（recordMediaGesture）を
-  // 除き、リスナーは false を返す。
-  // id はカラムのラベル（column-<カラムID>）で、activeColumnWebViewId と同じ形式。
-  // activeColumnWebViewId はここでは書き換えない（選択中カラムを決めるのは React で、
-  // 切り替わった場合は showColumnWebView で更新される）。
-  @SuppressLint("ClickableViewAccessibility")
-  private fun attachColumnTouchListener(
-    id: String,
-    webView: WebView,
-  ) {
-    webView.setOnTouchListener { view, event ->
-      val consumed = mediaLayerHost.recordMediaGesture(id, event)
-      val touched =
-        when (event.actionMasked) {
-          MotionEvent.ACTION_DOWN -> onColumnTouchDown(id, view, event.x)
-          MotionEvent.ACTION_UP -> columnTouchResolver.onUp(id)
-          MotionEvent.ACTION_CANCEL -> {
-            columnTouchResolver.onCancel(id)
-            null
-          }
-          else -> null
-        }
-      touched?.let { AppBridge.onColumnTouched(it) }
-      consumed
-    }
-  }
-
-  private fun onColumnTouchDown(
-    id: String,
-    view: View,
-    xInView: Float,
-  ): String? {
-    val location = IntArray(2)
-    view.getLocationInWindow(location)
-    // 端の領域はシステムのジェスチャー領域（戻るジェスチャーが始まる画面の左右端）。
-    val gestures =
-      ViewCompat.getRootWindowInsets(view)?.getInsets(WindowInsetsCompat.Type.systemGestures())
-    return columnTouchResolver.onDown(
-      columnId = id,
-      activeColumnId = activeColumnWebViewId,
-      xInWindow = location[0] + xInView,
-      windowWidth = window.decorView.width,
-      leftEdgePx = gestures?.left ?: 0,
-      rightEdgePx = gestures?.right ?: 0,
-    )
+    columnWebViewManager.createColumnWebView(id, url, widthDp, heightDp, initScript, visible, accountId)
   }
 
   // カラム WebView を削除する。
   fun removeColumnWebView(id: String) {
-    runOnUiThreadSync {
-      columnRendererRecovery.forget(id)
-      destroyColumnWebView(id)
-    }
-  }
-
-  // カラム WebView を画面から外して破棄し、管理表からも外す。UI スレッドから呼ぶこと。
-  // 描画プロセスの死亡時にも使う（表に残すと createColumnWebView が「既に存在する」と判断して作り直さない）。
-  private fun destroyColumnWebView(id: String) {
-    columnTouchResolver.forget(id)
-    mediaLayerHost.forgetMediaSource(id)
-    mediaLayerHost.unregisterColumn(id)
-    columnWebViews[id]?.let { wv ->
-      detachAndDestroy(contentRoot, wv)
-      columnWebViews.remove(id)
-    }
+    columnWebViewManager.removeColumnWebView(id)
   }
 
   // メイン UI（wry の WebView）の描画プロセスが落ちたときに、生成コードの RustWebViewClient から呼ばれる。UI スレッド。
@@ -686,12 +537,7 @@ class MainActivity : TauriActivity() {
   ) {
     try {
       Log.e(TAG, "render process gone: didCrash=$didCrash")
-      val columnId = columnWebViews.entries.firstOrNull { it.value === view }?.key
-      if (columnId != null) {
-        destroyColumnWebView(columnId)
-        columnRendererRecovery.onRendererGone(columnId)
-        return
-      }
+      if (columnWebViewManager.handleRendererGone(view)) return
       // ポップアップ / 退避中の投稿画面は閉じる（次に開くと新規作成になる）
       if (popupWebViewManager.handleRendererGone(view)) return
       // 補助 WebView など、どれでもない WebView。ここで破棄するので、覚えている参照も消す
@@ -703,8 +549,7 @@ class MainActivity : TauriActivity() {
     }
   }
 
-  // カラム WebView を表示し、位置・サイズを更新する（xDp/yDp は CSS px = dp）。
-  // onResume() で JS タイマーを再開してから表示する。
+  // カラム WebView を表示し、位置・サイズを更新する（本体は ColumnWebViewManager）。
   fun showColumnWebView(
     id: String,
     xDp: Int,
@@ -712,38 +557,12 @@ class MainActivity : TauriActivity() {
     widthDp: Int,
     heightDp: Int,
   ) {
-    runOnUiThread {
-      if (isDestroyed) return@runOnUiThread
-      activeColumnWebViewId = id
-      columnWebViews[id]?.let { wv ->
-        (wv.layoutParams as? FrameLayout.LayoutParams)?.let { params ->
-          params.width = dpToPx(widthDp)
-          params.height = dpToPx(heightDp)
-          params.leftMargin = dpToPx(xDp)
-          params.topMargin = dpToPx(yDp)
-          wv.layoutParams = params
-        }
-        wv.onResume()
-        // paused 中に評価されなかった可能性に備えて、表示時に現在値を再適用する。
-        mediaLayerHost.reapplyColumn(id)
-        wv.visibility = View.VISIBLE
-        wv.requestLayout()
-      }
-    }
+    columnWebViewManager.showColumnWebView(id, xDp, yDp, widthDp, heightDp)
   }
 
-  // カラム WebView を非表示にする（View.GONE でレイアウトから除外）。
-  // onPause() で JS タイマーを停止し、非表示中のバックグラウンド API コールを抑制する。
+  // カラム WebView を非表示にする（本体は ColumnWebViewManager）。
   fun hideColumnWebView(id: String) {
-    runOnUiThread {
-      // 隠すカラムが要求元なら、WebView を止める前に重ね表示を閉じて知らせる
-      mediaLayerHost.sourceHidden(id)
-      mediaLayerHost.forgetMediaGesture(id)
-      columnWebViews[id]?.let { wv ->
-        wv.onPause()
-        wv.visibility = View.GONE
-      }
-    }
+    columnWebViewManager.hideColumnWebView(id)
   }
 
   // 実効表示列数が 2 以上か（メディアのポップアップ表示の有効条件）をカラムへ配布する。
@@ -779,14 +598,12 @@ class MainActivity : TauriActivity() {
     mediaLayerHost.bringToFront()
   }
 
-  // カラム WebView で JavaScript を評価する。
+  // カラム WebView で JavaScript を評価する（本体は ColumnWebViewManager）。
   fun evalInColumnWebView(
     id: String,
     script: String,
   ) {
-    runOnUiThread {
-      columnWebViews[id]?.evaluateJavascript(script, null)
-    }
+    columnWebViewManager.evalInColumnWebView(id, script)
   }
 
   // Profile API 非対応端末で、アクティブカラムのアカウントに CookieManager を切り替える。
@@ -800,10 +617,6 @@ class MainActivity : TauriActivity() {
   // Rust の is_webview_profile_supported コマンドから JNI 経由で呼ばれる。
   fun isWebViewProfileSupported(): Boolean = WebViewProfiles.isSupported
 
-  internal fun runOnUiThreadSync(action: () -> Unit) {
-    runSyncOnThread(::runOnUiThread, action)
-  }
-
   companion object {
     private const val TAG = "MainActivity"
 
@@ -811,14 +624,5 @@ class MainActivity : TauriActivity() {
     private const val RENDERER_GONE_NOTICE_PADDING_DP = 24
     private const val RENDERER_GONE_NOTICE_BUTTON_MIN_HEIGHT_DP = 48
     private const val RENDERER_GONE_NOTICE_TEXT_SIZE_SP = 16f
-
-    // video_long_press_menu.ts が参照する window.__mcxVideoDownloadBridge と一致させること。
-    private const val VIDEO_DOWNLOAD_BRIDGE_JS_NAME = "__mcxVideoDownloadBridge"
-
-    // api_rate_limit_monitor.ts が参照する window.__mcxApiRateLimitBridge と一致させること。
-    private const val API_RATE_LIMIT_BRIDGE_JS_NAME = "__mcxApiRateLimitBridge"
-
-    // image_popup.ts / video_long_press_menu.ts が参照する window.__mcxMediaPopupBridge と一致させること。
-    private const val MEDIA_POPUP_BRIDGE_JS_NAME = "__mcxMediaPopupBridge"
   }
 }
