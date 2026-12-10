@@ -403,6 +403,20 @@ class MainActivity : TauriActivity() {
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)
     mainWebView = webView
+    // メイン UI の文字の拡大（textZoom）を 100% に固定し、端末の文字サイズは document-start スクリプトで渡す。
+    // 固定と受け渡しは対で行う。先にスクリプトを登録し、失敗したら固定しない（片方だけの状態にしない）。
+    mainUiFontScalePlan(
+      WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT),
+      resources.configuration.fontScale,
+      BuildConfig.DEBUG,
+    )?.let { plan ->
+      try {
+        WebViewCompat.addDocumentStartJavaScript(webView, plan.script, plan.origins)
+        webView.settings.textZoom = plan.textZoom
+      } catch (e: Exception) {
+        Log.w(TAG, "onWebViewCreate: failed to fix font scale: ${e.message}")
+      }
+    }
   }
 
   // AddAccount Activity を account_id を Intent Extra として渡して起動する。
