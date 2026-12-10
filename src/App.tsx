@@ -10,7 +10,6 @@ import React, {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { columnDisplayName } from "@/components/TopBar/columnDisplay";
-import { sortByOrder } from "@/lib/columnOrder";
 import { findColumnById } from "@/lib/findColumnById";
 import { logError } from "@/lib/log";
 import { isExternalColumn } from "@/services/externalColumn";
@@ -39,6 +38,7 @@ import { useAppUpdater } from "./hooks/useAppUpdater";
 import { useColumnNavigation } from "./hooks/useColumnNavigation";
 import { useColumns } from "./hooks/useColumns";
 import { useDialogState } from "./hooks/useDialogState";
+import { useExtensionPageAccountId } from "./hooks/useExtensionPageAccountId";
 import { useExtensionsReload } from "./hooks/useExtensionsReload";
 import { useH264Setup } from "./hooks/useH264Setup";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
@@ -61,7 +61,6 @@ import {
 } from "./hooks/useWebviewEvents";
 import { useWhatsNew } from "./hooks/useWhatsNew";
 import { installAndroidBackBridge } from "./lib/androidBackHandler";
-import { resolveExtensionPageAccountId } from "./lib/extensionsSupport";
 import { getHeaderHeight, getTopBarHeight } from "./lib/gridLayout";
 import { reloadColumnOrRecreate } from "./services/columnReload";
 import { useAppStore } from "./store/useAppStore";
@@ -386,18 +385,11 @@ const App: React.FC = () => {
   const handleExtensionsChangedVoid = useExtensionsReload();
 
   // 拡張機能のポップアップ / オプションを開くアカウント（アクティブカラム → 先頭カラム）
-  const extensionPageAccountId = useMemo(() => {
-    const knownAccountIds = new Set(accounts.map((a) => a.id));
-    const sortedColumns = sortByOrder(columns).filter((col) =>
-      knownAccountIds.has(col.accountId),
-    );
-    const activeAccountId =
-      sortedColumns.find((col) => col.id === activeColumnId)?.accountId ?? null;
-    return resolveExtensionPageAccountId(
-      activeAccountId,
-      sortedColumns.map((col) => col.accountId),
-    );
-  }, [accounts, columns, activeColumnId]);
+  const extensionPageAccountId = useExtensionPageAccountId(
+    accounts,
+    columns,
+    activeColumnId,
+  );
 
   // カラム個別設定・全体設定の「適用」処理をまとめたフック。
   const { handleApplySettings, handleApplyGlobalSettings } =
