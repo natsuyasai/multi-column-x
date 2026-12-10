@@ -9,6 +9,16 @@ import reactRefresh from "eslint-plugin-react-refresh";
 import globals from "globals";
 import tseslint from "typescript-eslint";
 
+// 構造（複雑さ・ネスト・引数）に関するルール。src と inject の両方に適用する。
+const structureRules = {
+  "no-nested-ternary": "error",
+  "max-depth": ["error", 4],
+  complexity: ["error", 20],
+  "max-params": ["error", 5],
+  "no-else-return": "error",
+  "no-lonely-if": "error",
+};
+
 export default tseslint.config(
   {
     // Rust / Android / ビルド成果物 / 設定ファイルは対象外（フロントの src のみを lint する）
@@ -45,6 +55,7 @@ export default tseslint.config(
       ...jsxA11y.flatConfigs.recommended.rules,
       // 意図的に握りつぶす catch（クリーンアップ失敗を無視する箇所）は許可する
       "no-empty": ["error", { allowEmptyCatch: true }],
+      ...structureRules,
       // 既存コードに多数存在する a11y 指摘は段階的に解消するため警告に留める（新規コードでは解消すること）
       "jsx-a11y/click-events-have-key-events": "warn",
       "jsx-a11y/no-static-element-interactions": "warn",
@@ -110,6 +121,8 @@ export default tseslint.config(
     rules: {
       "@typescript-eslint/no-explicit-any": "off",
       "@typescript-eslint/no-non-null-assertion": "off",
+      // テストのヘルパーは引数が多くなりがちなため対象外にする
+      "max-params": "off",
     },
   },
   storybook.configs["flat/recommended"],
