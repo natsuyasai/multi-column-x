@@ -215,7 +215,18 @@ class RustWebViewClient(webView: RustWebView, context: Context): WebViewClient()
         return contentRange.substringAfter("bytes ").substringBefore('-').toLongOrNull()
     }
 
-    
+    // メイン UI の描画プロセスが落ちたら画面ごと作り直す（MainActivity.onMainRendererGone）。
+    // 例外を外へ出すとアプリが落ちるため、常に処理済み（true）として返す。
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.O)
+    override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+        try {
+            (view.context as? MainActivity)?.onMainRendererGone(detail.didCrash())
+        } catch (e: Exception) {
+            Logger.error("onRenderProcessGone failed", e)
+        }
+        return true
+    }
+
 }
 
 private object CustomProtocolHostGuard {

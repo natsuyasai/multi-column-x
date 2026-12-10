@@ -1069,6 +1069,11 @@ class MainActivity : TauriActivity() {
     }
   }
 
+  // メイン UI（wry の WebView）の描画プロセスが落ちたときに、生成コードの RustWebViewClient から呼ばれる。UI スレッド。
+  fun onMainRendererGone(didCrash: Boolean) {
+    Log.e(TAG, "main renderer gone: didCrash=$didCrash")
+  }
+
   // 描画プロセスが落ちた WebView の後始末。UI スレッドから呼ぶこと。
   // 落ちた WebView は使えないため、種別に応じて破棄する。例外を外へ出すとアプリが落ちるため内側で処理する。
   // sourceHidden は evaluateJavascript を呼ぶので使わない。
