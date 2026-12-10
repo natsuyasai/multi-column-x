@@ -1015,7 +1015,15 @@
               を足したら、以下を付け忘れるとテストが落ちる（または実機で不具合になる）。実装は
               <code class="path">src-tauri/src/commands/webview/</code> の
               <code>column.rs</code> / <code>compose.rs</code> /
-              <code>popup.rs</code>。
+              <code>popup.rs</code>。アカウントの WebView は
+              <code class="path"
+                >src-tauri/src/commands/webview/builder.rs</code
+              >
+              のヘルパー（<code>account_webview_window</code> /
+              <code>account_child_webview</code>）で作り、下の 3
+              点はヘルパーが付ける（<code>Builder::new</code>
+              の直書きは契約テストが禁止。例外は Linux
+              のカラム独立ウィンドウ）。
             </p>
           </div>
 
@@ -1097,7 +1105,9 @@
               <code>cargo test --manifest-path src-tauri/Cargo.toml</code
               >（<code>webview/mod.rs</code> の契約テスト:
               <code>external_link::new_window_handler</code>
-              の数、拡張機能フラグ等）／<code>pnpm lint:rust</code>。
+              の数、ヘルパー経由の生成、ヘルパーの拡張機能フラグ等）／<code
+                >pnpm lint:rust</code
+              >。
             </li>
             <li>
               CI の Rust ジョブは ubuntu のみ。<code>#[cfg(windows)]</code>

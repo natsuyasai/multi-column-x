@@ -17,8 +17,8 @@
   - `service.rs` — 状態操作・`modify_state` / `lock_state`（直列化）・`reconcile_profile` / `reconcile_webview` / `reconcile_all_live`・`open_extension_page` の検証と URL 組み立て
   - `mod.rs` — Tauri コマンド 8 個と拡張機能ページ用ウィンドウ（`open_page_window`）
 - Rust（その他）
-  - `commands/webview/column.rs` — `create_column_webview` 末尾の reconcile、builder の `browser_extensions_enabled(true)`
-  - `commands/webview/{compose,popup}.rs` — 同フラグ
+  - `commands/webview/column.rs` — `create_column_webview` 末尾の reconcile
+  - `commands/webview/builder.rs` — カラム / ポップアップ / コンポーズの builder ヘルパー（`browser_extensions_enabled(true)` を付ける）
   - `commands/webview/mod.rs` — フラグ・同期の契約テスト
   - `state.rs` — `WebviewRegistry::distinct_data_directories`
   - `ipc_constants.rs` — `labels::EXTENSION_PREFIX`（`extension-`）
@@ -127,7 +127,7 @@
 
 ## 落とし穴
 
-- **`browser_extensions_enabled(true)` は、アカウントの data_directory を使う全 builder に付ける**（カラム / コンポーズ / ポップアップ / 拡張ページ用ウィンドウ）。同一 data_directory の WebView2 環境はフラグが食い違うと生成に失敗する（`ERROR_INVALID_STATE`）。付け方は `#[cfg(windows)]` の直後に `let builder = builder.browser_extensions_enabled(true);` の 1 行で固定。`commands/webview/mod.rs` の契約テスト（行の完全一致と直前行の `#[cfg(windows)]` を検査）が builder 数との一致を検証する。`extensions/mod.rs` の拡張ページ用ウィンドウは別の文字列検査テスト。
+- **`browser_extensions_enabled(true)` は、アカウントの data_directory を使う全 builder に付ける**（カラム / コンポーズ / ポップアップ / 拡張ページ用ウィンドウ）。同一 data_directory の WebView2 環境はフラグが食い違うと生成に失敗する（`ERROR_INVALID_STATE`）。カラム / ポップアップ / コンポーズは `commands/webview/builder.rs` のヘルパー（`account_webview_window` / `account_child_webview`）経由で生成し、フラグはヘルパーが付ける。付け方は `#[cfg(windows)]` の直後に `let builder = builder.browser_extensions_enabled(true);` の 1 行で固定。`commands/webview/mod.rs` の契約テストが、ヘルパー本体のフラグ行（行の完全一致と直前行の `#[cfg(windows)]`）と、`column.rs` / `popup.rs` / `compose.rs` にフラグや `Builder::new` の直書きが無いこと（Linux のカラム独立ウィンドウだけ例外）を検証する。`extensions/mod.rs` の拡張ページ用ウィンドウは別の文字列検査テスト。
 - **`commands/account.rs` の add-account / reauth ウィンドウにはフラグを付けていない**（新規 data_directory のため）。ただし同じ data_directory を後でカラムが使うので、**アカウント追加直後のカラム作成で `ERROR_INVALID_STATE` が出ないかは実機で未確認**（要確認）。
 - **新コマンドの ACL 3 点セット**: `build.rs` の `AppManifest`、`capabilities/default.json`、`lib.rs` の `generate_handler!`。`column-webview.json` には**追加しない**（inject が使うコマンド集合と厳密一致検証があるため）。全コマンド先頭で `require_main_caller`。IPC コマンド名は `contracts/ipc-constants.json` と `src/constants/ipc.ts` にも載せる。
 - **`save_store_atomically` を使う**（`browserExtensions` キーでも）。
@@ -138,7 +138,7 @@
 - **`include_str!` 契約テストの保守**: ソース文字列を検査するテストがある。
   - `extensions/store.rs` — `save_settings`（`settings.rs`）と `apply_restore`（`backup/mod.rs`）が書き換えるストアキーが `appSettings` だけであること、`STORE_KEY` が `appSettings` と別であること
   - `extensions/mod.rs` — `WebviewWindowBuilder` 数と `external_link::new_window_handler` 数の一致、`.browser_extensions_enabled(true)` の存在、capability の `windows` に `extension-` や `*` が無いこと
-  - `commands/webview/mod.rs` — フラグの行・`create_column_webview` の reconcile 位置（レジストリ登録の後で `#[cfg(windows)]` に守られ、`Ok(true)` の後に `.reload()`）
+  - `commands/webview/mod.rs` — ヘルパー（`builder.rs`）のフラグの行・builder 直書きの禁止・`create_column_webview` の reconcile 位置（レジストリ登録の後で `#[cfg(windows)]` に守られ、`Ok(true)` の後に `.reload()`）
 
   関数名・文字列・行構成を変えるとテストが落ちる。リファクタ時はテスト側の検査対象文字列も追従させる（文字列の完全一致なので、フォーマッタによる整形変化にも注意）。
 

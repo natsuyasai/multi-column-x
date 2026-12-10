@@ -1211,13 +1211,14 @@ Object.assign(window.MCX_DATA.details, {
     layer: "rust",
     summary:
       "カラム・ポップアップ・コンポーズの WebView 生成/破棄/配置と、inject からの中継コマンド。",
-    body: "<p><code>column.rs</code>（カラム）、<code>popup.rs</code>（メディア/リンク/設定ポップアップ）、<code>compose.rs</code>（常駐コンポーズ）、<code>external_link.rs</code>（新規ウィンドウ要求を既定ブラウザへ）、<code>mod.rs</code>（report_* 中継・eval・モバイル UI）。全 builder に <code>on_new_window</code> / <code>disable_drag_drop_handler</code> / Windows の <code>browser_extensions_enabled</code> が必須。</p>",
+    body: "<p><code>column.rs</code>（カラム）、<code>popup.rs</code>（メディア/リンク/設定ポップアップ）、<code>compose.rs</code>（常駐コンポーズ）、<code>external_link.rs</code>（新規ウィンドウ要求を既定ブラウザへ）、<code>builder.rs</code>（アカウントの WebView を作るヘルパー）、<code>mod.rs</code>（report_* 中継・eval・モバイル UI）。全 builder に <code>on_new_window</code> / <code>disable_drag_drop_handler</code> / Windows の <code>browser_extensions_enabled</code> が必須で、カラム・ポップアップ・コンポーズは <code>builder.rs</code> の <code>account_webview_window</code> / <code>account_child_webview</code> がまとめて付ける（直接生成してよいのは Linux のカラム独立ウィンドウだけ）。</p>",
     files: [
       "src-tauri/src/commands/webview/mod.rs",
       "src-tauri/src/commands/webview/column.rs",
       "src-tauri/src/commands/webview/popup.rs",
       "src-tauri/src/commands/webview/compose.rs",
       "src-tauri/src/commands/webview/external_link.rs",
+      "src-tauri/src/commands/webview/builder.rs",
     ],
     docs: [
       "../development/linux-webview-notes.md",
