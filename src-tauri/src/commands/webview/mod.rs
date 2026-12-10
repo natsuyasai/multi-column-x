@@ -586,7 +586,7 @@ mod tests {
     #[test]
     fn アカウント用ヘルパーは全webviewに必要な設定を付ける() {
         let code = production_code(include_str!("builder.rs"));
-        let helpers = ["account_webview_window"];
+        let helpers = ["account_webview_window", "account_child_webview"];
         let bodies: Vec<&str> = code.split("pub(super) fn ").skip(1).collect();
         assert_eq!(
             bodies.len(),
@@ -655,30 +655,36 @@ mod tests {
     }
 
     #[test]
-    fn アカウントのdatadirectoryを使う全builderにwindows限定の拡張機能フラグが付いている() {
-        // column.rs の Linux 側 WebviewWindowBuilder は対象外（子 WebView の builder のみ）。
+    fn カラムの子webviewはヘルパー経由で生成されlinuxの独立ウィンドウだけが直接生成する() {
         let code = production_code(include_str!("column.rs"));
-        let builders = code.matches("WebviewBuilder::new").count();
-        let lines: Vec<&str> = code.lines().map(str::trim).collect();
-        let flags: Vec<usize> = lines
-            .iter()
-            .enumerate()
-            .filter(|(_, l)| **l == "let builder = builder.browser_extensions_enabled(true);")
-            .map(|(i, _)| i)
-            .collect();
-        assert!(builders > 0, "column.rs: builder が見つからない");
         assert_eq!(
-            builders,
-            flags.len(),
-            "column.rs: builder の数と拡張機能フラグの数が一致しない"
+            code.matches("WebviewBuilder::new").count(),
+            0,
+            "column.rs: 子 WebView は account_child_webview を使う"
         );
-        for i in flags {
-            assert_eq!(
-                lines[i - 1],
-                "#[cfg(windows)]",
-                "column.rs: 拡張機能フラグが Windows 限定になっていない"
-            );
-        }
+        // Linux はクリッピング対策で独立 WebviewWindow を使い、デグレ多発領域のためヘルパー化しない
+        // （docs/development/linux-column-spec.md）。Windows ではないので拡張機能フラグは不要。
+        let marker = "WebviewWindowBuilder::new";
+        assert_eq!(
+            code.matches(marker).count(),
+            1,
+            "column.rs: 直接生成してよいのは Linux の独立ウィンドウ 1 箇所だけ"
+        );
+        let before = &code[..code.find(marker).expect("marker")];
+        let last_cfg = &before[before.rfind("#[cfg(").expect("cfg が無い")..];
+        assert!(
+            last_cfg.starts_with("#[cfg(target_os = \"linux\")]"),
+            "column.rs: 直接生成は Linux 限定でなければならない"
+        );
+        assert_eq!(
+            code.matches("browser_extensions_enabled").count(),
+            0,
+            "column.rs: 拡張機能フラグはヘルパー側で付ける"
+        );
+        assert!(
+            code.matches("account_child_webview(").count() > 0,
+            "column.rs: account_child_webview を呼んでいない"
+        );
     }
 
     #[test]
