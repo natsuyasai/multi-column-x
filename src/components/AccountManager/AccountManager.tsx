@@ -1,6 +1,7 @@
 import React, { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ModalDialog } from "@/components/ModalDialog/ModalDialog";
+import { joinClassNames } from "@/lib/joinClassNames";
 import CloseIcon from "../../assets/icons/close.svg?react";
 import StarOutlineIcon from "../../assets/icons/star-outline.svg?react";
 import StarIcon from "../../assets/icons/star.svg?react";
@@ -113,7 +114,10 @@ export const AccountManager: React.FC<AccountManagerProps> = ({
                         <button
                           key={color}
                           type="button"
-                          className={`${styles.colorSwatch}${account.color === color ? ` ${styles.colorSwatchActive}` : ""}`}
+                          className={joinClassNames(
+                            styles.colorSwatch,
+                            account.color === color && styles.colorSwatchActive,
+                          )}
                           style={{ backgroundColor: color }}
                           onClick={() => onUpdateAccount(account.id, { color })}
                           aria-pressed={account.color === color}
@@ -155,7 +159,10 @@ export const AccountManager: React.FC<AccountManagerProps> = ({
                   <span className={styles.label}>{account.label}</span>
                   <button
                     type="button"
-                    className={`${styles.defaultBtn}${isDefault ? ` ${styles.defaultBtnActive}` : ""}`}
+                    className={joinClassNames(
+                      styles.defaultBtn,
+                      isDefault && styles.defaultBtnActive,
+                    )}
                     onClick={() => onSetDefault(account.id)}
                     aria-pressed={isDefault}
                     title={t("accounts:manager.setDefaultTitle")}

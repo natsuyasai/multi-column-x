@@ -23,6 +23,7 @@ import { useTranslation } from "react-i18next";
 import { rowCountForCol } from "@/components/AppSettingsPanel/columnLayoutDraft";
 import { StatusMark } from "@/components/StatusMark/StatusMark";
 import type { ColumnGroup } from "@/lib/columnOrder";
+import { joinClassNames } from "@/lib/joinClassNames";
 import type { Column } from "@/types";
 import styles from "./ColumnLayoutTab.module.scss";
 
@@ -333,17 +334,27 @@ const SortableOrderItem: React.FC<SortableOrderItemProps> = ({
     transition,
   };
 
-  const btnClass = `${styles.orderBtn}${isMobile ? ` ${styles.orderBtnMobile}` : ""}`;
+  const btnClass = joinClassNames(
+    styles.orderBtn,
+    isMobile && styles.orderBtnMobile,
+  );
 
   return (
     <li
       ref={setNodeRef}
       style={style}
-      className={`${styles.orderItem}${isMobile ? ` ${styles.orderItemMobile}` : ""}${isDragging ? ` ${styles.orderItemDragging}` : ""}`}
+      className={joinClassNames(
+        styles.orderItem,
+        isMobile && styles.orderItemMobile,
+        isDragging && styles.orderItemDragging,
+      )}
     >
       <button
         type="button"
-        className={`${styles.dragHandle}${isMobile ? ` ${styles.dragHandleMobile}` : ""}`}
+        className={joinClassNames(
+          styles.dragHandle,
+          isMobile && styles.dragHandleMobile,
+        )}
         aria-label={t("settings:layout.dragReorder")}
         title={t("settings:layout.dragReorder")}
         {...attributes}
