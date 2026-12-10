@@ -39,6 +39,7 @@ import { useAppUpdater } from "./hooks/useAppUpdater";
 import { useColumnNavigation } from "./hooks/useColumnNavigation";
 import { useColumns } from "./hooks/useColumns";
 import { useDialogState } from "./hooks/useDialogState";
+import { useExtensionsReload } from "./hooks/useExtensionsReload";
 import { useH264Setup } from "./hooks/useH264Setup";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import { useMobileSwipeBarSync } from "./hooks/useMobileSwipeBarSync";
@@ -63,7 +64,6 @@ import { installAndroidBackBridge } from "./lib/androidBackHandler";
 import { resolveExtensionPageAccountId } from "./lib/extensionsSupport";
 import { getHeaderHeight, getTopBarHeight } from "./lib/gridLayout";
 import { reloadColumnOrRecreate } from "./services/columnReload";
-import { evalInColumn } from "./services/columnWebview";
 import { useAppStore } from "./store/useAppStore";
 
 /** カラム WebView を退避させるべきダイアログ・ポップオーバーが 1 つでも開いているか */
@@ -383,23 +383,7 @@ const App: React.FC = () => {
   );
 
   // 拡張機能の追加・削除・有効無効の変更後に全カラムを再読込する。
-  // 拡張機能は次のナビゲーションから効くため、スクロール先頭＋更新ではなくページ自体を再読込する。
-  // 再読込の送信中に重ねて呼ばれても二重には送らない。
-  const extensionsReloadingRef = useRef(false);
-  const handleExtensionsChanged = useCallback(async () => {
-    if (extensionsReloadingRef.current) return;
-    extensionsReloadingRef.current = true;
-    try {
-      const { columns: currentColumns } = useAppStore.getState();
-      await Promise.all(
-        currentColumns.map((col) =>
-          evalInColumn(col.id, WEBVIEW_SCRIPTS.RELOAD_PAGE),
-        ),
-      );
-    } finally {
-      extensionsReloadingRef.current = false;
-    }
-  }, []);
+  const handleExtensionsChangedVoid = useExtensionsReload();
 
   // 拡張機能のポップアップ / オプションを開くアカウント（アクティブカラム → 先頭カラム）
   const extensionPageAccountId = useMemo(() => {
@@ -527,10 +511,6 @@ const App: React.FC = () => {
     },
     [columns, replaceColumns, recreateStaleColumns],
   );
-
-  const handleExtensionsChangedVoid = useCallback(() => {
-    void handleExtensionsChanged();
-  }, [handleExtensionsChanged]);
 
   const settingsColumn = findColumnById(columns, settingsColumnId);
   const tabActionColumn = findColumnById(columns, tabActionColumnId);
