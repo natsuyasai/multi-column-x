@@ -663,6 +663,9 @@ class MainActivity : TauriActivity() {
     startService(intent)
   }
 
+  // dp を px へ変換する（小数は切り捨て）。
+  private fun dpToPx(dp: Int): Int = (dp * resources.displayMetrics.density).toInt()
+
   private fun videoDownloadIntent(action: String): Intent = Intent(this, VideoDownloadForegroundService::class.java).setAction(action)
 
   // 動画ダウンロードの失敗を通知する。Rust 側で失敗したとき、notifyVideoDownloadFinished の前に呼ぶ。
@@ -932,12 +935,7 @@ class MainActivity : TauriActivity() {
           }
         }
 
-      val density = resources.displayMetrics.density
-      val params =
-        FrameLayout.LayoutParams(
-          (widthDp * density).toInt(),
-          (heightDp * density).toInt(),
-        )
+      val params = FrameLayout.LayoutParams(dpToPx(widthDp), dpToPx(heightDp))
 
       contentRoot.addView(webView, params)
       restoreOverlayOrder()
@@ -1153,13 +1151,12 @@ class MainActivity : TauriActivity() {
       swipeBarOverlay?.let { (it.parent as? ViewGroup)?.removeView(it) }
       swipeBarOverlay = null
     }
-    val density = resources.displayMetrics.density
     val colors = obtainStyledAttributes(intArrayOf(android.R.attr.colorBackground, android.R.attr.textColorPrimary))
     val background = colors.getColor(0, Color.BLACK)
     val textColor = colors.getColor(1, Color.WHITE)
     colors.recycle()
 
-    val padding = (24 * density).toInt()
+    val padding = dpToPx(RENDERER_GONE_NOTICE_PADDING_DP)
     val notice =
       LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
@@ -1174,7 +1171,7 @@ class MainActivity : TauriActivity() {
       TextView(this).apply {
         text = getString(R.string.main_renderer_gone_message)
         setTextColor(textColor)
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, RENDERER_GONE_NOTICE_TEXT_SIZE_SP)
         gravity = Gravity.CENTER
       },
       LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
@@ -1182,7 +1179,7 @@ class MainActivity : TauriActivity() {
     notice.addView(
       Button(this).apply {
         text = getString(R.string.main_renderer_gone_close)
-        minimumHeight = (48 * density).toInt()
+        minimumHeight = dpToPx(RENDERER_GONE_NOTICE_BUTTON_MIN_HEIGHT_DP)
         setOnClickListener { finishAndRemoveTask() }
       },
       LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -1237,12 +1234,11 @@ class MainActivity : TauriActivity() {
       if (isDestroyed) return@runOnUiThread
       activeColumnWebViewId = id
       columnWebViews[id]?.let { wv ->
-        val density = resources.displayMetrics.density
         (wv.layoutParams as? FrameLayout.LayoutParams)?.let { params ->
-          params.width = (widthDp * density).toInt()
-          params.height = (heightDp * density).toInt()
-          params.leftMargin = (xDp * density).toInt()
-          params.topMargin = (yDp * density).toInt()
+          params.width = dpToPx(widthDp)
+          params.height = dpToPx(heightDp)
+          params.leftMargin = dpToPx(xDp)
+          params.topMargin = dpToPx(yDp)
           wv.layoutParams = params
         }
         wv.onResume()
@@ -1288,7 +1284,6 @@ class MainActivity : TauriActivity() {
   ) {
     runOnUiThread {
       if (isDestroyed) return@runOnUiThread
-      val density = resources.displayMetrics.density
       val overlay =
         swipeBarOverlay ?: SwipeBarOverlayView(
           this,
@@ -1298,14 +1293,14 @@ class MainActivity : TauriActivity() {
           view.onProgress = { direction -> AppBridge.onSwipeProgress(direction ?: "") }
           contentRoot.addView(
             view,
-            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, (heightDp * density).toInt()),
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dpToPx(heightDp)),
           )
           swipeBarOverlay = view
         }
 
       (overlay.layoutParams as? FrameLayout.LayoutParams)?.let { params ->
-        params.height = (heightDp * density).toInt()
-        params.topMargin = (yDp * density).toInt()
+        params.height = dpToPx(heightDp)
+        params.topMargin = dpToPx(yDp)
         overlay.layoutParams = params
       }
       overlay.alpha = opacityPercent / 100f
@@ -1608,6 +1603,11 @@ class MainActivity : TauriActivity() {
 
   companion object {
     private const val TAG = "MainActivity"
+
+    // メイン UI の描画プロセス異常終了の案内の寸法。
+    private const val RENDERER_GONE_NOTICE_PADDING_DP = 24
+    private const val RENDERER_GONE_NOTICE_BUTTON_MIN_HEIGHT_DP = 48
+    private const val RENDERER_GONE_NOTICE_TEXT_SIZE_SP = 16f
 
     // ログイン画面検知からリカバリ用リロードまでの遅延。
     // プロファイル/Cookie の反映完了を待つための経験的な値。
