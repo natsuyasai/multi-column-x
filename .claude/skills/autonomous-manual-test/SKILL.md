@@ -114,6 +114,8 @@ CLAUDE.md の規則どおり、実機操作は判断を伴うため **`model: so
 
 Ubuntu 26.04 / GNOME（Wayland セッション）、WebKitGTK 2.52 で確認済みの方式。スクリプトの引数・プロトコルの注意・既知の落とし穴は `reference.md` の「Linux スクリプト」以降を参照。カラムの仕様は `docs/development/linux-column-spec.md`、WebKitGTK 固有の注意は `docs/development/linux-webview-notes.md`。
 
+**実機（Linux 端末）と WSL の使い分け**: この節は実機での方式。Windows 開発機の WSL2 でも同じスクリプトで試験できる（`linux-wsl-test` スキル。Xvfb / WSLg 上で動かし、各スクリプトは `wsl-run.sh` 経由で呼ぶ）が、WSL の結果は `Linux(WSL): …` と書いて実機の結果（`Linux:` / `Linux(実機): …`）と区別する。EGL・GNOME の窓の挙動・ポータルなど、WSL では確かめられない項目は `linux-wsl-test` の「WSL と実機の違い」に従って実機に残す。
+
 ### 方式
 
 - **WebView の DOM・スクショ**: アプリを環境変数 `WEBKIT_INSPECTOR_HTTP_SERVER=127.0.0.1:<port>` 付きで起動すると WebKit リモートインスペクタが開く（リリースビルドでも可）。`wk.cjs` がメイン UI・各カラムへ接続し、式の評価と WebView 単位のスクリーンショットができる。Tauri の `invoke` はメイン UI から呼べるが ACL の制約を受ける
