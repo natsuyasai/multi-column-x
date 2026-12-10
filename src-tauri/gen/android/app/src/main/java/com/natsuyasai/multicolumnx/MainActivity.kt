@@ -12,7 +12,6 @@ import android.os.Handler
 import android.os.Looper
 import android.os.Message
 import android.os.SystemClock
-import android.provider.Settings
 import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
@@ -38,7 +37,6 @@ import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
-import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.ScriptHandler
@@ -72,7 +70,8 @@ import com.natsuyasai.multicolumnx.media.MediaPopupFlagSync
 import com.natsuyasai.multicolumnx.media.parseMediaLayerSpec
 import com.natsuyasai.multicolumnx.popup.PopupHelperSlot
 import com.natsuyasai.multicolumnx.swipe.SwipeBarOverlayView
-import com.natsuyasai.multicolumnx.update.ApkHashVerifier
+import com.natsuyasai.multicolumnx.update.ApkInstaller
+import com.natsuyasai.multicolumnx.util.ActivityUiThread
 import com.natsuyasai.multicolumnx.util.FileChooserCallbackHolder
 import com.natsuyasai.multicolumnx.util.WebViewTeardown
 import com.natsuyasai.multicolumnx.util.isComposePostUrl
@@ -87,8 +86,6 @@ import com.natsuyasai.multicolumnx.videodownload.VideoSaveQueue
 import com.natsuyasai.multicolumnx.videodownload.showVideoDownloadFailureNotification
 import java.io.File
 import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 
 class MainActivity : TauriActivity() {
@@ -158,6 +155,10 @@ class MainActivity : TauriActivity() {
   private val cancelledGestures = HashSet<String>()
 
   private var isInForeground = false
+
+  private val uiThread = ActivityUiThread(this)
+
+  private val apkInstaller = ApkInstaller(this, uiThread)
 
   // saveDownloadedVideo の保存要求を要求順に 1 件ずつ SAF 保存ダイアログへ流すキュー。
   // HLS の動画は映像と音声の要求が続けて届くため、1 件だけ保持すると後の要求が前を上書きしてしまう。
@@ -540,74 +541,12 @@ class MainActivity : TauriActivity() {
     startActivity(intent)
   }
 
-  // GitHub Releases からダウンロードした APK でアプリを自己更新する。
-  // 提供元不明アプリのインストール許可が無ければ設定画面へ誘導する。
-  // ダウンロードはバックグラウンドスレッドで行い、完了後に UI スレッドでインストーラを起動する。
+  // GitHub Releases からダウンロードした APK でアプリを自己更新する（本体は ApkInstaller）。
   fun downloadAndInstallApk(
     url: String,
     expectedSha256: String,
   ) {
-    // Android 8.0+ は「提供元不明アプリのインストール」許可が必要。未許可なら設定へ誘導する。
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-      !packageManager.canRequestPackageInstalls()
-    ) {
-      openUnknownAppSourcesSettings()
-      return
-    }
-    Thread {
-      try {
-        val apk = downloadApk(url)
-        if (!ApkHashVerifier.verify(apk, expectedSha256)) {
-          Log.e(TAG, "downloadAndInstallApk: sha256 mismatch, aborting install")
-          apk.delete()
-          return@Thread
-        }
-        val intent = apkInstallIntent(apk)
-        runOnUiThread { startActivity(intent) }
-      } catch (e: Exception) {
-        Log.e(TAG, "downloadAndInstallApk failed: ${e.message}")
-      }
-    }.start()
-  }
-
-  // 「提供元不明アプリのインストール」の設定画面を開く。
-  private fun openUnknownAppSourcesSettings() {
-    runOnUiThread {
-      try {
-        startActivity(
-          Intent(
-            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-            Uri.parse("package:$packageName"),
-          ),
-        )
-      } catch (e: Exception) {
-        Log.w(TAG, "downloadAndInstallApk: cannot open unknown sources settings: ${e.message}")
-      }
-    }
-  }
-
-  // APK を更新用ディレクトリへダウンロードして返す。バックグラウンドスレッドから呼ぶこと。
-  private fun downloadApk(url: String): File {
-    val dir = File(getExternalFilesDir(null), APK_UPDATE_DIR_NAME).apply { mkdirs() }
-    val apk = File(dir, APK_UPDATE_FILE_NAME)
-    val conn = (URL(url).openConnection() as HttpURLConnection)
-    conn.connectTimeout = APK_DOWNLOAD_TIMEOUT_MS
-    conn.readTimeout = APK_DOWNLOAD_TIMEOUT_MS
-    conn.instanceFollowRedirects = true
-    conn.inputStream.use { input ->
-      apk.outputStream().use { output -> input.copyTo(output) }
-    }
-    return apk
-  }
-
-  // ダウンロード済みの APK をパッケージインストーラで開く Intent を作る。
-  private fun apkInstallIntent(apk: File): Intent {
-    val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", apk)
-    return Intent(Intent.ACTION_VIEW).apply {
-      setDataAndType(uri, APK_MIME_TYPE)
-      addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-      addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    }
+    apkInstaller.downloadAndInstallApk(url, expectedSha256)
   }
 
   // Rust 側で HTTP ダウンロード済みの一時ファイル（tempPath）を、SAF の保存ダイアログで
@@ -1642,12 +1581,6 @@ class MainActivity : TauriActivity() {
 
   companion object {
     private const val TAG = "MainActivity"
-
-    // 自己更新の APK のダウンロード先とタイムアウト。
-    private const val APK_UPDATE_DIR_NAME = "updates"
-    private const val APK_UPDATE_FILE_NAME = "update.apk"
-    private const val APK_MIME_TYPE = "application/vnd.android.package-archive"
-    private const val APK_DOWNLOAD_TIMEOUT_MS = 30000
 
     // メイン UI の描画プロセス異常終了の案内の寸法。
     private const val RENDERER_GONE_NOTICE_PADDING_DP = 24
