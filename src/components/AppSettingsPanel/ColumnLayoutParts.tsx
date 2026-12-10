@@ -31,6 +31,24 @@ export interface CellKey {
   col: number;
 }
 
+/** 固定高さに切り替えたときの既定値（未設定のカラム用） */
+const DEFAULT_FIXED_HEIGHT_VALUE = 400;
+const DEFAULT_FIXED_HEIGHT_UNIT = "px";
+/** ドラッグ開始とみなすポインタ移動距離（px） */
+const DRAG_ACTIVATION_DISTANCE = 8;
+
+/** Enter / Space キーでボタン相当の操作を実行する onKeyDown ハンドラを作る（Space はスクロールを抑止する） */
+function activateOnEnterOrSpace(
+  onActivate: () => void,
+): (e: React.KeyboardEvent) => void {
+  return (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      if (e.key === " ") e.preventDefault();
+      onActivate();
+    }
+  };
+}
+
 interface GridPreviewProps {
   cols: number;
   draft: Column[];
@@ -88,12 +106,9 @@ export const GridPreview: React.FC<GridPreviewProps> = ({
                         row: r,
                       })}
                       onClick={() => onCellClick(r, colNum)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
-                          if (e.key === " ") e.preventDefault();
-                          onCellClick(r, colNum);
-                        }
-                      }}
+                      onKeyDown={activateOnEnterOrSpace(() =>
+                        onCellClick(r, colNum),
+                      )}
                     >
                       <span className={styles.cellName}>
                         {isSelected && <StatusMark kind="selected" />}
@@ -130,12 +145,9 @@ export const GridPreview: React.FC<GridPreviewProps> = ({
                       row: r,
                     })}
                     onClick={() => onCellClick(r, colNum)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        if (e.key === " ") e.preventDefault();
-                        onCellClick(r, colNum);
-                      }
-                    }}
+                    onKeyDown={activateOnEnterOrSpace(() =>
+                      onCellClick(r, colNum),
+                    )}
                   >
                     {isPending && <StatusMark kind="selected" />}
                     {pendingCell ? t("settings:layout.placeHere") : "+"}
@@ -219,6 +231,8 @@ export const HeightSettings: React.FC<HeightSettingsProps> = ({
   onHeightChange,
 }) => {
   const { t } = useTranslation();
+  const heightValue = column.heightValue ?? DEFAULT_FIXED_HEIGHT_VALUE;
+  const heightUnit = column.heightUnit ?? DEFAULT_FIXED_HEIGHT_UNIT;
   return (
     <div className={styles.heightSettings}>
       <div className={styles.heightSettingsTitle}>
@@ -240,12 +254,7 @@ export const HeightSettings: React.FC<HeightSettingsProps> = ({
             name="heightMode"
             checked={column.heightMode === "fixed"}
             onChange={() =>
-              onHeightChange(
-                column.id,
-                "fixed",
-                column.heightValue ?? 400,
-                column.heightUnit ?? "px",
-              )
+              onHeightChange(column.id, "fixed", heightValue, heightUnit)
             }
           />
           {t("settings:layout.heightFixed")}
@@ -257,25 +266,25 @@ export const HeightSettings: React.FC<HeightSettingsProps> = ({
               className={styles.numberInput}
               aria-label={t("settings:layout.heightValue")}
               min={1}
-              value={column.heightValue ?? 400}
+              value={heightValue}
               onChange={(e) =>
                 onHeightChange(
                   column.id,
                   "fixed",
                   Number(e.target.value),
-                  column.heightUnit ?? "px",
+                  heightUnit,
                 )
               }
             />
             <select
               className={styles.unitSelect}
               aria-label={t("settings:layout.heightUnit")}
-              value={column.heightUnit ?? "px"}
+              value={heightUnit}
               onChange={(e) =>
                 onHeightChange(
                   column.id,
                   "fixed",
-                  column.heightValue ?? 400,
+                  heightValue,
                   e.target.value as "px" | "%",
                 )
               }
@@ -387,7 +396,9 @@ export const ColumnOrderList: React.FC<ColumnOrderListProps> = ({
   const { t } = useTranslation();
   const sensors = useSensors(
     // 8px 動かすまでドラッグ開始しない → ▲▼ボタンのクリックと競合しない
-    useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
+    useSensor(PointerSensor, {
+      activationConstraint: { distance: DRAG_ACTIVATION_DISTANCE },
+    }),
     useSensor(KeyboardSensor, {
       coordinateGetter: sortableKeyboardCoordinates,
     }),
