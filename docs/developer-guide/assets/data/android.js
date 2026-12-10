@@ -736,11 +736,18 @@ Object.assign(window.MCX_DATA.catalogs, {
       },
       {
         name: "PopupHelperSlot.kt",
-        role: "新しいウィンドウ用の補助 WebView を 1 つだけ覚え、行き先を受け取ったとき・次が作られたときに破棄する。破棄は次の処理に回す。Android 非依存の純粋クラス",
+        role: "新しいウィンドウ用の補助 WebView を 1 つだけ覚え、行き先を受け取ったとき・次が作られたときに破棄する。破棄は次の処理に回す（画面の破棄では clear() でその場で破棄）。Android 非依存の純粋クラス",
         caller:
-          "MainActivity.ExternalLinkWebChromeClient.onCreateWindow / handleRendererGone",
+          "MainActivity.ExternalLinkWebChromeClient.onCreateWindow / handleRendererGone / onDestroy",
         kind: "状態",
         files: [ANDROID_DIR + "PopupHelperSlot.kt"],
+      },
+      {
+        name: "WebViewTeardown.kt",
+        role: "画面（Activity）の破棄で、持っている WebView を画面から外して 1 回ずつ破棄する。段階ごとに例外を処理し、失敗しても残りへ進む。Android 非依存の純粋クラス",
+        caller: "MainActivity.onDestroy / AddAccount.onDestroy",
+        kind: "状態",
+        files: [ANDROID_DIR + "WebViewTeardown.kt"],
       },
       {
         name: "ColumnTouchResolver.kt",

@@ -483,7 +483,6 @@ Android ではクールダウン中の通知を捨てるとカラムが消えた
 - **メイン UI のレンダラーの死亡は未対応**（wry の生成コードへの差し込みが必要。別 PR）。メイン UI とカラムがレンダラーを共有する環境と、メイン UI が同時に落ちた場合は、この対応の後もアプリが終了する。
 - 957MB に達したメモリ増大の原因は未特定で、この対応はレンダラーの死亡がアプリ全体の終了に広がるのを防ぐもの。
 - `minSdk` は 24 で、`onRenderProcessGone` は API 26 以降で呼ばれる（24 / 25 の動作は変わらない。override に `@RequiresApi(O)`）。
-- 文字サイズ変更などの Activity 再生成で WebView が残り続ける問題は別件。
 
 ### 新しいウィンドウ用の補助 WebView の破棄
 
@@ -495,6 +494,23 @@ Android ではクールダウン中の通知を捨てるとカラムが消えた
 - **破棄は `Handler(Looper.getMainLooper()).post` で次の処理に回す**。コールバックの途中で破棄しないため。`helper.post` は使わない（画面に付いていない View の `post` は実行されない）。`runOnUiThread` も使わない（UI スレッドでは即時実行になる）。契約テスト `PopupHelperContractTest` が呼び出し位置を検査する。
 
 既知の制約: 覚えるのは 1 つだけなので、前のリンクの行き先が届く前に次のウィンドウを開くと、前のリンクは開かれない。新しいウィンドウは操作 1 回につき 1 つ（操作によらないものは拒否）で、行き先は通常すぐ届くため許容する。画面（Activity）の破棄時の片付けは別件。
+
+### 画面（Activity）の破棄で WebView を残さない
+
+文字サイズの変更などで `MainActivity` が作り直されると、以前は古い画面のカラム・ポップアップ・退避中の投稿画面・補助 WebView・メイン UI の WebView が `destroy()` されずに残り続けた（wry は WebView の `destroy()` を呼ばない。構成の変更による作り直しでは古い WebView への参照も次の作成まで持つ）。実測（GC 後、4 カラム、文字サイズを 4 回切り替え）では WebViews が 5 → 25、Activities が 1 → 5、PSS が 199MB → 250MB まで増えた。
+
+- 破棄の本体は `MainActivity.onDestroy`。構成の変更かどうかでは分けない（`isChangingConfigurations` を使わない。契約テスト `ActivityTeardownContractTest` が検査する）。全体を try で囲み、`super.onDestroy()` は finally で必ず呼ぶ。破棄は同期的に行い、post しない。
+- 順序: ①拡大表示（`mediaLayer`、初期化済みのときだけ）→ ②未解決のファイル選択を null で解決 → ③各管理表（`columnWebViews` / `popupWebViews` / `persistentComposeWebView` / `mainWebView` / `activeColumnWebViewId`）から対象を写し取って**表を先に空にする**（途中で例外が出ても表に残さない）→ ④補助 WebView（`PopupHelperSlot.clear()`。覚えているものをその場で破棄。次の処理に回した分は slot から外れているので二重破棄にならない）→ ⑤`WebViewTeardown` でカラム → ポップアップ → 退避中の投稿画面 → メイン UI（最後）の順に、親から外して破棄。
+- `WebViewTeardown`（Android 非依存、単体テストあり）は対象ごとに before → 外す → 破棄 → after を個別の try で囲む。同じ参照は 1 回だけ。カラムの before は `ColumnTouchResolver` / メディア要求元 / `MediaPopupFlagSync` の解除（ScriptHandler の解除は destroy より前）。ポップアップの after は `AppBridge.onPopupClosed(id)`（破棄に失敗しても 1 回伝える。公式設定のポップアップの追跡を残さないため）。退避中の投稿画面は伝えない（既存の破棄と同じ）。
+- 外すときは `contentRoot` ではなく `view.parent` から外す（`contentRoot` は新しい画面を指しうる）。
+- `ColumnRendererRecovery` の保留分は捨ててよい（新しい画面のメイン UI が全カラムを作り直す）。開いていたポップアップと投稿画面は閉じ、書きかけの内容は失われる（仕様）。
+- **破棄済みの画面に届いた要求（`isDestroyed`）**: 作り直しの途中に Rust から古い画面へ届いた作成の要求は、破棄の後に実行されると誰も破棄しない WebView を作る（ウィンドウを引き継ぐ作り直しでは新しい画面の上に重なりうる）。そのため WebView を作る・表示する入口は何もしない: `createColumnWebView` / `createPopupWebView`（呼ぶ前と UI スレッドの処理の中の両方）、`onCreateWindow`（false）、`reshowPopupWebView`（false）、`showMediaLayer`、`showColumnWebView`、`setSwipeBarOverlay`。契約テストが「`WebView(this` / `newConfiguredWebView(` / `contentRoot.addView(` を含む関数は、それより前に `isDestroyed` を確認する」ことを検査する。`isDestroyed` は `onDestroy` の中で既に true。
+- **確認を付けない入口**: `removeColumnWebView` / `removePopupWebView` / `hidePopupWebView` / `closeTopPopupWebView`（付けると、破棄の処理が何もしなくなる）、`launchAddAccount` / `launchReauthAccount`（何もしないと Rust が結果を待ち続ける）、`startBackupExport` / `startBackupImport`（破棄済みの画面に届いた場合の扱いは別件で調べる。今回は触らない）。契約テストが「付けない」ことも検査する。
+- `AddAccount` にも `onDestroy` を足し、`webViewRef` を取り出して null にしてから親から外して破棄する（`WebViewTeardown` を使う）。センチネルの書き込みやプロファイルの削除はしない。描画プロセスの死亡処理と同じ参照を見るので二重破棄にならない。
+- **許容する残留**: Tauri とプラグイン（通知など）が、最初の Activity と、その破棄済みのメイン UI の WebView オブジェクトを持ち続ける（外部ライブラリ。増え続けはしない）。そのため GC 後の Activities は 2、WebViews は「カラム数 + 2」まで許容し、2 回目以降の作り直しで増えないことを確認する。
+- **既知の警告（Tauri 由来。動作への影響なし）**: 作り直すたびに logcat へ `W cr_AwContents: Application attempted to call on a destroyed WebView` が 1 回出る。Tauri の `AppPlugin`（`tauri` クレート同梱の `mobile/android/.../AppPlugin.kt`）は、最初の `onWebViewCreated` で受け取ったメイン UI の WebView を `private var webView` に持ち続け（`PluginManager` は読み込み済みのプラグインを読み込み直さない）、新しい画面の `RustWebViewClient.doUpdateVisitedHistory` → `TauriActivity.onWebViewHistoryChanged` → `PluginManager` → `AppPlugin.updateCallback` で、破棄済みの古い WebView の `canGoBack()` を呼ぶ。修正前は古い WebView を破棄していなかったので出なかった。`updateCallback` が切り替えるのは古い画面に登録された戻る操作のコールバックだけで、アプリの戻る操作は `MainActivity` が自前で処理しているため影響しない。破棄の前に WebView のコールバックを外しても消えないことを実測で確かめた。アプリ側で消すには、履歴更新の通知を止める（Tauri の全プラグインへの通知が止まる）か、リフレクションで `AppPlugin` の private なフィールドを書き換える（Tauri の更新で壊れうる）しかないため、どちらも採らない。
+- **`configChanges` に `fontScale` を足して作り直しを避ける方法は採らない**。実測で、表示中のメイン UI とカラムの文字サイズが追従しなくなり、新しく作った WebView とだけ大きさが食い違った。作り直しによって端末の設定に追従する現在の挙動を保つ。
+- 別件（今回は含めない）: 文字サイズを変えた後にアプリ UI の文字が二重に拡大されて見える件（`html` の指定 20.8px に対し計算値 27.04px）。
 
 ### 再現・検証方法
 

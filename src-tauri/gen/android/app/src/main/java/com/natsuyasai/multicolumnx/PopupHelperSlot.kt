@@ -32,4 +32,11 @@ class PopupHelperSlot<T : Any>(
   fun forget(helper: T) {
     if (current === helper) current = null
   }
+
+  /** 覚えているものを取り出し、その場で破棄する（画面の破棄用。defer しない）。無ければ何もしない。 */
+  fun clear() {
+    val helper = current ?: return
+    current = null
+    destroy(helper)
+  }
 }
