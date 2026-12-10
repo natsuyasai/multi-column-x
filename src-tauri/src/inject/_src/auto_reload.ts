@@ -456,6 +456,19 @@ export function collectMaxNotificationTimeMs(section: Element): number | null {
     releaseScrollTopPin = release;
   }
 
+  /** 基準を確定し、基準より新しいポストが既にあれば 1 件として報告する。 */
+  function reportNewPostsFoundWhilePriming(): void {
+    if (primeNewnessBaseline()) reportNewPostsCount(1);
+  }
+
+  /** 先頭固定を先に登録してから新着の監視を始める（監視の observer より先に pin を登録する）。 */
+  function pinScrollTopThenWaitForNewTweet(
+    scrollingElement: Element | null,
+  ): void {
+    if (scrollingElement) pinScrollTop(scrollingElement);
+    waitForNewTweet();
+  }
+
   /**
    * 通知ページの更新。スクロールせず、X に「非表示から表示へ戻った」と認識させて取得を促す。
    * 実測（Windows）: スクロール往復では取得されず、この方式では約 7ms 後に取得される。
@@ -463,7 +476,7 @@ export function collectMaxNotificationTimeMs(section: Element): number | null {
   function triggerVisibilityRefresh(): void {
     // X が自前で取得する前に、先に基準を確定する（取得で入る新着が基準に混ざらないように）。
     // 前回の監視窓の外で入った新着はここで初めて基準より新しいものとして見つかる。
-    if (primeNewnessBaseline()) reportNewPostsCount(1);
+    reportNewPostsFoundWhilePriming();
 
     const own = {
       visibilityState: Object.getOwnPropertyDescriptor(
@@ -514,9 +527,7 @@ export function collectMaxNotificationTimeMs(section: Element): number | null {
 
     // 合図の直後に X が新着を挿入してずれるのを補正し、新着を監視する。
     // pinScrollTop は waitForNewTweet() の observer より先に登録する。
-    const scrollingElement = document.scrollingElement;
-    if (scrollingElement) pinScrollTop(scrollingElement);
-    waitForNewTweet();
+    pinScrollTopThenWaitForNewTweet(document.scrollingElement);
   }
 
   /**
@@ -532,7 +543,7 @@ export function collectMaxNotificationTimeMs(section: Element): number | null {
     // 往復で取得された結果が基準に混ざらないよう、先に基準を確定する。
     // 通知ページでは X が自前で取得するため、前回の監視窓の外で入った新着が
     // ここで初めて基準より新しいものとして見つかる。基準へ取り込む前に報告する。
-    if (primeNewnessBaseline()) reportNewPostsCount(1);
+    reportNewPostsFoundWhilePriming();
     scrollingElement.scrollTop = Math.max(
       scrollingElement.scrollTop,
       getScrollRoundtripDistance(),
@@ -544,9 +555,8 @@ export function collectMaxNotificationTimeMs(section: Element): number | null {
       scrollToTopByScript(scrollingElement);
       // 戻した直後の新規項目挿入によるずれを補正する。waitForNewTweet() の observer より
       // 先に登録し、isScrolling() による打ち切りが誤作動しないようにする。
-      pinScrollTop(scrollingElement);
       // 先頭へ戻した後に監視を始める（往復中は isScrolling() で打ち切られてしまうため）。
-      waitForNewTweet();
+      pinScrollTopThenWaitForNewTweet(scrollingElement);
     }, SCROLL_ROUNDTRIP_WAIT_MS);
   }
 
@@ -610,7 +620,7 @@ export function collectMaxNotificationTimeMs(section: Element): number | null {
     // 実行中は常時監視（handleScrollRoundtripPageChange）を止める。必ず finish で下ろす。
     scrollRoundtripRunning = true;
     // 取得された結果が基準に混ざらないよう、先に基準を確定する。
-    if (primeNewnessBaseline()) reportNewPostsCount(1);
+    reportNewPostsFoundWhilePriming();
 
     const distance = getScrollRoundtripDistance();
     const readRect = Element.prototype.getBoundingClientRect;
@@ -666,9 +676,7 @@ export function collectMaxNotificationTimeMs(section: Element): number | null {
       }
       // 待っている間に別ページへ移っていたら後処理はしない。
       if (!isSearchPage()) return;
-      const scrollingElement = document.scrollingElement;
-      if (scrollingElement) pinScrollTop(scrollingElement);
-      waitForNewTweet();
+      pinScrollTopThenWaitForNewTweet(document.scrollingElement);
     }
     function cancel(): void {
       finish(false);
@@ -910,25 +918,28 @@ export function collectMaxNotificationTimeMs(section: Element): number | null {
       }
     };
     const refreshListenerOptions = { capture: true, passive: true } as const;
-    window.addEventListener("click", onRefreshClick, refreshListenerOptions);
-    window.addEventListener(
-      "keydown",
-      onRefreshKeydown,
-      refreshListenerOptions,
-    );
-    for (const type of SCROLL_TOP_PIN_RELEASE_EVENTS) {
-      window.addEventListener(type, onUserInput, { passive: true });
+    const passiveListenerOptions = { passive: true } as const;
+    // 登録と解除で同じ表を使う（登録順 = 解除順）。
+    const listeners: ReadonlyArray<
+      readonly [string, EventListener, AddEventListenerOptions | undefined]
+    > = [
+      ["click", onRefreshClick, refreshListenerOptions],
+      ["keydown", onRefreshKeydown, refreshListenerOptions],
+      ...SCROLL_TOP_PIN_RELEASE_EVENTS.map(
+        (type) => [type, onUserInput, passiveListenerOptions] as const,
+      ),
+      ...pointerDownEvents.map(
+        (type) => [type, onPointerDown, passiveListenerOptions] as const,
+      ),
+      ...pointerUpEvents.map(
+        (type) => [type, onPointerUp, passiveListenerOptions] as const,
+      ),
+      ["popstate", onNavigation, undefined],
+      ["scroll", handleScrollRoundtripPageChange, passiveListenerOptions],
+    ];
+    for (const [type, handler, options] of listeners) {
+      window.addEventListener(type, handler, options);
     }
-    for (const type of pointerDownEvents) {
-      window.addEventListener(type, onPointerDown, { passive: true });
-    }
-    for (const type of pointerUpEvents) {
-      window.addEventListener(type, onPointerUp, { passive: true });
-    }
-    window.addEventListener("popstate", onNavigation);
-    window.addEventListener("scroll", handleScrollRoundtripPageChange, {
-      passive: true,
-    });
 
     let unsubscribeDom: (() => void) | null = null;
     const startDom = (): void => {
@@ -938,27 +949,9 @@ export function collectMaxNotificationTimeMs(section: Element): number | null {
     else document.addEventListener("DOMContentLoaded", startDom);
 
     return function dispose(): void {
-      window.removeEventListener(
-        "click",
-        onRefreshClick,
-        refreshListenerOptions,
-      );
-      window.removeEventListener(
-        "keydown",
-        onRefreshKeydown,
-        refreshListenerOptions,
-      );
-      for (const type of SCROLL_TOP_PIN_RELEASE_EVENTS) {
-        window.removeEventListener(type, onUserInput);
+      for (const [type, handler, options] of listeners) {
+        window.removeEventListener(type, handler, options);
       }
-      for (const type of pointerDownEvents) {
-        window.removeEventListener(type, onPointerDown);
-      }
-      for (const type of pointerUpEvents) {
-        window.removeEventListener(type, onPointerUp);
-      }
-      window.removeEventListener("popstate", onNavigation);
-      window.removeEventListener("scroll", handleScrollRoundtripPageChange);
       document.removeEventListener("DOMContentLoaded", startDom);
       unsubscribeDom?.();
     };
