@@ -291,7 +291,10 @@ export function collectMaxNotificationTimeMs(section: Element): number | null {
   // 通知ページ: 通知の時刻（いいね通知等は status リンクを持たないため ID は使えない）
   const notificationTimeTracker = createNewnessTracker<number>(
     collectMaxNotificationTimeMs,
-    (a, b) => (a === b ? 0 : a > b ? 1 : -1),
+    (a, b) => {
+      if (a === b) return 0;
+      return a > b ? 1 : -1;
+    },
   );
 
   function isNotificationsPage(): boolean {

@@ -75,6 +75,7 @@
       el.removeAttribute(MARK);
       applyMark(el);
       // 測定用の指定が効いているうちにスタイルを確定させ、遷移が始まらないようにする。
+      // eslint-disable-next-line sonarjs/void-use -- 強制リフロー（読み取りの副作用）が目的のため
       void getComputedStyle(el).bottom;
       // 測定用の属性は、スクロール位置を戻してから外す。
       if (el.scrollTop !== scrollTop) el.scrollTop = scrollTop;

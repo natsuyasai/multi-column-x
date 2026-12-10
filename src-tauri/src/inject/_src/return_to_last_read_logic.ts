@@ -142,8 +142,7 @@ export function hasNewPostsAbove(
 
   if (topIds.length >= 2) {
     const secondIndex = anchorIds.indexOf(topIds[1]);
-    if (secondIndex === -1 || secondIndex <= firstIndex) return true;
-    return false;
+    return secondIndex === -1 || secondIndex <= firstIndex;
   }
 
   return false;
