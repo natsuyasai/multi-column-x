@@ -25,6 +25,11 @@ pub fn store_app_handle(app: tauri::AppHandle) {
     *TAURI_APP.lock().expect("TAURI_APP mutex poisoned") = Some(app);
 }
 
+/// 保存済みの AppHandle を複製して返す。ロックは複製後すぐ放す（emit や後続処理をロック外で行うため）。
+fn current_app_handle() -> Option<tauri::AppHandle> {
+    TAURI_APP.lock().expect("TAURI_APP mutex poisoned").clone()
+}
+
 /// ポップアップ/コンポーズウィンドウが開かれたときに呼ぶ。
 pub fn increment_popup_count() {
     POPUP_COUNT.fetch_add(1, Ordering::Relaxed);
@@ -50,8 +55,7 @@ pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_closeTopPopu
     if POPUP_COUNT.load(Ordering::Relaxed) <= 0 {
         return 0;
     }
-    let guard = TAURI_APP.lock().expect("TAURI_APP mutex poisoned");
-    if let Some(app) = guard.as_ref() {
+    if let Some(app) = current_app_handle() {
         let _ = app.emit(crate::ipc_constants::events::CLOSE_TOPMOST_POPUP, ());
         1
     } else {
@@ -81,7 +85,7 @@ pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onPopupSwitc
     ) else {
         return;
     };
-    let app = TAURI_APP.lock().expect("TAURI_APP mutex poisoned").clone();
+    let app = current_app_handle();
     let Some(app) = app else {
         eprintln!("[AppBridge.onPopupSwitchSession] app handle not initialized");
         return;
@@ -118,7 +122,7 @@ pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onMediaPopup
     ) else {
         return;
     };
-    let app = TAURI_APP.lock().expect("TAURI_APP mutex poisoned").clone();
+    let app = current_app_handle();
     let Some(app) = app else {
         eprintln!("[AppBridge.onMediaPopupRequest] app handle not initialized");
         return;
@@ -307,7 +311,7 @@ pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onApiRateLim
     ) else {
         return;
     };
-    let app = TAURI_APP.lock().expect("TAURI_APP mutex poisoned").clone();
+    let app = current_app_handle();
     let Some(app) = app else {
         eprintln!("[AppBridge.onApiRateLimitReport] app handle not initialized");
         return;
@@ -340,7 +344,7 @@ pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onOfficialSe
     ) else {
         return;
     };
-    let app = TAURI_APP.lock().expect("TAURI_APP mutex poisoned").clone();
+    let app = current_app_handle();
     let Some(app) = app else {
         eprintln!("[AppBridge.onOfficialSettingsReport] app handle not initialized");
         return;
@@ -371,7 +375,7 @@ pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onPopupClose
     let Some(popup_id) = jstring_to_string(&mut env, &popup_id) else {
         return;
     };
-    let app = TAURI_APP.lock().expect("TAURI_APP mutex poisoned").clone();
+    let app = current_app_handle();
     let Some(app) = app else {
         eprintln!("[AppBridge.onPopupClosed] app handle not initialized");
         return;
@@ -625,8 +629,7 @@ pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onSwipeNavig
             return;
         }
     };
-    let guard = TAURI_APP.lock().expect("TAURI_APP mutex poisoned");
-    if let Some(app) = guard.as_ref() {
+    if let Some(app) = current_app_handle() {
         let _ = app.emit(
             crate::ipc_constants::events::MOBILE_SWIPE_NAVIGATE,
             direction,
@@ -652,8 +655,7 @@ pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onSwipeProgr
             return;
         }
     };
-    let guard = TAURI_APP.lock().expect("TAURI_APP mutex poisoned");
-    if let Some(app) = guard.as_ref() {
+    if let Some(app) = current_app_handle() {
         let _ = app.emit(
             crate::ipc_constants::events::MOBILE_SWIPE_PROGRESS,
             direction,
@@ -671,8 +673,7 @@ pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onSwipeDoubl
     _class: JClass<'local>,
 ) {
     use tauri::Emitter;
-    let guard = TAURI_APP.lock().expect("TAURI_APP mutex poisoned");
-    if let Some(app) = guard.as_ref() {
+    if let Some(app) = current_app_handle() {
         let _ = app.emit(crate::ipc_constants::events::MOBILE_SWIPE_DOUBLE_TAP, ());
     }
 }
@@ -698,8 +699,7 @@ pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onColumnTouc
         eprintln!("[AppBridge.onColumnTouched] not a column label: {label}");
         return;
     };
-    let guard = TAURI_APP.lock().expect("TAURI_APP mutex poisoned");
-    if let Some(app) = guard.as_ref() {
+    if let Some(app) = current_app_handle() {
         let _ = app.emit(
             crate::ipc_constants::events::MOBILE_COLUMN_TOUCHED,
             column_id.to_string(),
@@ -736,7 +736,7 @@ pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onColumnRend
 #[cfg(target_os = "android")]
 fn emit_column_webview_crashed(column_id: &str) {
     use tauri::Emitter;
-    let app = TAURI_APP.lock().expect("TAURI_APP mutex poisoned").clone();
+    let app = current_app_handle();
     if let Some(app) = app {
         let _ = app.emit(
             crate::ipc_constants::events::COLUMN_WEBVIEW_CRASHED,
@@ -895,7 +895,7 @@ pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onVideoDownl
     let Some(payload_json) = jstring_to_string(&mut env, &payload_json) else {
         return;
     };
-    let app = TAURI_APP.lock().expect("TAURI_APP mutex poisoned").clone();
+    let app = current_app_handle();
     let Some(app) = app else {
         eprintln!("[AppBridge.onVideoDownloadRequest] app handle not initialized");
         return;
@@ -932,7 +932,7 @@ pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onMediaPrevi
     ) else {
         return;
     };
-    let app = TAURI_APP.lock().expect("TAURI_APP mutex poisoned").clone();
+    let app = current_app_handle();
     let Some(app) = app else {
         eprintln!("[AppBridge.onMediaPreviewRequest] app handle not initialized");
         return;
