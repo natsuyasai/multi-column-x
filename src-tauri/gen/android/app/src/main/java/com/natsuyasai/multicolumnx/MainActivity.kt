@@ -510,48 +510,63 @@ class MainActivity : TauriActivity() {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
       !packageManager.canRequestPackageInstalls()
     ) {
-      runOnUiThread {
-        try {
-          startActivity(
-            Intent(
-              Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-              Uri.parse("package:$packageName"),
-            ),
-          )
-        } catch (e: Exception) {
-          Log.w(TAG, "downloadAndInstallApk: cannot open unknown sources settings: ${e.message}")
-        }
-      }
+      openUnknownAppSourcesSettings()
       return
     }
     Thread {
       try {
-        val dir = File(getExternalFilesDir(null), "updates").apply { mkdirs() }
-        val apk = File(dir, "update.apk")
-        val conn = (URL(url).openConnection() as HttpURLConnection)
-        conn.connectTimeout = 30000
-        conn.readTimeout = 30000
-        conn.instanceFollowRedirects = true
-        conn.inputStream.use { input ->
-          apk.outputStream().use { output -> input.copyTo(output) }
-        }
+        val apk = downloadApk(url)
         if (!ApkHashVerifier.verify(apk, expectedSha256)) {
           Log.e(TAG, "downloadAndInstallApk: sha256 mismatch, aborting install")
           apk.delete()
           return@Thread
         }
-        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", apk)
-        val intent =
-          Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-          }
+        val intent = apkInstallIntent(apk)
         runOnUiThread { startActivity(intent) }
       } catch (e: Exception) {
         Log.e(TAG, "downloadAndInstallApk failed: ${e.message}")
       }
     }.start()
+  }
+
+  // 「提供元不明アプリのインストール」の設定画面を開く。
+  private fun openUnknownAppSourcesSettings() {
+    runOnUiThread {
+      try {
+        startActivity(
+          Intent(
+            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+            Uri.parse("package:$packageName"),
+          ),
+        )
+      } catch (e: Exception) {
+        Log.w(TAG, "downloadAndInstallApk: cannot open unknown sources settings: ${e.message}")
+      }
+    }
+  }
+
+  // APK を更新用ディレクトリへダウンロードして返す。バックグラウンドスレッドから呼ぶこと。
+  private fun downloadApk(url: String): File {
+    val dir = File(getExternalFilesDir(null), APK_UPDATE_DIR_NAME).apply { mkdirs() }
+    val apk = File(dir, APK_UPDATE_FILE_NAME)
+    val conn = (URL(url).openConnection() as HttpURLConnection)
+    conn.connectTimeout = APK_DOWNLOAD_TIMEOUT_MS
+    conn.readTimeout = APK_DOWNLOAD_TIMEOUT_MS
+    conn.instanceFollowRedirects = true
+    conn.inputStream.use { input ->
+      apk.outputStream().use { output -> input.copyTo(output) }
+    }
+    return apk
+  }
+
+  // ダウンロード済みの APK をパッケージインストーラで開く Intent を作る。
+  private fun apkInstallIntent(apk: File): Intent {
+    val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", apk)
+    return Intent(Intent.ACTION_VIEW).apply {
+      setDataAndType(uri, APK_MIME_TYPE)
+      addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
   }
 
   // Rust 側で HTTP ダウンロード済みの一時ファイル（tempPath）を、SAF の保存ダイアログで
@@ -1584,6 +1599,12 @@ class MainActivity : TauriActivity() {
 
   companion object {
     private const val TAG = "MainActivity"
+
+    // 自己更新の APK のダウンロード先とタイムアウト。
+    private const val APK_UPDATE_DIR_NAME = "updates"
+    private const val APK_UPDATE_FILE_NAME = "update.apk"
+    private const val APK_MIME_TYPE = "application/vnd.android.package-archive"
+    private const val APK_DOWNLOAD_TIMEOUT_MS = 30000
 
     // メイン UI の描画プロセス異常終了の案内の寸法。
     private const val RENDERER_GONE_NOTICE_PADDING_DP = 24
