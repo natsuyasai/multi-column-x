@@ -1,4 +1,4 @@
-package com.natsuyasai.multicolumnx
+package com.natsuyasai.multicolumnx.swipe
 
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter

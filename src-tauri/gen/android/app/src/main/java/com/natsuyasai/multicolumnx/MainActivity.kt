@@ -44,6 +44,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.ScriptHandler
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import com.natsuyasai.multicolumnx.swipe.SwipeBarOverlayView
 import com.natsuyasai.multicolumnx.update.ApkHashVerifier
 import com.natsuyasai.multicolumnx.util.FileChooserCallbackHolder
 import com.natsuyasai.multicolumnx.util.WebViewTeardown
