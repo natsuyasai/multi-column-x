@@ -1,4 +1,4 @@
-package com.natsuyasai.multicolumnx
+package com.natsuyasai.multicolumnx.media
 
 private const val COLUMN_ID_PREFIX = "column-"
 

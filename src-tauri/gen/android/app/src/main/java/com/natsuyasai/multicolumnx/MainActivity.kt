@@ -66,6 +66,10 @@ import com.natsuyasai.multicolumnx.bridge.shouldExposeBridge
 import com.natsuyasai.multicolumnx.column.ColumnRendererRecovery
 import com.natsuyasai.multicolumnx.column.ColumnTouchResolver
 import com.natsuyasai.multicolumnx.column.columnWebViewInitialVisibility
+import com.natsuyasai.multicolumnx.media.MediaGestureGate
+import com.natsuyasai.multicolumnx.media.MediaLayer
+import com.natsuyasai.multicolumnx.media.MediaPopupFlagSync
+import com.natsuyasai.multicolumnx.media.parseMediaLayerSpec
 import com.natsuyasai.multicolumnx.popup.PopupHelperSlot
 import com.natsuyasai.multicolumnx.swipe.SwipeBarOverlayView
 import com.natsuyasai.multicolumnx.update.ApkHashVerifier

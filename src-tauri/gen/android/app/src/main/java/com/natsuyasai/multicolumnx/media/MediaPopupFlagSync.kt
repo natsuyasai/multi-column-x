@@ -1,4 +1,4 @@
-package com.natsuyasai.multicolumnx
+package com.natsuyasai.multicolumnx.media
 
 /** column 内 JS が読む複数カラム表示フラグのグローバルを設定するスクリプト。 */
 fun mediaPopupFlagScript(active: Boolean): String = "window.__mcxMultiColumnActive=$active;"

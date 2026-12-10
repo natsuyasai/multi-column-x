@@ -1,4 +1,4 @@
-package com.natsuyasai.multicolumnx
+package com.natsuyasai.multicolumnx.media
 
 enum class LoadState { PENDING, LOADED, FAILED }
 

@@ -1,4 +1,4 @@
-package com.natsuyasai.multicolumnx
+package com.natsuyasai.multicolumnx.media
 
 import org.junit.Assert.assertEquals
 import org.junit.Test

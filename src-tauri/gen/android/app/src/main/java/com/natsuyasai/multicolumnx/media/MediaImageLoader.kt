@@ -1,4 +1,4 @@
-package com.natsuyasai.multicolumnx
+package com.natsuyasai.multicolumnx.media
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory

@@ -1,4 +1,4 @@
-package com.natsuyasai.multicolumnx
+package com.natsuyasai.multicolumnx.media
 
 import com.natsuyasai.multicolumnx.backup.copyWithLimit
 import java.io.ByteArrayOutputStream

@@ -1,4 +1,4 @@
-package com.natsuyasai.multicolumnx
+package com.natsuyasai.multicolumnx.media
 
 /** 重ね表示の画面側と、その先の処理。[MediaLayerController] が呼ぶ。 */
 interface MediaLayerPort {

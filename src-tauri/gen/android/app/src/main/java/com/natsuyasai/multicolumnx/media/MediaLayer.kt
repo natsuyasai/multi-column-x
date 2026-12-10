@@ -1,7 +1,9 @@
-package com.natsuyasai.multicolumnx
+package com.natsuyasai.multicolumnx.media
 
 import android.content.res.Configuration
 import android.widget.FrameLayout
+import com.natsuyasai.multicolumnx.AppBridge
+import com.natsuyasai.multicolumnx.MainActivity
 
 /** 画像を読み込む大きさ（長辺）の上限。画面の長辺の 2 倍までで、これは超えない。 */
 private const val MAX_IMAGE_DIMENSION = 4096

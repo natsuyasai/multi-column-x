@@ -1,6 +1,6 @@
 package com.natsuyasai.multicolumnx.bridge
 
-import com.natsuyasai.multicolumnx.MediaGestureGate
+import com.natsuyasai.multicolumnx.media.MediaGestureGate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

@@ -1,4 +1,4 @@
-package com.natsuyasai.multicolumnx
+package com.natsuyasai.multicolumnx.media
 
 /**
  * 長押しメニューの外に触れた接触で、メニューを閉じるかを判定する。タップは指を離した時、
