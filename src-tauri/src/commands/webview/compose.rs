@@ -18,8 +18,7 @@ use tauri::WebviewUrl;
 
 // desktop / android 共通のコンポーズ遷移先。
 // 常駐再表示時は表示中 URL がここ以外のときだけ遷移する（表示済みならスキップ）。
-#[cfg(any(desktop, target_os = "android"))]
-const COMPOSE_URL: &str = "https://x.com/compose/post";
+pub(super) const COMPOSE_URL: &str = "https://x.com/compose/post";
 
 /// コンポーズ新規作成ページ（https://x.com/compose/post）を表示中かどうかを判定する。
 /// クエリ・ハッシュの差異は無視し、scheme / host / path の一致のみを見る。
@@ -220,7 +219,7 @@ pub async fn open_compose_window(
         let builder = tauri::WebviewWindowBuilder::new(
             &app,
             &compose_label,
-            WebviewUrl::External(parse_url("https://x.com/compose/post")?),
+            WebviewUrl::External(parse_url(COMPOSE_URL)?),
         )
         .initialization_script(&popup_init)
         .on_new_window(external_link::new_window_handler(app.clone()))
