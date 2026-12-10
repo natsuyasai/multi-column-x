@@ -47,6 +47,9 @@ async function createOffscreenMobileColumnWebview(
   ).catch(logError(logTag));
 }
 
+// コンテナ高さを測れないときに使う、カラム WebView の退避時の高さ（px）
+const FALLBACK_COLUMN_HEIGHT = 600;
+
 export function useColumns() {
   const { columns, accounts, addColumn, removeColumn, updateColumn } =
     useAppStore();
@@ -184,7 +187,7 @@ export function useColumns() {
                 height:
                   columnBounds[col.id]?.height ??
                   containerRef.current?.clientHeight ??
-                  600,
+                  FALLBACK_COLUMN_HEIGHT,
               },
         ).catch(() => {}),
       ),
@@ -376,10 +379,6 @@ export function useColumns() {
       hideColumnWebviews,
     ],
   );
-
-  useEffect(() => {
-    recreateColumnWebviewRef.current = recreateColumnWebview;
-  }, [recreateColumnWebview]);
 
   useEffect(() => {
     recreateColumnWebviewRef.current = recreateColumnWebview;
