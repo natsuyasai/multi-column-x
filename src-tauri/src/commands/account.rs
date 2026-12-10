@@ -2,6 +2,57 @@ use crate::ipc_constants::{events, labels};
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl};
 
+/// ログイン完了（/home 到達）の検出ポーリング間隔（ミリ秒）。desktop 用。
+#[cfg(desktop)]
+const LOGIN_POLL_MS: u64 = 500;
+/// ログイン完了を待つ最大ポーリング回数（最大 10 分）。desktop 用。
+#[cfg(desktop)]
+const LOGIN_MAX_POLLS: u64 = 10 * 60 * 1000 / LOGIN_POLL_MS;
+
+/// アカウントごとのデータフォルダのパス（`<app_data>/accounts/account-<id>`）を作る純粋関数。
+#[cfg(desktop)]
+fn account_data_dir_path(app_data: &Path, account_id: &str) -> PathBuf {
+    app_data
+        .join("accounts")
+        .join(format!("account-{account_id}"))
+}
+
+/// アカウントのデータフォルダを作成してパスを返す。
+#[cfg(desktop)]
+fn create_account_data_dir(app: &AppHandle, account_id: &str) -> Result<PathBuf, String> {
+    let app_data = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let data_dir = account_data_dir_path(&app_data, account_id);
+    std::fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
+    Ok(data_dir)
+}
+
+/// ログインウィンドウの URL を `LOGIN_POLL_MS` ごとに見て、`/home` へ到達したら `on_home` を呼ぶ。
+/// 通知後は仕事がないため終了する。ウィンドウが閉じられた場合、または開始から最大 10 分
+/// （`LOGIN_MAX_POLLS` 回）で打ち切る。cookies_for_url は Windows で同期コマンド内から
+/// 呼ぶとデッドロックするため、`on_home` はこの tokio タスク内で実行される。
+#[cfg(desktop)]
+fn spawn_login_completion_poll<F>(app: AppHandle, window_label: String, on_home: F)
+where
+    F: FnOnce(&AppHandle, &tauri::WebviewWindow) + Send + 'static,
+{
+    tokio::spawn(async move {
+        for _ in 0..LOGIN_MAX_POLLS {
+            tokio::time::sleep(std::time::Duration::from_millis(LOGIN_POLL_MS)).await;
+            match app.get_webview_window(&window_label) {
+                Some(w) => {
+                    if let Ok(url) = w.url() {
+                        if url.path() == "/home" {
+                            on_home(&app, &w);
+                            break;
+                        }
+                    }
+                }
+                None => break,
+            }
+        }
+    });
+}
+
 #[cfg(desktop)]
 #[tauri::command]
 pub async fn open_add_account_window(
@@ -12,11 +63,7 @@ pub async fn open_add_account_window(
     let account_id = uuid::Uuid::new_v4().to_string();
     let window_label = format!("{}{}", labels::ADD_ACCOUNT_PREFIX, &account_id[..8]);
 
-    let app_data = app.path().app_data_dir().map_err(|e| e.to_string())?;
-    let data_dir = app_data
-        .join("accounts")
-        .join(format!("account-{account_id}"));
-    std::fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
+    let data_dir = create_account_data_dir(&app, &account_id)?;
 
     tauri::WebviewWindowBuilder::new(
         &app,
@@ -39,29 +86,12 @@ pub async fn open_add_account_window(
     // Rust側でURLをポーリングしてログイン完了を検出する。
     // 通知後は仕事がないため break し、ウィンドウが閉じられないまま放置された
     // 場合に備えて開始から最大10分でポーリングを打ち切る（mobile 側と同値）。
-    let app_clone = app.clone();
-    let window_label_clone = window_label.clone();
-    tokio::spawn(async move {
-        const POLL_MS: u64 = 500;
-        const MAX_POLLS: u64 = 10 * 60 * 1000 / POLL_MS; // 最大10分
-        for _ in 0..MAX_POLLS {
-            tokio::time::sleep(std::time::Duration::from_millis(POLL_MS)).await;
-            match app_clone.get_webview_window(&window_label_clone) {
-                Some(w) => {
-                    if let Ok(url) = w.url() {
-                        if url.path() == "/home" {
-                            let x_user_id = read_x_user_id(&w, "open_add_account_window");
-                            let _ = app_clone.emit(
-                                events::ACCOUNT_LOGIN_COMPLETE,
-                                AccountLoginCompletePayload { x_user_id },
-                            );
-                            break;
-                        }
-                    }
-                }
-                None => break,
-            }
-        }
+    spawn_login_completion_poll(app.clone(), window_label.clone(), |app, w| {
+        let x_user_id = read_x_user_id(w, "open_add_account_window");
+        let _ = app.emit(
+            events::ACCOUNT_LOGIN_COMPLETE,
+            AccountLoginCompletePayload { x_user_id },
+        );
     });
 
     Ok(serde_json::json!({
@@ -152,7 +182,7 @@ pub async fn open_add_account_window(
 pub fn parse_twid_user_id(twid_value: &str) -> Option<String> {
     let normalized = twid_value.replace("%3D", "=").replace("%3d", "=");
     let id = normalized.strip_prefix("u=")?;
-    if !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()) {
+    if crate::commands::is_all_ascii_digits(id) {
         Some(id.to_string())
     } else {
         None
@@ -207,7 +237,7 @@ struct AccountLoginCompletePayload {
 #[cfg(any(test, mobile))]
 fn x_user_id_from_sentinel(content: &str) -> Option<String> {
     let id = content.trim();
-    if !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()) {
+    if crate::commands::is_all_ascii_digits(id) {
         Some(id.to_string())
     } else {
         None
@@ -340,11 +370,7 @@ pub async fn reauth_account_window(
     let window_label = reauth_window_label(&account_id)?;
 
     let new_account_id = uuid::Uuid::new_v4().to_string();
-    let app_data = app.path().app_data_dir().map_err(|e| e.to_string())?;
-    let new_data_dir = app_data
-        .join("accounts")
-        .join(format!("account-{new_account_id}"));
-    std::fs::create_dir_all(&new_data_dir).map_err(|e| e.to_string())?;
+    let new_data_dir = create_account_data_dir(&app, &new_account_id)?;
     let new_data_directory = new_data_dir.to_string_lossy().to_string();
 
     tauri::WebviewWindowBuilder::new(
@@ -368,35 +394,18 @@ pub async fn reauth_account_window(
     // Rust側でURLをポーリングしてログイン完了を検出する。cookies_for_url は
     // Windows で同期コマンド内から呼ぶとデッドロックするため、必ず tokio::spawn
     // した非同期タスク内で読む（open_add_account_window と同じ構造）。
-    let app_clone = app.clone();
-    let window_label_clone = window_label.clone();
     let account_id_clone = account_id.clone();
     let new_data_directory_clone = new_data_directory.clone();
-    tokio::spawn(async move {
-        const POLL_MS: u64 = 500;
-        const MAX_POLLS: u64 = 10 * 60 * 1000 / POLL_MS; // 最大10分
-        for _ in 0..MAX_POLLS {
-            tokio::time::sleep(std::time::Duration::from_millis(POLL_MS)).await;
-            match app_clone.get_webview_window(&window_label_clone) {
-                Some(w) => {
-                    if let Ok(url) = w.url() {
-                        if url.path() == "/home" {
-                            let x_user_id = read_x_user_id(&w, "reauth_account_window");
-                            let _ = app_clone.emit(
-                                events::ACCOUNT_REAUTH_COMPLETE,
-                                ReauthCompletePayload {
-                                    account_id: account_id_clone.clone(),
-                                    x_user_id,
-                                    new_data_directory: new_data_directory_clone.clone(),
-                                },
-                            );
-                            break;
-                        }
-                    }
-                }
-                None => break,
-            }
-        }
+    spawn_login_completion_poll(app.clone(), window_label.clone(), move |app, w| {
+        let x_user_id = read_x_user_id(w, "reauth_account_window");
+        let _ = app.emit(
+            events::ACCOUNT_REAUTH_COMPLETE,
+            ReauthCompletePayload {
+                account_id: account_id_clone,
+                x_user_id,
+                new_data_directory: new_data_directory_clone,
+            },
+        );
     });
 
     Ok(serde_json::json!({
@@ -609,6 +618,18 @@ pub async fn close_window(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(desktop)]
+    #[test]
+    fn アカウントのデータフォルダはaccounts配下のaccountハイフンidになる() {
+        let path = account_data_dir_path(Path::new("/data/app"), "abc-123");
+        assert_eq!(
+            path,
+            Path::new("/data/app")
+                .join("accounts")
+                .join("account-abc-123")
+        );
+    }
 
     #[test]
     fn センチネル本文の数値idをxユーザーidとして取り出す() {

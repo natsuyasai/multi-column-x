@@ -2,6 +2,7 @@
 #[cfg(not(target_os = "android"))]
 use super::external_link;
 use super::parse_url;
+use crate::commands::is_all_ascii_digits;
 #[cfg(not(target_os = "android"))]
 use crate::commands::settings_store::resolve_account_data_directory;
 use crate::commands::settings_store::{
@@ -47,11 +48,6 @@ pub(super) fn validate_media_popup_url(url: &str) -> Result<(), String> {
     }
 }
 
-/// 空でなく ASCII 数字のみで構成されているか。
-fn is_digits(s: &str) -> bool {
-    !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
-}
-
 /// モバイルのメディアポップアップで開ける URL か検証する（純粋関数）。
 /// validate_media_popup_url（https + X ホスト）に加え、パスが画像・動画の表示ページ
 /// （/<user>/status/<id>/photo|video/<n> または /i/status/<id>[/photo|video/<n>]）であること。
@@ -66,10 +62,13 @@ pub(crate) fn validate_media_page_url(url: &str) -> Result<(), String> {
         .unwrap_or_default();
     let is_media_page = match segs.as_slice() {
         // /i/status/<id>（ユーザー名なしの短縮形。メディア指定は省略可）
-        ["i", "status", id] => is_digits(id),
+        ["i", "status", id] => is_all_ascii_digits(id),
         // /<user>/status/<id>/photo|video/<n>
         [user, "status", id, kind, n] => {
-            !user.is_empty() && is_digits(id) && matches!(*kind, "photo" | "video") && is_digits(n)
+            !user.is_empty()
+                && is_all_ascii_digits(id)
+                && matches!(*kind, "photo" | "video")
+                && is_all_ascii_digits(n)
         }
         _ => false,
     };
