@@ -44,6 +44,12 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.ScriptHandler
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import com.natsuyasai.multicolumnx.account.AddAccount
+import com.natsuyasai.multicolumnx.account.WebViewProfiles
+import com.natsuyasai.multicolumnx.account.getCookieProfileName
+import com.natsuyasai.multicolumnx.account.needsCookieFallback
+import com.natsuyasai.multicolumnx.account.parseCookieString
+import com.natsuyasai.multicolumnx.account.twidUserIdFromCookieString
 import com.natsuyasai.multicolumnx.backup.BackupRequestStarter
 import com.natsuyasai.multicolumnx.backup.copyWithLimit
 import com.natsuyasai.multicolumnx.column.ColumnRendererRecovery

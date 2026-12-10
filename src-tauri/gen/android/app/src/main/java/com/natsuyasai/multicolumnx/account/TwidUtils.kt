@@ -1,4 +1,4 @@
-package com.natsuyasai.multicolumnx
+package com.natsuyasai.multicolumnx.account
 
 /**
  * twid Cookie の値（"twid=" を剥がした後の部分）から数値ユーザーIDを抽出する。

@@ -1,4 +1,4 @@
-package com.natsuyasai.multicolumnx
+package com.natsuyasai.multicolumnx.account
 
 import androidx.webkit.WebViewFeature
 import org.junit.Assert.assertEquals

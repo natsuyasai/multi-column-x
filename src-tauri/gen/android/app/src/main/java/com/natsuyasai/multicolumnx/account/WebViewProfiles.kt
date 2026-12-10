@@ -1,4 +1,4 @@
-package com.natsuyasai.multicolumnx
+package com.natsuyasai.multicolumnx.account
 
 import android.util.Log
 import android.webkit.WebView

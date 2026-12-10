@@ -15,7 +15,7 @@ import java.io.File
  * - AddAccount も画面の破棄でログイン用の WebView を破棄する
  */
 class ActivityTeardownContractTest {
-  private val addAccountSource = SourceText.mask(File("src/main/java/com/natsuyasai/multicolumnx/AddAccount.kt").readText())
+  private val addAccountSource = SourceText.mask(File("src/main/java/com/natsuyasai/multicolumnx/account/AddAccount.kt").readText())
   private val mainSource = SourceText.mask(File("src/main/java/com/natsuyasai/multicolumnx/MainActivity.kt").readText())
 
   private class Fn(

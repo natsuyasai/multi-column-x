@@ -1,4 +1,4 @@
-package com.natsuyasai.multicolumnx
+package com.natsuyasai.multicolumnx.account
 
 /** 再認証で使う一時 WebView プロファイル名。対象アカウントのライブプロファイルと衝突しない prefix を付ける。 */
 fun reauthTempProfileId(uuid: String): String = "reauth-tmp-$uuid"

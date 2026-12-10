@@ -48,7 +48,7 @@
         </activity>
 
         <activity
-            android:name=".AddAccount"
+            android:name=".account.AddAccount"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
             android:exported="false" />
 
