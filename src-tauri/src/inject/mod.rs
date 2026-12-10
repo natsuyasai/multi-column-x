@@ -164,6 +164,16 @@ fn include_if(cond: bool, script: &'static str) -> &'static str {
     }
 }
 
+/// `cond` が true のとき `"\n"` + `script` を返し、false なら空文字列を返す。
+/// 前後のスクリプトと改行で区切って連結する断片に使う。
+fn newline_prefixed_if(cond: bool, script: &str) -> String {
+    if cond {
+        format!("\n{script}")
+    } else {
+        String::new()
+    }
+}
+
 // 連結順どおりに並べたスクリプト片。tab_selector の直後に続く
 // header/auto_reload/return_to_last_read/video_control/mediaviewer_autoplay の5つは
 // 自身の先頭に "\n" を含む（無効時は空文字列）。それ以降は区切りなしで連結する。
@@ -200,28 +210,19 @@ fn script_parts(params: &InitScriptParams) -> Vec<Cow<'static, str>> {
     );
     let api_rate_limit_monitor = include_str!("api_rate_limit_monitor.js");
 
-    let header_part = if params.hide_header_enabled || params.hide_tweet_input_enabled {
-        format!("\n{}", header_customizer)
-    } else {
-        String::new()
-    };
-    let auto_reload_part = format!("\n{}", auto_reload);
-    let return_to_last_read_part = if params.return_to_last_read_included {
-        format!("\n{}", include_str!("return_to_last_read.js"))
-    } else {
-        String::new()
-    };
-    let video_control_part = if params.video_auto_play_stop_enabled {
-        format!("\n{}", video_control)
-    } else {
-        String::new()
-    };
-
-    let mediaviewer_autoplay_part = if params.is_mobile {
-        format!("\n{}", include_str!("mediaviewer_autoplay.js"))
-    } else {
-        String::new()
-    };
+    let header_part = newline_prefixed_if(
+        params.hide_header_enabled || params.hide_tweet_input_enabled,
+        header_customizer,
+    );
+    let auto_reload_part = newline_prefixed_if(true, auto_reload);
+    let return_to_last_read_part = newline_prefixed_if(
+        params.return_to_last_read_included,
+        include_str!("return_to_last_read.js"),
+    );
+    let video_control_part =
+        newline_prefixed_if(params.video_auto_play_stop_enabled, video_control);
+    let mediaviewer_autoplay_part =
+        newline_prefixed_if(params.is_mobile, include_str!("mediaviewer_autoplay.js"));
 
     vec![
         Cow::Borrowed(tab_selector),
@@ -315,12 +316,13 @@ pub fn popup_media_preview_script(label_prefix: &str, enabled: bool, is_mobile: 
         return String::new();
     }
     let android_marker = if is_mobile {
-        "window.__mcxMediaPreviewAndroid=true;"
+        format!("window.{}=true;", globals::MCX_MEDIA_PREVIEW_ANDROID)
     } else {
-        ""
+        String::new()
     };
     format!(
-        "\n;window.__mcxMediaPreviewEnabled=true;{android_marker}\n{}",
+        "\n;window.{}=true;{android_marker}\n{}",
+        globals::MCX_MEDIA_PREVIEW_ENABLED,
         include_str!("media_preview.js")
     )
 }
@@ -328,6 +330,16 @@ pub fn popup_media_preview_script(label_prefix: &str, enabled: bool, is_mobile: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn 条件が真なら改行を前置したスクリプトを返す() {
+        assert_eq!(newline_prefixed_if(true, "a();"), "\na();");
+    }
+
+    #[test]
+    fn 条件が偽なら空文字列を返す() {
+        assert_eq!(newline_prefixed_if(false, "a();"), "");
+    }
 
     /// 拡大表示のスクリプトにだけ現れる目印。
     const MEDIA_PREVIEW_MARKER: &str = "mcx-media-preview-hover";

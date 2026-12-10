@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { create } from "zustand";
 import i18n from "@/i18n";
 import { IPC_COMMANDS } from "../constants/ipc";
+import { sortByOrder } from "../lib/columnOrder";
 import { logError } from "../lib/log";
 import type {
   Account,
@@ -13,6 +14,12 @@ import type {
   LoadSettingsResult,
 } from "../types";
 import { DEFAULT_GLOBAL_SETTINGS } from "../types";
+
+/** 設定の読み込み失敗時にユーザーへ見せる通知文（退避先があればそのパスを含める） */
+function loadFailedNotice(backupPath: string | null): string {
+  if (!backupPath) return i18n.t("messages:settings.loadFailed.withoutBackup");
+  return i18n.t("messages:settings.loadFailed.withBackup", { backupPath });
+}
 
 export function migrateColumn(
   col: Partial<Column> &
@@ -111,9 +118,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
   finishRestore: () => set({ restoreInProgress: false }),
   applyRestoredSettings: (settings) =>
     set({
-      columns: settings.columns
-        .map(migrateColumn)
-        .sort((a, b) => a.order - b.order),
+      columns: sortByOrder(settings.columns.map(migrateColumn)),
       globalSettings: {
         ...DEFAULT_GLOBAL_SETTINGS,
         ...settings.globalSettings,
@@ -155,20 +160,14 @@ export const useAppStore = create<AppStore>((set, get) => ({
         await invoke<LoadSettingsResult>(IPC_COMMANDS.LOAD_SETTINGS);
       set({
         accounts: settings.accounts,
-        columns: settings.columns
-          .map(migrateColumn)
-          .sort((a, b) => a.order - b.order),
+        columns: sortByOrder(settings.columns.map(migrateColumn)),
         globalSettings: {
           ...DEFAULT_GLOBAL_SETTINGS,
           ...settings.globalSettings,
         },
         isLoaded: true,
         settingsSaveBlocked: false,
-        settingsLoadNotice: loadFailed
-          ? backupPath
-            ? i18n.t("messages:settings.loadFailed.withBackup", { backupPath })
-            : i18n.t("messages:settings.loadFailed.withoutBackup")
-          : null,
+        settingsLoadNotice: loadFailed ? loadFailedNotice(backupPath) : null,
       });
     } catch {
       // 既定状態のまま保存すると保存済みの設定を空で上書きしてしまうため、保存を止める。

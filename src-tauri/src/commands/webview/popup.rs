@@ -2,6 +2,7 @@
 #[cfg(not(target_os = "android"))]
 use super::external_link;
 use super::parse_url;
+use crate::commands::is_all_ascii_digits;
 #[cfg(not(target_os = "android"))]
 use crate::commands::settings_store::resolve_account_data_directory;
 use crate::commands::settings_store::{
@@ -47,11 +48,6 @@ pub(super) fn validate_media_popup_url(url: &str) -> Result<(), String> {
     }
 }
 
-/// 空でなく ASCII 数字のみで構成されているか。
-fn is_digits(s: &str) -> bool {
-    !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
-}
-
 /// モバイルのメディアポップアップで開ける URL か検証する（純粋関数）。
 /// validate_media_popup_url（https + X ホスト）に加え、パスが画像・動画の表示ページ
 /// （/<user>/status/<id>/photo|video/<n> または /i/status/<id>[/photo|video/<n>]）であること。
@@ -60,16 +56,16 @@ fn is_digits(s: &str) -> bool {
 pub(crate) fn validate_media_page_url(url: &str) -> Result<(), String> {
     validate_media_popup_url(url)?;
     let parsed = url::Url::parse(url).map_err(|e| format!("invalid popup url: {e}"))?;
-    let segs: Vec<&str> = parsed
-        .path_segments()
-        .map(|s| s.collect())
-        .unwrap_or_default();
+    let segs: Vec<&str> = parsed.path_segments().into_iter().flatten().collect();
     let is_media_page = match segs.as_slice() {
         // /i/status/<id>（ユーザー名なしの短縮形。メディア指定は省略可）
-        ["i", "status", id] => is_digits(id),
+        ["i", "status", id] => is_all_ascii_digits(id),
         // /<user>/status/<id>/photo|video/<n>
         [user, "status", id, kind, n] => {
-            !user.is_empty() && is_digits(id) && matches!(*kind, "photo" | "video") && is_digits(n)
+            !user.is_empty()
+                && is_all_ascii_digits(id)
+                && matches!(*kind, "photo" | "video")
+                && is_all_ascii_digits(n)
         }
         _ => false,
     };
@@ -184,8 +180,7 @@ pub(super) fn popup_session_for_caller(
 ) -> (PathBuf, String) {
     let data_dir = registry
         .get_data_directory(caller_label)
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(""));
+        .map_or_else(|| PathBuf::from(""), PathBuf::from);
     let account_id = registry
         .get_account_id(caller_label)
         .unwrap_or("")
@@ -407,10 +402,10 @@ pub(super) fn open_media_popup_mobile(
     {
         let data_dir = {
             let registry = state.registry.lock().expect("registry mutex poisoned");
-            registry
-                .get_data_directory(caller_label)
-                .map(PathBuf::from)
-                .unwrap_or_default()
+            match registry.get_data_directory(caller_label) {
+                Some(dir) => PathBuf::from(dir),
+                None => PathBuf::new(),
+            }
         };
         let builder = tauri::WebviewWindowBuilder::new(
             app,
@@ -585,7 +580,7 @@ pub fn switch_popup_session_android(
     // 外れてしまう（旧バグ）ため、COMPOSE_PREFIX を維持し常駐状態も更新する。
     if is_compose_popup_label(popup_label) {
         // compose は常に新規作成ページへ遷移する（渡された url は使わない）。
-        const COMPOSE_URL: &str = "https://x.com/compose/post";
+        const COMPOSE_URL: &str = super::compose::COMPOSE_URL;
         let PopupInit {
             label: new_label,
             init_script: popup_init,
@@ -648,25 +643,75 @@ fn is_compose_popup_label(label: &str) -> bool {
     label.starts_with(labels::COMPOSE_PREFIX)
 }
 
+/// セッション切替でポップアップを閉じてから再作成するまでの待ち時間（ミリ秒）。
+/// 旧ウィンドウの破棄が完了する前に新規ウィンドウを作らないための猶予。
+#[cfg(not(target_os = "android"))]
+const POPUP_CLOSE_SETTLE_MS: u64 = 150;
+
+/// 旧ウィンドウの位置・サイズを引き継げないときの既定の内側サイズ（論理 px）。
+#[cfg(not(target_os = "android"))]
+const DEFAULT_POPUP_INNER_SIZE: (f64, f64) = (900.0, 700.0);
+
+/// 閉じる前のポップアップウィンドウの外側位置・サイズ（物理 px）。
+#[cfg(not(target_os = "android"))]
+type PopupBounds = (tauri::PhysicalPosition<i32>, tauri::PhysicalSize<u32>);
+
+/// 旧ポップアップの位置・サイズを控えて閉じ、破棄が済むまで少し待つ。
+/// ウィンドウが無い、または位置・サイズのどちらかが取得できないときは `None`。
+#[cfg(not(target_os = "android"))]
+async fn close_popup_capturing_bounds(
+    app: &AppHandle,
+    label: &str,
+) -> Result<Option<PopupBounds>, String> {
+    let Some(window) = app.get_webview_window(label) else {
+        return Ok(None);
+    };
+    let pos = window.outer_position().ok();
+    let size = window.outer_size().ok();
+    window.close().map_err(|e| e.to_string())?;
+    tokio::time::sleep(Duration::from_millis(POPUP_CLOSE_SETTLE_MS)).await;
+    Ok(pos.zip(size))
+}
+
+/// 控えておいた旧ウィンドウの位置・サイズ（物理 px）を新ウィンドウへ適用する。
+/// 控えが無いときは既定サイズにする。
+#[cfg(not(target_os = "android"))]
+fn apply_popup_bounds<'a>(
+    builder: tauri::WebviewWindowBuilder<'a, tauri::Wry, AppHandle>,
+    app: &AppHandle,
+    previous: Option<PopupBounds>,
+) -> tauri::WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
+    let Some((p, s)) = previous else {
+        return builder.inner_size(DEFAULT_POPUP_INNER_SIZE.0, DEFAULT_POPUP_INNER_SIZE.1);
+    };
+    let scale = app
+        .get_window(labels::MAIN)
+        .and_then(|w| w.scale_factor().ok())
+        .unwrap_or(1.0);
+    builder
+        .inner_size(s.width as f64 / scale, s.height as f64 / scale)
+        .position(p.x as f64 / scale, p.y as f64 / scale)
+}
+
 /// デスクトップ / iOS: Tauri ウィンドウとしてのポップアップを閉じて再作成する。
 #[cfg(not(target_os = "android"))]
 async fn switch_popup_session_window(
     app: AppHandle,
-    #[allow(non_snake_case)] popupLabel: String,
-    #[allow(non_snake_case)] accountId: String,
+    popup_label: String,
+    account_id: String,
     url: String,
 ) -> Result<(), String> {
     // 保存先の解決は旧ウィンドウを閉じる（破棄する）前に行う。解決に失敗した場合は
     // 何も閉じずにエラーを返し、既存のポップアップをそのまま維持する。
-    let data_dir_str = resolve_account_data_directory(&app, &accountId)?;
+    let data_dir_str = resolve_account_data_directory(&app, &account_id)?;
 
     // compose（COMPOSE_PREFIX）のセッション切替は「常駐の置換」として扱う。
     // popup として再作成すると常駐ラベルが POPUP_PREFIX になり compose 扱いから
     // 外れてしまう（旧バグ）ため、create_compose_window で常駐登録込みに作り直す。
     // iOS（#[cfg(mobile)] かつ非 android）は本対応の対象外のため従来どおり。
     #[cfg(desktop)]
-    if is_compose_popup_label(&popupLabel) {
-        if let Some(window) = app.get_webview_window(&popupLabel) {
+    if is_compose_popup_label(&popup_label) {
+        if let Some(window) = app.get_webview_window(&popup_label) {
             // close() は常駐用の CloseRequested ハンドラに拾われて非表示化されてしまう
             // ため、置換時は destroy() で確実に破棄する。
             window.destroy().map_err(|e| e.to_string())?;
@@ -674,7 +719,7 @@ async fn switch_popup_session_window(
         let _ = url; // compose は常に COMPOSE_URL へ遷移するため url は使わない
         return super::compose::create_compose_window(
             &app,
-            &accountId,
+            &account_id,
             PathBuf::from(&data_dir_str),
         )
         .map(|_| ());
@@ -683,21 +728,13 @@ async fn switch_popup_session_window(
     let PopupInit {
         label: new_label,
         init_script: popup_init,
-    } = build_popup_init(&app, labels::POPUP_PREFIX, &accountId, &url);
+    } = build_popup_init(&app, labels::POPUP_PREFIX, &account_id, &url);
 
     // 追跡ラベルの付け替えは、旧ウィンドウを実際に破棄する（close）前に行う
     // （破棄イベントが飛んできた時点で追跡ラベルが更新済みでないと、切替を「閉じた」と誤検知するため）。
-    retarget_official_settings_popup_tracking(&app, &popupLabel, &new_label, &url);
+    retarget_official_settings_popup_tracking(&app, &popup_label, &new_label, &url);
 
-    let (pos, size) = if let Some(window) = app.get_webview_window(&popupLabel) {
-        let pos = window.outer_position().ok();
-        let size = window.outer_size().ok();
-        window.close().map_err(|e| e.to_string())?;
-        tokio::time::sleep(Duration::from_millis(150)).await;
-        (pos, size)
-    } else {
-        (None, None)
-    };
+    let previous_bounds = close_popup_capturing_bounds(&app, &popup_label).await?;
 
     let data_dir = PathBuf::from(&data_dir_str);
 
@@ -713,19 +750,7 @@ async fn switch_popup_session_window(
             .data_directory(data_dir);
     #[cfg(windows)]
     let builder = builder.browser_extensions_enabled(true);
-    let mut builder = builder;
-
-    if let (Some(p), Some(s)) = (pos, size) {
-        let scale = app
-            .get_window(labels::MAIN)
-            .and_then(|w| w.scale_factor().ok())
-            .unwrap_or(1.0);
-        builder = builder
-            .inner_size(s.width as f64 / scale, s.height as f64 / scale)
-            .position(p.x as f64 / scale, p.y as f64 / scale);
-    } else {
-        builder = builder.inner_size(900.0, 700.0);
-    }
+    let builder = apply_popup_bounds(builder, &app, previous_bounds);
 
     builder.build().map_err(|e| e.to_string())?;
 

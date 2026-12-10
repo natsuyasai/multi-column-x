@@ -79,7 +79,7 @@ export function postVideo(url = VIDEO_THUMBNAIL) {
   return created;
 }
 
-export const ANDROID_VIDEO_THUMBNAIL =
+const ANDROID_VIDEO_THUMBNAIL =
   "https://pbs.twimg.com/media/VideoB?format=jpg&name=small";
 
 /** Android のタイムラインの再生前の動画。tweetPhoto に包まれず、サムネイルは画像と同じパス。 */

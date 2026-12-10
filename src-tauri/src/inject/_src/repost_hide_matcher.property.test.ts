@@ -8,7 +8,7 @@ import {
 } from "./repost_hide_matcher";
 
 // X のユーザーID仕様に沿った文字集合
-const USER_ID = fc.stringMatching(/^[A-Za-z0-9_]{1,15}$/);
+const USER_ID = fc.stringMatching(/^\w{1,15}$/);
 
 describe("normalizeUserId プロパティ", () => {
   it("冪等である（n(n(x)) === n(x)）", () => {

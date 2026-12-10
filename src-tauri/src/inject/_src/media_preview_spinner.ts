@@ -2,9 +2,9 @@
 // このファイルを import してよいのは media_preview_desktop だけ。
 
 /** スピナーの一辺（px）。 */
-export const MCX_PREVIEW_SPINNER_SIZE_PX = 20;
+const MCX_PREVIEW_SPINNER_SIZE_PX = 20;
 /** カーソルの位置からスピナーの左上角までのずれ（右・下に同じだけ、px）。 */
-export const MCX_PREVIEW_SPINNER_OFFSET_PX = 16;
+const MCX_PREVIEW_SPINNER_OFFSET_PX = 16;
 export const MCX_PREVIEW_SPINNER_ID = "mcx-preview-dwell-spinner";
 export const MCX_PREVIEW_SPINNER_STYLE_ID = "mcx-preview-dwell-spinner-style";
 

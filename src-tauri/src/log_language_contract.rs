@@ -48,6 +48,117 @@ fn blank(v: &mut [char], from: usize, to: usize) {
     }
 }
 
+/// `i` 位置から行末（改行の直前）までの行コメントの終端を返す。
+fn line_comment_end(chars: &[char], mut i: usize) -> usize {
+    while i < chars.len() && chars[i] != '\n' {
+        i += 1;
+    }
+    i
+}
+
+/// `i` 位置から始まるブロックコメント（ネスト対応）の終端（`*/` の直後）を返す。
+fn block_comment_end(chars: &[char], mut i: usize) -> usize {
+    let n = chars.len();
+    let mut depth = 0;
+    while i < n {
+        if chars[i] == '/' && i + 1 < n && chars[i + 1] == '*' {
+            depth += 1;
+            i += 2;
+        } else if chars[i] == '*' && i + 1 < n && chars[i + 1] == '/' {
+            depth -= 1;
+            i += 2;
+            if depth == 0 {
+                break;
+            }
+        } else {
+            i += 1;
+        }
+    }
+    i
+}
+
+/// 文字列リテラルの中身の範囲（`body_start..end`）と、走査を再開する位置。
+struct LiteralSpan {
+    body_start: usize,
+    end: usize,
+    next: usize,
+}
+
+/// `i` 位置が raw 文字列 r"..." / r#"..."#（b プレフィックス含む）の先頭なら、その範囲を返す。
+fn raw_string_span(chars: &[char], i: usize) -> Option<LiteralSpan> {
+    let n = chars.len();
+    let c = chars[i];
+    let is_prefix = c == 'r' || (c == 'b' && i + 1 < n && chars[i + 1] == 'r');
+    if !is_prefix || (i > 0 && is_ident_char(chars[i - 1])) {
+        return None;
+    }
+    let mut j = i + if c == 'b' { 2 } else { 1 };
+    let mut hashes = 0;
+    while j < n && chars[j] == '#' {
+        hashes += 1;
+        j += 1;
+    }
+    if j >= n || chars[j] != '"' {
+        return None;
+    }
+    let body_start = j + 1;
+    let mut end = n;
+    for k in body_start..n {
+        if chars[k] == '"' && (0..hashes).all(|h| k + 1 + h < n && chars[k + 1 + h] == '#') {
+            end = k;
+            break;
+        }
+    }
+    Some(LiteralSpan {
+        body_start,
+        end,
+        next: (end + 1 + hashes).min(n),
+    })
+}
+
+/// `i` 位置の通常の文字列リテラル `"..."` の範囲を返す（エスケープを読み飛ばす）。
+fn plain_string_span(chars: &[char], i: usize) -> LiteralSpan {
+    let n = chars.len();
+    let body_start = i + 1;
+    let mut k = body_start;
+    while k < n && chars[k] != '"' {
+        if chars[k] == '\\' {
+            k += 1;
+        }
+        k += 1;
+    }
+    let end = k.min(n);
+    LiteralSpan {
+        body_start,
+        end,
+        next: (end + 1).min(n),
+    }
+}
+
+/// `i` 位置の文字リテラル（`'a'` / `'\n'`。ライフタイムは対象外）の中身の範囲を返す。
+fn char_literal_span(chars: &[char], i: usize) -> Option<LiteralSpan> {
+    let n = chars.len();
+    if i + 1 < n && chars[i + 1] == '\\' {
+        let mut k = i + 2;
+        while k < n && chars[k] != '\'' {
+            k += 1;
+        }
+        return Some(LiteralSpan {
+            body_start: i + 1,
+            end: k,
+            next: (k + 1).min(n),
+        });
+    }
+    if i + 2 < n && chars[i + 2] == '\'' {
+        return Some(LiteralSpan {
+            body_start: i + 1,
+            end: i + 2,
+            next: i + 3,
+        });
+    }
+    None
+}
+
 /// ソースを走査し、(コメントを空白化したコード, コメントと文字列の中身を空白化した骨格) を返す。
 /// どちらも元と同じ文字数・同じ改行位置を保つ。
 fn mask(src: &str) -> (Vec<char>, Vec<char>) {
@@ -58,103 +169,36 @@ fn mask(src: &str) -> (Vec<char>, Vec<char>) {
     let mut i = 0;
     while i < n {
         let c = chars[i];
-        // 行コメント
-        if c == '/' && i + 1 < n && chars[i + 1] == '/' {
-            let start = i;
-            while i < n && chars[i] != '\n' {
-                i += 1;
-            }
-            blank(&mut code, start, i);
-            blank(&mut skel, start, i);
+        let next_is = |ch: char| i + 1 < n && chars[i + 1] == ch;
+        // 行コメント・ブロックコメント（コードと骨格の両方で空白化する）
+        if c == '/' && (next_is('/') || next_is('*')) {
+            let end = if next_is('/') {
+                line_comment_end(&chars, i)
+            } else {
+                block_comment_end(&chars, i)
+            };
+            blank(&mut code, i, end);
+            blank(&mut skel, i, end);
+            i = end;
             continue;
         }
-        // ブロックコメント（ネスト対応）
-        if c == '/' && i + 1 < n && chars[i + 1] == '*' {
-            let start = i;
-            let mut depth = 0;
-            while i < n {
-                if chars[i] == '/' && i + 1 < n && chars[i + 1] == '*' {
-                    depth += 1;
-                    i += 2;
-                } else if chars[i] == '*' && i + 1 < n && chars[i + 1] == '/' {
-                    depth -= 1;
-                    i += 2;
-                    if depth == 0 {
-                        break;
-                    }
-                } else {
-                    i += 1;
-                }
-            }
-            blank(&mut code, start, i);
-            blank(&mut skel, start, i);
+        // 文字列・文字リテラルの中身は骨格だけ空白化する
+        let literal = if c == '"' {
+            Some(plain_string_span(&chars, i))
+        } else if c == '\'' {
+            char_literal_span(&chars, i)
+        } else {
+            raw_string_span(&chars, i)
+        };
+        if let Some(span) = literal {
+            blank(&mut skel, span.body_start, span.end);
+            i = span.next;
             continue;
-        }
-        // raw 文字列 r"..." / r#"..."#（b プレフィックス含む）
-        if (c == 'r' || (c == 'b' && i + 1 < n && chars[i + 1] == 'r'))
-            && (i == 0 || !is_ident_char(chars[i - 1]))
-        {
-            let mut j = i + if c == 'b' { 2 } else { 1 };
-            let mut hashes = 0;
-            while j < n && chars[j] == '#' {
-                hashes += 1;
-                j += 1;
-            }
-            if j < n && chars[j] == '"' {
-                let body_start = j + 1;
-                let mut k = body_start;
-                let mut end = n;
-                while k < n {
-                    if chars[k] == '"'
-                        && (0..hashes).all(|h| k + 1 + h < n && chars[k + 1 + h] == '#')
-                    {
-                        end = k;
-                        break;
-                    }
-                    k += 1;
-                }
-                blank(&mut skel, body_start, end);
-                i = (end + 1 + hashes).min(n);
-                continue;
-            }
-        }
-        // 通常の文字列
-        if c == '"' {
-            let body_start = i + 1;
-            let mut k = body_start;
-            while k < n && chars[k] != '"' {
-                if chars[k] == '\\' {
-                    k += 1;
-                }
-                k += 1;
-            }
-            let end = k.min(n);
-            blank(&mut skel, body_start, end);
-            i = (end + 1).min(n);
-            continue;
-        }
-        // 文字リテラル（ライフタイムと区別する）
-        if c == '\'' {
-            if i + 1 < n && chars[i + 1] == '\\' {
-                let mut k = i + 2;
-                while k < n && chars[k] != '\'' {
-                    k += 1;
-                }
-                blank(&mut skel, i + 1, k);
-                i = (k + 1).min(n);
-                continue;
-            }
-            if i + 2 < n && chars[i + 2] == '\'' {
-                blank(&mut skel, i + 1, i + 2);
-                i += 3;
-                continue;
-            }
         }
         i += 1;
     }
     (code, skel)
 }
-
 /// `open` 位置の括弧に対応する閉じ括弧の位置を返す（骨格上で数える）。
 fn matching_close(skel: &[char], open: usize) -> usize {
     let mut depth = 0i32;

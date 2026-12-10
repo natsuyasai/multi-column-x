@@ -240,90 +240,98 @@ export function useAccounts(reloadAllWebviews?: () => void | Promise<void>) {
       return;
     isAddingRef.current = true;
 
+    const addAccountOnMobile = async () => {
+      // -----------------------------------------------
+      // mobile 専用フロー
+      // -----------------------------------------------
+      // open_add_account_window は AddAccount Activity が終了するまでブロックする。
+      // JavaScript は WebView が suspend 中に一時停止し、
+      // AddAccount が finish() して MainActivity が前面に戻った時点で再開する。
+      // 成功: resolve → アカウント名入力ダイアログ表示へ
+      // キャンセル（バックボタン）: reject → 何もしない
+      const raw = await invoke<string>(IPC_COMMANDS.OPEN_ADD_ACCOUNT_WINDOW);
+      const parsed = parseAccountWindowResult(raw);
+      requestAccountName(
+        parsed.accountId,
+        parsed.dataDirectory,
+        parsed.windowLabel,
+        parsed.xUserId,
+      );
+    };
+
+    const addAccountOnDesktop = async () => {
+      // -----------------------------------------------
+      // desktop 専用フロー
+      // -----------------------------------------------
+      // open_add_account_window はウィンドウを開いて即座に返る。
+      // Rust の URL ポーリングがログイン完了を検出して emit するイベントを listen する。
+      const raw = await invoke<string>(IPC_COMMANDS.OPEN_ADD_ACCOUNT_WINDOW);
+      const { accountId, dataDirectory, windowLabel } =
+        parseAccountWindowResult(raw);
+
+      await new Promise<void>((resolve, reject) => {
+        let unlistenLogin: (() => void) | null = null;
+        let unlistenDestroyed: (() => void) | null = null;
+
+        const cleanup = () => {
+          unlistenLogin?.();
+          unlistenLogin = null;
+          unlistenDestroyed?.();
+          unlistenDestroyed = null;
+        };
+
+        listen<AccountLoginCompletePayload>(
+          IPC_EVENTS.ACCOUNT_LOGIN_COMPLETE,
+          (event) => {
+            cleanup();
+            requestAccountName(
+              accountId,
+              dataDirectory,
+              windowLabel,
+              event.payload.xUserId,
+            );
+            resolve();
+          },
+        )
+          .then((fn) => {
+            unlistenLogin = fn;
+          })
+          .catch(reject);
+
+        // ログインウィンドウを閉じたことを検出（ユーザーがキャンセル）
+        import("@tauri-apps/api/webviewWindow")
+          .then(({ WebviewWindow }) => {
+            WebviewWindow.getByLabel(windowLabel)
+              .then((loginWindow) => {
+                if (!loginWindow) return;
+                loginWindow
+                  .once("tauri://destroyed", () => {
+                    cleanup();
+                    // ログイン完了前にウィンドウを閉じた（キャンセル）場合、
+                    // 作成済みの保存先ディレクトリを削除する。ログイン完了後は
+                    // cleanup() 済みでこのリスナー自体が発火しないため、
+                    // 確定したアカウントのディレクトリを誤って消すことはない。
+                    invoke(IPC_COMMANDS.DELETE_ACCOUNT_DATA, {
+                      dataDirectory,
+                    }).catch(logError("startAddAccount:deleteAccountData"));
+                    reject(new Error("Login window closed"));
+                  })
+                  .then((fn) => {
+                    unlistenDestroyed = fn;
+                  })
+                  .catch(() => {});
+              })
+              .catch(() => {});
+          })
+          .catch(() => {});
+      });
+    };
+
     try {
       if (isMobile) {
-        // -----------------------------------------------
-        // mobile 専用フロー
-        // -----------------------------------------------
-        // open_add_account_window は AddAccount Activity が終了するまでブロックする。
-        // JavaScript は WebView が suspend 中に一時停止し、
-        // AddAccount が finish() して MainActivity が前面に戻った時点で再開する。
-        // 成功: resolve → アカウント名入力ダイアログ表示へ
-        // キャンセル（バックボタン）: reject → 何もしない
-        const raw = await invoke<string>(IPC_COMMANDS.OPEN_ADD_ACCOUNT_WINDOW);
-        const parsed = parseAccountWindowResult(raw);
-        requestAccountName(
-          parsed.accountId,
-          parsed.dataDirectory,
-          parsed.windowLabel,
-          parsed.xUserId,
-        );
+        await addAccountOnMobile();
       } else {
-        // -----------------------------------------------
-        // desktop 専用フロー
-        // -----------------------------------------------
-        // open_add_account_window はウィンドウを開いて即座に返る。
-        // Rust の URL ポーリングがログイン完了を検出して emit するイベントを listen する。
-        const raw = await invoke<string>(IPC_COMMANDS.OPEN_ADD_ACCOUNT_WINDOW);
-        const { accountId, dataDirectory, windowLabel } =
-          parseAccountWindowResult(raw);
-
-        await new Promise<void>((resolve, reject) => {
-          let unlistenLogin: (() => void) | null = null;
-          let unlistenDestroyed: (() => void) | null = null;
-
-          const cleanup = () => {
-            unlistenLogin?.();
-            unlistenLogin = null;
-            unlistenDestroyed?.();
-            unlistenDestroyed = null;
-          };
-
-          listen<AccountLoginCompletePayload>(
-            IPC_EVENTS.ACCOUNT_LOGIN_COMPLETE,
-            (event) => {
-              cleanup();
-              requestAccountName(
-                accountId,
-                dataDirectory,
-                windowLabel,
-                event.payload.xUserId,
-              );
-              resolve();
-            },
-          )
-            .then((fn) => {
-              unlistenLogin = fn;
-            })
-            .catch(reject);
-
-          // ログインウィンドウを閉じたことを検出（ユーザーがキャンセル）
-          import("@tauri-apps/api/webviewWindow")
-            .then(({ WebviewWindow }) => {
-              WebviewWindow.getByLabel(windowLabel)
-                .then((loginWindow) => {
-                  if (!loginWindow) return;
-                  loginWindow
-                    .once("tauri://destroyed", () => {
-                      cleanup();
-                      // ログイン完了前にウィンドウを閉じた（キャンセル）場合、
-                      // 作成済みの保存先ディレクトリを削除する。ログイン完了後は
-                      // cleanup() 済みでこのリスナー自体が発火しないため、
-                      // 確定したアカウントのディレクトリを誤って消すことはない。
-                      invoke(IPC_COMMANDS.DELETE_ACCOUNT_DATA, {
-                        dataDirectory,
-                      }).catch(logError("startAddAccount:deleteAccountData"));
-                      reject(new Error("Login window closed"));
-                    })
-                    .then((fn) => {
-                      unlistenDestroyed = fn;
-                    })
-                    .catch(() => {});
-                })
-                .catch(() => {});
-            })
-            .catch(() => {});
-        });
+        await addAccountOnDesktop();
       }
     } catch {
       // mobile: バックボタンによるキャンセルは正常フロー。エラー表示は不要。

@@ -187,19 +187,18 @@ pub fn profile_for_mut<'a>(
     state: &'a mut ExtensionsState,
     data_directory: &str,
 ) -> &'a mut ProfileSync {
-    let index = match state
+    let existing = state
         .profiles
         .iter()
-        .position(|p| p.data_directory == data_directory)
-    {
-        Some(i) => i,
-        None => {
-            state.profiles.push(ProfileSync {
-                data_directory: data_directory.to_string(),
-                ..Default::default()
-            });
-            state.profiles.len() - 1
-        }
+        .position(|p| p.data_directory == data_directory);
+    let index = if let Some(i) = existing {
+        i
+    } else {
+        state.profiles.push(ProfileSync {
+            data_directory: data_directory.to_string(),
+            ..Default::default()
+        });
+        state.profiles.len() - 1
     };
     &mut state.profiles[index]
 }
@@ -915,6 +914,15 @@ mod tests {
         }
 
         /// 適用済み記録: (適用パス, webview_id の種別 0=空 1=`w<index>`)
+        /// kind が 0 ならアプリ未取り込み（webview_id が空）、それ以外は w{i} を取り込み済みとする。
+        fn 適用済みのwebview_id(i: usize, kind: u8) -> String {
+            if kind == 0 {
+                String::new()
+            } else {
+                format!("w{i}")
+            }
+        }
+
         fn 適用済み() -> impl Strategy<Value = Option<(u8, u8)>> {
             prop::option::of((0u8..3, 0u8..2))
         }
@@ -942,15 +950,12 @@ mod tests {
                     let mut applied = HashMap::new();
                     for (i, app) in apps.into_iter().enumerate() {
                         if let Some((path, kind)) = app {
+                            let webview_id = 適用済みのwebview_id(i, kind);
                             applied.insert(
                                 format!("e{i}"),
                                 AppliedExtension {
                                     applied_path: format!("/p{path}"),
-                                    webview_id: if kind == 0 {
-                                        String::new()
-                                    } else {
-                                        format!("w{i}")
-                                    },
+                                    webview_id,
                                 },
                             );
                         }

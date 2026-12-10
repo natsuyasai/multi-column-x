@@ -9,11 +9,11 @@
 
 // --- 定数（実測値。変更時は docs/development/inject-ipc-shortcuts-notes.md の計測を再実施） ---
 export const ANCHOR_MAX = 5;
-export const SEARCH_STEP_RATIO = 1.0; // 2.0 では境目を飛ばした
-export const SEARCH_STEP_WAIT_MS = 80;
-export const SEARCH_END_WAIT_MS = 3000; // 末尾で追加読み込みを待つ上限
-export const SEARCH_MAX_STEPS = 150; // 70件取得時で約47ステップ
-export const SEARCH_EXTRA_STEPS_AFTER_SINGLE = 30;
+const SEARCH_STEP_RATIO = 1.0; // 2.0 では境目を飛ばした
+const SEARCH_STEP_WAIT_MS = 80;
+const SEARCH_END_WAIT_MS = 3000; // 末尾で追加読み込みを待つ上限
+const SEARCH_MAX_STEPS = 150; // 70件取得時で約47ステップ
+const SEARCH_EXTRA_STEPS_AFTER_SINGLE = 30;
 export const USER_INPUT_WINDOW_MS = 1000;
 
 /**
@@ -142,8 +142,7 @@ export function hasNewPostsAbove(
 
   if (topIds.length >= 2) {
     const secondIndex = anchorIds.indexOf(topIds[1]);
-    if (secondIndex === -1 || secondIndex <= firstIndex) return true;
-    return false;
+    return secondIndex === -1 || secondIndex <= firstIndex;
   }
 
   return false;
@@ -445,8 +444,8 @@ export async function searchReturnTarget(
   return { kind: "notFound" };
 }
 
-export const PHOTO_RESTORE_POLL_INTERVAL_MS = 100;
-export const PHOTO_RESTORE_READY_TIMEOUT_MS = 5000;
+const PHOTO_RESTORE_POLL_INTERVAL_MS = 100;
+const PHOTO_RESTORE_READY_TIMEOUT_MS = 5000;
 
 export interface TimelineReadyDeps {
   /** タイムラインが表示完了している（探索を始めてよい）か。 */
@@ -503,7 +502,7 @@ export function isPullRefreshGesture(g: PullGesture): boolean {
 
 // 入力欄（編集可能要素）か。keyboard_shortcut.ts の isEditableTarget とは
 // 連結後のトップレベル名が重複しないよう別名にしている。
-export function isEditableEventTarget(target: EventTarget | null): boolean {
+function isEditableEventTarget(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false;
   return (
     target.closest(

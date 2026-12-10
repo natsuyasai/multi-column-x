@@ -4,11 +4,17 @@ use tauri::AppHandle;
 use tauri_plugin_store::StoreExt;
 
 use crate::commands::settings::{GlobalSettingsData, MediaPreviewMaxSize};
+use crate::commands::settings_file::{APP_SETTINGS_KEY, SETTINGS_FILE};
+
+/// settings.json の `appSettings` 値をそのまま取得する。ストアが開けない・未保存なら None。
+fn load_app_settings_value(app: &AppHandle) -> Option<serde_json::Value> {
+    app.store(SETTINGS_FILE)
+        .ok()
+        .and_then(|store| store.get(APP_SETTINGS_KEY))
+}
 
 pub(crate) fn load_global_settings(app: &AppHandle) -> serde_json::Value {
-    app.store("settings.json")
-        .ok()
-        .and_then(|store| store.get("appSettings"))
+    load_app_settings_value(app)
         .and_then(|v| v.get("globalSettings").cloned())
         .unwrap_or(serde_json::Value::Null)
 }
@@ -38,12 +44,10 @@ fn string_list(settings: &serde_json::Value, key: &str) -> Vec<String> {
     settings
         .get(key)
         .and_then(|v| v.as_array())
-        .map(|arr| {
-            arr.iter()
-                .filter_map(|v| v.as_str().map(String::from))
-                .collect()
-        })
-        .unwrap_or_default()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_str().map(String::from))
+        .collect()
 }
 
 /// アカウント配列 JSON を、必須フィールド（id/label/color）が
@@ -114,11 +118,7 @@ pub(crate) fn account_data_directories(
 pub(crate) fn load_account_data_directories(
     app: &AppHandle,
 ) -> Option<std::collections::HashSet<String>> {
-    let accounts = app
-        .store("settings.json")
-        .ok()
-        .and_then(|store| store.get("appSettings"))
-        .and_then(|v| v.get("accounts").cloned())?;
+    let accounts = load_app_settings_value(app).and_then(|v| v.get("accounts").cloned())?;
     account_data_directories(&accounts)
 }
 
@@ -128,10 +128,7 @@ pub(crate) fn resolve_account_data_directory(
     app: &AppHandle,
     account_id: &str,
 ) -> Result<String, String> {
-    let accounts = app
-        .store("settings.json")
-        .ok()
-        .and_then(|store| store.get("appSettings"))
+    let accounts = load_app_settings_value(app)
         .and_then(|v| v.get("accounts").cloned())
         .unwrap_or(serde_json::Value::Null);
     find_account_data_directory(&accounts, account_id)
@@ -258,12 +255,9 @@ pub(crate) fn load_use_x_app_for_compose(app: &AppHandle) -> bool {
 }
 
 pub(crate) fn load_accounts_json(app: &AppHandle) -> String {
-    app.store("settings.json")
-        .ok()
-        .and_then(|store| store.get("appSettings"))
+    load_app_settings_value(app)
         .and_then(|v| v.get("accounts").cloned())
-        .map(|accounts| accounts_to_json(&accounts))
-        .unwrap_or_else(|| "[]".to_string())
+        .map_or_else(|| "[]".to_string(), |accounts| accounts_to_json(&accounts))
 }
 
 #[cfg(test)]

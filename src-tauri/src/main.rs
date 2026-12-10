@@ -10,5 +10,5 @@ fn main() {
         std::env::set_var("GDK_BACKEND", "x11");
     }
 
-    multi_column_x_lib::run()
+    multi_column_x_lib::run();
 }

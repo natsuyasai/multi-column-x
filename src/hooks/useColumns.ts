@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef } from "react";
 import { OFFSCREEN } from "../constants/ipc";
 import { isColumnBuildStale } from "../lib/columnBuildRegistry";
-import { moveGroup } from "../lib/columnOrder";
+import { moveGroup, sortByOrder } from "../lib/columnOrder";
 import { getHeaderHeight, getTopBarHeight } from "../lib/gridLayout";
 import { logError } from "../lib/log";
 import {
@@ -21,16 +21,6 @@ import type { Column } from "../types";
 import { desktopGridBounds, useDesktopColumns } from "./useDesktopColumns";
 import { mobileLayoutForViewport, useMobileColumns } from "./useMobileColumns";
 
-// グリッド座標計算は src/lib/gridLayout.ts へ移動した。既存 import 互換のため re-export する。
-export {
-  getHeaderHeight,
-  getScrollbarHeight,
-  getMobileTabBarHeight,
-  getTopBarHeight,
-  calculateGridBounds,
-} from "../lib/gridLayout";
-export type { ColumnBounds } from "../lib/gridLayout";
-
 // モバイルの新規カラム WebView を画面外（非表示）で作成する。
 // handleAddColumn / recreateColumnWebview の mobile 分岐から共通利用する。
 // logTag は呼び出し元ごとの logError タグ文字列（呼び出し元の識別を維持するため引数で渡す）。
@@ -46,6 +36,9 @@ async function createOffscreenMobileColumnWebview(
     offscreenLayout[column.id],
   ).catch(logError(logTag));
 }
+
+// コンテナ高さを測れないときに使う、カラム WebView の退避時の高さ（px）
+const FALLBACK_COLUMN_HEIGHT = 600;
 
 export function useColumns() {
   const { columns, accounts, addColumn, removeColumn, updateColumn } =
@@ -184,7 +177,7 @@ export function useColumns() {
                 height:
                   columnBounds[col.id]?.height ??
                   containerRef.current?.clientHeight ??
-                  600,
+                  FALLBACK_COLUMN_HEIGHT,
               },
         ).catch(() => {}),
       ),
@@ -234,9 +227,7 @@ export function useColumns() {
       const { columns: remainingColumns } = useAppStore.getState();
       if (isMobile) {
         if (activeColumnId === columnId) {
-          const next = [...remainingColumns].sort(
-            (a, b) => a.order - b.order,
-          )[0];
+          const next = sortByOrder(remainingColumns)[0];
           if (next) {
             await setActiveColumn(next.id);
           } else {
@@ -376,10 +367,6 @@ export function useColumns() {
       hideColumnWebviews,
     ],
   );
-
-  useEffect(() => {
-    recreateColumnWebviewRef.current = recreateColumnWebview;
-  }, [recreateColumnWebview]);
 
   useEffect(() => {
     recreateColumnWebviewRef.current = recreateColumnWebview;

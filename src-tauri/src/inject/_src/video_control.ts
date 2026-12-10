@@ -32,20 +32,24 @@ const VIDEO_CONTROL_PLAYER_SELECTOR = '[data-testid="videoComponent"]';
       }
       firstPlayDone.add(this);
       firstPlayPassing.add(this);
-      const video = this;
-      video.addEventListener(
-        "playing",
-        () => {
-          firstPlayPassing.delete(video);
-          if (!unlockedVideos.has(video)) {
-            video.pause();
-          }
-        },
-        { once: true },
-      );
+      pauseAfterFirstPlaying(this);
     }
     return originalPlay.call(this);
   };
+
+  // 最初の playing を迎えたら一度だけ止める（未アンロックの場合）。
+  function pauseAfterFirstPlaying(video: HTMLVideoElement): void {
+    video.addEventListener(
+      "playing",
+      () => {
+        firstPlayPassing.delete(video);
+        if (!unlockedVideos.has(video)) {
+          video.pause();
+        }
+      },
+      { once: true },
+    );
+  }
 
   function blockFirstAutoplay(video: HTMLVideoElement): void {
     // mediaviewer ではブロックしない（処理時点の URL でその都度判定する）

@@ -1,0 +1,13 @@
+# clippy の閾値設定（有効化する lint は Cargo.toml の [lints.clippy] を参照）。
+# `pnpm run lint:rust` は `-D warnings` のため、閾値を超えると CI が失敗する。
+# 閾値は「現状の最大値に近い値で悪化を止める」ラチェット。下げられたら下げること。
+
+# 関数の行数（既定 100）。現状の最大は column.rs の create_column_webview（124 行。Linux 分岐を含み
+# デグレ多発領域のため分割しない）。これ以上長い関数を増やさない。
+too-many-lines-threshold = 125
+
+# 認知的複雑度（既定 25）。現状の最大は 19（extensions/executor.rs）。
+cognitive-complexity-threshold = 20
+
+# ブロックのネスト深さ。現状は 6 段まで（テストのプロパティ生成を含む）。7 段以上を禁止する。
+excessive-nesting-threshold = 6

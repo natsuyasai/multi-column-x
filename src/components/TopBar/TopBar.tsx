@@ -1,5 +1,6 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
+import { joinClassNames } from "@/lib/joinClassNames";
 import LinkIcon from "../../assets/icons/link.svg?react";
 import PencilIcon from "../../assets/icons/pencil.svg?react";
 import PersonIcon from "../../assets/icons/person.svg?react";
@@ -32,7 +33,7 @@ const ToolbarButton: React.FC<ToolbarButtonProps> = ({
 }) => (
   <button
     type="button"
-    className={`${baseClassName}${expanded ? ` ${styles.btnExpanded}` : ""}`}
+    className={joinClassNames(baseClassName, expanded && styles.btnExpanded)}
     onClick={onClick}
     // 展開時は見えているラベルが名前になる。折りたたみ時はアイコンだけなので title を名前にする
     aria-label={expanded ? undefined : title}
@@ -88,7 +89,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   const { t } = useTranslation();
   return (
     <nav
-      className={`${styles.topbar}${expanded ? ` ${styles.expanded}` : ""}`}
+      className={joinClassNames(styles.topbar, expanded && styles.expanded)}
       aria-label={t("topbar:label")}
     >
       <div className={styles.row1}>

@@ -3,6 +3,8 @@
 // まとめたフック。「フォーカスカラム」の状態もここに閉じ込める。
 import { useCallback, useEffect, useState } from "react";
 import { WEBVIEW_SCRIPTS } from "@/constants/ipc";
+import { isExternalColumn } from "@/lib/columnKind";
+import { sortByOrder } from "@/lib/columnOrder";
 import type { ColumnBounds } from "@/lib/gridLayout";
 import { reloadColumnOrRecreate } from "@/services/columnReload";
 import { useAppStore } from "@/store/useAppStore";
@@ -68,7 +70,7 @@ export function useColumnNavigation({
 
   const handleJumpToColumnByIndex = useCallback(
     (index: number) => {
-      const sorted = [...columns].sort((a, b) => a.order - b.order);
+      const sorted = sortByOrder(columns);
       const col = sorted[index];
       if (col) handleJumpToColumn(col.id);
     },
@@ -94,7 +96,7 @@ export function useColumnNavigation({
   // 復元中・対象 0 件のときは何もしない。個々の失敗は他カラムの更新を止めない。
   const handleReloadAll = useCallback(async () => {
     if (useAppStore.getState().restoreInProgress) return;
-    const targets = columns.filter((c) => c.pageType !== "external");
+    const targets = columns.filter((c) => !isExternalColumn(c));
     if (targets.length === 0) return;
     await Promise.allSettled(targets.map((c) => handleReload(c.id)));
     useAppStore.getState().bumpReloadAllSignal();
@@ -110,7 +112,7 @@ export function useColumnNavigation({
 
   // r キー用: フォーカスカラム（無ければ order 最小の先頭カラム）をリロードする
   const handleReloadFocusedColumn = useCallback(() => {
-    const sorted = [...columns].sort((a, b) => a.order - b.order);
+    const sorted = sortByOrder(columns);
     const target =
       columns.find((c) => c.id === lastFocusedColumnId) ?? sorted[0];
     if (target) handleReload(target.id);

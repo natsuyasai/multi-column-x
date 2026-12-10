@@ -1,6 +1,13 @@
 // カラムの表示順序（order）とグリッド列グループに関する純粋ロジック（Tauri / React 非依存）
 import type { Column } from "@/types";
 
+/** order 昇順に並べた新しい配列を返す（元の配列は変更しない。安定ソート） */
+export function sortByOrder<T extends { order: number }>(
+  items: readonly T[],
+): T[] {
+  return [...items].sort((a, b) => a.order - b.order);
+}
+
 export interface ColumnGroup {
   gridCol: number;
   columns: Column[];
@@ -35,7 +42,7 @@ export function normalizeOrder(columns: Column[]): Column[] {
   const orderMap = new Map<string, number>();
   sortedAssigned.forEach((col, i) => orderMap.set(col.id, i));
 
-  const sortedUnassigned = [...unassigned].sort((a, b) => a.order - b.order);
+  const sortedUnassigned = sortByOrder(unassigned);
   sortedUnassigned.forEach((col, i) =>
     orderMap.set(col.id, sortedAssigned.length + i),
   );

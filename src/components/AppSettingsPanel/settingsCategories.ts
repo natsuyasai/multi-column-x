@@ -10,10 +10,9 @@ export type SettingsCategoryId =
   | "backup"
   | "maintenance"
   | "about";
-export type SettingsNavGroupId =
-  "general" | "columns" | "dataExtensions" | "app";
+type SettingsNavGroupId = "general" | "columns" | "dataExtensions" | "app";
 /** draft=共有下書き＋フッターの適用 / own=ページ内で適用（カラム配置）/ instant=即時反映 */
-export type CategoryApplyMode = "draft" | "own" | "instant";
+type CategoryApplyMode = "draft" | "own" | "instant";
 
 export interface SettingsCategoryDef {
   id: SettingsCategoryId;
@@ -21,7 +20,7 @@ export interface SettingsCategoryDef {
   mode: CategoryApplyMode;
 }
 
-export const SETTINGS_CATEGORIES: readonly SettingsCategoryDef[] = [
+const SETTINGS_CATEGORIES: readonly SettingsCategoryDef[] = [
   { id: "display", group: "general", mode: "draft" },
   { id: "filter", group: "general", mode: "draft" },
   { id: "media", group: "general", mode: "draft" },
@@ -55,7 +54,7 @@ export function visibleCategories(
   });
 }
 
-export interface SettingsNavGroup {
+interface SettingsNavGroup {
   group: SettingsNavGroupId;
   categories: SettingsCategoryDef[];
 }

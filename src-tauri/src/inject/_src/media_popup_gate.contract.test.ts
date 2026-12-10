@@ -9,26 +9,37 @@ import {
 
 const booleanOrUndefined = [true, false, undefined] as const;
 
+/** 設定オブジェクトの全組み合わせ */
+function allConfigs() {
+  return booleanOrUndefined.flatMap((imagePopupEnabled) =>
+    booleanOrUndefined.flatMap((videoPopupEnabled) =>
+      booleanOrUndefined.map((mediaPopupRequiresMultiColumn) => ({
+        imagePopupEnabled,
+        videoPopupEnabled,
+        mediaPopupRequiresMultiColumn,
+      })),
+    ),
+  );
+}
+
+/** プラットフォーム環境（ブリッジの有無・複数カラム表示）の全組み合わせ */
+function allEnvs() {
+  return [true, false].flatMap((hasBridge) =>
+    booleanOrUndefined.map((multiColumnActive) => ({
+      hasBridge,
+      multiColumnActive,
+    })),
+  );
+}
+
 describe("ポップアップ判定の複製間の同期", () => {
   it("すべての設定・プラットフォーム・列数・ブリッジの組み合わせで判定結果が一致する", () => {
     for (const kind of ["image", "video"] as const) {
-      for (const imagePopupEnabled of booleanOrUndefined) {
-        for (const videoPopupEnabled of booleanOrUndefined) {
-          for (const mediaPopupRequiresMultiColumn of booleanOrUndefined) {
-            for (const hasBridge of [true, false]) {
-              for (const multiColumnActive of booleanOrUndefined) {
-                const config = {
-                  imagePopupEnabled,
-                  videoPopupEnabled,
-                  mediaPopupRequiresMultiColumn,
-                };
-                const env = { hasBridge, multiColumnActive };
-                expect(isLongPressMediaPopupEnabled(kind, config, env)).toBe(
-                  isMediaPopupEnabled(kind, config, env),
-                );
-              }
-            }
-          }
+      for (const config of allConfigs()) {
+        for (const env of allEnvs()) {
+          expect(isLongPressMediaPopupEnabled(kind, config, env)).toBe(
+            isMediaPopupEnabled(kind, config, env),
+          );
         }
       }
     }

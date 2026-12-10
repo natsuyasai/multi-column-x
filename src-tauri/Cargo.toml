@@ -87,6 +87,34 @@ tauri-plugin-updater = "2"
 # 動画ダウンロードの保存先ダイアログはデスクトップのみ。Android は Kotlin 側 SAF で別実装する。
 tauri-plugin-dialog = "2.9"
 
+# クリーンコード系の clippy lint（pedantic / nursery から選別）。`npm run lint:rust` は
+# `-D warnings` のため、ここで warn にしたものは CI では実質エラーになる。
+# 閾値は clippy.toml。cast_lossless / use_self / needless_pass_by_value / struct_excessive_bools などは
+# 既存違反が多い・誤検知や署名変更を伴うため見送っている。\n# if_not_else / single_match_else / redundant_else は Linux 限定コード（CI でのみコンパイルされる）の\n# 未検証箇所に抵触しうるため見送っている。
+[lints.clippy]
+# 長さ・複雑度・ネスト（閾値は clippy.toml）
+too_many_lines = "warn"
+cognitive_complexity = "warn"
+excessive_nesting = "warn"
+# 設計の臭い
+fn_params_excessive_bools = "warn"
+# 制御フローの平坦化
+manual_let_else = "warn"
+manual_assert = "warn"
+# 可読性・一貫性
+items_after_statements = "warn"
+semicolon_if_nothing_returned = "warn"
+map_unwrap_or = "warn"
+uninlined_format_args = "warn"
+explicit_iter_loop = "warn"
+explicit_into_iter_loop = "warn"
+unnested_or_patterns = "warn"
+manual_string_new = "warn"
+bool_to_int_with_if = "warn"
+needless_for_each = "warn"
+implicit_clone = "warn"
+inefficient_to_string = "warn"
+
 [profile.release]
 panic = "abort"
 codegen-units = 1

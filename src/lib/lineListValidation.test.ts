@@ -6,6 +6,7 @@ import { containsJapanese } from "@/test-utils/japanese";
 import {
   parseAndValidateUserIdLines,
   parseAndValidateWordLines,
+  validateDraftLists,
 } from "./lineListValidation";
 import { validateUserIdLine } from "./repostHiddenUserId";
 
@@ -61,6 +62,39 @@ describe("行リスト検証のエラー文言の言語", () => {
     if (result.kind === "invalid") {
       expect(containsJapanese(result.error)).toBe(false);
       expect(result.error).toContain("`bad-id!`");
+    }
+  });
+});
+
+describe("validateDraftLists", () => {
+  it("両方正しければ解析済みの値をvalidで返す", () => {
+    const userIds = parseAndValidateUserIdLines("@abc", i18n.t);
+    expect(userIds.kind).toBe("valid");
+    expect(validateDraftLists("spam\n/foo/i", "@abc", i18n.t)).toEqual({
+      kind: "valid",
+      ngWords: ["spam", "/foo/i"],
+      repostHiddenUserIds: userIds.kind === "valid" ? userIds.values : [],
+    });
+  });
+
+  it("NGワードが不正ならリポスト非表示ユーザーを検証せずngWordsのエラーを返す", () => {
+    const result = validateDraftLists("/[[/", "!!不正!!", i18n.t);
+    expect(result).toEqual({
+      kind: "invalid",
+      field: "ngWords",
+      error: "正規表現が不正です: /[[/",
+    });
+  });
+
+  it("NGワードが正しくリポスト非表示ユーザーが不正ならそのエラーを返す", () => {
+    const bad = "!!不正!!";
+    const expected = parseAndValidateUserIdLines(bad, i18n.t);
+    expect(expected.kind).toBe("invalid");
+    const result = validateDraftLists("spam", bad, i18n.t);
+    expect(result.kind).toBe("invalid");
+    if (result.kind === "invalid" && expected.kind === "invalid") {
+      expect(result.field).toBe("repostHiddenUserIds");
+      expect(result.error).toBe(expected.error);
     }
   });
 });

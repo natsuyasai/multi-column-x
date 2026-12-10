@@ -27,6 +27,35 @@ interface SectionProps {
   set: SetSettingsDraft;
 }
 
+type BooleanDraftKey = {
+  [K in keyof SettingsDraft]: SettingsDraft[K] extends boolean ? K : never;
+}[keyof SettingsDraft];
+
+interface DraftCheckboxProps extends SectionProps {
+  field: BooleanDraftKey;
+  disabled?: boolean;
+  children: React.ReactNode;
+}
+
+/** ドラフトの真偽値フィールドに紐づく「チェックボックス + ラベル文言」 */
+const DraftCheckbox: React.FC<DraftCheckboxProps> = ({
+  draft,
+  set,
+  field,
+  disabled,
+  children,
+}) => (
+  <label className={styles.checkLabel}>
+    <input
+      type="checkbox"
+      checked={draft[field]}
+      disabled={disabled}
+      onChange={(e) => set(field, e.target.checked)}
+    />
+    {children}
+  </label>
+);
+
 interface FilterSettingsSectionsProps extends SectionProps {
   ngWordsError?: string | null;
   repostHiddenUserIdsError?: string | null;
@@ -43,31 +72,16 @@ export const PopupSettingsSection: React.FC<
         {t("settings:general.popup.title")}
       </h3>
       {!isMobile && (
-        <label className={styles.checkLabel}>
-          <input
-            type="checkbox"
-            checked={draft.popupEscCloseEnabled}
-            onChange={(e) => set("popupEscCloseEnabled", e.target.checked)}
-          />
+        <DraftCheckbox draft={draft} set={set} field="popupEscCloseEnabled">
           {t("settings:general.popup.escClose")}
-        </label>
+        </DraftCheckbox>
       )}
-      <label className={styles.checkLabel}>
-        <input
-          type="checkbox"
-          checked={draft.imagePopupEnabled}
-          onChange={(e) => set("imagePopupEnabled", e.target.checked)}
-        />
+      <DraftCheckbox draft={draft} set={set} field="imagePopupEnabled">
         {t("settings:general.popup.image")}
-      </label>
-      <label className={styles.checkLabel}>
-        <input
-          type="checkbox"
-          checked={draft.videoPopupEnabled}
-          onChange={(e) => set("videoPopupEnabled", e.target.checked)}
-        />
+      </DraftCheckbox>
+      <DraftCheckbox draft={draft} set={set} field="videoPopupEnabled">
         {t("settings:general.popup.video")}
-      </label>
+      </DraftCheckbox>
       {isMobile && (
         <p className={styles.hint}>{t("settings:general.popup.mobileNote")}</p>
       )}
@@ -89,14 +103,9 @@ export const MediaPreviewSettingsSection: React.FC<
       <h3 className={styles.sectionTitle}>
         {t("settings:general.mediaPreview.title")}
       </h3>
-      <label className={styles.checkLabel}>
-        <input
-          type="checkbox"
-          checked={draft.mediaPreviewEnabled}
-          onChange={(e) => set("mediaPreviewEnabled", e.target.checked)}
-        />
+      <DraftCheckbox draft={draft} set={set} field="mediaPreviewEnabled">
         {t("settings:general.mediaPreview.enable")}
-      </label>
+      </DraftCheckbox>
       <p className={styles.hint}>{t("settings:general.mediaPreview.hint")}</p>
       {!isMobile && draft.mediaPreviewEnabled && (
         <>
@@ -131,17 +140,14 @@ export const MediaPreviewSettingsSection: React.FC<
       )}
       {!isMobile && (
         <>
-          <label className={styles.checkLabel}>
-            <input
-              type="checkbox"
-              checked={draft.mediaPreviewWhileInactive}
-              disabled={!draft.mediaPreviewEnabled}
-              onChange={(e) =>
-                set("mediaPreviewWhileInactive", e.target.checked)
-              }
-            />
+          <DraftCheckbox
+            draft={draft}
+            set={set}
+            field="mediaPreviewWhileInactive"
+            disabled={!draft.mediaPreviewEnabled}
+          >
             {t("settings:general.mediaPreview.whileInactive.label")}
-          </label>
+          </DraftCheckbox>
           <p className={styles.hint}>
             {t("settings:general.mediaPreview.whileInactive.hint")}
           </p>
@@ -162,14 +168,9 @@ export const VideoSettingsSection: React.FC<SectionProps> = ({
       <h3 className={styles.sectionTitle}>
         {t("settings:general.video.title")}
       </h3>
-      <label className={styles.checkLabel}>
-        <input
-          type="checkbox"
-          checked={draft.videoAutoPlayStopEnabled}
-          onChange={(e) => set("videoAutoPlayStopEnabled", e.target.checked)}
-        />
+      <DraftCheckbox draft={draft} set={set} field="videoAutoPlayStopEnabled">
         {t("settings:general.video.autoPlayStop")}
-      </label>
+      </DraftCheckbox>
     </section>
   );
 };
@@ -179,14 +180,9 @@ const AdSettingsSection: React.FC<SectionProps> = ({ draft, set }) => {
   return (
     <section className={styles.section}>
       <h3 className={styles.sectionTitle}>{t("settings:general.ad.title")}</h3>
-      <label className={styles.checkLabel}>
-        <input
-          type="checkbox"
-          checked={draft.hideAdEnabled}
-          onChange={(e) => set("hideAdEnabled", e.target.checked)}
-        />
+      <DraftCheckbox draft={draft} set={set} field="hideAdEnabled">
         {t("settings:general.ad.hide")}
-      </label>
+      </DraftCheckbox>
     </section>
   );
 };
@@ -198,14 +194,9 @@ const GrokSettingsSection: React.FC<SectionProps> = ({ draft, set }) => {
       <h3 className={styles.sectionTitle}>
         {t("settings:general.grok.title")}
       </h3>
-      <label className={styles.checkLabel}>
-        <input
-          type="checkbox"
-          checked={draft.hideGrokButtonEnabled}
-          onChange={(e) => set("hideGrokButtonEnabled", e.target.checked)}
-        />
+      <DraftCheckbox draft={draft} set={set} field="hideGrokButtonEnabled">
         {t("settings:general.grok.hide")}
-      </label>
+      </DraftCheckbox>
     </section>
   );
 };
@@ -220,14 +211,9 @@ export const ApiRateLimitSettingsSection: React.FC<SectionProps> = ({
       <h3 className={styles.sectionTitle}>
         {t("settings:general.apiRateLimit.title")}
       </h3>
-      <label className={styles.checkLabel}>
-        <input
-          type="checkbox"
-          checked={draft.apiRateLimitMonitorEnabled}
-          onChange={(e) => set("apiRateLimitMonitorEnabled", e.target.checked)}
-        />
+      <DraftCheckbox draft={draft} set={set} field="apiRateLimitMonitorEnabled">
         {t("settings:general.apiRateLimit.enable")}
-      </label>
+      </DraftCheckbox>
     </section>
   );
 };
@@ -331,28 +317,18 @@ export const AndroidSettingsSections: React.FC<SectionProps> = ({
         <h3 className={styles.sectionTitle}>
           {t("settings:general.android.tweetTitle")}
         </h3>
-        <label className={styles.checkLabel}>
-          <input
-            type="checkbox"
-            checked={draft.useXAppForCompose}
-            onChange={(e) => set("useXAppForCompose", e.target.checked)}
-          />
+        <DraftCheckbox draft={draft} set={set} field="useXAppForCompose">
           {t("settings:general.android.useXApp")}
-        </label>
+        </DraftCheckbox>
       </section>
 
       <section className={styles.section}>
         <h3 className={styles.sectionTitle}>
           {t("settings:general.android.swipeTitle")}
         </h3>
-        <label className={styles.checkLabel}>
-          <input
-            type="checkbox"
-            checked={draft.mobileSwipeAreaEnabled}
-            onChange={(e) => set("mobileSwipeAreaEnabled", e.target.checked)}
-          />
+        <DraftCheckbox draft={draft} set={set} field="mobileSwipeAreaEnabled">
           {t("settings:general.android.swipeEnable")}
-        </label>
+        </DraftCheckbox>
         <label className={styles.fieldLabel}>
           {t("settings:general.android.swipeHeight")}
           {/* min/max は付けない: ネイティブの範囲検証がフォーム送信を
@@ -387,14 +363,9 @@ export const AndroidSettingsSections: React.FC<SectionProps> = ({
             }
           />
         </label>
-        <label className={styles.checkLabel}>
-          <input
-            type="checkbox"
-            checked={draft.mobileTwoColumnEnabled}
-            onChange={(e) => set("mobileTwoColumnEnabled", e.target.checked)}
-          />
+        <DraftCheckbox draft={draft} set={set} field="mobileTwoColumnEnabled">
           {t("settings:general.android.multiColumn")}
-        </label>
+        </DraftCheckbox>
         {draft.mobileTwoColumnEnabled && (
           <label className={styles.fieldLabel}>
             {t("settings:general.android.columnCount")}

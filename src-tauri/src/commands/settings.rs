@@ -2,7 +2,10 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_store::StoreExt;
 
-use crate::commands::settings_file::{SettingsRecovery, SettingsRecoveryState};
+use crate::commands::settings_file::{
+    SettingsRecovery, SettingsRecoveryState, APP_SETTINGS_KEY, SETTINGS_FILE,
+};
+use crate::commands::time_util::unix_now_secs;
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct AccountData {
@@ -404,10 +407,10 @@ fn migrate_area_remove_enabled(value: &mut serde_json::Value) {
         migrate_columns(columns);
     }
 
-    let Some(global) = root.get_mut("globalSettings") else {
-        return;
-    };
-    let Some(gobj) = global.as_object_mut() else {
+    let Some(gobj) = root
+        .get_mut("globalSettings")
+        .and_then(|global| global.as_object_mut())
+    else {
         return;
     };
 
@@ -417,13 +420,15 @@ fn migrate_area_remove_enabled(value: &mut serde_json::Value) {
         gobj.entry("defaultHideTweetInputEnabled").or_insert(old);
     }
 
-    if let Some(presets) = gobj.get_mut("presets") {
-        if let Some(parr) = presets.as_array_mut() {
-            for preset in parr {
-                if let Some(pcolumns) = preset.get_mut("columns") {
-                    migrate_columns(pcolumns);
-                }
-            }
+    let Some(presets) = gobj
+        .get_mut("presets")
+        .and_then(|presets| presets.as_array_mut())
+    else {
+        return;
+    };
+    for preset in presets {
+        if let Some(pcolumns) = preset.get_mut("columns") {
+            migrate_columns(pcolumns);
         }
     }
 }
@@ -462,32 +467,7 @@ pub(crate) fn parse_stored_settings(stored: Option<serde_json::Value>) -> Parsed
     }
 }
 
-/// UTC の Unix 秒からグレゴリオ暦の年月日を求める（Howard Hinnant の
-/// civil_from_days アルゴリズム）。参考: http://howardhinnant.github.io/date_algorithms.html
-fn civil_from_days(days: i64) -> (i64, u32, u32) {
-    let z = days + 719468;
-    let era = if z >= 0 { z } else { z - 146096 } / 146097;
-    let doe = (z - era * 146097) as u64;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    let y = yoe as i64 + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
-    let y = if m <= 2 { y + 1 } else { y };
-    (y, m, d)
-}
-
-/// UTC の Unix 秒を (年, 月, 日, 時, 分, 秒) に分解する（純粋関数）。
-pub(crate) fn utc_datetime_parts(unix_secs: u64) -> (i64, u32, u32, u64, u64, u64) {
-    let days = (unix_secs / 86400) as i64;
-    let secs_of_day = unix_secs % 86400;
-    let (year, month, day) = civil_from_days(days);
-    let hour = secs_of_day / 3600;
-    let minute = (secs_of_day % 3600) / 60;
-    let second = secs_of_day % 60;
-    (year, month, day, hour, minute, second)
-}
+pub(crate) use crate::commands::time_util::utc_datetime_parts;
 
 /// 退避ファイル名を生成する（純粋関数）。既存の退避ファイルを上書きしないよう
 /// タイムスタンプ（UTC, YYYYMMDD-HHMMSS）を含める。
@@ -511,11 +491,7 @@ fn backup_invalid_settings(app: &AppHandle, raw: &serde_json::Value) -> Option<S
         return None;
     }
 
-    let unix_secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    let path = dir.join(backup_file_name(unix_secs));
+    let path = dir.join(backup_file_name(unix_now_secs()));
 
     let content = match serde_json::to_string_pretty(raw) {
         Ok(c) => c,
@@ -574,8 +550,8 @@ pub async fn load_settings(
     if let Some(result) = apply_recovery(recovery) {
         return Ok(result);
     }
-    let store = app.store("settings.json").map_err(|e| e.to_string())?;
-    let stored = store.get("appSettings");
+    let store = app.store(SETTINGS_FILE).map_err(|e| e.to_string())?;
+    let stored = store.get(APP_SETTINGS_KEY);
 
     match parse_stored_settings(stored) {
         ParsedSettings::Loaded(settings) => Ok(LoadSettingsResult {
@@ -607,9 +583,9 @@ pub async fn save_settings(
     settings: AppSettingsData,
 ) -> Result<(), String> {
     crate::commands::require_main_caller(&caller)?;
-    let store = app.store("settings.json").map_err(|e| e.to_string())?;
+    let store = app.store(SETTINGS_FILE).map_err(|e| e.to_string())?;
     store.set(
-        "appSettings",
+        APP_SETTINGS_KEY,
         serde_json::to_value(&settings).map_err(|e| e.to_string())?,
     );
     crate::commands::settings_file::save_store_atomically(&app, &store)?;

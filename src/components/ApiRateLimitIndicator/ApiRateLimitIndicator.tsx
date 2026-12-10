@@ -12,6 +12,7 @@ import { useEscapeKey } from "@/hooks/useEscapeKey";
 import { useOutsideClick } from "@/hooks/useOutsideClick";
 import type { AppTFunction } from "@/i18n/types";
 import { getRateLimitSeverity } from "@/lib/apiRateLimit";
+import { joinClassNames } from "@/lib/joinClassNames";
 import type { Account, ApiRateLimitBucket } from "@/types";
 import styles from "./ApiRateLimitIndicator.module.scss";
 
@@ -56,10 +57,6 @@ function severityText(
   return severity === "critical"
     ? t("rateLimit:indicator.severityCritical")
     : t("rateLimit:indicator.severityWarning");
-}
-
-function joinClassNames(...names: (string | false | undefined)[]): string {
-  return names.filter(Boolean).join(" ");
 }
 
 export const ApiRateLimitIndicator: React.FC<ApiRateLimitIndicatorProps> = ({

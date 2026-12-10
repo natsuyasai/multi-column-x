@@ -29,7 +29,8 @@ use self::format::{
 };
 use self::restore::{apply_with_snapshot, RestorePayload};
 use crate::commands::settings::{parse_stored_settings, AppSettingsData, ParsedSettings};
-use crate::commands::settings_file::save_store_atomically;
+use crate::commands::settings_file::{save_store_atomically, APP_SETTINGS_KEY, SETTINGS_FILE};
+use crate::commands::time_util::unix_now_secs;
 
 /// 復元直前の退避を置くディレクトリ名（app_data_dir 配下）。
 const SNAPSHOT_DIR_NAME: &str = "restore_snapshots";
@@ -41,19 +42,12 @@ fn io_error(e: impl std::fmt::Display) -> BackupError {
     }
 }
 
-fn now_unix_secs() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
-}
-
 /// ストアに保存されている現在の設定を読む。解析できない設定は `SettingsUnreadable`。
 /// 未保存（初回起動）は既定値として扱う。
 fn load_current_settings(
     store: &tauri_plugin_store::Store<tauri::Wry>,
 ) -> Result<AppSettingsData, BackupError> {
-    match parse_stored_settings(store.get("appSettings")) {
+    match parse_stored_settings(store.get(APP_SETTINGS_KEY)) {
         ParsedSettings::Loaded(settings) => Ok(*settings),
         ParsedSettings::Missing => Ok(AppSettingsData::default()),
         ParsedSettings::Invalid { .. } => Err(BackupError::SettingsUnreadable),
@@ -64,10 +58,10 @@ fn load_current_settings(
 #[tauri::command]
 pub async fn export_backup(caller: tauri::Webview, app: AppHandle) -> Result<bool, BackupError> {
     crate::commands::require_main_caller(&caller).map_err(io_error)?;
-    let store = app.store("settings.json").map_err(io_error)?;
+    let store = app.store(SETTINGS_FILE).map_err(io_error)?;
     let settings = load_current_settings(&store)?;
 
-    let now = now_unix_secs();
+    let now = unix_now_secs();
     let file = build_export(
         &settings,
         &app.package_info().version.to_string(),
@@ -100,8 +94,8 @@ pub async fn apply_restore(
     payload: RestorePayload,
 ) -> Result<AppSettingsData, BackupError> {
     crate::commands::require_main_caller(&caller).map_err(io_error)?;
-    let store = app.store("settings.json").map_err(io_error)?;
-    let previous = store.get("appSettings");
+    let store = app.store(SETTINGS_FILE).map_err(io_error)?;
+    let previous = store.get(APP_SETTINGS_KEY);
     let current = load_current_settings(&store)?;
 
     let snapshot_dir = app
@@ -109,17 +103,17 @@ pub async fn apply_restore(
         .app_data_dir()
         .map_err(io_error)?
         .join(SNAPSHOT_DIR_NAME);
-    let next = apply_with_snapshot(&snapshot_dir, now_unix_secs(), &current, payload)?;
+    let next = apply_with_snapshot(&snapshot_dir, unix_now_secs(), &current, payload)?;
 
     store.set(
-        "appSettings",
+        APP_SETTINGS_KEY,
         serde_json::to_value(&next).map_err(io_error)?,
     );
     if let Err(e) = save_store_atomically(&app, &store) {
         match previous {
-            Some(value) => store.set("appSettings", value),
+            Some(value) => store.set(APP_SETTINGS_KEY, value),
             None => {
-                store.delete("appSettings");
+                store.delete(APP_SETTINGS_KEY);
             }
         }
         return Err(io_error(e));

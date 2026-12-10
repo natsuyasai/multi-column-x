@@ -1,0 +1,15 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": [
+    "src/main.tsx",
+    "src-tauri/src/inject/_src/{dom_observer,i18n,image_popup,tab_selector,custom_css,auto_reload,return_to_last_read,scroll_event,popup_toolbar_space,popup_toolbar,popup_video_autoplay,context_menu,video_control,mediaviewer_autoplay,small_image,hide_ad,hide_grok_button,keyboard_shortcut,ng_word,blur_image,sidebar_hide,mobile_area_hide,notification_header_hide,compose_only,video_long_press_menu,api_rate_limit_monitor,media_preview,media_preview_page,header_customizer}.ts",
+    "scripts/**/*.mjs",
+    ".claude/skills/**/*.mjs"
+  ],
+  "project": [
+    "src/**/*.{ts,tsx}",
+    "src-tauri/src/inject/_src/**/*.ts",
+    "scripts/**/*.{ts,mjs}",
+    ".claude/skills/**/*.mjs"
+  ]
+}

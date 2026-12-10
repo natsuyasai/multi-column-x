@@ -16,7 +16,7 @@ interface McxPreviewFiber {
   return?: McxPreviewFiber | null;
 }
 
-export interface McxPreviewVariant {
+interface McxPreviewVariant {
   contentType: string;
   url: string;
   bitrate: number;

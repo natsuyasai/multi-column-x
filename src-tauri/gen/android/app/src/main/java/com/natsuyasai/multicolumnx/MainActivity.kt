@@ -510,48 +510,63 @@ class MainActivity : TauriActivity() {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
       !packageManager.canRequestPackageInstalls()
     ) {
-      runOnUiThread {
-        try {
-          startActivity(
-            Intent(
-              Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-              Uri.parse("package:$packageName"),
-            ),
-          )
-        } catch (e: Exception) {
-          Log.w(TAG, "downloadAndInstallApk: cannot open unknown sources settings: ${e.message}")
-        }
-      }
+      openUnknownAppSourcesSettings()
       return
     }
     Thread {
       try {
-        val dir = File(getExternalFilesDir(null), "updates").apply { mkdirs() }
-        val apk = File(dir, "update.apk")
-        val conn = (URL(url).openConnection() as HttpURLConnection)
-        conn.connectTimeout = 30000
-        conn.readTimeout = 30000
-        conn.instanceFollowRedirects = true
-        conn.inputStream.use { input ->
-          apk.outputStream().use { output -> input.copyTo(output) }
-        }
+        val apk = downloadApk(url)
         if (!ApkHashVerifier.verify(apk, expectedSha256)) {
           Log.e(TAG, "downloadAndInstallApk: sha256 mismatch, aborting install")
           apk.delete()
           return@Thread
         }
-        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", apk)
-        val intent =
-          Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-          }
+        val intent = apkInstallIntent(apk)
         runOnUiThread { startActivity(intent) }
       } catch (e: Exception) {
         Log.e(TAG, "downloadAndInstallApk failed: ${e.message}")
       }
     }.start()
+  }
+
+  // 「提供元不明アプリのインストール」の設定画面を開く。
+  private fun openUnknownAppSourcesSettings() {
+    runOnUiThread {
+      try {
+        startActivity(
+          Intent(
+            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+            Uri.parse("package:$packageName"),
+          ),
+        )
+      } catch (e: Exception) {
+        Log.w(TAG, "downloadAndInstallApk: cannot open unknown sources settings: ${e.message}")
+      }
+    }
+  }
+
+  // APK を更新用ディレクトリへダウンロードして返す。バックグラウンドスレッドから呼ぶこと。
+  private fun downloadApk(url: String): File {
+    val dir = File(getExternalFilesDir(null), APK_UPDATE_DIR_NAME).apply { mkdirs() }
+    val apk = File(dir, APK_UPDATE_FILE_NAME)
+    val conn = (URL(url).openConnection() as HttpURLConnection)
+    conn.connectTimeout = APK_DOWNLOAD_TIMEOUT_MS
+    conn.readTimeout = APK_DOWNLOAD_TIMEOUT_MS
+    conn.instanceFollowRedirects = true
+    conn.inputStream.use { input ->
+      apk.outputStream().use { output -> input.copyTo(output) }
+    }
+    return apk
+  }
+
+  // ダウンロード済みの APK をパッケージインストーラで開く Intent を作る。
+  private fun apkInstallIntent(apk: File): Intent {
+    val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", apk)
+    return Intent(Intent.ACTION_VIEW).apply {
+      setDataAndType(uri, APK_MIME_TYPE)
+      addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
   }
 
   // Rust 側で HTTP ダウンロード済みの一時ファイル（tempPath）を、SAF の保存ダイアログで
@@ -636,9 +651,7 @@ class MainActivity : TauriActivity() {
   // アプリがバックグラウンドに回ってもOSにプロセスをkillされにくくするため、
   // ダウンロード開始時に Rust 側から呼ぶ。
   fun notifyVideoDownloadStarted() {
-    val intent =
-      Intent(this, VideoDownloadForegroundService::class.java)
-        .setAction(VideoDownloadForegroundService.ACTION_START)
+    val intent = videoDownloadIntent(VideoDownloadForegroundService.ACTION_START)
     ContextCompat.startForegroundService(this, intent)
   }
 
@@ -651,8 +664,7 @@ class MainActivity : TauriActivity() {
     total: Long,
   ) {
     val intent =
-      Intent(this, VideoDownloadForegroundService::class.java)
-        .setAction(VideoDownloadForegroundService.ACTION_UPDATE)
+      videoDownloadIntent(VideoDownloadForegroundService.ACTION_UPDATE)
         .putExtra(VideoDownloadForegroundService.EXTRA_FILE_INDEX, fileIndex)
         .putExtra(VideoDownloadForegroundService.EXTRA_FILE_COUNT, fileCount)
         .putExtra(VideoDownloadForegroundService.EXTRA_CURRENT, current)
@@ -662,11 +674,14 @@ class MainActivity : TauriActivity() {
 
   // 動画ダウンロードの Foreground Service を終了する（成功/失敗いずれでも呼ぶ）。
   fun notifyVideoDownloadFinished() {
-    val intent =
-      Intent(this, VideoDownloadForegroundService::class.java)
-        .setAction(VideoDownloadForegroundService.ACTION_FINISH)
+    val intent = videoDownloadIntent(VideoDownloadForegroundService.ACTION_FINISH)
     startService(intent)
   }
+
+  // dp を px へ変換する（小数は切り捨て）。
+  private fun dpToPx(dp: Int): Int = (dp * resources.displayMetrics.density).toInt()
+
+  private fun videoDownloadIntent(action: String): Intent = Intent(this, VideoDownloadForegroundService::class.java).setAction(action)
 
   // 動画ダウンロードの失敗を通知する。Rust 側で失敗したとき、notifyVideoDownloadFinished の前に呼ぶ。
   // JNI スレッドから呼ばれる（NotificationManagerCompat.notify はスレッドを問わない）。
@@ -710,20 +725,7 @@ class MainActivity : TauriActivity() {
                 { popupId -> removePopupWebView(popupId) },
                 { payloadJson -> AppBridge.onVideoDownloadRequest(payloadJson) },
               )
-            WebViewCompat.addWebMessageListener(
-              wv,
-              POPUP_BRIDGE_JS_NAME,
-              BRIDGE_ALLOWED_ORIGIN_RULES,
-            ) { _, message, sourceOrigin, isMainFrame, _ ->
-              // iframe（メインフレーム以外）からの連携は受け付けない。
-              if (!isMainFrame) return@addWebMessageListener
-              // allowedOriginRules は WebView 内部のフィルタだが、念のためコールバック内でも
-              // 二重チェックする。
-              if (!isAllowedBridgeOrigin(sourceOrigin.toString())) return@addWebMessageListener
-              val data = message.data ?: return@addWebMessageListener
-              val parsed = parseBridgeMessage(data) ?: return@addWebMessageListener
-              popupBridge.handle(parsed)
-            }
+            exposeBridge(wv, POPUP_BRIDGE_JS_NAME) { popupBridge.handle(it) }
             // 投稿ウィンドウは拡大表示の対象外
             if (!id.startsWith(COMPOSE_LABEL_PREFIX)) exposeMediaPreviewBridge(wv, id)
           } else {
@@ -753,20 +755,14 @@ class MainActivity : TauriActivity() {
     runOnUiThreadSync {
       val idx = popupWebViews.indexOfFirst { it.first == id }
       if (idx >= 0) {
-        forgetMediaSource(id)
-        val wv = popupWebViews.removeAt(idx).second
-        contentRoot.removeView(wv)
-        wv.destroy()
-        // 通常ポップアップ（常駐コンポーズの退避ではない）の実破棄を Rust 側へ通知する。
         // 公式設定ポップアップの追跡と一致しない場合は handle_popup_closed 側で無視される
         // （アカウント切替時は破棄前に追跡ラベルが付け替え済みのため誤検知しない）。
-        AppBridge.onPopupClosed(id)
+        destroyPopupAndNotify(id, popupWebViews.removeAt(idx).second)
         return@runOnUiThreadSync
       }
       persistentComposeWebView?.takeIf { it.first == id }?.let { pair ->
         forgetMediaSource(id)
-        contentRoot.removeView(pair.second)
-        pair.second.destroy()
+        detachAndDestroy(pair.second)
         persistentComposeWebView = null
       }
     }
@@ -788,8 +784,7 @@ class MainActivity : TauriActivity() {
     pair.second.visibility = View.GONE
     // 旧退避分が残っていれば destroy してから置き換える（リーク防止）
     persistentComposeWebView?.takeIf { it.first != pair.first }?.second?.let {
-      contentRoot.removeView(it)
-      it.destroy()
+      detachAndDestroy(it)
     }
     persistentComposeWebView = pair
   }
@@ -804,14 +799,26 @@ class MainActivity : TauriActivity() {
       hidePopupWebViewInternal(id)
       return true
     }
-    forgetMediaSource(id)
-    val wv = popupWebViews.removeLast().second
-    contentRoot.removeView(wv)
-    wv.destroy()
-    // 通常ポップアップ（常駐コンポーズの退避ではない）の実破棄を Rust 側へ通知する。
     // removePopupWebView と同じく handle_popup_closed 側で追跡対象外なら無視される。
-    AppBridge.onPopupClosed(id)
+    destroyPopupAndNotify(id, popupWebViews.removeLast().second)
     return true
+  }
+
+  // 管理表から外し済みのポップアップ WebView を画面から外して破棄し、Rust 側へ通知する。UI スレッドから呼ぶこと。
+  // 通常ポップアップ（常駐コンポーズの退避ではない）の実破棄を Rust 側へ通知する。
+  private fun destroyPopupAndNotify(
+    id: String,
+    webView: WebView,
+  ) {
+    forgetMediaSource(id)
+    detachAndDestroy(webView)
+    AppBridge.onPopupClosed(id)
+  }
+
+  // WebView を contentRoot から外して破棄する。UI スレッドから呼ぶこと。
+  private fun detachAndDestroy(webView: WebView) {
+    contentRoot.removeView(webView)
+    webView.destroy()
   }
 
   // 退避中の常駐コンポーズ WebView を再表示する。表示中 URL がコンポーズページ以外なら URL へ遷移する。
@@ -881,17 +888,7 @@ class MainActivity : TauriActivity() {
               VideoDownloadRequestBridge { payloadJson ->
                 AppBridge.onVideoDownloadRequest(payloadJson)
               }
-            WebViewCompat.addWebMessageListener(
-              wv,
-              VIDEO_DOWNLOAD_BRIDGE_JS_NAME,
-              BRIDGE_ALLOWED_ORIGIN_RULES,
-            ) { _, message, sourceOrigin, isMainFrame, _ ->
-              if (!isMainFrame) return@addWebMessageListener
-              if (!isAllowedBridgeOrigin(sourceOrigin.toString())) return@addWebMessageListener
-              val data = message.data ?: return@addWebMessageListener
-              val parsed = parseBridgeMessage(data) ?: return@addWebMessageListener
-              videoDownloadBridge.handle(parsed)
-            }
+            exposeBridge(wv, VIDEO_DOWNLOAD_BRIDGE_JS_NAME) { videoDownloadBridge.handle(it) }
 
             // ネイティブ WebView には Tauri IPC が無いため、APIレート制限監視の
             // 報告を Rust へ届けるブリッジを公開する（loadUrl 前に設定が必要）。
@@ -899,17 +896,7 @@ class MainActivity : TauriActivity() {
               ApiRateLimitBridge(id) { label, payloadJson ->
                 AppBridge.onApiRateLimitReport(label, payloadJson)
               }
-            WebViewCompat.addWebMessageListener(
-              wv,
-              API_RATE_LIMIT_BRIDGE_JS_NAME,
-              BRIDGE_ALLOWED_ORIGIN_RULES,
-            ) { _, message, sourceOrigin, isMainFrame, _ ->
-              if (!isMainFrame) return@addWebMessageListener
-              if (!isAllowedBridgeOrigin(sourceOrigin.toString())) return@addWebMessageListener
-              val data = message.data ?: return@addWebMessageListener
-              val parsed = parseBridgeMessage(data) ?: return@addWebMessageListener
-              apiRateLimitBridge.handle(parsed)
-            }
+            exposeBridge(wv, API_RATE_LIMIT_BRIDGE_JS_NAME) { apiRateLimitBridge.handle(it) }
 
             // 複数カラム表示中の画像・動画ポップアップ要求を Rust へ届けるブリッジ。
             // 送信元カラムは JS の申告でなく、ここで閉包に持つ id（= Rust のカラムラベル）を使う。
@@ -917,30 +904,14 @@ class MainActivity : TauriActivity() {
               MediaPopupBridge(id, onRequest = { label, url ->
                 AppBridge.onMediaPopupRequest(label, url)
               })
-            WebViewCompat.addWebMessageListener(
-              wv,
-              MEDIA_POPUP_BRIDGE_JS_NAME,
-              BRIDGE_ALLOWED_ORIGIN_RULES,
-            ) { _, message, sourceOrigin, isMainFrame, _ ->
-              if (!acceptBridgeMessage(isMainFrame, sourceOrigin.toString())) {
-                return@addWebMessageListener
-              }
-              val data = message.data ?: return@addWebMessageListener
-              val parsed = parseBridgeMessage(data) ?: return@addWebMessageListener
-              mediaPopupBridge.handle(parsed)
-            }
+            exposeBridge(wv, MEDIA_POPUP_BRIDGE_JS_NAME) { mediaPopupBridge.handle(it) }
             exposeMediaPreviewBridge(wv, id)
           } else {
             Log.w(TAG, "WEB_MESSAGE_LISTENER unsupported; column native bridge disabled ($id)")
           }
         }
 
-      val density = resources.displayMetrics.density
-      val params =
-        FrameLayout.LayoutParams(
-          (widthDp * density).toInt(),
-          (heightDp * density).toInt(),
-        )
+      val params = FrameLayout.LayoutParams(dpToPx(widthDp), dpToPx(heightDp))
 
       contentRoot.addView(webView, params)
       restoreOverlayOrder()
@@ -950,6 +921,27 @@ class MainActivity : TauriActivity() {
       mediaPopupFlagSync.registerColumn(id)
 
       loadUrlForAccount(webView, url, accountId, profileApplied)
+    }
+  }
+
+  // X 系オリジンのメインフレームからの postMessage だけを BridgeMessage にして onMessage へ渡すブリッジを公開する。
+  // allowedOriginRules は WebView 内部のフィルタだが、念のためコールバック内でも二重チェックする
+  // （iframe からの連携も受け付けない）。WEB_MESSAGE_LISTENER の対応は呼び出し側（shouldExposeBridge）が確認する。
+  @SuppressLint("RequiresFeature")
+  private fun exposeBridge(
+    webView: WebView,
+    jsName: String,
+    onMessage: (BridgeMessage) -> Unit,
+  ) {
+    WebViewCompat.addWebMessageListener(
+      webView,
+      jsName,
+      BRIDGE_ALLOWED_ORIGIN_RULES,
+    ) { _, message, sourceOrigin, isMainFrame, _ ->
+      if (!acceptBridgeMessage(isMainFrame, sourceOrigin.toString())) return@addWebMessageListener
+      val data = message.data ?: return@addWebMessageListener
+      val parsed = parseBridgeMessage(data) ?: return@addWebMessageListener
+      onMessage(parsed)
     }
   }
 
@@ -1124,8 +1116,7 @@ class MainActivity : TauriActivity() {
     forgetMediaSource(id)
     mediaPopupFlagSync.unregisterColumn(id)
     columnWebViews[id]?.let { wv ->
-      contentRoot.removeView(wv)
-      wv.destroy()
+      detachAndDestroy(wv)
       columnWebViews.remove(id)
     }
   }
@@ -1156,13 +1147,12 @@ class MainActivity : TauriActivity() {
       swipeBarOverlay?.let { (it.parent as? ViewGroup)?.removeView(it) }
       swipeBarOverlay = null
     }
-    val density = resources.displayMetrics.density
     val colors = obtainStyledAttributes(intArrayOf(android.R.attr.colorBackground, android.R.attr.textColorPrimary))
     val background = colors.getColor(0, Color.BLACK)
     val textColor = colors.getColor(1, Color.WHITE)
     colors.recycle()
 
-    val padding = (24 * density).toInt()
+    val padding = dpToPx(RENDERER_GONE_NOTICE_PADDING_DP)
     val notice =
       LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
@@ -1177,7 +1167,7 @@ class MainActivity : TauriActivity() {
       TextView(this).apply {
         text = getString(R.string.main_renderer_gone_message)
         setTextColor(textColor)
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, RENDERER_GONE_NOTICE_TEXT_SIZE_SP)
         gravity = Gravity.CENTER
       },
       LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
@@ -1185,7 +1175,7 @@ class MainActivity : TauriActivity() {
     notice.addView(
       Button(this).apply {
         text = getString(R.string.main_renderer_gone_close)
-        minimumHeight = (48 * density).toInt()
+        minimumHeight = dpToPx(RENDERER_GONE_NOTICE_BUTTON_MIN_HEIGHT_DP)
         setOnClickListener { finishAndRemoveTask() }
       },
       LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -1240,12 +1230,11 @@ class MainActivity : TauriActivity() {
       if (isDestroyed) return@runOnUiThread
       activeColumnWebViewId = id
       columnWebViews[id]?.let { wv ->
-        val density = resources.displayMetrics.density
         (wv.layoutParams as? FrameLayout.LayoutParams)?.let { params ->
-          params.width = (widthDp * density).toInt()
-          params.height = (heightDp * density).toInt()
-          params.leftMargin = (xDp * density).toInt()
-          params.topMargin = (yDp * density).toInt()
+          params.width = dpToPx(widthDp)
+          params.height = dpToPx(heightDp)
+          params.leftMargin = dpToPx(xDp)
+          params.topMargin = dpToPx(yDp)
           wv.layoutParams = params
         }
         wv.onResume()
@@ -1291,7 +1280,6 @@ class MainActivity : TauriActivity() {
   ) {
     runOnUiThread {
       if (isDestroyed) return@runOnUiThread
-      val density = resources.displayMetrics.density
       val overlay =
         swipeBarOverlay ?: SwipeBarOverlayView(
           this,
@@ -1301,14 +1289,14 @@ class MainActivity : TauriActivity() {
           view.onProgress = { direction -> AppBridge.onSwipeProgress(direction ?: "") }
           contentRoot.addView(
             view,
-            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, (heightDp * density).toInt()),
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dpToPx(heightDp)),
           )
           swipeBarOverlay = view
         }
 
       (overlay.layoutParams as? FrameLayout.LayoutParams)?.let { params ->
-        params.height = (heightDp * density).toInt()
-        params.topMargin = (yDp * density).toInt()
+        params.height = dpToPx(heightDp)
+        params.topMargin = dpToPx(yDp)
         overlay.layoutParams = params
       }
       overlay.alpha = opacityPercent / 100f
@@ -1611,6 +1599,17 @@ class MainActivity : TauriActivity() {
 
   companion object {
     private const val TAG = "MainActivity"
+
+    // 自己更新の APK のダウンロード先とタイムアウト。
+    private const val APK_UPDATE_DIR_NAME = "updates"
+    private const val APK_UPDATE_FILE_NAME = "update.apk"
+    private const val APK_MIME_TYPE = "application/vnd.android.package-archive"
+    private const val APK_DOWNLOAD_TIMEOUT_MS = 30000
+
+    // メイン UI の描画プロセス異常終了の案内の寸法。
+    private const val RENDERER_GONE_NOTICE_PADDING_DP = 24
+    private const val RENDERER_GONE_NOTICE_BUTTON_MIN_HEIGHT_DP = 48
+    private const val RENDERER_GONE_NOTICE_TEXT_SIZE_SP = 16f
 
     // ログイン画面検知からリカバリ用リロードまでの遅延。
     // プロファイル/Cookie の反映完了を待つための経験的な値。

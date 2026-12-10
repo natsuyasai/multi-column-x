@@ -3,7 +3,7 @@
 // （別のエントリからも import すると Rollup の共有チャンクができ、include_str! の連結が壊れる）。
 // 連結後はトップレベル名を全スクリプトで共有するため、名前には mcxPreview の接頭辞を付ける。
 
-export type McxPreviewKind = "photo" | "video" | "gif";
+type McxPreviewKind = "photo" | "video" | "gif";
 
 export interface McxPreviewTarget {
   /** 元のメディアの箱（矩形の基準） */

@@ -5,7 +5,7 @@ import { StatusMark } from "@/components/StatusMark/StatusMark";
 import type { ColumnSettings } from "@/types";
 import styles from "./SettingsPanel.module.scss";
 
-export type UpdateSetting = <K extends keyof ColumnSettings>(
+type UpdateSetting = <K extends keyof ColumnSettings>(
   key: K,
   value: ColumnSettings[K],
 ) => void;

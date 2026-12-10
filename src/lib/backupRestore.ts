@@ -2,6 +2,7 @@
 // バックアップの復元ロジック（Tauri / React 非依存の純粋関数）。
 // 紐づけの初期候補・実行可否・件数集計・accountId の差し替え・id 再採番・グリッド正規化・エラー文言を扱う。
 import type { AppTFunction } from "@/i18n/types";
+import { isExternalColumn } from "@/lib/columnKind";
 import { normalizeOrder } from "@/lib/columnOrder";
 import { validateNgWordLines } from "@/lib/ngWordPattern";
 import { validateUserIdLine } from "@/lib/repostHiddenUserId";
@@ -44,7 +45,7 @@ export interface RestoreSummary {
   skip: number;
 }
 
-const isExternal = (column: Column) => column.pageType === "external";
+const isExternal = isExternalColumn;
 
 /**
  * X ユーザー ID が双方に設定されていて一致する復元先アカウントを初期候補にする。
@@ -222,15 +223,18 @@ export function validateBackupLists(
 }
 
 /** Rust の BackupError（tag = "kind"）に対応するエラー情報 */
-export type BackupErrorKind =
-  | "brokenJson"
-  | "formatMismatch"
-  | "futureVersion"
-  | "tooLarge"
-  | "limitExceeded"
-  | "invalidField"
-  | "io"
-  | "settingsUnreadable";
+const BACKUP_ERROR_KINDS = [
+  "brokenJson",
+  "formatMismatch",
+  "futureVersion",
+  "tooLarge",
+  "limitExceeded",
+  "invalidField",
+  "io",
+  "settingsUnreadable",
+] as const;
+
+type BackupErrorKind = (typeof BACKUP_ERROR_KINDS)[number];
 
 export interface BackupErrorInfo {
   kind: BackupErrorKind;
@@ -307,17 +311,6 @@ export function describeBackupError(
   }
 }
 
-const BACKUP_ERROR_KINDS: readonly string[] = [
-  "brokenJson",
-  "formatMismatch",
-  "futureVersion",
-  "tooLarge",
-  "limitExceeded",
-  "invalidField",
-  "io",
-  "settingsUnreadable",
-] satisfies BackupErrorKind[];
-
 /**
  * invoke が reject した値を BackupErrorInfo に変換する。
  * Rust の BackupError（tag = "kind"）はそのまま通し、それ以外（文字列や Error）は io として扱う。
@@ -328,7 +321,7 @@ export function toBackupErrorInfo(error: unknown): BackupErrorInfo {
     error !== null &&
     "kind" in error &&
     typeof error.kind === "string" &&
-    BACKUP_ERROR_KINDS.includes(error.kind)
+    (BACKUP_ERROR_KINDS as readonly string[]).includes(error.kind)
   ) {
     return error as BackupErrorInfo;
   }

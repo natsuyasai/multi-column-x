@@ -116,11 +116,16 @@ function tr(key: string, params?: Record<string, string | number>): string {
 
   // --- ボタン / トースト ---
 
+  // ボタン・トーストを置く下端の基準オフセット（px）。ナビ領域などはこれに加算する。
+  const BOTTOM_OFFSET_BASE_PX = 24;
+  // 先頭表示中とみなす scrollTop の上限（px）。これを超えると先頭ではない。
+  const TOP_SCROLL_TOLERANCE_PX = 1;
+
   function bottomOffset(): number {
     const navInset = window.__mobileBottomInset ?? 0;
     const swipeAreaOffset =
       window.__multiColumnXConfig?.mobileSwipeAreaOffset ?? 0;
-    return 24 + navInset + swipeAreaOffset;
+    return BOTTOM_OFFSET_BASE_PX + navInset + swipeAreaOffset;
   }
 
   function containerStyle(): string {
@@ -149,46 +154,56 @@ function tr(key: string, params?: Record<string, string | number>): string {
     return container;
   }
 
-  function ensureButton(): HTMLButtonElement {
-    if (buttonEl) return buttonEl;
+  // コンテナ内に置くボタンを作る（aria-label・見た目・クリック処理を付けてコンテナへ追加する）。
+  function createContainerButton(options: {
+    id: string;
+    ariaKey: string;
+    text?: string;
+    style: string;
+    onClick: () => void;
+  }): HTMLButtonElement {
     const container = ensureContainer();
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.id = BUTTON_ID;
+    btn.id = options.id;
     if (window.__mcxI18n) {
-      window.__mcxI18n.apply(btn, "lastRead.aria", { attr: "aria-label" });
+      window.__mcxI18n.apply(btn, options.ariaKey, { attr: "aria-label" });
     }
-    btn.style.cssText = buttonStyle();
-    btn.addEventListener("click", () => {
-      handleClick().catch((e) => {
-        console.error("[return_to_last_read]", e);
-      });
-    });
+    if (options.text !== undefined) btn.textContent = options.text;
+    btn.style.cssText = options.style;
+    btn.addEventListener("click", options.onClick);
     container.appendChild(btn);
-    buttonEl = btn;
     return btn;
+  }
+
+  function ensureButton(): HTMLButtonElement {
+    if (buttonEl) return buttonEl;
+    buttonEl = createContainerButton({
+      id: BUTTON_ID,
+      ariaKey: "lastRead.aria",
+      style: buttonStyle(),
+      onClick: () => {
+        handleClick().catch((e) => {
+          console.error("[return_to_last_read]", e);
+        });
+      },
+    });
+    return buttonEl;
   }
 
   function ensureCloseButton(): HTMLButtonElement {
     if (closeButtonEl) return closeButtonEl;
-    const container = ensureContainer();
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.id = CLOSE_BUTTON_ID;
-    if (window.__mcxI18n) {
-      window.__mcxI18n.apply(btn, "lastRead.ariaClose", {
-        attr: "aria-label",
-      });
-    }
-    btn.textContent = "×";
-    btn.style.cssText = closeButtonStyle();
-    btn.addEventListener("click", () => {
-      dispatch({ type: "dismissed" });
-      render();
+    closeButtonEl = createContainerButton({
+      id: CLOSE_BUTTON_ID,
+      ariaKey: "lastRead.ariaClose",
+      text: "×",
+      style: closeButtonStyle(),
+      onClick: () => {
+        dispatch({ type: "dismissed" });
+        render();
+      },
     });
-    container.appendChild(btn);
-    closeButtonEl = btn;
-    return btn;
+    return closeButtonEl;
   }
 
   function showToast(message: string): void {
@@ -249,7 +264,7 @@ function tr(key: string, params?: Record<string, string | number>): string {
     if (
       !section ||
       isAnySearching() ||
-      scrollTop > 1 ||
+      scrollTop > TOP_SCROLL_TOLERANCE_PX ||
       !isListTopRendered(section)
     ) {
       return;
@@ -558,44 +573,34 @@ function tr(key: string, params?: Record<string, string | number>): string {
 
   function setup(): void {
     subscribeDomChanges(() => onDomOrScroll("dom"));
-    window.addEventListener("scroll", () => onDomOrScroll("scroll"), {
-      capture: true,
-      passive: true,
-    });
-    window.addEventListener("wheel", handleUserInput, {
-      capture: true,
-      passive: true,
-    });
-    window.addEventListener("touchstart", handleUserInput, {
-      capture: true,
-      passive: true,
-    });
-    window.addEventListener("touchmove", handleUserInput, {
-      capture: true,
-      passive: true,
-    });
-    window.addEventListener("mousedown", handleUserInput, {
-      capture: true,
-      passive: true,
-    });
-    window.addEventListener(
-      "keydown",
-      handleKeydown as EventListenerOrEventListenerObject,
-      { capture: true, passive: true },
-    );
-    window.addEventListener("click", handlePhotoLinkClick, { capture: true });
-    window.addEventListener("click", handleRefreshClick, {
-      capture: true,
-      passive: true,
-    });
-    window.addEventListener("touchstart", handlePullStart, {
-      capture: true,
-      passive: true,
-    });
-    window.addEventListener("touchend", handlePullEnd, {
-      capture: true,
-      passive: true,
-    });
+    const captureOptions = { capture: true } as const;
+    const passiveCaptureOptions = { capture: true, passive: true } as const;
+    // 登録順は挙動に影響しうるため、この表の順を保つ。click の 2 つは passive の指定が異なる。
+    const listeners: ReadonlyArray<
+      readonly [
+        string,
+        EventListenerOrEventListenerObject,
+        AddEventListenerOptions,
+      ]
+    > = [
+      ["scroll", () => onDomOrScroll("scroll"), passiveCaptureOptions],
+      ["wheel", handleUserInput, passiveCaptureOptions],
+      ["touchstart", handleUserInput, passiveCaptureOptions],
+      ["touchmove", handleUserInput, passiveCaptureOptions],
+      ["mousedown", handleUserInput, passiveCaptureOptions],
+      [
+        "keydown",
+        handleKeydown as EventListenerOrEventListenerObject,
+        passiveCaptureOptions,
+      ],
+      ["click", handlePhotoLinkClick, captureOptions],
+      ["click", handleRefreshClick, passiveCaptureOptions],
+      ["touchstart", handlePullStart, passiveCaptureOptions],
+      ["touchend", handlePullEnd, passiveCaptureOptions],
+    ];
+    for (const [type, handler, options] of listeners) {
+      window.addEventListener(type, handler, options);
+    }
     observeNavigation();
     onDomOrScroll("dom");
   }

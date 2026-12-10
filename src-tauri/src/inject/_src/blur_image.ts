@@ -286,35 +286,57 @@
     suppressNextClickOn(root);
   }
 
-  function attachInteraction(root: HTMLElement): void {
+  // 長押しとみなすまでの時間（ms）。
+  const LONG_PRESS_MS = 500;
+  // タッチ開始位置からこの距離（px）を超えて動いたらスワイプとみなし、長押しを取り消す。
+  const TOUCH_MOVE_CANCEL_PX = 10;
+
+  // 長押し判定のタイマー。start は既存のタイマーを取り消さずに新しく張る（従来どおり）。
+  function createLongPressTimer(root: HTMLElement): {
+    start: () => void;
+    cancel: () => void;
+  } {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    return {
+      start: () => {
+        timer = setTimeout(() => {
+          handleLongPress(root);
+          timer = null;
+        }, LONG_PRESS_MS);
+      },
+      cancel: () => {
+        if (timer !== null) {
+          clearTimeout(timer);
+          timer = null;
+        }
+      },
+    };
+  }
+
+  function suppressDragAndContextMenu(root: HTMLElement): void {
     root.querySelectorAll("img").forEach((img) => {
       img.draggable = false;
       img.addEventListener("dragstart", (e) => e.preventDefault());
     });
     root.addEventListener("dragstart", (e) => e.preventDefault());
     root.addEventListener("contextmenu", (e) => e.preventDefault());
+  }
 
-    let mouseLongPressTimer: ReturnType<typeof setTimeout> | null = null;
+  function attachMouseLongPress(root: HTMLElement): void {
+    const timer = createLongPressTimer(root);
     root.addEventListener("mousedown", (e) => {
       if (e.button !== 0 || !claimPress(e)) return;
-      mouseLongPressTimer = setTimeout(() => {
-        handleLongPress(root);
-        mouseLongPressTimer = null;
-      }, 500);
+      timer.start();
     });
-    const cancelMouseLongPress = () => {
-      if (mouseLongPressTimer !== null) {
-        clearTimeout(mouseLongPressTimer);
-        mouseLongPressTimer = null;
-      }
-    };
     root.addEventListener("mouseup", (e) => {
       if (e.button !== 0) return;
-      cancelMouseLongPress();
+      timer.cancel();
     });
-    root.addEventListener("mouseleave", cancelMouseLongPress);
+    root.addEventListener("mouseleave", timer.cancel);
+  }
 
-    let longPressTimer: ReturnType<typeof setTimeout> | null = null;
+  function attachTouchLongPress(root: HTMLElement): void {
+    const timer = createLongPressTimer(root);
     let startX = 0;
     let startY = 0;
     root.addEventListener(
@@ -323,36 +345,33 @@
         if (!claimPress(e)) return;
         startX = e.touches[0].clientX;
         startY = e.touches[0].clientY;
-        longPressTimer = setTimeout(() => {
-          handleLongPress(root);
-          longPressTimer = null;
-        }, 500);
+        timer.start();
       },
       { passive: true },
     );
-    const cancelLongPress = () => {
-      if (longPressTimer !== null) {
-        clearTimeout(longPressTimer);
-        longPressTimer = null;
-      }
-    };
     // touchend.preventDefault() は passive な touchstart の後では
     // Android WebView のジェスチャー追跡を壊す場合があるため使わない。
-    root.addEventListener("touchend", cancelLongPress);
+    root.addEventListener("touchend", timer.cancel);
     // touchcancel ではタイマーをキャンセルしない。Android の長押し検出自体が ~500ms で
     // touchcancel を発火するため、正規の長押し判定前にキャンセルされてしまう。
-    // スワイプは touchmove の 10px 判定で保護されている。
+    // スワイプは touchmove の移動距離判定（TOUCH_MOVE_CANCEL_PX）で保護されている。
     root.addEventListener(
       "touchmove",
       (e) => {
         const dx = e.touches[0].clientX - startX;
         const dy = e.touches[0].clientY - startY;
-        if (Math.sqrt(dx * dx + dy * dy) > 10) {
-          cancelLongPress();
+        if (Math.sqrt(dx * dx + dy * dy) > TOUCH_MOVE_CANCEL_PX) {
+          timer.cancel();
         }
       },
       { passive: true },
     );
+  }
+
+  function attachInteraction(root: HTMLElement): void {
+    suppressDragAndContextMenu(root);
+    attachMouseLongPress(root);
+    attachTouchLongPress(root);
   }
 
   // 動画の再生開始などでぼかし対象が無くなった host のボタンを取り除く

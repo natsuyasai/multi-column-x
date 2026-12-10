@@ -4,6 +4,8 @@ use std::{fs, io, path::Path, sync::Mutex};
 use tauri::Manager;
 
 pub(crate) const SETTINGS_FILE: &str = "settings.json";
+/// settings.json 内でアプリ設定（`AppSettingsData`）を保存するキー。
+pub(crate) const APP_SETTINGS_KEY: &str = "appSettings";
 pub(crate) const PREV_FILE: &str = "settings.json.prev";
 const TMP_FILE: &str = "settings.json.tmp";
 
@@ -112,7 +114,7 @@ pub(crate) fn recover_settings_file(dir: &Path, unix_secs: u64) -> SettingsRecov
         match fs::copy(&prev, &main) {
             Ok(_) => return SettingsRecovery::Restored,
             Err(e) => {
-                log::error!("failed to restore the settings from the previous generation: {e}")
+                log::error!("failed to restore the settings from the previous generation: {e}");
             }
         }
     }
