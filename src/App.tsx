@@ -461,6 +461,82 @@ const App: React.FC = () => {
     [updateGlobalSettings],
   );
 
+  const handleCloseLinkPopup = useCallback(() => {
+    setShowLinkPopupDialog(false);
+  }, [setShowLinkPopupDialog]);
+
+  const handleCloseOfficialSettings = useCallback(() => {
+    setShowOfficialSettingsDialog(false);
+  }, [setShowOfficialSettingsDialog]);
+
+  const handleCancelAddColumn = useCallback(() => {
+    setShowAddColumn(false);
+  }, [setShowAddColumn]);
+
+  const handleCloseAccountManager = useCallback(() => {
+    setShowAccountManager(false);
+  }, [setShowAccountManager]);
+
+  const handleCloseAppSettings = useCallback(() => {
+    setShowAppSettings(false);
+  }, [setShowAppSettings]);
+
+  const handleCloseShortcutHelp = useCallback(() => {
+    setShowShortcutHelp(false);
+  }, [setShowShortcutHelp]);
+
+  const handleCloseColumnSettings = useCallback(() => {
+    setSettingsColumnId(null);
+  }, [setSettingsColumnId]);
+
+  const handleCloseTabAction = useCallback(() => {
+    setTabActionColumnId(null);
+  }, [setTabActionColumnId]);
+
+  const handleAddColumnConfirmed = useCallback(
+    (column: Column) => {
+      const added = handleAddColumn(column);
+      setShowAddColumn(false);
+      // デスクトップでは追加成功後に新カラムへ横スクロールする（mobile は追加時にアクティブ化済み）
+      void added.then((ok) => {
+        if (ok && !useAppStore.getState().isMobile) {
+          jumpToColumnWhenReady(column.id);
+        }
+      });
+    },
+    [handleAddColumn, setShowAddColumn, jumpToColumnWhenReady],
+  );
+
+  const handleOpenAccountManagerFromNoAccounts = useCallback(() => {
+    setShowAddColumn(false);
+    setShowAccountManager(true);
+  }, [setShowAddColumn, setShowAccountManager]);
+
+  const handleApplyLayout = useCallback(
+    (updatedColumns: Column[]) => {
+      replaceColumns(updatedColumns);
+      recalculateAllBounds();
+    },
+    [replaceColumns, recalculateAllBounds],
+  );
+
+  const handleApplyColumnDefaults = useCallback(
+    (patch: Partial<Column["settings"]>) => {
+      replaceColumns(
+        columns.map((col) => ({
+          ...col,
+          settings: { ...col.settings, ...patch },
+        })),
+      );
+      void recreateStaleColumns();
+    },
+    [columns, replaceColumns, recreateStaleColumns],
+  );
+
+  const handleExtensionsChangedVoid = useCallback(() => {
+    void handleExtensionsChanged();
+  }, [handleExtensionsChanged]);
+
   const settingsColumn = settingsColumnId
     ? columns.find((c) => c.id === settingsColumnId)
     : undefined;
@@ -489,9 +565,9 @@ const App: React.FC = () => {
           accounts={accounts}
           expanded={topBarExpanded}
           onToggleExpand={handleToggleTopBar}
-          onAddColumn={() => setShowAddColumn(true)}
-          onAccountManager={() => setShowAccountManager(true)}
-          onAppSettings={() => setShowAppSettings(true)}
+          onAddColumn={handleOpenAddColumnDialog}
+          onAccountManager={handleOpenAccountManager}
+          onAppSettings={handleOpenAppSettings}
           onReloadAll={handleReloadAll}
           onComposeTweet={handleComposeTweet}
           onOpenLinkPopup={handleOpenLinkPopup}
@@ -509,9 +585,9 @@ const App: React.FC = () => {
           accounts={accounts}
           activeColumnId={activeColumnId}
           onSelectColumn={selectColumn}
-          onAddColumn={() => setShowAddColumn(true)}
-          onAccountManager={() => setShowAccountManager(true)}
-          onAppSettings={() => setShowAppSettings(true)}
+          onAddColumn={handleOpenAddColumnDialog}
+          onAccountManager={handleOpenAccountManager}
+          onAppSettings={handleOpenAppSettings}
           onOpenLinkPopup={handleOpenLinkPopup}
           onComposeTweet={handleComposeTweet}
           onTabAction={handleTabAction}
@@ -573,7 +649,7 @@ const App: React.FC = () => {
           accounts={accounts}
           defaultAccountId={linkPopupDefaultAccountId}
           onSubmit={handleSubmitLinkPopup}
-          onClose={() => setShowLinkPopupDialog(false)}
+          onClose={handleCloseLinkPopup}
         />
       )}
 
@@ -584,7 +660,7 @@ const App: React.FC = () => {
           fixedUrl="https://x.com/settings"
           title={t("messages:app.officialSettingsTitle")}
           onSubmit={handleSubmitOfficialSettings}
-          onClose={() => setShowOfficialSettingsDialog(false)}
+          onClose={handleCloseOfficialSettings}
         />
       )}
 
@@ -593,26 +669,14 @@ const App: React.FC = () => {
           accounts={accounts}
           globalSettings={globalSettings}
           existingColumns={columns}
-          onAdd={(column) => {
-            const added = handleAddColumn(column);
-            setShowAddColumn(false);
-            // デスクトップでは追加成功後に新カラムへ横スクロールする（mobile は追加時にアクティブ化済み）
-            void added.then((ok) => {
-              if (ok && !useAppStore.getState().isMobile) {
-                jumpToColumnWhenReady(column.id);
-              }
-            });
-          }}
-          onCancel={() => setShowAddColumn(false)}
+          onAdd={handleAddColumnConfirmed}
+          onCancel={handleCancelAddColumn}
         />
       )}
 
       {showAddColumn && accounts.length === 0 && (
         <NoAccountsPrompt
-          onOpenAccountManager={() => {
-            setShowAddColumn(false);
-            setShowAccountManager(true);
-          }}
+          onOpenAccountManager={handleOpenAccountManagerFromNoAccounts}
         />
       )}
 
@@ -624,7 +688,7 @@ const App: React.FC = () => {
           onRemoveAccount={removeAccount}
           onSetDefault={handleSetDefaultAccount}
           onUpdateAccount={updateAccount}
-          onClose={() => setShowAccountManager(false)}
+          onClose={handleCloseAccountManager}
           onReauthAccount={startReauth}
         />
       )}
@@ -698,30 +762,19 @@ const App: React.FC = () => {
           columns={columns}
           accounts={accounts}
           onApply={handleApplyGlobalSettings}
-          onApplyLayout={(updatedColumns) => {
-            replaceColumns(updatedColumns);
-            recalculateAllBounds();
-          }}
-          onApplyColumnDefaults={(patch) => {
-            replaceColumns(
-              columns.map((col) => ({
-                ...col,
-                settings: { ...col.settings, ...patch },
-              })),
-            );
-            void recreateStaleColumns();
-          }}
+          onApplyLayout={handleApplyLayout}
+          onApplyColumnDefaults={handleApplyColumnDefaults}
           onReloadAllWebviews={recreateAllWebviews}
           onLoadPreset={loadPresetAndRecreateWebviews}
           onReplaceColumnsAndRecreate={replaceColumnsAndRecreateWebviews}
-          onExtensionsChanged={() => void handleExtensionsChanged()}
+          onExtensionsChanged={handleExtensionsChangedVoid}
           extensionPageAccountId={extensionPageAccountId}
           appVersion={appVersion}
           updateChecking={updater.checking}
           updateManualResult={updater.manualResult}
           onCheckUpdate={updater.checkManually}
           onOpenOfficialSettings={handleOpenOfficialSettings}
-          onClose={() => setShowAppSettings(false)}
+          onClose={handleCloseAppSettings}
           pendingDataDirectoryDeletionCount={
             globalSettings.pendingDataDirectoryDeletions.length
           }
@@ -746,7 +799,7 @@ const App: React.FC = () => {
         <SettingsPanel
           column={settingsColumn}
           onApply={handleApplySettings}
-          onClose={() => setSettingsColumnId(null)}
+          onClose={handleCloseColumnSettings}
           onReload={handleReload}
           isMobile={isMobile}
         />
@@ -767,7 +820,7 @@ const App: React.FC = () => {
             setTabActionColumnId(null);
             requestColumnRemoval(tabActionColumn.id);
           }}
-          onClose={() => setTabActionColumnId(null)}
+          onClose={handleCloseTabAction}
         />
       )}
 
@@ -804,7 +857,7 @@ const App: React.FC = () => {
       )}
 
       {showShortcutHelp && (
-        <ShortcutHelpDialog onClose={() => setShowShortcutHelp(false)} />
+        <ShortcutHelpDialog onClose={handleCloseShortcutHelp} />
       )}
     </div>
   );
