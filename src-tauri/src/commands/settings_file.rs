@@ -4,6 +4,8 @@ use std::{fs, io, path::Path, sync::Mutex};
 use tauri::Manager;
 
 pub(crate) const SETTINGS_FILE: &str = "settings.json";
+/// settings.json 内でアプリ設定（`AppSettingsData`）を保存するキー。
+pub(crate) const APP_SETTINGS_KEY: &str = "appSettings";
 pub(crate) const PREV_FILE: &str = "settings.json.prev";
 const TMP_FILE: &str = "settings.json.tmp";
 

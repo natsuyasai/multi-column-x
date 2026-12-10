@@ -12,6 +12,9 @@ mod log_language_contract;
 mod state;
 mod video;
 
+#[cfg(desktop)]
+use commands::settings_file::APP_SETTINGS_KEY;
+use commands::settings_file::SETTINGS_FILE;
 use state::AppState;
 use tauri::Manager;
 #[cfg(desktop)]
@@ -132,14 +135,14 @@ fn save_window_bounds(window: &tauri::Window) {
     else {
         return;
     };
-    let Ok(store) = window.app_handle().store("settings.json") else {
+    let Ok(store) = window.app_handle().store(SETTINGS_FILE) else {
         return;
     };
     let settings = store
-        .get("appSettings")
+        .get(APP_SETTINGS_KEY)
         .unwrap_or_else(|| serde_json::json!({}));
     let value = merge_window_bounds(settings, bounds);
-    store.set("appSettings", value);
+    store.set(APP_SETTINGS_KEY, value);
     if let Err(e) =
         crate::commands::settings_file::save_store_atomically(window.app_handle(), &store)
     {
@@ -192,27 +195,25 @@ pub fn run() {
         .setup(|app| {
             // 設定ファイルの検査・復旧は、プラグインが読み込み失敗を握りつぶす前（ストア生成前）に行う。
             let data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
-            let unix_secs = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_secs())
-                .unwrap_or(0);
-            let recovery =
-                crate::commands::settings_file::recover_settings_file(&data_dir, unix_secs);
+            let recovery = crate::commands::settings_file::recover_settings_file(
+                &data_dir,
+                crate::commands::time_util::unix_now_secs(),
+            );
             app.manage(crate::commands::settings_file::SettingsRecoveryState(
                 std::sync::Mutex::new(Some(recovery)),
             ));
-            // 自動保存を無効にしたストアを先に登録する（以降の app.store("settings.json") はこれを返す）。
+            // 自動保存を無効にしたストアを先に登録する（以降の app.store(SETTINGS_FILE) はこれを返す）。
             // 自動保存が生きているとアトミック書き込みをすり抜けるため必須。
-            tauri_plugin_store::StoreBuilder::new(app, "settings.json")
+            tauri_plugin_store::StoreBuilder::new(app, SETTINGS_FILE)
                 .disable_auto_save()
                 .build()
                 .map_err(|e| e.to_string())?;
             #[cfg(desktop)]
             {
                 use crate::commands::settings::AppSettingsData;
-                let store = app.store("settings.json").map_err(|e| e.to_string())?;
+                let store = app.store(SETTINGS_FILE).map_err(|e| e.to_string())?;
                 if let Some(settings) = store
-                    .get("appSettings")
+                    .get(APP_SETTINGS_KEY)
                     .and_then(|v| serde_json::from_value::<AppSettingsData>(v).ok())
                 {
                     let wb = &settings.global_settings.window_bounds;

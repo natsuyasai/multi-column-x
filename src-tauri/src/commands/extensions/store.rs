@@ -7,10 +7,10 @@ use tauri_plugin_store::StoreExt;
 
 use super::model::ExtensionsState;
 use crate::commands::app_error::AppError;
+use crate::commands::settings_file::SETTINGS_FILE;
 
 /// ストア内のキー名。
 pub const STORE_KEY: &str = "browserExtensions";
-const STORE_FILE: &str = "settings.json";
 
 /// 破損した `browserExtensions` を退避するキー名（1 世代のみ保持し、次の破損で上書きする）。
 pub const BROKEN_KEY: &str = "browserExtensionsBroken";
@@ -43,7 +43,7 @@ pub fn state_to_value(state: &ExtensionsState) -> Result<Value, AppError> {
 
 /// 保存済みの拡張機能の状態を読み込む。
 pub fn load(app: &AppHandle) -> Result<ExtensionsState, AppError> {
-    let store = app.store(STORE_FILE).map_err(AppError::internal)?;
+    let store = app.store(SETTINGS_FILE).map_err(AppError::internal)?;
     let (state, broken) = split_stored_value(store.get(STORE_KEY));
     if let Some(broken) = broken {
         // 次の保存で破損値が上書きされて失われないよう、別キーへ退避する（1 世代）。
@@ -57,7 +57,7 @@ pub fn load(app: &AppHandle) -> Result<ExtensionsState, AppError> {
 
 /// 拡張機能の状態を保存する（`Store::save` ではなくアトミック保存を使う）。
 pub fn save(app: &AppHandle, state: &ExtensionsState) -> Result<(), AppError> {
-    let store = app.store(STORE_FILE).map_err(AppError::internal)?;
+    let store = app.store(SETTINGS_FILE).map_err(AppError::internal)?;
     store.set(STORE_KEY, state_to_value(state)?);
     crate::commands::settings_file::save_store_atomically(app, &store).map_err(AppError::internal)
 }
@@ -72,6 +72,7 @@ mod tests {
         AppliedExtension, Browser, ExtensionEntry, ExtensionSource, ProfileSync,
     };
     use super::*;
+    use crate::commands::settings_file::APP_SETTINGS_KEY;
 
     fn 複数種類の状態() -> ExtensionsState {
         let mut applied = HashMap::new();
@@ -196,7 +197,7 @@ mod tests {
     fn 退避キーは他のキーと別である() {
         assert_eq!(BROKEN_KEY, "browserExtensionsBroken");
         assert_ne!(BROKEN_KEY, STORE_KEY);
-        assert_ne!(BROKEN_KEY, "appSettings");
+        assert_ne!(BROKEN_KEY, APP_SETTINGS_KEY);
     }
 
     #[test]
@@ -269,10 +270,14 @@ mod tests",
         for call in ["store.set(", "store.delete("] {
             for part in source.split(call).skip(1) {
                 let rest = part.trim_start();
-                let key = rest
-                    .strip_prefix('"')
-                    .and_then(|r| r.split('"').next())
-                    .unwrap_or("<非リテラル>");
+                let key = if rest.starts_with("APP_SETTINGS_KEY") {
+                    // 定数経由の指定は定数の値に解決して検査する
+                    APP_SETTINGS_KEY
+                } else {
+                    rest.strip_prefix('"')
+                        .and_then(|r| r.split('"').next())
+                        .unwrap_or("<非リテラル>")
+                };
                 keys.push(key.to_string());
             }
         }
@@ -284,7 +289,7 @@ mod tests",
         let source = 本番コードのみ(include_str!("../settings.rs"));
         let keys = 書き換えられるキー一覧(source);
         assert!(!keys.is_empty());
-        assert!(keys.iter().all(|k| k == "appSettings"), "{keys:?}");
+        assert!(keys.iter().all(|k| k == APP_SETTINGS_KEY), "{keys:?}");
     }
 
     #[test]
@@ -292,12 +297,12 @@ mod tests",
         let source = 本番コードのみ(include_str!("../backup/mod.rs"));
         let keys = 書き換えられるキー一覧(source);
         assert!(!keys.is_empty());
-        assert!(keys.iter().all(|k| k == "appSettings"), "{keys:?}");
+        assert!(keys.iter().all(|k| k == APP_SETTINGS_KEY), "{keys:?}");
     }
 
     #[test]
     fn 拡張機能のキーはappsettingsと別である() {
         assert_eq!(STORE_KEY, "browserExtensions");
-        assert_ne!(STORE_KEY, "appSettings");
+        assert_ne!(STORE_KEY, APP_SETTINGS_KEY);
     }
 }

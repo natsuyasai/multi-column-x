@@ -17,6 +17,7 @@ pub mod relaunch;
 pub mod settings;
 pub mod settings_file;
 pub mod settings_store;
+pub mod time_util;
 pub mod ui_language;
 pub mod update;
 pub mod video_download;

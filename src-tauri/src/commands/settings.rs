@@ -2,7 +2,10 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_store::StoreExt;
 
-use crate::commands::settings_file::{SettingsRecovery, SettingsRecoveryState};
+use crate::commands::settings_file::{
+    SettingsRecovery, SettingsRecoveryState, APP_SETTINGS_KEY, SETTINGS_FILE,
+};
+use crate::commands::time_util::unix_now_secs;
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct AccountData {
@@ -511,11 +514,7 @@ fn backup_invalid_settings(app: &AppHandle, raw: &serde_json::Value) -> Option<S
         return None;
     }
 
-    let unix_secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    let path = dir.join(backup_file_name(unix_secs));
+    let path = dir.join(backup_file_name(unix_now_secs()));
 
     let content = match serde_json::to_string_pretty(raw) {
         Ok(c) => c,
@@ -574,8 +573,8 @@ pub async fn load_settings(
     if let Some(result) = apply_recovery(recovery) {
         return Ok(result);
     }
-    let store = app.store("settings.json").map_err(|e| e.to_string())?;
-    let stored = store.get("appSettings");
+    let store = app.store(SETTINGS_FILE).map_err(|e| e.to_string())?;
+    let stored = store.get(APP_SETTINGS_KEY);
 
     match parse_stored_settings(stored) {
         ParsedSettings::Loaded(settings) => Ok(LoadSettingsResult {
@@ -607,9 +606,9 @@ pub async fn save_settings(
     settings: AppSettingsData,
 ) -> Result<(), String> {
     crate::commands::require_main_caller(&caller)?;
-    let store = app.store("settings.json").map_err(|e| e.to_string())?;
+    let store = app.store(SETTINGS_FILE).map_err(|e| e.to_string())?;
     store.set(
-        "appSettings",
+        APP_SETTINGS_KEY,
         serde_json::to_value(&settings).map_err(|e| e.to_string())?,
     );
     crate::commands::settings_file::save_store_atomically(&app, &store)?;
