@@ -6,6 +6,7 @@ import jsxA11y from "eslint-plugin-jsx-a11y";
 import importX from "eslint-plugin-import-x";
 import reactHooks from "eslint-plugin-react-hooks";
 import reactRefresh from "eslint-plugin-react-refresh";
+import sonarjs from "eslint-plugin-sonarjs";
 import globals from "globals";
 import tseslint from "typescript-eslint";
 
@@ -120,6 +121,35 @@ export default tseslint.config(
     },
   },
   {
+    // SonarJS（バグ・コードスメル検出）。recommended を土台に、プロジェクト方針に合わせて調整する。
+    ...sonarjs.configs.recommended,
+    files: ["src/**/*.{ts,tsx}"],
+  },
+  {
+    files: ["src/**/*.{ts,tsx}"],
+    rules: {
+      // 認知的複雑度は既存コードに超過があるため段階的に解消する（新規コードでは 15 以内に収めること）
+      "sonarjs/cognitive-complexity": "warn",
+      // 他のルールと重複するものは off（二重に報告されるため）
+      "sonarjs/no-unused-vars": "off", // @typescript-eslint/no-unused-vars と重複
+      "sonarjs/unused-import": "off", // 同上（TS の noUnusedLocals でも検出される）
+      "sonarjs/no-fallthrough": "off", // ESLint 標準 no-fallthrough と重複
+      "sonarjs/no-empty-character-class": "off", // ESLint 標準と重複
+      "sonarjs/no-control-regex": "off", // ESLint 標準と重複
+      "sonarjs/no-regex-spaces": "off", // ESLint 標準と重複
+      "sonarjs/no-misleading-character-class": "off", // ESLint 標準と重複
+      "sonarjs/no-invalid-regexp": "off", // ESLint 標準と重複
+      "sonarjs/no-delete-var": "off", // ESLint 標準 no-delete-var と重複
+      "sonarjs/no-useless-catch": "off", // ESLint 標準と重複
+      "sonarjs/no-nested-conditional": "off", // no-nested-ternary と重複
+      // TODO / FIXME コメントはプロジェクトとして禁止しない
+      "sonarjs/todo-tag": "off",
+      "sonarjs/fixme-tag": "off",
+      // React のコールバック（useCallback / イベントハンドラ）で深くなりやすく誤検知が多い
+      "sonarjs/no-nested-functions": "off",
+    },
+  },
+  {
     // 同じルールキー（no-restricted-syntax）は後勝ちで上書きされるため、
     // 全体に適用する本ブロックを先に置き、i18n 用ブロックでセレクタを足し合わせる。
     files: ["src/**/*.{ts,tsx}"],
@@ -160,7 +190,7 @@ export default tseslint.config(
   },
   {
     // テスト・Story はインタラクション記述の都合上ルールを一部緩める
-    files: ["src/**/*.{test,stories}.{ts,tsx}"],
+    files: ["src/**/*.{test,stories}.{ts,tsx}", "src/test-utils/**/*.ts"],
     rules: {
       "@typescript-eslint/no-explicit-any": "off",
       "@typescript-eslint/no-non-null-assertion": "off",
@@ -168,6 +198,19 @@ export default tseslint.config(
       "max-params": "off",
       // describe ブロックは長くなるのが自然なため対象外にする
       "max-lines-per-function": "off",
+      // テストでは次の SonarJS ルールを使わない（ヘルパー経由のアサーション・重複するセットアップ・
+      // 検証用の複雑な正規表現などが自然に現れ、誤検知や過剰な指摘になるため）
+      "sonarjs/assertions-in-tests": "off",
+      "sonarjs/no-identical-functions": "off",
+      "sonarjs/prefer-specific-assertions": "off",
+      "sonarjs/no-floating-point-equality": "off",
+      "sonarjs/void-use": "off",
+      "sonarjs/parameterized-tests": "off",
+      "sonarjs/no-unused-collection": "off",
+      "sonarjs/super-linear-regex": "off",
+      "sonarjs/regex-complexity": "off",
+      "sonarjs/cognitive-complexity": "off",
+      "sonarjs/no-nested-template-literals": "off",
     },
   },
   storybook.configs["flat/recommended"],
