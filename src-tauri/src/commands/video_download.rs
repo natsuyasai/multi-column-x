@@ -256,7 +256,7 @@ async fn download_hls_track(
 }
 
 /// HLS の master playlist を取得して UTF-8 文字列にする。
-#[cfg(desktop)]
+#[cfg(any(desktop, target_os = "android"))]
 async fn fetch_master_playlist(
     client: &reqwest::Client,
     master_playlist_url: &str,
@@ -270,6 +270,16 @@ async fn fetch_master_playlist(
     )
     .await?;
     String::from_utf8(master_bytes).map_err(|e| format!("master playlist is not valid utf-8: {e}"))
+}
+
+/// HLS の保存ファイル数（映像のみなら 1、音声トラックもあれば 2）。
+#[cfg(any(desktop, target_os = "android", test))]
+fn hls_file_count<T: From<u8>>(tracks: &hls::SelectedTracks) -> T {
+    T::from(if tracks.audio_playlist_url.is_some() {
+        2
+    } else {
+        1
+    })
 }
 
 /// 動画をダウンロードして保存ダイアログでユーザーが選択した場所に保存する。
@@ -312,11 +322,7 @@ pub async fn download_video(
             let master_text = fetch_master_playlist(&client, &master_playlist_url).await?;
 
             let tracks = hls::select_best_tracks(&master_text, &master_playlist_url)?;
-            let file_count = if tracks.audio_playlist_url.is_some() {
-                2
-            } else {
-                1
-            };
+            let file_count: u32 = hls_file_count(&tracks);
 
             if let Some(path) = pick_save_path(&app, format!("{base_name}_video.mp4")).await? {
                 download_hls_track(
@@ -503,23 +509,10 @@ pub async fn handle_android_video_download_request(
             } => {
                 video::validate_variant_url(&master_playlist_url)?;
 
-                let mut master_bytes: Vec<u8> = Vec::new();
-                http::download_to_writer(
-                    &client,
-                    &master_playlist_url,
-                    &mut master_bytes,
-                    &mut |_, _| {},
-                )
-                .await?;
-                let master_text = String::from_utf8(master_bytes)
-                    .map_err(|e| format!("master playlist is not valid utf-8: {e}"))?;
+                let master_text = fetch_master_playlist(&client, &master_playlist_url).await?;
 
                 let tracks = hls::select_best_tracks(&master_text, &master_playlist_url)?;
-                let file_count = if tracks.audio_playlist_url.is_some() {
-                    2
-                } else {
-                    1
-                };
+                let file_count: i32 = hls_file_count(&tracks);
 
                 let video_file_name = format!("{base_name}_video.mp4");
                 let video_temp_path = cache_dir.join(&video_file_name);
@@ -780,6 +773,36 @@ mod tests {
             let file_path = tauri_plugin_dialog::FilePath::from(url);
             let result = resolve_saved_path(Some(file_path));
             assert!(result.is_err());
+        }
+    }
+
+    mod hls_file_countのテスト {
+        use super::*;
+
+        fn tracks(audio: Option<&str>) -> hls::SelectedTracks {
+            hls::SelectedTracks {
+                video_playlist_url: "https://video.twimg.com/v.m3u8".to_string(),
+                audio_playlist_url: audio.map(str::to_string),
+            }
+        }
+
+        #[test]
+        fn 音声トラックがあれば2を返す() {
+            let count: u32 = hls_file_count(&tracks(Some("https://video.twimg.com/a.m3u8")));
+            assert_eq!(count, 2);
+        }
+
+        #[test]
+        fn 音声トラックが無ければ1を返す() {
+            let count: u32 = hls_file_count(&tracks(None));
+            assert_eq!(count, 1);
+        }
+
+        #[test]
+        fn i32でも同じ値を返す() {
+            let with_audio: i32 = hls_file_count(&tracks(Some("https://video.twimg.com/a.m3u8")));
+            let without_audio: i32 = hls_file_count(&tracks(None));
+            assert_eq!((with_audio, without_audio), (2, 1));
         }
     }
 
