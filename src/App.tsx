@@ -11,6 +11,7 @@ import React, {
 import { useTranslation } from "react-i18next";
 import { columnDisplayName } from "@/components/TopBar/columnDisplay";
 import { sortByOrder } from "@/lib/columnOrder";
+import { findColumnById } from "@/lib/findColumnById";
 import { logError } from "@/lib/log";
 import { isExternalColumn } from "@/services/externalColumn";
 import { openReleasePage } from "@/services/releasePage";
@@ -41,6 +42,7 @@ import { useDialogState } from "./hooks/useDialogState";
 import { useH264Setup } from "./hooks/useH264Setup";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import { useMobileSwipeBarSync } from "./hooks/useMobileSwipeBarSync";
+import { usePendingColumnRemoval } from "./hooks/usePendingColumnRemoval";
 import { usePendingDataDirectoryCleanup } from "./hooks/usePendingDataDirectoryCleanup";
 import { usePlatformAttribute } from "./hooks/usePlatformAttribute";
 import { usePopupWindowHandlers } from "./hooks/usePopupWindowHandlers";
@@ -67,14 +69,6 @@ import { useAppStore } from "./store/useAppStore";
 /** カラム WebView を退避させるべきダイアログ・ポップオーバーが 1 つでも開いているか */
 function isAnyDialogOpen(open: Record<string, boolean>): boolean {
   return Object.values(open).some(Boolean);
-}
-
-/** id が未指定（null）なら undefined、指定ありなら該当カラムを返す */
-function findColumnById(
-  columns: Column[],
-  id: string | null,
-): Column | undefined {
-  return id ? columns.find((c) => c.id === id) : undefined;
 }
 
 const App: React.FC = () => {
@@ -240,21 +234,12 @@ const App: React.FC = () => {
   useWebviewScrollRelay(scrollbarRef);
 
   // カラム削除の確認ダイアログ。id のみ保持し、対象カラムは都度 columns から導出する
-  const [pendingColumnRemovalId, setPendingColumnRemovalId] = useState<
-    string | null
-  >(null);
-  const requestColumnRemoval = useCallback((columnId: string) => {
-    setPendingColumnRemovalId(columnId);
-  }, []);
-  const cancelColumnRemoval = useCallback(() => {
-    setPendingColumnRemovalId(null);
-  }, []);
-  const confirmColumnRemoval = useCallback(() => {
-    const id = pendingColumnRemovalId;
-    setPendingColumnRemovalId(null);
-    if (id) void handleRemoveColumn(id);
-  }, [pendingColumnRemovalId, handleRemoveColumn]);
-  const pendingColumnRemoval = findColumnById(columns, pendingColumnRemovalId);
+  const {
+    pendingColumnRemoval,
+    requestColumnRemoval,
+    cancelColumnRemoval,
+    confirmColumnRemoval,
+  } = usePendingColumnRemoval(columns, handleRemoveColumn);
 
   const handleOpenLinkPopup = useCallback(() => {
     setShowLinkPopupDialog(true);
