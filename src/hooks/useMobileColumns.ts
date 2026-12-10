@@ -53,6 +53,36 @@ export function mobileLayoutForViewport(
   });
 }
 
+/** スワイプ遷移の演出（swipeState）を表示し続ける時間（ms） */
+const SWIPE_SWITCHING_DURATION_MS = 400;
+
+/** バックグラウンド復帰後の復元用に、アクティブカラム ID を保存する（保存失敗は無視する） */
+function saveActiveColumnId(id: string): void {
+  try {
+    localStorage.setItem(STORAGE_KEYS.ACTIVE_COLUMN_ID, id);
+  } catch {}
+}
+
+/** 保存済みのアクティブカラム ID を読む（未保存・読み取り失敗は null） */
+function loadActiveColumnId(): string | null {
+  try {
+    return localStorage.getItem(STORAGE_KEYS.ACTIVE_COLUMN_ID);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * アクティブカラムを末尾に並べ替えた配列を返す（他の相対順は保つ）。
+ * Kotlin 側 activeColumnWebViewId は最後の showColumnWebView で決まるため、
+ * アクティブカラムを必ず最後に送るために使う。
+ */
+function orderActiveLast(columns: Column[], activeId: string): Column[] {
+  return [...columns].sort((a, b) =>
+    a.id === activeId ? 1 : b.id === activeId ? -1 : 0,
+  );
+}
+
 /** レイアウト結果のうち画面内に表示されるカラム数 */
 function countShown(layout: Record<string, ColumnBounds>): number {
   return Object.values(layout).filter((b) => b.x >= 0).length;
@@ -92,9 +122,7 @@ export function useMobileColumns(
       setActiveColumnIdState(id);
       activeColumnIdRef.current = id;
       // バックグラウンド復帰後に React がリロードされても復元できるよう保存する
-      try {
-        localStorage.setItem(STORAGE_KEYS.ACTIVE_COLUMN_ID, id);
-      } catch {}
+      saveActiveColumnId(id);
       const { columns: currentColumns, isMobile } = useAppStore.getState();
 
       // モバイル: resize_column_webview より先にアクティブカラムのクッキーを切り替える。
@@ -135,9 +163,10 @@ export function useMobileColumns(
       // activeColumnWebViewId（戻るボタン/ダブルタップ対象）が最後の
       // showColumnWebView で決まるため、アクティブカラムを必ず最後に送る。
       const hidden = currentColumns.filter((c) => layout[c.id].x < 0);
-      const shown = currentColumns
-        .filter((c) => layout[c.id].x >= 0)
-        .sort((a, b) => (a.id === id ? 1 : b.id === id ? -1 : 0)); // active を末尾へ
+      const shown = orderActiveLast(
+        currentColumns.filter((c) => layout[c.id].x >= 0),
+        id,
+      );
       await Promise.all(
         hidden.map((col) =>
           resizeColumnWebview(col.id, layout[col.id]).catch(
@@ -167,10 +196,7 @@ export function useMobileColumns(
       );
       const firstColumn = sortedByOrder[0];
       // バックグラウンド復帰後の React リロード時に以前のアクティブカラムを復元する
-      let savedId: string | null = null;
-      try {
-        savedId = localStorage.getItem(STORAGE_KEYS.ACTIVE_COLUMN_ID);
-      } catch {}
+      const savedId = loadActiveColumnId();
       const targetColumn =
         (savedId ? sortedByOrder.find((c) => c.id === savedId) : null) ??
         firstColumn;
@@ -218,9 +244,7 @@ export function useMobileColumns(
       if (targetColumn) {
         // activeColumnId を保存（バックグラウンド復帰後の復元用）
         setActiveColumnIdState(targetColumn.id);
-        try {
-          localStorage.setItem(STORAGE_KEYS.ACTIVE_COLUMN_ID, targetColumn.id);
-        } catch {}
+        saveActiveColumnId(targetColumn.id);
         // Cookie 設定（認証に必要）
         await setColumnCookies(targetColumn.accountId).catch(
           logError("restoreMobileColumns:setColumnCookies"),
@@ -228,11 +252,10 @@ export function useMobileColumns(
         // 表示ペアのみ resize する（アクティブを最後に送る。理由は setActiveColumn と同じ）。
         // 非表示カラムには従来どおり resize を送らず、onPause() を呼ばせないことで
         // バックグラウンド読み込みを継続させる。
-        const shown = sortedByOrder
-          .filter((col) => layout[col.id].x >= 0)
-          .sort((a, b) =>
-            a.id === targetColumn.id ? 1 : b.id === targetColumn.id ? -1 : 0,
-          );
+        const shown = orderActiveLast(
+          sortedByOrder.filter((col) => layout[col.id].x >= 0),
+          targetColumn.id,
+        );
         for (const col of shown) {
           if (await handOverIfSwitched()) return;
           await resizeColumnWebview(col.id, layout[col.id]).catch(
@@ -255,7 +278,7 @@ export function useMobileColumns(
       const targetIdx = direction === "left" ? currentIdx + 1 : currentIdx - 1;
       if (targetIdx < 0 || targetIdx >= sorted.length) return;
       setSwipeState({ direction, phase: "switching" });
-      setTimeout(() => setSwipeState(null), 400);
+      setTimeout(() => setSwipeState(null), SWIPE_SWITCHING_DURATION_MS);
       // 遷移確定時のみネイティブオーバーレイへフラッシュ演出を明示的に push する
       // （Kotlin 側で自前判定しない。早期return時に光る退行を避けるため。
       // desktop では isMobile ガードで呼ばない）。
