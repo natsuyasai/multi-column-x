@@ -256,7 +256,7 @@ async fn download_hls_track(
 }
 
 /// HLS の master playlist を取得して UTF-8 文字列にする。
-#[cfg(desktop)]
+#[cfg(any(desktop, target_os = "android"))]
 async fn fetch_master_playlist(
     client: &reqwest::Client,
     master_playlist_url: &str,
@@ -503,16 +503,7 @@ pub async fn handle_android_video_download_request(
             } => {
                 video::validate_variant_url(&master_playlist_url)?;
 
-                let mut master_bytes: Vec<u8> = Vec::new();
-                http::download_to_writer(
-                    &client,
-                    &master_playlist_url,
-                    &mut master_bytes,
-                    &mut |_, _| {},
-                )
-                .await?;
-                let master_text = String::from_utf8(master_bytes)
-                    .map_err(|e| format!("master playlist is not valid utf-8: {e}"))?;
+                let master_text = fetch_master_playlist(&client, &master_playlist_url).await?;
 
                 let tracks = hls::select_best_tracks(&master_text, &master_playlist_url)?;
                 let file_count = if tracks.audio_playlist_url.is_some() {
