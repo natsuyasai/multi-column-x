@@ -1,4 +1,4 @@
-package com.natsuyasai.multicolumnx
+package com.natsuyasai.multicolumnx.popup
 
 /**
  * 新しいウィンドウ用の補助 WebView を 1 つだけ覚え、不要になったら破棄する。UI スレッド専用。
