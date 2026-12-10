@@ -30,7 +30,6 @@ import com.natsuyasai.multicolumnx.account.XUserIdDetector
 import com.natsuyasai.multicolumnx.backup.BackupLaunchers
 import com.natsuyasai.multicolumnx.bridge.ApiRateLimitBridge
 import com.natsuyasai.multicolumnx.bridge.MediaPopupBridge
-import com.natsuyasai.multicolumnx.bridge.PopupSessionBridge
 import com.natsuyasai.multicolumnx.bridge.VideoDownloadRequestBridge
 import com.natsuyasai.multicolumnx.bridge.exposeBridge
 import com.natsuyasai.multicolumnx.bridge.shouldExposeBridge
@@ -39,16 +38,17 @@ import com.natsuyasai.multicolumnx.column.ColumnTouchResolver
 import com.natsuyasai.multicolumnx.column.columnWebViewInitialVisibility
 import com.natsuyasai.multicolumnx.media.MediaLayerHost
 import com.natsuyasai.multicolumnx.media.MediaSourceLookup
+import com.natsuyasai.multicolumnx.popup.PopupWebViewManager
 import com.natsuyasai.multicolumnx.swipe.SwipeBarController
 import com.natsuyasai.multicolumnx.update.ApkInstaller
 import com.natsuyasai.multicolumnx.util.ActivityUiThread
 import com.natsuyasai.multicolumnx.util.WebViewTeardown
 import com.natsuyasai.multicolumnx.util.dpToPx
-import com.natsuyasai.multicolumnx.util.isComposePostUrl
 import com.natsuyasai.multicolumnx.util.runSyncOnThread
 import com.natsuyasai.multicolumnx.videodownload.VideoDownloadController
 import com.natsuyasai.multicolumnx.web.FileChooserLauncher
 import com.natsuyasai.multicolumnx.web.WebViewFactory
+import com.natsuyasai.multicolumnx.web.detachAndDestroy
 import java.util.concurrent.ConcurrentHashMap
 
 class MainActivity : TauriActivity() {
@@ -67,13 +67,6 @@ class MainActivity : TauriActivity() {
   private val mainRendererRecovery =
     MainRendererRecovery({ SystemClock.elapsedRealtime() }, MainRendererGoneHistory.times)
 
-  // ポップアップ WebView スタック（表示順に積む）。UI スレッドからのみ操作する。
-  private val popupWebViews = ArrayDeque<Pair<String, WebView>>()
-
-  // 常駐コンポーズ WebView（閉じる操作で destroy せず退避し、次回表示で再利用する）。
-  // UI スレッドからのみ操作する。
-  private var persistentComposeWebView: Pair<String, WebView>? = null
-
   // 現在表示中のカラム WebView の ID（showColumnWebView 呼び出し時に更新）。
   // 戻るボタン時の canGoBack 判定に使う。UI スレッドからのみアクセスする。
   private var activeColumnWebViewId: String? = null
@@ -86,16 +79,16 @@ class MainActivity : TauriActivity() {
   private val uiThread = ActivityUiThread(this)
 
   // 拡大表示の要求元（カラム・ポップアップ）の WebView を引く。
-  private val mediaSources =
+  private val mediaSources: MediaSourceLookup =
     object : MediaSourceLookup {
       override fun columnWebView(id: String): WebView? = columnWebViews[id]
 
-      override fun popupWebView(id: String): WebView? = popupWebViews.firstOrNull { it.first == id }?.second
+      override fun popupWebView(id: String): WebView? = popupWebViewManager.popupWebView(id)
 
-      override fun topPopupWebView(id: String): WebView? = popupWebViews.lastOrNull()?.takeIf { it.first == id }?.second
+      override fun topPopupWebView(id: String): WebView? = popupWebViewManager.topPopupWebView(id)
     }
 
-  private val mediaLayerHost =
+  private val mediaLayerHost: MediaLayerHost =
     MediaLayerHost(
       context = this,
       contentRoot = { contentRoot },
@@ -138,6 +131,16 @@ class MainActivity : TauriActivity() {
     )
 
   private val xUserIdDetector = XUserIdDetector(uiThread)
+
+  private val popupWebViewManager: PopupWebViewManager =
+    PopupWebViewManager(
+      webViewFactory = webViewFactory,
+      mediaLayerHost = mediaLayerHost,
+      uiThread = uiThread,
+      contentRoot = { contentRoot },
+      isDestroyed = { isDestroyed },
+      restoreOverlayOrder = { restoreOverlayOrder() },
+    )
 
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
@@ -183,7 +186,7 @@ class MainActivity : TauriActivity() {
           // 1. 拡大表示か長押しメニューが出ていれば閉じる
           if (mediaLayerHost.handleBack()) return
           // 2. ポップアップが開いていれば最前面を閉じる
-          if (closeTopPopupWebView()) return
+          if (popupWebViewManager.closeTopPopupWebView()) return
           // 3. メイン画面（アプリ設定の詳細画面など）が戻る操作を処理するか問い合わせる
           val main = mainWebView
           if (main == null) {
@@ -228,12 +231,9 @@ class MainActivity : TauriActivity() {
     safelyForTeardown { fileChooserLauncher.resolvePendingWithNull() }
 
     val columns = columnWebViews.entries.map { it.key to it.value }
-    val popups = popupWebViews.toList()
-    val stashedCompose = persistentComposeWebView
+    val popupSnapshot = popupWebViewManager.takeAllForTeardown()
     val main = mainWebView
     columnWebViews.clear()
-    popupWebViews.clear()
-    persistentComposeWebView = null
     mainWebView = null
     activeColumnWebViewId = null
 
@@ -247,7 +247,7 @@ class MainActivity : TauriActivity() {
         }),
       )
     }
-    for ((id, wv) in popups) {
+    for ((id, wv) in popupSnapshot.popups) {
       targets.add(
         WebViewTeardown.Target(
           wv,
@@ -258,7 +258,7 @@ class MainActivity : TauriActivity() {
       )
     }
     // 退避中の投稿画面は、通常のポップアップと違い Rust へ閉じたことを伝えない（既存の破棄と同じ）
-    stashedCompose?.let { (id, wv) ->
+    popupSnapshot.stashedCompose?.let { (id, wv) ->
       targets.add(WebViewTeardown.Target(wv, before = { mediaLayerHost.forgetMediaSource(id) }))
     }
     // メイン UI は最後に破棄する
@@ -443,163 +443,33 @@ class MainActivity : TauriActivity() {
     videoDownloadController.notifyFailed()
   }
 
-  // ポップアップ WebView を全画面オーバーレイとして追加する。
-  // カラム WebView の上に重なり、戻るボタンで閉じられる。
-  // JNI スレッドから呼ばれるため runOnUiThread + CountDownLatch で UI 操作を同期する。
-  // accountId が空でない場合はカラム WebView と同じプロファイルを使ってセッションを共有する。
+  // ポップアップ WebView を全画面オーバーレイとして追加する（本体は PopupWebViewManager）。
+  // JNI スレッドから呼ばれる。
   fun createPopupWebView(
     id: String,
     url: String,
     initScript: String,
     accountId: String,
   ) {
-    // 破棄済みの画面には作らない（破棄する人がいない WebView になる）
-    if (isDestroyed) return
-    runOnUiThreadSync {
-      if (isDestroyed) return@runOnUiThreadSync
-      val (webView, profileApplied) =
-        webViewFactory.newConfiguredWebView(initScript, accountId, "popup $id").also { (wv, _) ->
-          wv.webViewClient = webViewFactory.newLinkWebViewClient(url)
-          wv.webChromeClient = webViewFactory.newLinkWebChromeClient()
-          // ネイティブ WebView には Tauri IPC が無いため、popup_toolbar の
-          // アカウント切替を Rust へ届けるブリッジを公開する（loadUrl 前に設定が必要）。
-          // addJavascriptInterface はオリジン制約が無く任意のオリジンから呼べてしまうため、
-          // オリジンを X 系ドメインに限定できる addWebMessageListener を使う。
-          // 端末が非対応の場合は安全側に倒し、ブリッジ自体を公開しない。
-          if (shouldExposeBridge(WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER))) {
-            val popupBridge =
-              PopupSessionBridge(
-                id,
-                { popupId, selectedAccountId, currentUrl ->
-                  AppBridge.onPopupSwitchSession(popupId, selectedAccountId, currentUrl)
-                },
-                { accountId, snapshot ->
-                  AppBridge.onOfficialSettingsReport(accountId, snapshot)
-                },
-                { popupId -> removePopupWebView(popupId) },
-                { payloadJson -> AppBridge.onVideoDownloadRequest(payloadJson) },
-              )
-            exposeBridge(wv, POPUP_BRIDGE_JS_NAME) { popupBridge.handle(it) }
-            // 投稿ウィンドウは拡大表示の対象外
-            if (!id.startsWith(COMPOSE_LABEL_PREFIX)) mediaLayerHost.exposeMediaPreviewBridge(wv, id)
-          } else {
-            Log.w(TAG, "WEB_MESSAGE_LISTENER unsupported; popup native bridge disabled ($id)")
-          }
-        }
-      val params =
-        FrameLayout.LayoutParams(
-          FrameLayout.LayoutParams.MATCH_PARENT,
-          FrameLayout.LayoutParams.MATCH_PARENT,
-        )
-      contentRoot.addView(webView, params)
-      // restoreOverlayOrder() は popupWebViews を走査して bringToFront するため、
-      // この popup 自身をリストに積んでから呼ぶ必要がある（先に呼ぶとこの popup が対象から漏れ、
-      // overlay の方が手前に来てしまい「popup > overlay」の不変条件が崩れる）。
-      popupWebViews.addLast(Pair(id, webView))
-      restoreOverlayOrder()
-      attachPopupTouchListener(id, webView)
-      webViewFactory.loadUrlForAccount(webView, url, accountId, profileApplied)
-    }
+    popupWebViewManager.createPopupWebView(id, url, initScript, accountId)
   }
 
   // 指定 id のポップアップ WebView を削除する。JNI スレッドから呼ばれる。
-  // スタックに無い場合、退避中の常駐コンポーズ（persistentComposeWebView）の id と
-  // 一致すればそれを破棄する（アカウント切替の Replace で退避中の旧 compose を破棄するため）。
   fun removePopupWebView(id: String) {
-    runOnUiThreadSync {
-      val idx = popupWebViews.indexOfFirst { it.first == id }
-      if (idx >= 0) {
-        // 公式設定ポップアップの追跡と一致しない場合は handle_popup_closed 側で無視される
-        // （アカウント切替時は破棄前に追跡ラベルが付け替え済みのため誤検知しない）。
-        destroyPopupAndNotify(id, popupWebViews.removeAt(idx).second)
-        return@runOnUiThreadSync
-      }
-      persistentComposeWebView?.takeIf { it.first == id }?.let { pair ->
-        mediaLayerHost.forgetMediaSource(id)
-        detachAndDestroy(pair.second)
-        persistentComposeWebView = null
-      }
-    }
+    popupWebViewManager.removePopupWebView(id)
   }
 
   // ポップアップ WebView を破棄せず非表示にして退避する（コンポーズ常駐用）。JNI スレッドから呼ばれる。
   fun hidePopupWebView(id: String) {
-    runOnUiThreadSync { hidePopupWebViewInternal(id) }
+    popupWebViewManager.hidePopupWebView(id)
   }
 
-  // hidePopupWebView の内部実装。UI スレッドから直接呼ぶ場合（closeTopPopupWebView 経由）は
-  // こちらを使い、runOnUiThreadSync の二重ラップを避ける。
-  private fun hidePopupWebViewInternal(id: String) {
-    val idx = popupWebViews.indexOfFirst { it.first == id }
-    if (idx < 0) return
-    val pair = popupWebViews.removeAt(idx)
-    mediaLayerHost.forgetMediaSource(id)
-    pair.second.onPause() // 非表示中の JS タイマー・API コールを抑制
-    pair.second.visibility = View.GONE
-    // 旧退避分が残っていれば destroy してから置き換える（リーク防止）
-    persistentComposeWebView?.takeIf { it.first != pair.first }?.second?.let {
-      detachAndDestroy(it)
-    }
-    persistentComposeWebView = pair
-  }
-
-  // 最前面のポップアップ WebView を閉じる。UI スレッド（OnBackPressedCallback）から呼ばれる。
-  // ポップアップがあれば閉じて true を返し、なければ false を返す。
-  // 最上位が常駐コンポーズ（"compose-" プレフィックス）の場合は destroy せず非表示にして退避する。
-  fun closeTopPopupWebView(): Boolean {
-    if (popupWebViews.isEmpty()) return false
-    val id = popupWebViews.last().first
-    if (id.startsWith(COMPOSE_LABEL_PREFIX)) {
-      hidePopupWebViewInternal(id)
-      return true
-    }
-    // removePopupWebView と同じく handle_popup_closed 側で追跡対象外なら無視される。
-    destroyPopupAndNotify(id, popupWebViews.removeLast().second)
-    return true
-  }
-
-  // 管理表から外し済みのポップアップ WebView を画面から外して破棄し、Rust 側へ通知する。UI スレッドから呼ぶこと。
-  // 通常ポップアップ（常駐コンポーズの退避ではない）の実破棄を Rust 側へ通知する。
-  private fun destroyPopupAndNotify(
-    id: String,
-    webView: WebView,
-  ) {
-    mediaLayerHost.forgetMediaSource(id)
-    detachAndDestroy(webView)
-    AppBridge.onPopupClosed(id)
-  }
-
-  // WebView を contentRoot から外して破棄する。UI スレッドから呼ぶこと。
-  private fun detachAndDestroy(webView: WebView) {
-    contentRoot.removeView(webView)
-    webView.destroy()
-  }
-
-  // 退避中の常駐コンポーズ WebView を再表示する。表示中 URL がコンポーズページ以外なら URL へ遷移する。
-  // JNI スレッドから呼ばれる。対象が無ければ false を返し、呼び出し側（Rust）が新規作成にフォールバックする。
+  // 退避中の常駐コンポーズ WebView を再表示する。対象が無ければ false を返し、
+  // 呼び出し側（Rust）が新規作成にフォールバックする。JNI スレッドから呼ばれる。
   fun reshowPopupWebView(
     id: String,
     url: String,
-  ): Boolean {
-    var shown = false
-    if (isDestroyed) return false
-    runOnUiThreadSync {
-      if (isDestroyed) return@runOnUiThreadSync
-      val pair = persistentComposeWebView
-      if (pair != null && pair.first == id) {
-        persistentComposeWebView = null
-        pair.second.onResume()
-        pair.second.visibility = View.VISIBLE
-        // 既にコンポーズページを表示中なら遷移せず再表示のみ（下書きもそのまま維持）
-        if (!isComposePostUrl(pair.second.url)) {
-          pair.second.loadUrl(url)
-        }
-        popupWebViews.addLast(pair)
-        shown = true
-      }
-    }
-    return shown
-  }
+  ): Boolean = popupWebViewManager.reshowPopupWebView(id, url)
 
   // カラム WebView を content FrameLayout のオーバーレイとして追加する。
   // メイン React WebView の上に重なり、タブバー分の高さを残す。
@@ -678,22 +548,6 @@ class MainActivity : TauriActivity() {
     }
   }
 
-  @SuppressLint("ClickableViewAccessibility")
-  private fun attachPopupTouchListener(
-    id: String,
-    webView: WebView,
-  ) {
-    webView.setOnTouchListener { _, event -> mediaLayerHost.recordMediaGesture(id, event) }
-  }
-
-  // Rust が検証と文言を済ませた内容で重ね表示を出す（本体は MediaLayerHost）。
-  fun showMediaLayer(
-    sourceId: String,
-    specJson: String,
-  ) {
-    mediaLayerHost.showMediaLayer(sourceId, specJson)
-  }
-
   // カラム WebView への指の操作を観測して、操作されたカラムを Rust へ通知する。
   // スクロール・タップ・長押しは WebView が処理するため、取り消した操作の残り（recordMediaGesture）を
   // 除き、リスナーは false を返す。
@@ -757,7 +611,7 @@ class MainActivity : TauriActivity() {
     mediaLayerHost.forgetMediaSource(id)
     mediaLayerHost.unregisterColumn(id)
     columnWebViews[id]?.let { wv ->
-      detachAndDestroy(wv)
+      detachAndDestroy(contentRoot, wv)
       columnWebViews.remove(id)
     }
   }
@@ -839,13 +693,7 @@ class MainActivity : TauriActivity() {
         return
       }
       // ポップアップ / 退避中の投稿画面は閉じる（次に開くと新規作成になる）
-      val popupId =
-        popupWebViews.firstOrNull { it.second === view }?.first
-          ?: persistentComposeWebView?.takeIf { it.second === view }?.first
-      if (popupId != null) {
-        removePopupWebView(popupId)
-        return
-      }
+      if (popupWebViewManager.handleRendererGone(view)) return
       // 補助 WebView など、どれでもない WebView。ここで破棄するので、覚えている参照も消す
       webViewFactory.popupHelperSlot.forget(view)
       (view.parent as? ViewGroup)?.removeView(view)
@@ -927,8 +775,7 @@ class MainActivity : TauriActivity() {
   // recreateAllWebviews 等で新しい View が追加された場合も不変条件を保つ。
   internal fun restoreOverlayOrder() {
     swipeBarController.bringToFront()
-    popupWebViews.forEach { it.second.bringToFront() }
-    persistentComposeWebView?.second?.bringToFront()
+    popupWebViewManager.bringToFront()
     mediaLayerHost.bringToFront()
   }
 
@@ -965,9 +812,6 @@ class MainActivity : TauriActivity() {
     private const val RENDERER_GONE_NOTICE_BUTTON_MIN_HEIGHT_DP = 48
     private const val RENDERER_GONE_NOTICE_TEXT_SIZE_SP = 16f
 
-    // popup_toolbar.ts が参照する window.__mcxPopupBridge と一致させること。
-    private const val POPUP_BRIDGE_JS_NAME = "__mcxPopupBridge"
-
     // video_long_press_menu.ts が参照する window.__mcxVideoDownloadBridge と一致させること。
     private const val VIDEO_DOWNLOAD_BRIDGE_JS_NAME = "__mcxVideoDownloadBridge"
 
@@ -976,11 +820,5 @@ class MainActivity : TauriActivity() {
 
     // image_popup.ts / video_long_press_menu.ts が参照する window.__mcxMediaPopupBridge と一致させること。
     private const val MEDIA_POPUP_BRIDGE_JS_NAME = "__mcxMediaPopupBridge"
-
-    // media_preview_touch.ts が参照する window.__mcxMediaPreviewBridge と一致させること。
-    private const val MEDIA_PREVIEW_BRIDGE_JS_NAME = "__mcxMediaPreviewBridge"
-
-    // 常駐コンポーズ WebView のラベルプレフィックス。Rust 側 labels::COMPOSE_PREFIX と一致させること。
-    private const val COMPOSE_LABEL_PREFIX = "compose-"
   }
 }

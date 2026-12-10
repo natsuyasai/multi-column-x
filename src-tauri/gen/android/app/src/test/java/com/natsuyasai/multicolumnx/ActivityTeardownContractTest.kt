@@ -27,6 +27,7 @@ class ActivityTeardownContractTest {
       "web/WebViewFactory.kt",
       "web/ExternalLinkWebChromeClient.kt",
       "media/MediaLayerHost.kt",
+      "popup/PopupWebViewManager.kt",
     )
   private val creatorFunctions: List<Pair<String, Fn>> by lazy {
     creatorFiles.flatMap { path -> functions(SourceText.mask(File(sourceRoot + path).readText())).map { path to it } }
@@ -76,6 +77,16 @@ class ActivityTeardownContractTest {
     return picked.single().second
   }
 
+  /** [path] のファイルにある [name] の関数（1 つだけ見つかる想定）。 */
+  private fun inFile(
+    path: String,
+    name: String,
+  ): Fn {
+    val found = creatorFunctions.filter { it.first == path && it.second.name == name }
+    assertEquals("$path の $name が 1 つだけ見つかる想定", 1, found.size)
+    return found.single().second
+  }
+
   /** MainActivity の窓口と分離したクラスの実装を含む、同名の関数すべて。 */
   private fun allDefinitions(name: String): List<Fn> {
     val found = creatorFunctions.filter { it.second.name == name }.map { it.second }
@@ -90,13 +101,21 @@ class ActivityTeardownContractTest {
     assertTrue("onDestroy が teardownWebViews を呼ぶ", destroy.contains("teardownWebViews()"))
     val body = main("teardownWebViews").body
     assertTrue("WebViewTeardown を使う", body.contains("WebViewTeardown"))
-    for (name in listOf("columnWebViews", "popupWebViews", "persistentComposeWebView", "popupHelperSlot", "mainWebView")) {
+    for (name in listOf("columnWebViews", "popupWebViewManager.takeAllForTeardown()", "popupHelperSlot", "mainWebView")) {
       assertTrue("onDestroy が $name を扱う", body.contains(name))
     }
-    // 管理表から外してから破棄する（途中の例外で表に残さない）
-    for (clear in listOf("columnWebViews.clear()", "popupWebViews.clear()", "persistentComposeWebView = null", "mainWebView = null")) {
+    // 管理表から外してから破棄する（途中の例外で表に残さない）。ポップアップの表は取り出しの中で空にする
+    for (clear in listOf("columnWebViews.clear()", "mainWebView = null")) {
       assertTrue("onDestroy が $clear で表を空にする", body.contains(clear))
     }
+    val popupTake = inFile("popup/PopupWebViewManager.kt", "takeAllForTeardown").body
+    for (clear in listOf("popupWebViews.clear()", "persistentComposeWebView = null")) {
+      assertTrue("takeAllForTeardown が $clear で表を空にする", popupTake.contains(clear))
+    }
+    assertTrue(
+      "ポップアップの表は破棄より前に取り出して空にする",
+      body.indexOf("popupWebViewManager.takeAllForTeardown()") in 0 until body.indexOf(".run(targets)"),
+    )
     // カラム・ポップアップ・退避中の投稿画面・メイン UI のそれぞれが破棄の対象になる
     assertTrue("破棄の対象を 4 種類登録する", Regex("""WebViewTeardown\.Target\(""").findAll(body).count() >= 4)
     assertTrue("登録した対象を実行する", body.contains(".run(targets)"))
