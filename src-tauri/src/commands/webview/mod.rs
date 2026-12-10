@@ -1,6 +1,8 @@
 //! WebView 関連の Tauri コマンド。
 //! カラム / ポップアップ / コンポーズはサブモジュールに分割し、
 //! lib.rs の generate_handler! からは従来どおり commands::webview::xxx で参照できるよう再エクスポートする。
+#[cfg(not(target_os = "android"))]
+mod builder;
 mod column;
 mod compose;
 pub(crate) mod external_link;
@@ -509,30 +511,32 @@ mod tests {
             )
     }
 
-    #[test]
-    fn 全てのwebview生成箇所に新規ウィンドウハンドラが付いている() {
-        let sources = [
+    /// webview の builder を直接生成するファイル（ヘルパー本体・カラム・メディアプレビュー）。
+    fn builder_sources() -> [(&'static str, &'static str); 3] {
+        [
+            ("builder.rs", include_str!("builder.rs")),
             ("column.rs", include_str!("column.rs")),
-            ("popup.rs", include_str!("popup.rs")),
-            ("compose.rs", include_str!("compose.rs")),
             (
                 "media_preview/window.rs",
                 include_str!("../media_preview/window.rs"),
             ),
-        ];
-        for (name, source) in sources {
+        ]
+    }
+
+    fn builder_count(code: &str) -> usize {
+        code.matches("WebviewWindowBuilder::new").count()
+            + code.matches("WebviewBuilder::new").count()
+    }
+
+    #[test]
+    fn 全てのwebview生成箇所に新規ウィンドウハンドラが付いている() {
+        for (name, source) in builder_sources() {
             let code = production_code(source);
-            let window_builders = code.matches("WebviewWindowBuilder::new").count();
-            // `WebviewWindowBuilder::new` は `WebviewBuilder::new` を部分文字列に含まないが、念のため区別して数える
-            let child_builders = code.matches("WebviewBuilder::new").count();
+            let builders = builder_count(&code);
             let handlers = code.matches("external_link::new_window_handler").count();
-            assert!(
-                window_builders + child_builders > 0,
-                "{name}: webview 生成箇所が見つからない"
-            );
+            assert!(builders > 0, "{name}: webview 生成箇所が見つからない");
             assert_eq!(
-                window_builders + child_builders,
-                handlers,
+                builders, handlers,
                 "{name}: webview 生成箇所の数と新規ウィンドウハンドラの数が一致しない"
             );
         }
@@ -540,24 +544,83 @@ mod tests {
 
     #[test]
     fn 全てのwebview生成箇所にファイルドロップ無効化が付いている() {
-        let sources = [
-            ("column.rs", include_str!("column.rs")),
-            ("popup.rs", include_str!("popup.rs")),
-            ("compose.rs", include_str!("compose.rs")),
-            (
-                "media_preview/window.rs",
-                include_str!("../media_preview/window.rs"),
-            ),
-        ];
-        for (name, source) in sources {
+        for (name, source) in builder_sources() {
             let code = production_code(source);
-            let builders = code.matches("WebviewWindowBuilder::new").count()
-                + code.matches("WebviewBuilder::new").count();
+            let builders = builder_count(&code);
             let disabled = code.matches(".disable_drag_drop_handler()").count();
             assert!(builders > 0, "{name}: webview 生成箇所が見つからない");
             assert_eq!(
                 builders, disabled,
                 "{name}: webview 生成箇所の数とファイルドロップ無効化の数が一致しない"
+            );
+        }
+    }
+
+    #[test]
+    fn アカウントのwebviewはヘルパー経由で生成される() {
+        for (name, source) in [
+            ("popup.rs", include_str!("popup.rs")),
+            ("compose.rs", include_str!("compose.rs")),
+        ] {
+            let code = production_code(source);
+            for forbidden in [
+                "WebviewWindowBuilder::new",
+                "WebviewBuilder::new",
+                "browser_extensions_enabled",
+                "new_window_handler",
+                "disable_drag_drop_handler",
+            ] {
+                assert_eq!(
+                    code.matches(forbidden).count(),
+                    0,
+                    "{name}: `{forbidden}` を直接書かずヘルパー（builder.rs）を使う"
+                );
+            }
+            assert!(
+                code.matches("account_webview_window(").count() > 0,
+                "{name}: account_webview_window を呼んでいない"
+            );
+        }
+    }
+
+    #[test]
+    fn アカウント用ヘルパーは全webviewに必要な設定を付ける() {
+        let code = production_code(include_str!("builder.rs"));
+        let helpers = ["account_webview_window"];
+        let bodies: Vec<&str> = code.split("pub(super) fn ").skip(1).collect();
+        assert_eq!(
+            bodies.len(),
+            helpers.len(),
+            "builder.rs のヘルパー関数の数が想定と異なる"
+        );
+        assert_eq!(
+            code.matches("::new(").count(),
+            helpers.len(),
+            "ヘルパー外で builder を直接生成している"
+        );
+        for helper in helpers {
+            let body = bodies
+                .iter()
+                .find(|b| b.starts_with(helper))
+                .unwrap_or_else(|| panic!("ヘルパー {helper} が見つからない"));
+            for required in [
+                "::new(",
+                ".initialization_script(",
+                ".on_new_window(external_link::new_window_handler(app.clone()))",
+                ".disable_drag_drop_handler()",
+                ".data_directory(data_dir)",
+            ] {
+                assert!(body.contains(required), "{helper}: `{required}` が無い");
+            }
+            let lines: Vec<&str> = body.lines().map(str::trim).collect();
+            let flag = lines
+                .iter()
+                .position(|l| *l == "let builder = builder.browser_extensions_enabled(true);")
+                .unwrap_or_else(|| panic!("{helper}: 拡張機能フラグが無い"));
+            assert_eq!(
+                lines[flag - 1],
+                "#[cfg(windows)]",
+                "{helper}: 拡張機能フラグが Windows 限定になっていない"
             );
         }
     }
@@ -594,46 +657,27 @@ mod tests {
     #[test]
     fn アカウントのdatadirectoryを使う全builderにwindows限定の拡張機能フラグが付いている() {
         // column.rs の Linux 側 WebviewWindowBuilder は対象外（子 WebView の builder のみ）。
-        let sources = [
-            (
-                "column.rs",
-                include_str!("column.rs"),
-                "WebviewBuilder::new",
-            ),
-            (
-                "popup.rs",
-                include_str!("popup.rs"),
-                "WebviewWindowBuilder::new",
-            ),
-            (
-                "compose.rs",
-                include_str!("compose.rs"),
-                "WebviewWindowBuilder::new",
-            ),
-        ];
-        for (name, source, builder_marker) in sources {
-            let code = production_code(source);
-            let builders = code.matches(builder_marker).count();
-            let lines: Vec<&str> = code.lines().map(str::trim).collect();
-            let flags: Vec<usize> = lines
-                .iter()
-                .enumerate()
-                .filter(|(_, l)| **l == "let builder = builder.browser_extensions_enabled(true);")
-                .map(|(i, _)| i)
-                .collect();
-            assert!(builders > 0, "{name}: builder が見つからない");
+        let code = production_code(include_str!("column.rs"));
+        let builders = code.matches("WebviewBuilder::new").count();
+        let lines: Vec<&str> = code.lines().map(str::trim).collect();
+        let flags: Vec<usize> = lines
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| **l == "let builder = builder.browser_extensions_enabled(true);")
+            .map(|(i, _)| i)
+            .collect();
+        assert!(builders > 0, "column.rs: builder が見つからない");
+        assert_eq!(
+            builders,
+            flags.len(),
+            "column.rs: builder の数と拡張機能フラグの数が一致しない"
+        );
+        for i in flags {
             assert_eq!(
-                builders,
-                flags.len(),
-                "{name}: builder の数と拡張機能フラグの数が一致しない"
+                lines[i - 1],
+                "#[cfg(windows)]",
+                "column.rs: 拡張機能フラグが Windows 限定になっていない"
             );
-            for i in flags {
-                assert_eq!(
-                    lines[i - 1],
-                    "#[cfg(windows)]",
-                    "{name}: 拡張機能フラグが Windows 限定になっていない"
-                );
-            }
         }
     }
 
