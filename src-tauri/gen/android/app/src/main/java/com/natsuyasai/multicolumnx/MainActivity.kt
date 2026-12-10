@@ -710,20 +710,7 @@ class MainActivity : TauriActivity() {
                 { popupId -> removePopupWebView(popupId) },
                 { payloadJson -> AppBridge.onVideoDownloadRequest(payloadJson) },
               )
-            WebViewCompat.addWebMessageListener(
-              wv,
-              POPUP_BRIDGE_JS_NAME,
-              BRIDGE_ALLOWED_ORIGIN_RULES,
-            ) { _, message, sourceOrigin, isMainFrame, _ ->
-              // iframe（メインフレーム以外）からの連携は受け付けない。
-              if (!isMainFrame) return@addWebMessageListener
-              // allowedOriginRules は WebView 内部のフィルタだが、念のためコールバック内でも
-              // 二重チェックする。
-              if (!isAllowedBridgeOrigin(sourceOrigin.toString())) return@addWebMessageListener
-              val data = message.data ?: return@addWebMessageListener
-              val parsed = parseBridgeMessage(data) ?: return@addWebMessageListener
-              popupBridge.handle(parsed)
-            }
+            exposeBridge(wv, POPUP_BRIDGE_JS_NAME) { popupBridge.handle(it) }
             // 投稿ウィンドウは拡大表示の対象外
             if (!id.startsWith(COMPOSE_LABEL_PREFIX)) exposeMediaPreviewBridge(wv, id)
           } else {
@@ -881,17 +868,7 @@ class MainActivity : TauriActivity() {
               VideoDownloadRequestBridge { payloadJson ->
                 AppBridge.onVideoDownloadRequest(payloadJson)
               }
-            WebViewCompat.addWebMessageListener(
-              wv,
-              VIDEO_DOWNLOAD_BRIDGE_JS_NAME,
-              BRIDGE_ALLOWED_ORIGIN_RULES,
-            ) { _, message, sourceOrigin, isMainFrame, _ ->
-              if (!isMainFrame) return@addWebMessageListener
-              if (!isAllowedBridgeOrigin(sourceOrigin.toString())) return@addWebMessageListener
-              val data = message.data ?: return@addWebMessageListener
-              val parsed = parseBridgeMessage(data) ?: return@addWebMessageListener
-              videoDownloadBridge.handle(parsed)
-            }
+            exposeBridge(wv, VIDEO_DOWNLOAD_BRIDGE_JS_NAME) { videoDownloadBridge.handle(it) }
 
             // ネイティブ WebView には Tauri IPC が無いため、APIレート制限監視の
             // 報告を Rust へ届けるブリッジを公開する（loadUrl 前に設定が必要）。
@@ -899,17 +876,7 @@ class MainActivity : TauriActivity() {
               ApiRateLimitBridge(id) { label, payloadJson ->
                 AppBridge.onApiRateLimitReport(label, payloadJson)
               }
-            WebViewCompat.addWebMessageListener(
-              wv,
-              API_RATE_LIMIT_BRIDGE_JS_NAME,
-              BRIDGE_ALLOWED_ORIGIN_RULES,
-            ) { _, message, sourceOrigin, isMainFrame, _ ->
-              if (!isMainFrame) return@addWebMessageListener
-              if (!isAllowedBridgeOrigin(sourceOrigin.toString())) return@addWebMessageListener
-              val data = message.data ?: return@addWebMessageListener
-              val parsed = parseBridgeMessage(data) ?: return@addWebMessageListener
-              apiRateLimitBridge.handle(parsed)
-            }
+            exposeBridge(wv, API_RATE_LIMIT_BRIDGE_JS_NAME) { apiRateLimitBridge.handle(it) }
 
             // 複数カラム表示中の画像・動画ポップアップ要求を Rust へ届けるブリッジ。
             // 送信元カラムは JS の申告でなく、ここで閉包に持つ id（= Rust のカラムラベル）を使う。
@@ -917,18 +884,7 @@ class MainActivity : TauriActivity() {
               MediaPopupBridge(id, onRequest = { label, url ->
                 AppBridge.onMediaPopupRequest(label, url)
               })
-            WebViewCompat.addWebMessageListener(
-              wv,
-              MEDIA_POPUP_BRIDGE_JS_NAME,
-              BRIDGE_ALLOWED_ORIGIN_RULES,
-            ) { _, message, sourceOrigin, isMainFrame, _ ->
-              if (!acceptBridgeMessage(isMainFrame, sourceOrigin.toString())) {
-                return@addWebMessageListener
-              }
-              val data = message.data ?: return@addWebMessageListener
-              val parsed = parseBridgeMessage(data) ?: return@addWebMessageListener
-              mediaPopupBridge.handle(parsed)
-            }
+            exposeBridge(wv, MEDIA_POPUP_BRIDGE_JS_NAME) { mediaPopupBridge.handle(it) }
             exposeMediaPreviewBridge(wv, id)
           } else {
             Log.w(TAG, "WEB_MESSAGE_LISTENER unsupported; column native bridge disabled ($id)")
@@ -945,6 +901,27 @@ class MainActivity : TauriActivity() {
       mediaPopupFlagSync.registerColumn(id)
 
       loadUrlForAccount(webView, url, accountId, profileApplied)
+    }
+  }
+
+  // X 系オリジンのメインフレームからの postMessage だけを BridgeMessage にして onMessage へ渡すブリッジを公開する。
+  // allowedOriginRules は WebView 内部のフィルタだが、念のためコールバック内でも二重チェックする
+  // （iframe からの連携も受け付けない）。WEB_MESSAGE_LISTENER の対応は呼び出し側（shouldExposeBridge）が確認する。
+  @SuppressLint("RequiresFeature")
+  private fun exposeBridge(
+    webView: WebView,
+    jsName: String,
+    onMessage: (BridgeMessage) -> Unit,
+  ) {
+    WebViewCompat.addWebMessageListener(
+      webView,
+      jsName,
+      BRIDGE_ALLOWED_ORIGIN_RULES,
+    ) { _, message, sourceOrigin, isMainFrame, _ ->
+      if (!acceptBridgeMessage(isMainFrame, sourceOrigin.toString())) return@addWebMessageListener
+      val data = message.data ?: return@addWebMessageListener
+      val parsed = parseBridgeMessage(data) ?: return@addWebMessageListener
+      onMessage(parsed)
     }
   }
 
