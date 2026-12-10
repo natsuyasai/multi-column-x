@@ -1,16 +1,11 @@
 package com.natsuyasai.multicolumnx
 
 import android.annotation.SuppressLint
-import android.app.Activity
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
-import android.os.Message
 import android.os.SystemClock
 import android.util.Log
 import android.util.TypedValue
@@ -19,23 +14,13 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
-import android.webkit.CookieManager
-import android.webkit.MimeTypeMap
-import android.webkit.RenderProcessGoneDetail
-import android.webkit.ValueCallback
-import android.webkit.WebChromeClient
-import android.webkit.WebResourceRequest
 import android.webkit.WebView
-import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.ActivityResultLauncher
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.annotation.RequiresApi
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.ScriptHandler
@@ -44,19 +29,15 @@ import androidx.webkit.WebViewFeature
 import com.natsuyasai.multicolumnx.account.AddAccount
 import com.natsuyasai.multicolumnx.account.WebViewProfiles
 import com.natsuyasai.multicolumnx.account.XUserIdDetector
-import com.natsuyasai.multicolumnx.account.getCookieProfileName
-import com.natsuyasai.multicolumnx.account.needsCookieFallback
-import com.natsuyasai.multicolumnx.account.parseCookieString
 import com.natsuyasai.multicolumnx.backup.BackupLaunchers
 import com.natsuyasai.multicolumnx.bridge.ApiRateLimitBridge
 import com.natsuyasai.multicolumnx.bridge.BRIDGE_ALLOWED_ORIGIN_RULES
-import com.natsuyasai.multicolumnx.bridge.BridgeMessage
 import com.natsuyasai.multicolumnx.bridge.MediaPopupBridge
 import com.natsuyasai.multicolumnx.bridge.MediaPreviewBridge
 import com.natsuyasai.multicolumnx.bridge.PopupSessionBridge
 import com.natsuyasai.multicolumnx.bridge.VideoDownloadRequestBridge
 import com.natsuyasai.multicolumnx.bridge.acceptBridgeMessage
-import com.natsuyasai.multicolumnx.bridge.parseBridgeMessage
+import com.natsuyasai.multicolumnx.bridge.exposeBridge
 import com.natsuyasai.multicolumnx.bridge.readMediaPreviewMessage
 import com.natsuyasai.multicolumnx.bridge.shouldExposeBridge
 import com.natsuyasai.multicolumnx.column.ColumnRendererRecovery
@@ -66,22 +47,16 @@ import com.natsuyasai.multicolumnx.media.MediaGestureGate
 import com.natsuyasai.multicolumnx.media.MediaLayer
 import com.natsuyasai.multicolumnx.media.MediaPopupFlagSync
 import com.natsuyasai.multicolumnx.media.parseMediaLayerSpec
-import com.natsuyasai.multicolumnx.popup.PopupHelperSlot
 import com.natsuyasai.multicolumnx.swipe.SwipeBarController
 import com.natsuyasai.multicolumnx.update.ApkInstaller
 import com.natsuyasai.multicolumnx.util.ActivityUiThread
-import com.natsuyasai.multicolumnx.util.FileChooserCallbackHolder
 import com.natsuyasai.multicolumnx.util.WebViewTeardown
 import com.natsuyasai.multicolumnx.util.dpToPx
 import com.natsuyasai.multicolumnx.util.isComposePostUrl
-import com.natsuyasai.multicolumnx.util.isInternalUrl
-import com.natsuyasai.multicolumnx.util.isLoginUrl
-import com.natsuyasai.multicolumnx.util.normalizeAcceptTypes
-import com.natsuyasai.multicolumnx.util.pickChooserUris
 import com.natsuyasai.multicolumnx.util.runSyncOnThread
-import com.natsuyasai.multicolumnx.util.startFileChooser
 import com.natsuyasai.multicolumnx.videodownload.VideoDownloadController
-import java.io.File
+import com.natsuyasai.multicolumnx.web.FileChooserLauncher
+import com.natsuyasai.multicolumnx.web.WebViewFactory
 import java.util.concurrent.ConcurrentHashMap
 
 class MainActivity : TauriActivity() {
@@ -89,14 +64,6 @@ class MainActivity : TauriActivity() {
     get() = window.decorView.findViewById(android.R.id.content)
 
   private val columnWebViews = ConcurrentHashMap<String, WebView>()
-
-  // 新しいウィンドウ用の補助 WebView。UI スレッド専用。破棄は Handler で次の処理に回す
-  // （画面に付いていない View の post は実行されないため、View の post は使わない）。
-  private val popupHelperSlot =
-    PopupHelperSlot<WebView>(
-      defer = { task -> Handler(Looper.getMainLooper()).post(task) },
-      destroy = { it.destroy() },
-    )
 
   // 複数カラム表示フラグ（メディアのポップアップ表示の有効条件）の唯一の保持者。
   // 値の更新・カラムの登録解除はすべて UI スレッドで行い、作成と更新の競合を避ける。
@@ -163,39 +130,15 @@ class MainActivity : TauriActivity() {
 
   private val videoDownloadController = VideoDownloadController(this, this, uiThread)
 
-  // <input type="file"> のファイル選択結果を受け取るまでコールバックを保持する。
-  // UI スレッドからのみアクセスする。
-  private val fileChooserCallbacks = FileChooserCallbackHolder<Array<Uri?>?>()
+  private val fileChooserLauncher = FileChooserLauncher(this)
 
-  // <input type="file"> のファイル選択ダイアログ（SAF）。
-  // registerForActivityResult は Activity 生成完了前に呼ぶ必要があるためプロパティ初期化子で登録する。
-  private val fileChooserLauncher: ActivityResultLauncher<Intent> =
-    registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-      val callback = fileChooserCallbacks.consume() ?: return@registerForActivityResult
-      // キャンセル等で RESULT_OK 以外の場合は null で解決する。
-      // ここで解決しないと WebView 側が待ち続け、以降のファイル選択が無反応になる。
-      if (result.resultCode != Activity.RESULT_OK) {
-        Log.d(TAG, "fileChooserLauncher: resultCode=${result.resultCode} (not OK) -> resolve with null")
-        callback(null)
-        return@registerForActivityResult
-      }
-      // FileChooserParams.parseResult は intent.getData() しか見ないため、Google フォトなど
-      // 選択結果を clipData にだけ入れて返すプロバイダの選択（単一選択でも）を取りこぼす。
-      // そのため clipData があればそちらを優先し、無い場合のみ parseResult にフォールバックする。
-      val clipData = result.data?.clipData
-      val uris =
-        pickChooserUris(
-          clipItemCount = clipData?.itemCount ?: 0,
-          clipItemAt = { i -> clipData?.getItemAt(i)?.uri },
-          parsed = WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data),
-        )
-      Log.d(
-        TAG,
-        "fileChooserLauncher: resultCode=${result.resultCode} " +
-          "clipItemCount=${clipData?.itemCount ?: 0} resolvedUriCount=${uris?.size ?: 0}",
-      )
-      callback(uris)
-    }
+  private val webViewFactory =
+    WebViewFactory(
+      context = this,
+      isDestroyed = { isDestroyed },
+      fileChooser = fileChooserLauncher,
+      onRendererGone = { view, didCrash -> handleRendererGone(view, didCrash) },
+    )
 
   private val backupLaunchers =
     BackupLaunchers(
@@ -293,7 +236,7 @@ class MainActivity : TauriActivity() {
     // 作っていなければ作らずに、拡大表示の重ね表示と画像の読み込みのスレッドを止める。
     safelyForTeardown { if (mediaLayerHolder.isInitialized()) mediaLayer.destroy() }
     // 未解決のファイル選択は null で解決する（WebView 側が待ち続けないように）
-    safelyForTeardown { fileChooserCallbacks.consume()?.invoke(null) }
+    safelyForTeardown { fileChooserLauncher.resolvePendingWithNull() }
 
     val columns = columnWebViews.entries.map { it.key to it.value }
     val popups = popupWebViews.toList()
@@ -333,7 +276,7 @@ class MainActivity : TauriActivity() {
     main?.let { targets.add(WebViewTeardown.Target(it)) }
 
     // 補助 WebView は slot が覚えているものをその場で破棄する（次の処理に回した分は slot から外れている）
-    safelyForTeardown { popupHelperSlot.clear() }
+    safelyForTeardown { webViewFactory.popupHelperSlot.clear() }
     WebViewTeardown<WebView>(
       detach = { wv -> (wv.parent as? ViewGroup)?.removeView(wv) },
       destroy = { wv -> wv.destroy() },
@@ -526,9 +469,9 @@ class MainActivity : TauriActivity() {
     runOnUiThreadSync {
       if (isDestroyed) return@runOnUiThreadSync
       val (webView, profileApplied) =
-        newConfiguredWebView(initScript, accountId, "popup $id").also { (wv, _) ->
-          wv.webViewClient = ExternalLinkWebViewClient(url)
-          wv.webChromeClient = ExternalLinkWebChromeClient()
+        webViewFactory.newConfiguredWebView(initScript, accountId, "popup $id").also { (wv, _) ->
+          wv.webViewClient = webViewFactory.newLinkWebViewClient(url)
+          wv.webChromeClient = webViewFactory.newLinkWebChromeClient()
           // ネイティブ WebView には Tauri IPC が無いため、popup_toolbar の
           // アカウント切替を Rust へ届けるブリッジを公開する（loadUrl 前に設定が必要）。
           // addJavascriptInterface はオリジン制約が無く任意のオリジンから呼べてしまうため、
@@ -566,7 +509,7 @@ class MainActivity : TauriActivity() {
       popupWebViews.addLast(Pair(id, webView))
       restoreOverlayOrder()
       attachPopupTouchListener(id, webView)
-      loadUrlForAccount(webView, url, accountId, profileApplied)
+      webViewFactory.loadUrlForAccount(webView, url, accountId, profileApplied)
     }
   }
 
@@ -696,9 +639,9 @@ class MainActivity : TauriActivity() {
       columnRendererRecovery.forget(id)
 
       val (webView, profileApplied) =
-        newConfiguredWebView(initScript, accountId, "column $id").also { (wv, _) ->
-          wv.webViewClient = ExternalLinkWebViewClient(url)
-          wv.webChromeClient = ExternalLinkWebChromeClient()
+        webViewFactory.newConfiguredWebView(initScript, accountId, "column $id").also { (wv, _) ->
+          wv.webViewClient = webViewFactory.newLinkWebViewClient(url)
+          wv.webChromeClient = webViewFactory.newLinkWebChromeClient()
           wv.visibility = columnWebViewInitialVisibility(visible)
           // ネイティブ WebView には Tauri IPC が無いため、動画長押しメニューの
           // ダウンロード要求を Rust へ届けるブリッジを公開する（loadUrl 前に設定が必要）。
@@ -742,28 +685,7 @@ class MainActivity : TauriActivity() {
       // 最初の文書ロードに現在の複数カラム表示フラグを載せる（loadUrl より前に登録する）。
       mediaPopupFlagSync.registerColumn(id)
 
-      loadUrlForAccount(webView, url, accountId, profileApplied)
-    }
-  }
-
-  // X 系オリジンのメインフレームからの postMessage だけを BridgeMessage にして onMessage へ渡すブリッジを公開する。
-  // allowedOriginRules は WebView 内部のフィルタだが、念のためコールバック内でも二重チェックする
-  // （iframe からの連携も受け付けない）。WEB_MESSAGE_LISTENER の対応は呼び出し側（shouldExposeBridge）が確認する。
-  @SuppressLint("RequiresFeature")
-  private fun exposeBridge(
-    webView: WebView,
-    jsName: String,
-    onMessage: (BridgeMessage) -> Unit,
-  ) {
-    WebViewCompat.addWebMessageListener(
-      webView,
-      jsName,
-      BRIDGE_ALLOWED_ORIGIN_RULES,
-    ) { _, message, sourceOrigin, isMainFrame, _ ->
-      if (!acceptBridgeMessage(isMainFrame, sourceOrigin.toString())) return@addWebMessageListener
-      val data = message.data ?: return@addWebMessageListener
-      val parsed = parseBridgeMessage(data) ?: return@addWebMessageListener
-      onMessage(parsed)
+      webViewFactory.loadUrlForAccount(webView, url, accountId, profileApplied)
     }
   }
 
@@ -1028,7 +950,7 @@ class MainActivity : TauriActivity() {
         return
       }
       // 補助 WebView など、どれでもない WebView。ここで破棄するので、覚えている参照も消す
-      popupHelperSlot.forget(view)
+      webViewFactory.popupHelperSlot.forget(view)
       (view.parent as? ViewGroup)?.removeView(view)
       view.destroy()
     } catch (e: Exception) {
@@ -1127,257 +1049,12 @@ class MainActivity : TauriActivity() {
   // showColumnWebView とは独立して呼び出せるため WebView の表示状態に影響しない。
   fun setAccountCookies(accountId: String) {
     if (WebViewProfiles.isSupported || accountId.isEmpty()) return
-    setCookieForAccount(accountId)
+    webViewFactory.setCookieForAccount(accountId)
   }
 
   // Profile API（アカウントごとのセッション分離）対応可否を返す。
   // Rust の is_webview_profile_supported コマンドから JNI 経由で呼ばれる。
   fun isWebViewProfileSupported(): Boolean = WebViewProfiles.isSupported
-
-  // newConfiguredWebView の結果。loadUrl 時の Cookie フォールバック要否判定に
-  // プロファイル適用結果が必要なため、WebView と合わせて返す。
-  private data class ConfiguredWebView(
-    val webView: WebView,
-    val profileApplied: Boolean,
-  )
-
-  // カラム/ポップアップ共通の WebView 初期化。
-  // webViewClient / webChromeClient は呼び出し側で用途別に設定する。
-  // Profile API 対応端末はプロファイルで分離し、非対応端末は loadUrlForAccount が
-  // loadUrl 前に Cookie を設定してアカウントを確定する。
-  private fun newConfiguredWebView(
-    initScript: String,
-    accountId: String,
-    contextName: String,
-  ): ConfiguredWebView {
-    val wv = WebView(this)
-    // setProfile は「WebView 使用前」に呼ぶ制約があるため、settings 変更や
-    // Cookie 操作より先に WebView 生成直後の最初の操作として適用する。
-    val profileApplied =
-      WebViewProfiles.isSupported &&
-        accountId.isNotEmpty() &&
-        WebViewProfiles.apply(wv, accountId, contextName, filesDir)
-    wv.settings.javaScriptEnabled = true
-    wv.settings.domStorageEnabled = true
-    wv.settings.setSupportMultipleWindows(true)
-    wv.settings.cacheMode = android.webkit.WebSettings.LOAD_CACHE_ELSE_NETWORK
-    if (!profileApplied) {
-      // api.x.com は x.com とは別ホストのため、サードパーティ Cookie 送信を許可する。
-      // デフォルト false のままだと account/settings.json 等の v1.1 REST API が 401 になる。
-      // プロファイル適用時は WebViewProfiles.apply がプロファイルの CookieManager に設定済み。
-      CookieManager.getInstance().setAcceptThirdPartyCookies(wv, true)
-    }
-    if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-      WebViewCompat.addDocumentStartJavaScript(wv, initScript, setOf("*"))
-    }
-    return ConfiguredWebView(wv, profileApplied)
-  }
-
-  // アカウントのセッションを確定してから URL をロードする。
-  // Cookie フォールバックが必要な場合は removeAllCookies の完了コールバック →
-  // setCookie → loadUrl の順序を保証し、Cookie 未設定のままロードが始まる競合を防ぐ。
-  private fun loadUrlForAccount(
-    wv: WebView,
-    url: String,
-    accountId: String,
-    profileApplied: Boolean,
-  ) {
-    if (needsCookieFallback(profileApplied, accountId)) {
-      setCookieForAccount(accountId) { wv.loadUrl(url) }
-    } else {
-      wv.loadUrl(url)
-    }
-  }
-
-  // 保存済みの Cookie をアカウントのデータディレクトリから読み込み CookieManager に設定する。
-  // Profile API が使えない環境での複数アカウント切り替えに使う。
-  // removeAllCookies は非同期のため、完了コールバック内で setCookie してから onComplete を
-  // 呼ぶことで「古い Cookie の削除 → 新しい Cookie の設定 → 後続処理」の順序を保証する。
-  private fun setCookieForAccount(
-    accountId: String,
-    onComplete: () -> Unit = {},
-  ) {
-    val cookieFile = File(filesDir, "accounts/${getCookieProfileName(accountId)}/x_cookies.txt")
-    if (!cookieFile.exists()) {
-      Log.w(TAG, "setCookieForAccount: cookie file not found for $accountId")
-      onComplete()
-      return
-    }
-
-    val cookies = parseCookieString(cookieFile.readText())
-    if (cookies.isEmpty()) {
-      onComplete()
-      return
-    }
-
-    val cookieManager = CookieManager.getInstance()
-    cookieManager.removeAllCookies {
-      for (cookie in cookies) {
-        cookieManager.setCookie("https://x.com", cookie)
-        cookieManager.setCookie("https://twitter.com", cookie)
-      }
-      cookieManager.flush()
-      Log.d(TAG, "setCookieForAccount: set cookies for $accountId")
-      onComplete()
-    }
-  }
-
-  // x.com / twitter.com のドメインに属する URL かどうかを判定する。
-  // これらは WebView 内でそのまま表示し、外部 URL はシステムブラウザへ委譲する。
-  internal fun isInternalUrl(url: String): Boolean =
-    com.natsuyasai.multicolumnx.util
-      .isInternalUrl(url)
-
-  // 指定 URL をシステムデフォルトブラウザで開く。
-  private fun openUrlInBrowser(url: String) {
-    try {
-      val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-      startActivity(intent)
-    } catch (e: Exception) {
-      Log.w(TAG, "openUrlInBrowser: failed to open $url: ${e.message}")
-    }
-  }
-
-  // カラム / ポップアップ WebView 共通の WebViewClient。
-  // x.com 内のナビゲーションはそのまま WebView に委ね、外部 URL はシステムブラウザへ転送する。
-  // Profile API のプロファイル読み込みや Cookie 設定のタイミングにより Cookie が一時的に
-  // 利用できずログイン画面が表示される場合がある。検知したら遅延後に元 URL へリカバリする（1回限り）。
-  private inner class ExternalLinkWebViewClient(
-    private val recoveryUrl: String,
-  ) : WebViewClient() {
-    private var loginRetried = false
-
-    // ログイン復帰の遅延リロード。描画プロセスの死亡後に破棄済みの WebView へ届かないよう保持する。
-    private var loginRecovery: Runnable? = null
-
-    override fun shouldOverrideUrlLoading(
-      view: WebView,
-      request: WebResourceRequest,
-    ): Boolean {
-      val url = request.url.toString()
-      if (isInternalUrl(url)) return false
-      openUrlInBrowser(url)
-      return true
-    }
-
-    override fun onPageFinished(
-      view: WebView,
-      url: String,
-    ) {
-      super.onPageFinished(view, url)
-      if (!loginRetried && isLoginUrl(url) && !isLoginUrl(recoveryUrl)) {
-        loginRetried = true
-        Log.w(TAG, "ExternalLinkWebViewClient: login page detected, recovering to $recoveryUrl")
-        val recovery = Runnable { view.loadUrl(recoveryUrl) }
-        loginRecovery = recovery
-        view.postDelayed(recovery, LOGIN_RECOVERY_DELAY_MS)
-      }
-    }
-
-    // 描画プロセスが落ちたら true を返してアプリの異常終了を防ぐ（false だとアプリごと終了する）。
-    // 戻り値を didCrash で分けないこと。
-    @RequiresApi(Build.VERSION_CODES.O)
-    override fun onRenderProcessGone(
-      view: WebView,
-      detail: RenderProcessGoneDetail,
-    ): Boolean {
-      try {
-        loginRecovery?.let { view.removeCallbacks(it) }
-      } catch (e: Exception) {
-        Log.e(TAG, "onRenderProcessGone: removeCallbacks failed: $e")
-      }
-      handleRendererGone(view, detail.didCrash())
-      return true
-    }
-  }
-
-  // target="_blank" / window.open() によるリンク遷移を処理する WebChromeClient。
-  // ユーザー操作起因の場合のみ対応し、x.com リンクは元 WebView 内でナビゲート、
-  // 外部リンクはシステムブラウザへ転送する。
-  private inner class ExternalLinkWebChromeClient : WebChromeClient() {
-    override fun onCreateWindow(
-      view: WebView,
-      isDialog: Boolean,
-      isUserGesture: Boolean,
-      resultMsg: Message,
-    ): Boolean {
-      if (!isUserGesture) return false
-      // 破棄済みの画面では補助 WebView を作らない（破棄する人がいなくなる）
-      if (isDestroyed) return false
-      // ヘルパー WebView を使って新しいウィンドウのリクエスト URL を取得する。
-      val helper = WebView(this@MainActivity)
-      // 前の補助 WebView が残っていれば破棄する（行き先が届かなかった場合に備える）
-      popupHelperSlot.replace(helper)
-      helper.webViewClient =
-        object : WebViewClient() {
-          override fun shouldOverrideUrlLoading(
-            helperView: WebView,
-            request: WebResourceRequest,
-          ): Boolean {
-            val url = request.url.toString()
-            if (isInternalUrl(url)) {
-              // x.com リンク: 元の WebView でそのまま遷移する
-              view.loadUrl(url)
-            } else {
-              openUrlInBrowser(url)
-            }
-            // 行き先を受け取ったので破棄する（UI スレッドの次の処理で）
-            popupHelperSlot.finish(helperView)
-            return true
-          }
-
-          // 補助 WebView の描画プロセスが落ちたら true を返してアプリの異常終了を防ぐ。
-          @RequiresApi(Build.VERSION_CODES.O)
-          override fun onRenderProcessGone(
-            helperView: WebView,
-            detail: RenderProcessGoneDetail,
-          ): Boolean {
-            handleRendererGone(helperView, detail.didCrash())
-            return true
-          }
-        }
-      val transport = resultMsg.obj as WebView.WebViewTransport
-      transport.webView = helper
-      resultMsg.sendToTarget()
-      return true
-    }
-
-    // <input type="file"> のファイル選択。ネイティブ WebView の WebChromeClient は
-    // これを実装しないと何も起こらない（デフォルト実装は false を返すだけ）ため、
-    // SAF のファイル選択 Intent を起動して結果を filePathCallback へ返す。
-    // カメラ撮影（capture 属性）は対象外で、常にファイル選択にフォールバックする。
-    override fun onShowFileChooser(
-      webView: WebView,
-      filePathCallback: ValueCallback<Array<Uri?>?>,
-      fileChooserParams: FileChooserParams,
-    ): Boolean {
-      val intent = fileChooserParams.createIntent()
-      if (fileChooserParams.mode == FileChooserParams.MODE_OPEN_MULTIPLE) {
-        intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-      }
-      // createIntent() は acceptTypes の先頭1件しか type に反映しないため、
-      // 複数指定時は EXTRA_MIME_TYPES で全 MIME を渡す（画像と動画の同時選択に必要）。
-      val mimeTypes =
-        normalizeAcceptTypes(fileChooserParams.acceptTypes) {
-          MimeTypeMap.getSingleton().getMimeTypeFromExtension(it)
-        }
-      if (mimeTypes.size > 1) {
-        intent.putExtra(Intent.EXTRA_MIME_TYPES, mimeTypes)
-      }
-      if (intent.type.isNullOrEmpty() || intent.type?.startsWith(".") == true) {
-        intent.type = mimeTypes.firstOrNull() ?: "*/*"
-      }
-      // 選択を開けない（選択アプリが無い・画面の破棄と重なったなど）ときは null で解決する。
-      // 解決しないとページ側が待ち続けて以降のファイル選択が無反応になり、例外はアプリを落とす。
-      // 自分で解決したときも true を返す（false だと WebView 側でも解決されて二重になるおそれがある）。
-      return startFileChooser(
-        set = { fileChooserCallbacks.set { uris -> filePathCallback.onReceiveValue(uris) } },
-        launch = { fileChooserLauncher.launch(intent) },
-        consume = { fileChooserCallbacks.consume()?.invoke(null) },
-        onError = { e -> Log.w(TAG, "onShowFileChooser: failed to launch ${intent.type}: ${e.message}") },
-      )
-    }
-  }
 
   internal fun runOnUiThreadSync(action: () -> Unit) {
     runSyncOnThread(::runOnUiThread, action)
@@ -1390,10 +1067,6 @@ class MainActivity : TauriActivity() {
     private const val RENDERER_GONE_NOTICE_PADDING_DP = 24
     private const val RENDERER_GONE_NOTICE_BUTTON_MIN_HEIGHT_DP = 48
     private const val RENDERER_GONE_NOTICE_TEXT_SIZE_SP = 16f
-
-    // ログイン画面検知からリカバリ用リロードまでの遅延。
-    // プロファイル/Cookie の反映完了を待つための経験的な値。
-    private const val LOGIN_RECOVERY_DELAY_MS = 1500L
 
     // popup_toolbar.ts が参照する window.__mcxPopupBridge と一致させること。
     private const val POPUP_BRIDGE_JS_NAME = "__mcxPopupBridge"
