@@ -39,7 +39,7 @@ import com.natsuyasai.multicolumnx.web.FileChooserLauncher
 import com.natsuyasai.multicolumnx.web.WebViewFactory
 
 class MainActivity : TauriActivity() {
-  internal val contentRoot: FrameLayout
+  private val contentRoot: FrameLayout
     get() = window.decorView.findViewById(android.R.id.content)
 
   // メイン UI の描画プロセスが落ちたとき、画面の作り直し・前面に戻るまでの保留・案内の表示を決める。
@@ -590,9 +590,9 @@ class MainActivity : TauriActivity() {
   // View の重なり順（Z順）の不変条件「拡大表示 > popup > overlay(スワイプバー) > column > main」を
   // ここに集約する。bringToFront() は呼ぶたびにその View を最前面に動かすため、
   // 最後に呼んだものが最終的に最前面になる（popup 群を最後に呼ぶことで overlay より手前にする）。
-  // createColumnWebView / createPopupWebView の両方（contentRoot.addView 直後）から呼ぶことで、
-  // recreateAllWebviews 等で新しい View が追加された場合も不変条件を保つ。
-  internal fun restoreOverlayOrder() {
+  // カラム / ポップアップ / スワイプバー / 拡大表示の各クラスが View を追加した直後に（コンストラクタで渡した
+  // コールバック経由で）呼ぶことで、recreateAllWebviews 等で新しい View が追加された場合も不変条件を保つ。
+  private fun restoreOverlayOrder() {
     swipeBarController.bringToFront()
     popupWebViewManager.bringToFront()
     mediaLayerHost.bringToFront()
