@@ -19,6 +19,33 @@ const structureRules = {
   "no-lonely-if": "error",
 };
 
+// pageType と "external" の直接比較を禁止する（isExternalColumn を使わせる）。
+// 左右どちらにリテラルがあっても、=== / !== / == / != のいずれでも検出する。
+const EXTERNAL_PAGE_TYPE_MESSAGE =
+  'pageType と "external" の直接比較ではなく isExternalColumn（@/lib/columnKind）を使ってください';
+const restrictExternalPageType = [
+  {
+    selector:
+      "BinaryExpression[operator=/^[=!]==?$/][left.property.name='pageType'][right.value='external']",
+    message: EXTERNAL_PAGE_TYPE_MESSAGE,
+  },
+  {
+    selector:
+      "BinaryExpression[operator=/^[=!]==?$/][left.value='external'][right.property.name='pageType']",
+    message: EXTERNAL_PAGE_TYPE_MESSAGE,
+  },
+  {
+    selector:
+      "BinaryExpression[operator=/^[=!]==?$/][left.name='pageType'][right.value='external']",
+    message: EXTERNAL_PAGE_TYPE_MESSAGE,
+  },
+  {
+    selector:
+      "BinaryExpression[operator=/^[=!]==?$/][left.value='external'][right.name='pageType']",
+    message: EXTERNAL_PAGE_TYPE_MESSAGE,
+  },
+];
+
 export default tseslint.config(
   {
     // Rust / Android / ビルド成果物 / 設定ファイルは対象外（フロントの src のみを lint する）
@@ -88,11 +115,21 @@ export default tseslint.config(
     },
   },
   {
+    // 同じルールキー（no-restricted-syntax）は後勝ちで上書きされるため、
+    // 全体に適用する本ブロックを先に置き、i18n 用ブロックでセレクタを足し合わせる。
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: ["src/**/*.{test,stories}.{ts,tsx}", "src/lib/columnKind.ts"],
+    rules: {
+      "no-restricted-syntax": ["error", ...restrictExternalPageType],
+    },
+  },
+  {
     // 画面の文言（日本語）の直書きを検出する。辞書（t()）を経由させるため。
     // 移行は完了しているため error。disable する場合は理由を `--` で明記する。
     files: ["src/**/*.{ts,tsx}"],
     ignores: [
       "src/**/*.{test,stories}.{ts,tsx}",
+      "src/lib/columnKind.ts",
       "src/locales/**",
       "src/i18n/**",
     ],
@@ -112,6 +149,7 @@ export default tseslint.config(
             "TemplateElement[value.raw=/[\\u3040-\\u30ff\\u4e00-\\u9fff]/]",
           message: "画面の文言は辞書（t()）を経由してください",
         },
+        ...restrictExternalPageType,
       ],
     },
   },

@@ -36,6 +36,8 @@ export const AddColumnDialog: React.FC<AddColumnDialogProps> = ({
   const [customUrl, setCustomUrl] = useState("");
   const [label, setLabel] = useState("");
 
+  // Column ではなく選択中の pageType 文字列だけを扱うため isExternalColumn は使えない
+  // eslint-disable-next-line no-restricted-syntax -- フォームの選択値（Column 未作成）の判定のため
   const isExternal = pageType === "external";
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -239,7 +241,7 @@ export const AddColumnDialog: React.FC<AddColumnDialogProps> = ({
           <button
             type="submit"
             className={styles.submitBtn}
-            disabled={pageType !== "external" && accounts.length === 0}
+            disabled={!isExternal && accounts.length === 0}
           >
             {t("columns:addDialog.submit")}
           </button>
