@@ -6,4 +6,6 @@
     <string name="video_download_channel_description">動画ダウンロードの進捗を表示します</string>
     <string name="video_download_failed_title">動画のダウンロードに失敗しました</string>
     <string name="video_download_failed_text">もう一度お試しください。</string>
+    <string name="main_renderer_gone_message">表示できなくなりました。アプリを開き直してください。</string>
+    <string name="main_renderer_gone_close">閉じる</string>
 </resources>
