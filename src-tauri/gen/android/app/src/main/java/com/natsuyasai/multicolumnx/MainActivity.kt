@@ -740,20 +740,14 @@ class MainActivity : TauriActivity() {
     runOnUiThreadSync {
       val idx = popupWebViews.indexOfFirst { it.first == id }
       if (idx >= 0) {
-        forgetMediaSource(id)
-        val wv = popupWebViews.removeAt(idx).second
-        contentRoot.removeView(wv)
-        wv.destroy()
-        // 通常ポップアップ（常駐コンポーズの退避ではない）の実破棄を Rust 側へ通知する。
         // 公式設定ポップアップの追跡と一致しない場合は handle_popup_closed 側で無視される
         // （アカウント切替時は破棄前に追跡ラベルが付け替え済みのため誤検知しない）。
-        AppBridge.onPopupClosed(id)
+        destroyPopupAndNotify(id, popupWebViews.removeAt(idx).second)
         return@runOnUiThreadSync
       }
       persistentComposeWebView?.takeIf { it.first == id }?.let { pair ->
         forgetMediaSource(id)
-        contentRoot.removeView(pair.second)
-        pair.second.destroy()
+        detachAndDestroy(pair.second)
         persistentComposeWebView = null
       }
     }
@@ -775,8 +769,7 @@ class MainActivity : TauriActivity() {
     pair.second.visibility = View.GONE
     // 旧退避分が残っていれば destroy してから置き換える（リーク防止）
     persistentComposeWebView?.takeIf { it.first != pair.first }?.second?.let {
-      contentRoot.removeView(it)
-      it.destroy()
+      detachAndDestroy(it)
     }
     persistentComposeWebView = pair
   }
@@ -791,14 +784,26 @@ class MainActivity : TauriActivity() {
       hidePopupWebViewInternal(id)
       return true
     }
-    forgetMediaSource(id)
-    val wv = popupWebViews.removeLast().second
-    contentRoot.removeView(wv)
-    wv.destroy()
-    // 通常ポップアップ（常駐コンポーズの退避ではない）の実破棄を Rust 側へ通知する。
     // removePopupWebView と同じく handle_popup_closed 側で追跡対象外なら無視される。
-    AppBridge.onPopupClosed(id)
+    destroyPopupAndNotify(id, popupWebViews.removeLast().second)
     return true
+  }
+
+  // 管理表から外し済みのポップアップ WebView を画面から外して破棄し、Rust 側へ通知する。UI スレッドから呼ぶこと。
+  // 通常ポップアップ（常駐コンポーズの退避ではない）の実破棄を Rust 側へ通知する。
+  private fun destroyPopupAndNotify(
+    id: String,
+    webView: WebView,
+  ) {
+    forgetMediaSource(id)
+    detachAndDestroy(webView)
+    AppBridge.onPopupClosed(id)
+  }
+
+  // WebView を contentRoot から外して破棄する。UI スレッドから呼ぶこと。
+  private fun detachAndDestroy(webView: WebView) {
+    contentRoot.removeView(webView)
+    webView.destroy()
   }
 
   // 退避中の常駐コンポーズ WebView を再表示する。表示中 URL がコンポーズページ以外なら URL へ遷移する。
@@ -1096,8 +1101,7 @@ class MainActivity : TauriActivity() {
     forgetMediaSource(id)
     mediaPopupFlagSync.unregisterColumn(id)
     columnWebViews[id]?.let { wv ->
-      contentRoot.removeView(wv)
-      wv.destroy()
+      detachAndDestroy(wv)
       columnWebViews.remove(id)
     }
   }
