@@ -132,6 +132,7 @@ pub(crate) fn read_hw_decode_enabled(settings_json: &str) -> bool {
 /// ディレクトリ作成や再実行に失敗しても、ログを残して処理を継続する
 /// （H.264が使えないだけで、アプリ自体は起動できるべきため）。
 pub(crate) fn ensure_openh264_ld_library_path() {
+    use std::os::unix::process::CommandExt;
     if std::env::var_os(REEXEC_GUARD_ENV).is_some() {
         return;
     }
@@ -154,7 +155,6 @@ pub(crate) fn ensure_openh264_ld_library_path() {
     };
     let args: Vec<_> = std::env::args_os().skip(1).collect();
 
-    use std::os::unix::process::CommandExt;
     let err = std::process::Command::new(current_exe)
         .args(args)
         .env(REEXEC_GUARD_ENV, "1")

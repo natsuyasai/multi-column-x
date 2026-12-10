@@ -44,12 +44,10 @@ fn string_list(settings: &serde_json::Value, key: &str) -> Vec<String> {
     settings
         .get(key)
         .and_then(|v| v.as_array())
-        .map(|arr| {
-            arr.iter()
-                .filter_map(|v| v.as_str().map(String::from))
-                .collect()
-        })
-        .unwrap_or_default()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_str().map(String::from))
+        .collect()
 }
 
 /// アカウント配列 JSON を、必須フィールド（id/label/color）が

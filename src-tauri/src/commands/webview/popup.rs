@@ -56,10 +56,7 @@ pub(super) fn validate_media_popup_url(url: &str) -> Result<(), String> {
 pub(crate) fn validate_media_page_url(url: &str) -> Result<(), String> {
     validate_media_popup_url(url)?;
     let parsed = url::Url::parse(url).map_err(|e| format!("invalid popup url: {e}"))?;
-    let segs: Vec<&str> = parsed
-        .path_segments()
-        .map(|s| s.collect())
-        .unwrap_or_default();
+    let segs: Vec<&str> = parsed.path_segments().into_iter().flatten().collect();
     let is_media_page = match segs.as_slice() {
         // /i/status/<id>（ユーザー名なしの短縮形。メディア指定は省略可）
         ["i", "status", id] => is_all_ascii_digits(id),
@@ -405,10 +402,10 @@ pub(super) fn open_media_popup_mobile(
     {
         let data_dir = {
             let registry = state.registry.lock().expect("registry mutex poisoned");
-            registry
-                .get_data_directory(caller_label)
-                .map(PathBuf::from)
-                .unwrap_or_default()
+            match registry.get_data_directory(caller_label) {
+                Some(dir) => PathBuf::from(dir),
+                None => PathBuf::new(),
+            }
         };
         let builder = tauri::WebviewWindowBuilder::new(
             app,
