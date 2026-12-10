@@ -1,4 +1,4 @@
-package com.natsuyasai.multicolumnx
+package com.natsuyasai.multicolumnx.update
 
 import io.kotest.property.Arb
 import io.kotest.property.arbitrary.byte

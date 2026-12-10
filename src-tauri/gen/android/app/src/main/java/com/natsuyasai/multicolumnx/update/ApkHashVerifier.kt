@@ -1,4 +1,4 @@
-package com.natsuyasai.multicolumnx
+package com.natsuyasai.multicolumnx.update
 
 import java.io.File
 import java.io.InputStream
