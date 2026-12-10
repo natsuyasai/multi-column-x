@@ -53,7 +53,7 @@
             android:exported="false" />
 
         <service
-            android:name=".VideoDownloadForegroundService"
+            android:name=".videodownload.VideoDownloadForegroundService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 

@@ -1,4 +1,4 @@
-package com.natsuyasai.multicolumnx
+package com.natsuyasai.multicolumnx.videodownload
 
 import android.app.Service
 import android.content.Intent
@@ -7,6 +7,7 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
+import com.natsuyasai.multicolumnx.R
 
 // 動画ダウンロード（Android）用の Foreground Service。
 // アプリがバックグラウンドに回っても OS にプロセスを kill されにくくするため、

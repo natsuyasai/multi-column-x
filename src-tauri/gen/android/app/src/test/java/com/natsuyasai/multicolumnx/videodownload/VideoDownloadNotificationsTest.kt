@@ -1,4 +1,4 @@
-package com.natsuyasai.multicolumnx
+package com.natsuyasai.multicolumnx.videodownload
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

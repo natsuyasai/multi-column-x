@@ -59,6 +59,9 @@ import com.natsuyasai.multicolumnx.util.normalizeAcceptTypes
 import com.natsuyasai.multicolumnx.util.pickChooserUris
 import com.natsuyasai.multicolumnx.util.runSyncOnThread
 import com.natsuyasai.multicolumnx.util.startFileChooser
+import com.natsuyasai.multicolumnx.videodownload.VideoDownloadForegroundService
+import com.natsuyasai.multicolumnx.videodownload.VideoSaveQueue
+import com.natsuyasai.multicolumnx.videodownload.showVideoDownloadFailureNotification
 import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection

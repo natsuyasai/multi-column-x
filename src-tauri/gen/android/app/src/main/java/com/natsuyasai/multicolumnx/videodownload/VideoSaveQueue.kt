@@ -1,4 +1,4 @@
-package com.natsuyasai.multicolumnx
+package com.natsuyasai.multicolumnx.videodownload
 
 /**
  * ダウンロード済み一時ファイルの SAF 保存要求を、要求順に 1 件ずつ処理するキュー。

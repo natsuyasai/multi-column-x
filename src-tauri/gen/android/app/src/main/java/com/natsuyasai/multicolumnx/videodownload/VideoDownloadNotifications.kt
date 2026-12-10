@@ -1,4 +1,4 @@
-package com.natsuyasai.multicolumnx
+package com.natsuyasai.multicolumnx.videodownload
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -8,6 +8,8 @@ import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import com.natsuyasai.multicolumnx.MainActivity
+import com.natsuyasai.multicolumnx.R
 
 // 動画ダウンロード（Android）の通知まわりの共通定義。
 // 進捗の通知（Foreground Service）と失敗の通知で同じチャンネルを使う。

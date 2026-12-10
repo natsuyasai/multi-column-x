@@ -81,7 +81,7 @@ class StringResourcesTest {
   fun `通知サービスのコメント以外に日本語の直書きがない`() {
     val names = listOf("VideoDownloadForegroundService.kt", "VideoDownloadNotifications.kt")
     for (name in names) {
-      val file = File("src/main/java/com/natsuyasai/multicolumnx/$name")
+      val file = File("src/main/java/com/natsuyasai/multicolumnx/videodownload/$name")
       assertTrue("${file.path} が見つかりません", file.exists())
       val offending =
         file.readLines().filter { line ->
