@@ -1,13 +1,6 @@
 // src/App.tsx
 import { platform } from "@tauri-apps/plugin-os";
-import React, {
-  useEffect,
-  useCallback,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import React, { useEffect, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { columnDisplayName } from "@/components/TopBar/columnDisplay";
 import { findColumnById } from "@/lib/findColumnById";
@@ -37,12 +30,12 @@ import { useAppLanguage } from "./hooks/useAppLanguage";
 import { useAppUpdater } from "./hooks/useAppUpdater";
 import { useColumnNavigation } from "./hooks/useColumnNavigation";
 import { useColumns } from "./hooks/useColumns";
+import { useColumnWebviewEvacuation } from "./hooks/useColumnWebviewEvacuation";
 import { useDialogState } from "./hooks/useDialogState";
 import { useExtensionPageAccountId } from "./hooks/useExtensionPageAccountId";
 import { useExtensionsReload } from "./hooks/useExtensionsReload";
 import { useH264Setup } from "./hooks/useH264Setup";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
-import { useMobileSwipeBarSync } from "./hooks/useMobileSwipeBarSync";
 import { usePendingColumnRemoval } from "./hooks/usePendingColumnRemoval";
 import { usePendingDataDirectoryCleanup } from "./hooks/usePendingDataDirectoryCleanup";
 import { usePlatformAttribute } from "./hooks/usePlatformAttribute";
@@ -268,55 +261,20 @@ const App: React.FC = () => {
     apiRateLimitPopoverOpen,
   });
 
-  // TopBar の開閉で高さが変わったら、DOM 反映直後（描画前）にカラム WebView を追従させる。
-  // ダイアログ表示中（WebView 退避中）は閉じたときの復元（anyDialogOpen effect）に任せる。
-  // StrictMode の effect 二重実行でもずれないよう、前回値を ref に保持し値が変わったときだけ実行する。
-  const prevTopBarExpandedRef = useRef(topBarExpanded);
-  useLayoutEffect(() => {
-    if (prevTopBarExpandedRef.current === topBarExpanded) return;
-    prevTopBarExpandedRef.current = topBarExpanded;
-    if (anyDialogOpen) return;
-    recalculateAllBounds();
-    // topBarExpanded 変化時のみ実行する（他の依存で再実行させない）
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [topBarExpanded]);
-
-  // モバイルスワイプバー（ネイティブオーバーレイ）の状態を Kotlin 側へ同期するフック。
-  // (a)(b)(c)(e) の反映タイミングはフック内部に移した。(d)（ダイアログ開閉時の反映）は
-  // 下の anyDialogOpen effect から syncMobileSwipeBar を呼ぶ形のまま残す。
-  const syncMobileSwipeBar = useMobileSwipeBarSync({
-    isMobile,
-    columnsRestored,
-    globalSettings,
+  // ダイアログ表示・TopBar 開閉・アプリUI倍率の変化に応じたカラム WebView の退避/復元と、
+  // モバイルスワイプバーの同期。
+  useColumnWebviewEvacuation({
     anyDialogOpen,
+    topBarExpanded,
+    uiScaleFactor,
+    columnsRestored,
+    isMobile,
+    globalSettings,
     resolvedTheme,
+    setDialogOpen,
+    hideColumnWebviews,
+    recalculateAllBounds,
   });
-
-  useEffect(() => {
-    setDialogOpen(anyDialogOpen);
-    if (anyDialogOpen) {
-      hideColumnWebviews();
-    } else {
-      recalculateAllBounds();
-    }
-    // (d) ダイアログ開閉時: 開いていれば visible=false になる（syncMobileSwipeBar 内で判定）
-    syncMobileSwipeBar();
-    // anyDialogOpen 変化時のみ退避/復元する（他の依存で再実行させない）
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [anyDialogOpen]);
-
-  // アプリUI倍率が変わったら、rem 由来の高さ（TopBar 等）が変わるので全カラムの bounds を取り直す。
-  // 初回（前回値と同じ）・復元前・ダイアログ表示中（閉じたときの復元に任せる）は何もしない。
-  const prevUiScaleFactorRef = useRef(uiScaleFactor);
-  useEffect(() => {
-    if (prevUiScaleFactorRef.current === uiScaleFactor) return;
-    prevUiScaleFactorRef.current = uiScaleFactor;
-    if (!columnsRestored || anyDialogOpen) return;
-    recalculateAllBounds();
-    syncMobileSwipeBar();
-    // 倍率変化時のみ実行する（他の依存で再実行させない）
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [uiScaleFactor]);
 
   const handleToggleTopBar = useCallback(() => {
     setTopBarExpanded(!topBarExpanded);
