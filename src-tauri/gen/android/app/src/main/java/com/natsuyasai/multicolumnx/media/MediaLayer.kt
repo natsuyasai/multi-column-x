@@ -1,9 +1,9 @@
 package com.natsuyasai.multicolumnx.media
 
+import android.content.Context
 import android.content.res.Configuration
 import android.widget.FrameLayout
 import com.natsuyasai.multicolumnx.AppBridge
-import com.natsuyasai.multicolumnx.MainActivity
 
 /** 画像を読み込む大きさ（長辺）の上限。画面の長辺の 2 倍までで、これは超えない。 */
 private const val MAX_IMAGE_DIMENSION = 4096
@@ -13,7 +13,10 @@ private const val MAX_IMAGE_DIMENSION = 4096
  * View は表示のたびに作り、画面全体（content）の最前面へ重ねる。
  */
 class MediaLayer(
-  private val activity: MainActivity,
+  private val context: Context,
+  private val contentRoot: () -> FrameLayout,
+  private val evaluateInSource: (sourceId: String, script: String) -> Unit,
+  private val restoreOverlayOrder: () -> Unit,
 ) : MediaLayerPort {
   val controller = MediaLayerController(this)
   private var view: MediaLayerView? = null
@@ -26,7 +29,7 @@ class MediaLayer(
     spec: MediaLayerSpec,
     multiColumn: Boolean,
     anchor: Pair<Float, Float>?,
-  ): Boolean = controller.show(sourceId, spec, multiColumn, anchor, ScreenShape.of(activity.resources.configuration))
+  ): Boolean = controller.show(sourceId, spec, multiColumn, anchor, ScreenShape.of(context.resources.configuration))
 
   fun configurationChanged(configuration: Configuration) {
     controller.configurationChanged(ScreenShape.of(configuration))
@@ -48,7 +51,7 @@ class MediaLayer(
     anchor: Pair<Float, Float>?,
   ) {
     lateinit var menu: MediaMenuLayerView
-    menu = MediaMenuLayerView(activity, items, labels, anchor, controller::select) { closeFrom(menu) }
+    menu = MediaMenuLayerView(context, items, labels, anchor, controller::select) { closeFrom(menu) }
     attach(menu)
   }
 
@@ -58,7 +61,7 @@ class MediaLayer(
   ) {
     val videoUrl = spec.sourceUrl.takeIf { spec.kind != MediaKind.PHOTO }
     lateinit var preview: MediaPreviewLayerView
-    preview = MediaPreviewLayerView(activity, spec.labels, videoUrl != null) { closeFrom(preview) }
+    preview = MediaPreviewLayerView(context, spec.labels, videoUrl != null) { closeFrom(preview) }
     attach(preview)
     imageLoader.load(spec.thumbnailUrl) { bitmap ->
       preview.setThumbnail(bitmap)
@@ -93,7 +96,7 @@ class MediaLayer(
     view = null
     imageLoader.cancel()
     current.release()
-    activity.contentRoot.removeView(current)
+    contentRoot().removeView(current)
   }
 
   override fun download(payloadJson: String) {
@@ -113,16 +116,16 @@ class MediaLayer(
     sourceId: String,
     script: String,
   ) {
-    activity.evalInSourceWebView(sourceId, script)
+    evaluateInSource(sourceId, script)
   }
 
   private fun attach(next: MediaLayerView) {
     view = next
-    activity.contentRoot.addView(
+    contentRoot().addView(
       next,
       FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT),
     )
-    activity.restoreOverlayOrder()
+    restoreOverlayOrder()
   }
 
   /** 外した View に届く取り消しで、次の重ね表示を閉じないようにする。 */
@@ -131,7 +134,7 @@ class MediaLayer(
   }
 
   private fun maxImageDimension(): Int {
-    val metrics = activity.resources.displayMetrics
+    val metrics = context.resources.displayMetrics
     return minOf(maxOf(metrics.widthPixels, metrics.heightPixels) * 2, MAX_IMAGE_DIMENSION)
   }
 }

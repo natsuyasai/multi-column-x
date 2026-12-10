@@ -21,7 +21,13 @@ class ActivityTeardownContractTest {
 
   // WebView を作る・画面へ足す処理を持つファイル（MainActivity と、そこから分離したクラス）。
   private val creatorFiles =
-    listOf("MainActivity.kt", "swipe/SwipeBarController.kt", "web/WebViewFactory.kt", "web/ExternalLinkWebChromeClient.kt")
+    listOf(
+      "MainActivity.kt",
+      "swipe/SwipeBarController.kt",
+      "web/WebViewFactory.kt",
+      "web/ExternalLinkWebChromeClient.kt",
+      "media/MediaLayerHost.kt",
+    )
   private val creatorFunctions: List<Pair<String, Fn>> by lazy {
     creatorFiles.flatMap { path -> functions(SourceText.mask(File(sourceRoot + path).readText())).map { path to it } }
   }

@@ -12,7 +12,6 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
-import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.webkit.WebView
 import android.widget.Button
@@ -23,7 +22,6 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.webkit.ScriptHandler
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.natsuyasai.multicolumnx.account.AddAccount
@@ -31,22 +29,16 @@ import com.natsuyasai.multicolumnx.account.WebViewProfiles
 import com.natsuyasai.multicolumnx.account.XUserIdDetector
 import com.natsuyasai.multicolumnx.backup.BackupLaunchers
 import com.natsuyasai.multicolumnx.bridge.ApiRateLimitBridge
-import com.natsuyasai.multicolumnx.bridge.BRIDGE_ALLOWED_ORIGIN_RULES
 import com.natsuyasai.multicolumnx.bridge.MediaPopupBridge
-import com.natsuyasai.multicolumnx.bridge.MediaPreviewBridge
 import com.natsuyasai.multicolumnx.bridge.PopupSessionBridge
 import com.natsuyasai.multicolumnx.bridge.VideoDownloadRequestBridge
-import com.natsuyasai.multicolumnx.bridge.acceptBridgeMessage
 import com.natsuyasai.multicolumnx.bridge.exposeBridge
-import com.natsuyasai.multicolumnx.bridge.readMediaPreviewMessage
 import com.natsuyasai.multicolumnx.bridge.shouldExposeBridge
 import com.natsuyasai.multicolumnx.column.ColumnRendererRecovery
 import com.natsuyasai.multicolumnx.column.ColumnTouchResolver
 import com.natsuyasai.multicolumnx.column.columnWebViewInitialVisibility
-import com.natsuyasai.multicolumnx.media.MediaGestureGate
-import com.natsuyasai.multicolumnx.media.MediaLayer
-import com.natsuyasai.multicolumnx.media.MediaPopupFlagSync
-import com.natsuyasai.multicolumnx.media.parseMediaLayerSpec
+import com.natsuyasai.multicolumnx.media.MediaLayerHost
+import com.natsuyasai.multicolumnx.media.MediaSourceLookup
 import com.natsuyasai.multicolumnx.swipe.SwipeBarController
 import com.natsuyasai.multicolumnx.update.ApkInstaller
 import com.natsuyasai.multicolumnx.util.ActivityUiThread
@@ -64,19 +56,6 @@ class MainActivity : TauriActivity() {
     get() = window.decorView.findViewById(android.R.id.content)
 
   private val columnWebViews = ConcurrentHashMap<String, WebView>()
-
-  // 複数カラム表示フラグ（メディアのポップアップ表示の有効条件）の唯一の保持者。
-  // 値の更新・カラムの登録解除はすべて UI スレッドで行い、作成と更新の競合を避ける。
-  private val mediaPopupFlagSync =
-    MediaPopupFlagSync<ScriptHandler>(
-      installOnLoad = { id, script ->
-        columnWebViews[id]
-          ?.takeIf { WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT) }
-          ?.let { WebViewCompat.addDocumentStartJavaScript(it, script, setOf("*")) }
-      },
-      removeOnLoad = { it.remove() },
-      evaluateNow = { id, script -> columnWebViews[id]?.evaluateJavascript(script, null) },
-    )
 
   // カラムの描画プロセスが落ちたとき、Rust（→ React）へ作り直しを要求するタイミングを決める。
   // 背面で落ちた分は前面に戻るまで保留する。UI スレッドからのみ操作する。
@@ -102,20 +81,30 @@ class MainActivity : TauriActivity() {
   // 指で操作されたカラムを選択中にするかの判定（全カラムで共有）。UI スレッドからのみアクセスする。
   private val columnTouchResolver = ColumnTouchResolver()
 
-  // 拡大表示の要求が長押し中の指から来たかを確かめる指の記録。UI スレッドからのみアクセスする。
-  // slop は Activity の初期化後でないと取れないため、初めて使うときに作る。
-  private val mediaGestureGate by lazy { MediaGestureGate(ViewConfiguration.get(this).scaledTouchSlop.toFloat()) }
-
-  // 拡大表示と長押しメニューの重ね表示。UI スレッドからのみアクセスする。
-  private val mediaLayerHolder = lazy { MediaLayer(this) }
-  private val mediaLayer by mediaLayerHolder
-
-  // 重ね表示を出すときに操作を取り消した WebView。指が離れるまで、残りの操作を渡さない。
-  private val cancelledGestures = HashSet<String>()
-
   private var isInForeground = false
 
   private val uiThread = ActivityUiThread(this)
+
+  // 拡大表示の要求元（カラム・ポップアップ）の WebView を引く。
+  private val mediaSources =
+    object : MediaSourceLookup {
+      override fun columnWebView(id: String): WebView? = columnWebViews[id]
+
+      override fun popupWebView(id: String): WebView? = popupWebViews.firstOrNull { it.first == id }?.second
+
+      override fun topPopupWebView(id: String): WebView? = popupWebViews.lastOrNull()?.takeIf { it.first == id }?.second
+    }
+
+  private val mediaLayerHost =
+    MediaLayerHost(
+      context = this,
+      contentRoot = { contentRoot },
+      sources = mediaSources,
+      isDestroyed = { isDestroyed },
+      isInForeground = { isInForeground },
+      uiThread = uiThread,
+      restoreOverlayOrder = { restoreOverlayOrder() },
+    )
 
   private val apkInstaller = ApkInstaller(this, uiThread)
 
@@ -192,7 +181,7 @@ class MainActivity : TauriActivity() {
             return
           }
           // 1. 拡大表示か長押しメニューが出ていれば閉じる
-          if (mediaLayer.controller.handleBack()) return
+          if (mediaLayerHost.handleBack()) return
           // 2. ポップアップが開いていれば最前面を閉じる
           if (closeTopPopupWebView()) return
           // 3. メイン画面（アプリ設定の詳細画面など）が戻る操作を処理するか問い合わせる
@@ -213,7 +202,7 @@ class MainActivity : TauriActivity() {
   override fun onPause() {
     columnRendererRecovery.onBackground()
     isInForeground = false
-    mediaLayer.controller.background()
+    mediaLayerHost.background()
     super.onPause()
   }
 
@@ -234,7 +223,7 @@ class MainActivity : TauriActivity() {
   // 画面が持つ WebView と拡大表示をすべて閉じて破棄する（onDestroy と、メイン UI 異常終了の案内の表示で使う）。
   private fun teardownWebViews() {
     // 作っていなければ作らずに、拡大表示の重ね表示と画像の読み込みのスレッドを止める。
-    safelyForTeardown { if (mediaLayerHolder.isInitialized()) mediaLayer.destroy() }
+    safelyForTeardown { mediaLayerHost.destroyIfCreated() }
     // 未解決のファイル選択は null で解決する（WebView 側が待ち続けないように）
     safelyForTeardown { fileChooserLauncher.resolvePendingWithNull() }
 
@@ -253,8 +242,8 @@ class MainActivity : TauriActivity() {
       targets.add(
         WebViewTeardown.Target(wv, before = {
           columnTouchResolver.forget(id)
-          forgetMediaSource(id)
-          mediaPopupFlagSync.unregisterColumn(id)
+          mediaLayerHost.forgetMediaSource(id)
+          mediaLayerHost.unregisterColumn(id)
         }),
       )
     }
@@ -262,7 +251,7 @@ class MainActivity : TauriActivity() {
       targets.add(
         WebViewTeardown.Target(
           wv,
-          before = { forgetMediaSource(id) },
+          before = { mediaLayerHost.forgetMediaSource(id) },
           // 破棄に失敗しても 1 回は Rust へ閉じたことを伝える
           after = { AppBridge.onPopupClosed(id) },
         ),
@@ -270,7 +259,7 @@ class MainActivity : TauriActivity() {
     }
     // 退避中の投稿画面は、通常のポップアップと違い Rust へ閉じたことを伝えない（既存の破棄と同じ）
     stashedCompose?.let { (id, wv) ->
-      targets.add(WebViewTeardown.Target(wv, before = { forgetMediaSource(id) }))
+      targets.add(WebViewTeardown.Target(wv, before = { mediaLayerHost.forgetMediaSource(id) }))
     }
     // メイン UI は最後に破棄する
     main?.let { targets.add(WebViewTeardown.Target(it)) }
@@ -301,7 +290,7 @@ class MainActivity : TauriActivity() {
       recreate()
       return
     }
-    mediaLayer.controller.foreground()
+    mediaLayerHost.foreground()
     // メイン画面の WebView の再開後に、背面で落ちたカラムの作り直しを要求する
     columnRendererRecovery.onForeground()
   }
@@ -309,7 +298,7 @@ class MainActivity : TauriActivity() {
   // 回転や画面の大きさの変化では Activity は作り直されないため、ここで拡大表示を閉じる。
   override fun onConfigurationChanged(newConfig: Configuration) {
     super.onConfigurationChanged(newConfig)
-    mediaLayer.configurationChanged(newConfig)
+    mediaLayerHost.configurationChanged(newConfig)
   }
 
   // メイン画面が戻る操作を処理しなかったときの従来の戻る処理
@@ -492,7 +481,7 @@ class MainActivity : TauriActivity() {
               )
             exposeBridge(wv, POPUP_BRIDGE_JS_NAME) { popupBridge.handle(it) }
             // 投稿ウィンドウは拡大表示の対象外
-            if (!id.startsWith(COMPOSE_LABEL_PREFIX)) exposeMediaPreviewBridge(wv, id)
+            if (!id.startsWith(COMPOSE_LABEL_PREFIX)) mediaLayerHost.exposeMediaPreviewBridge(wv, id)
           } else {
             Log.w(TAG, "WEB_MESSAGE_LISTENER unsupported; popup native bridge disabled ($id)")
           }
@@ -526,7 +515,7 @@ class MainActivity : TauriActivity() {
         return@runOnUiThreadSync
       }
       persistentComposeWebView?.takeIf { it.first == id }?.let { pair ->
-        forgetMediaSource(id)
+        mediaLayerHost.forgetMediaSource(id)
         detachAndDestroy(pair.second)
         persistentComposeWebView = null
       }
@@ -544,7 +533,7 @@ class MainActivity : TauriActivity() {
     val idx = popupWebViews.indexOfFirst { it.first == id }
     if (idx < 0) return
     val pair = popupWebViews.removeAt(idx)
-    forgetMediaSource(id)
+    mediaLayerHost.forgetMediaSource(id)
     pair.second.onPause() // 非表示中の JS タイマー・API コールを抑制
     pair.second.visibility = View.GONE
     // 旧退避分が残っていれば destroy してから置き換える（リーク防止）
@@ -575,7 +564,7 @@ class MainActivity : TauriActivity() {
     id: String,
     webView: WebView,
   ) {
-    forgetMediaSource(id)
+    mediaLayerHost.forgetMediaSource(id)
     detachAndDestroy(webView)
     AppBridge.onPopupClosed(id)
   }
@@ -670,7 +659,7 @@ class MainActivity : TauriActivity() {
                 AppBridge.onMediaPopupRequest(label, url)
               })
             exposeBridge(wv, MEDIA_POPUP_BRIDGE_JS_NAME) { mediaPopupBridge.handle(it) }
-            exposeMediaPreviewBridge(wv, id)
+            mediaLayerHost.exposeMediaPreviewBridge(wv, id)
           } else {
             Log.w(TAG, "WEB_MESSAGE_LISTENER unsupported; column native bridge disabled ($id)")
           }
@@ -683,51 +672,10 @@ class MainActivity : TauriActivity() {
       columnWebViews[id] = webView
       attachColumnTouchListener(id, webView)
       // 最初の文書ロードに現在の複数カラム表示フラグを載せる（loadUrl より前に登録する）。
-      mediaPopupFlagSync.registerColumn(id)
+      mediaLayerHost.registerColumn(id)
 
       webViewFactory.loadUrlForAccount(webView, url, accountId, profileApplied)
     }
-  }
-
-  // 拡大表示の要求を受けるブリッジ。送信元は JS の申告でなく、閉包に持つ id を使う。
-  // WEB_MESSAGE_LISTENER の対応は呼び出し側（shouldExposeBridge）が確認する。
-  @SuppressLint("RequiresFeature")
-  private fun exposeMediaPreviewBridge(
-    webView: WebView,
-    id: String,
-  ) {
-    val bridge =
-      MediaPreviewBridge(id, mediaGestureGate, onRequest = { source, payload ->
-        AppBridge.onMediaPreviewRequest(source, payload)
-      })
-    WebViewCompat.addWebMessageListener(
-      webView,
-      MEDIA_PREVIEW_BRIDGE_JS_NAME,
-      BRIDGE_ALLOWED_ORIGIN_RULES,
-    ) { _, message, sourceOrigin, isMainFrame, _ ->
-      if (!acceptBridgeMessage(isMainFrame, sourceOrigin.toString())) return@addWebMessageListener
-      // 長さの確認と解析は readMediaPreviewMessage が行う（文字列以外のメッセージも例外にしない）
-      val parsed = readMediaPreviewMessage { message.data } ?: return@addWebMessageListener
-      bridge.handle(parsed)
-    }
-  }
-
-  // 指の操作を記録する。重ね表示を出すときに取り消した操作の残りは、true を返して WebView へ渡さない
-  // （渡すと下の画面がスクロールする）。それ以外は必ず false。
-  private fun recordMediaGesture(
-    id: String,
-    event: MotionEvent,
-  ): Boolean {
-    when (event.actionMasked) {
-      MotionEvent.ACTION_DOWN -> {
-        cancelledGestures.remove(id)
-        mediaGestureGate.onDown(id, event.eventTime, event.rawX, event.rawY)
-      }
-      MotionEvent.ACTION_POINTER_DOWN -> mediaGestureGate.onPointerDown(id)
-      MotionEvent.ACTION_MOVE -> mediaGestureGate.onMove(id, event.rawX, event.rawY)
-      MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> mediaGestureGate.onUp(id, event.eventTime)
-    }
-    return event.actionMasked != MotionEvent.ACTION_DOWN && id in cancelledGestures
   }
 
   @SuppressLint("ClickableViewAccessibility")
@@ -735,66 +683,15 @@ class MainActivity : TauriActivity() {
     id: String,
     webView: WebView,
   ) {
-    webView.setOnTouchListener { _, event -> recordMediaGesture(id, event) }
+    webView.setOnTouchListener { _, event -> mediaLayerHost.recordMediaGesture(id, event) }
   }
 
-  // 重ね表示を出した長押しの操作を WebView から取り消す（ページには touchcancel が届く）。
-  private fun cancelSourceGesture(
-    id: String,
-    webView: WebView,
-  ) {
-    if (!mediaGestureGate.isPressing(id)) return
-    val now = SystemClock.uptimeMillis()
-    val cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0f, 0f, 0)
-    webView.onTouchEvent(cancel)
-    cancel.recycle()
-    cancelledGestures.add(id)
-  }
-
-  // 拡大表示の要求元になれる WebView。表示中のカラムか、最前面のポップアップ。
-  private fun visibleSourceWebView(id: String): WebView? =
-    columnWebViews[id]?.takeIf { it.visibility == View.VISIBLE }
-      ?: popupWebViews.lastOrNull()?.takeIf { it.first == id }?.second
-
-  // 要求元のカラムかポップアップの WebView で JavaScript を評価する。UI スレッドから呼ぶ。
-  internal fun evalInSourceWebView(
-    id: String,
-    script: String,
-  ) {
-    val webView = columnWebViews[id] ?: popupWebViews.firstOrNull { it.first == id }?.second
-    webView?.evaluateJavascript(script, null)
-  }
-
-  // 要求元の WebView が無くなる、または隠れるときの拡大表示の後始末。
-  private fun forgetMediaSource(id: String) {
-    mediaLayer.controller.sourceRemoved(id)
-    forgetMediaGesture(id)
-  }
-
-  private fun forgetMediaGesture(id: String) {
-    mediaGestureGate.forget(id)
-    cancelledGestures.remove(id)
-  }
-
-  // Rust が検証と文言を済ませた内容で重ね表示を出す。JNI スレッドから呼ばれる。
+  // Rust が検証と文言を済ませた内容で重ね表示を出す（本体は MediaLayerHost）。
   fun showMediaLayer(
     sourceId: String,
     specJson: String,
   ) {
-    runOnUiThread {
-      if (isDestroyed) return@runOnUiThread
-      val spec = parseMediaLayerSpec(specJson) ?: return@runOnUiThread
-      val source = visibleSourceWebView(sourceId) ?: return@runOnUiThread
-      if (!isInForeground) return@runOnUiThread
-      // 受け付けた長押しの押下がそのまま続いていて、受け付けから間もない場合だけ出す
-      if (!mediaGestureGate.confirmShow(sourceId, spec.requestId, SystemClock.uptimeMillis())) {
-        return@runOnUiThread
-      }
-      val anchor = mediaGestureGate.anchor(sourceId)
-      if (mediaLayer.show(sourceId, spec, mediaPopupFlagSync.active, anchor)) {
-        cancelSourceGesture(sourceId, source)
-      }
-    }
+    mediaLayerHost.showMediaLayer(sourceId, specJson)
   }
 
   // カラム WebView への指の操作を観測して、操作されたカラムを Rust へ通知する。
@@ -809,7 +706,7 @@ class MainActivity : TauriActivity() {
     webView: WebView,
   ) {
     webView.setOnTouchListener { view, event ->
-      val consumed = recordMediaGesture(id, event)
+      val consumed = mediaLayerHost.recordMediaGesture(id, event)
       val touched =
         when (event.actionMasked) {
           MotionEvent.ACTION_DOWN -> onColumnTouchDown(id, view, event.x)
@@ -857,8 +754,8 @@ class MainActivity : TauriActivity() {
   // 描画プロセスの死亡時にも使う（表に残すと createColumnWebView が「既に存在する」と判断して作り直さない）。
   private fun destroyColumnWebView(id: String) {
     columnTouchResolver.forget(id)
-    forgetMediaSource(id)
-    mediaPopupFlagSync.unregisterColumn(id)
+    mediaLayerHost.forgetMediaSource(id)
+    mediaLayerHost.unregisterColumn(id)
     columnWebViews[id]?.let { wv ->
       detachAndDestroy(wv)
       columnWebViews.remove(id)
@@ -980,7 +877,7 @@ class MainActivity : TauriActivity() {
         }
         wv.onResume()
         // paused 中に評価されなかった可能性に備えて、表示時に現在値を再適用する。
-        mediaPopupFlagSync.reapply(id)
+        mediaLayerHost.reapplyColumn(id)
         wv.visibility = View.VISIBLE
         wv.requestLayout()
       }
@@ -992,8 +889,8 @@ class MainActivity : TauriActivity() {
   fun hideColumnWebView(id: String) {
     runOnUiThread {
       // 隠すカラムが要求元なら、WebView を止める前に重ね表示を閉じて知らせる
-      mediaLayer.controller.sourceHidden(id)
-      forgetMediaGesture(id)
+      mediaLayerHost.sourceHidden(id)
+      mediaLayerHost.forgetMediaGesture(id)
       columnWebViews[id]?.let { wv ->
         wv.onPause()
         wv.visibility = View.GONE
@@ -1004,7 +901,7 @@ class MainActivity : TauriActivity() {
   // 実効表示列数が 2 以上か（メディアのポップアップ表示の有効条件）をカラムへ配布する。
   // React → Tauri コマンド → Rust JNI から呼ばれる。
   fun setMediaPopupActive(active: Boolean) {
-    runOnUiThread { mediaPopupFlagSync.setActive(active) }
+    mediaLayerHost.setMediaPopupActive(active)
   }
 
   // スワイプバーのネイティブオーバーレイを更新する（本体は SwipeBarController）。
@@ -1032,7 +929,7 @@ class MainActivity : TauriActivity() {
     swipeBarController.bringToFront()
     popupWebViews.forEach { it.second.bringToFront() }
     persistentComposeWebView?.second?.bringToFront()
-    mediaLayer.bringToFront()
+    mediaLayerHost.bringToFront()
   }
 
   // カラム WebView で JavaScript を評価する。
