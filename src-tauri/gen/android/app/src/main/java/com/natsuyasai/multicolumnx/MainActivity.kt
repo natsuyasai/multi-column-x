@@ -44,6 +44,15 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.ScriptHandler
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import com.natsuyasai.multicolumnx.util.FileChooserCallbackHolder
+import com.natsuyasai.multicolumnx.util.WebViewTeardown
+import com.natsuyasai.multicolumnx.util.isComposePostUrl
+import com.natsuyasai.multicolumnx.util.isInternalUrl
+import com.natsuyasai.multicolumnx.util.isLoginUrl
+import com.natsuyasai.multicolumnx.util.normalizeAcceptTypes
+import com.natsuyasai.multicolumnx.util.pickChooserUris
+import com.natsuyasai.multicolumnx.util.runSyncOnThread
+import com.natsuyasai.multicolumnx.util.startFileChooser
 import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -1440,7 +1449,7 @@ class MainActivity : TauriActivity() {
 
   // x.com / twitter.com のドメインに属する URL かどうかを判定する。
   // これらは WebView 内でそのまま表示し、外部 URL はシステムブラウザへ委譲する。
-  internal fun isInternalUrl(url: String): Boolean = com.natsuyasai.multicolumnx.isInternalUrl(url)
+  internal fun isInternalUrl(url: String): Boolean = com.natsuyasai.multicolumnx.util.isInternalUrl(url)
 
   // 指定 URL をシステムデフォルトブラウザで開く。
   private fun openUrlInBrowser(url: String) {

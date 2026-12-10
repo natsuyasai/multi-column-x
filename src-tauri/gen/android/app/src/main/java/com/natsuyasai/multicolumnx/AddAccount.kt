@@ -17,6 +17,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.annotation.RequiresApi
 import androidx.appcompat.app.AppCompatActivity
 import androidx.webkit.Profile
+import com.natsuyasai.multicolumnx.util.WebViewTeardown
 import java.io.File
 import java.util.UUID
 

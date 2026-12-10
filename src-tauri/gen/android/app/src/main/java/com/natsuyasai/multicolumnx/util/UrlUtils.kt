@@ -1,4 +1,4 @@
-package com.natsuyasai.multicolumnx
+package com.natsuyasai.multicolumnx.util
 
 fun isInternalUrl(url: String): Boolean =
   url.startsWith("https://x.com") ||

@@ -1,4 +1,4 @@
-package com.natsuyasai.multicolumnx
+package com.natsuyasai.multicolumnx.util
 
 /**
  * 画面（Activity）の破棄で、持っている WebView をまとめて画面から外して破棄する。Android に依存しない。

@@ -1,4 +1,4 @@
-package com.natsuyasai.multicolumnx
+package com.natsuyasai.multicolumnx.util
 
 /**
  * FileChooserParams.acceptTypes を Intent.EXTRA_MIME_TYPES 用の MIME 配列へ正規化する。
