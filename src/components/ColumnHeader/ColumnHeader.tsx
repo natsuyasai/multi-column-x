@@ -2,6 +2,7 @@ import React from "react";
 import { useTranslation } from "react-i18next";
 import type { AppTFunction } from "@/i18n/types";
 import { isAutoReloadSupported } from "@/lib/autoReloadTarget";
+import { isExternalColumn } from "@/lib/columnKind";
 import ChevronsUpIcon from "../../assets/icons/chevrons-up.svg?react";
 import CloseIcon from "../../assets/icons/close.svg?react";
 import SettingsIcon from "../../assets/icons/settings.svg?react";
@@ -47,7 +48,7 @@ export const ColumnHeader: React.FC<ColumnHeaderProps> = ({
   onClearUnread,
 }) => {
   const { t } = useTranslation();
-  const isExternal = column.pageType === "external";
+  const isExternal = isExternalColumn(column);
   const label = resolveHeaderLabel(column, account, t);
   const { remaining, reset } = useAutoReload({
     columnId: column.id,

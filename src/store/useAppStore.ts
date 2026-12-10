@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { create } from "zustand";
 import i18n from "@/i18n";
 import { IPC_COMMANDS } from "../constants/ipc";
+import { sortByOrder } from "../lib/columnOrder";
 import { logError } from "../lib/log";
 import type {
   Account,
@@ -111,9 +112,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
   finishRestore: () => set({ restoreInProgress: false }),
   applyRestoredSettings: (settings) =>
     set({
-      columns: settings.columns
-        .map(migrateColumn)
-        .sort((a, b) => a.order - b.order),
+      columns: sortByOrder(settings.columns.map(migrateColumn)),
       globalSettings: {
         ...DEFAULT_GLOBAL_SETTINGS,
         ...settings.globalSettings,
@@ -155,9 +154,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
         await invoke<LoadSettingsResult>(IPC_COMMANDS.LOAD_SETTINGS);
       set({
         accounts: settings.accounts,
-        columns: settings.columns
-          .map(migrateColumn)
-          .sort((a, b) => a.order - b.order),
+        columns: sortByOrder(settings.columns.map(migrateColumn)),
         globalSettings: {
           ...DEFAULT_GLOBAL_SETTINGS,
           ...settings.globalSettings,

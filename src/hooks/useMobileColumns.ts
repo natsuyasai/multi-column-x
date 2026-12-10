@@ -3,6 +3,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { IPC_EVENTS, STORAGE_KEYS, WEBVIEW_SCRIPTS } from "../constants/ipc";
+import { sortByOrder } from "../lib/columnOrder";
 import {
   isMultiColumnLayout,
   mobileColumnLayout,
@@ -191,9 +192,7 @@ export function useMobileColumns(
       currentColumns: Column[],
       currentAccounts: ReturnType<typeof useAppStore.getState>["accounts"],
     ) => {
-      const sortedByOrder = [...currentColumns].sort(
-        (a, b) => a.order - b.order,
-      );
+      const sortedByOrder = sortByOrder(currentColumns);
       const firstColumn = sortedByOrder[0];
       // バックグラウンド復帰後の React リロード時に以前のアクティブカラムを復元する
       const savedId = loadActiveColumnId();
@@ -272,7 +271,7 @@ export function useMobileColumns(
     (direction: "left" | "right") => {
       if (dialogOpenRef.current) return;
       const { columns: cols } = useAppStore.getState();
-      const sorted = [...cols].sort((a, b) => a.order - b.order);
+      const sorted = sortByOrder(cols);
       const currentIdx = sorted.findIndex((c) => c.id === activeColumnId);
       if (currentIdx < 0) return;
       const targetIdx = direction === "left" ? currentIdx + 1 : currentIdx - 1;

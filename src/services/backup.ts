@@ -14,6 +14,7 @@ import {
   type BackupGlobalSettings,
   type RestoreMapping,
 } from "@/lib/backupRestore";
+import { isExternalColumn } from "@/lib/columnKind";
 import { logError } from "@/lib/log";
 import { migrateColumn, useAppStore } from "@/store/useAppStore";
 import type { AppSettings, Column } from "@/types";
@@ -161,7 +162,7 @@ export async function backfillXUserIds(): Promise<void> {
     .filter((a) => !a.xUserId)
     .flatMap((account) => {
       const column = columns.find(
-        (c) => c.accountId === account.id && c.pageType !== "external",
+        (c) => c.accountId === account.id && !isExternalColumn(c),
       );
       return column ? [{ accountId: account.id, columnId: column.id }] : [];
     });

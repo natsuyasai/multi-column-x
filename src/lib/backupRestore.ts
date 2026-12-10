@@ -2,6 +2,7 @@
 // バックアップの復元ロジック（Tauri / React 非依存の純粋関数）。
 // 紐づけの初期候補・実行可否・件数集計・accountId の差し替え・id 再採番・グリッド正規化・エラー文言を扱う。
 import type { AppTFunction } from "@/i18n/types";
+import { isExternalColumn } from "@/lib/columnKind";
 import { normalizeOrder } from "@/lib/columnOrder";
 import { validateNgWordLines } from "@/lib/ngWordPattern";
 import { validateUserIdLine } from "@/lib/repostHiddenUserId";
@@ -44,7 +45,7 @@ export interface RestoreSummary {
   skip: number;
 }
 
-const isExternal = (column: Column) => column.pageType === "external";
+const isExternal = isExternalColumn;
 
 /**
  * X ユーザー ID が双方に設定されていて一致する復元先アカウントを初期候補にする。

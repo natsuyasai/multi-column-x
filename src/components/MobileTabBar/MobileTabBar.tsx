@@ -1,6 +1,8 @@
 import React, { useState, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { isAutoReloadSupported } from "@/lib/autoReloadTarget";
+import { isExternalColumn } from "@/lib/columnKind";
+import { sortByOrder } from "@/lib/columnOrder";
 import { getColumnLabel } from "@/types";
 import ChevronLeftIcon from "../../assets/icons/chevron-left.svg?react";
 import ChevronRightIcon from "../../assets/icons/chevron-right.svg?react";
@@ -38,7 +40,7 @@ const TabItem: React.FC<TabItemProps> = ({
   onDoubleTap,
 }) => {
   const { t } = useTranslation();
-  const isExternal = column.pageType === "external";
+  const isExternal = isExternalColumn(column);
   const { remaining } = useAutoReload({
     columnId: column.id,
     enabled: column.settings.autoReloadEnabled && isAutoReloadSupported(column),
@@ -170,7 +172,7 @@ export const MobileTabBar: React.FC<Props> = ({
   onApiRateLimitPopoverOpenChange,
 }) => {
   const { t } = useTranslation();
-  const sorted = [...columns].sort((a, b) => a.order - b.order);
+  const sorted = sortByOrder(columns);
   const [expanded, setExpanded] = useState(false);
   const { menuRef, fade, onScroll } = useMenuOverflowFade(
     expanded,

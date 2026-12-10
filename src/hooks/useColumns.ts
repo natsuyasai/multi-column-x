@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef } from "react";
 import { OFFSCREEN } from "../constants/ipc";
 import { isColumnBuildStale } from "../lib/columnBuildRegistry";
-import { moveGroup } from "../lib/columnOrder";
+import { moveGroup, sortByOrder } from "../lib/columnOrder";
 import { getHeaderHeight, getTopBarHeight } from "../lib/gridLayout";
 import { logError } from "../lib/log";
 import {
@@ -237,9 +237,7 @@ export function useColumns() {
       const { columns: remainingColumns } = useAppStore.getState();
       if (isMobile) {
         if (activeColumnId === columnId) {
-          const next = [...remainingColumns].sort(
-            (a, b) => a.order - b.order,
-          )[0];
+          const next = sortByOrder(remainingColumns)[0];
           if (next) {
             await setActiveColumn(next.id);
           } else {

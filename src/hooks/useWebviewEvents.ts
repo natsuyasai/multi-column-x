@@ -8,6 +8,7 @@ import {
 } from "@tauri-apps/plugin-notification";
 import { useEffect, useRef } from "react";
 import i18n from "@/i18n";
+import { isExternalColumn } from "@/lib/columnKind";
 import {
   IPC_EVENTS,
   OFFICIAL_SETTINGS_WHITELIST_KEYS,
@@ -331,7 +332,7 @@ export function pickOfficialSettingsTargetColumn(
     (c) =>
       c.accountId === accountId &&
       c.pageType !== "compose" &&
-      c.pageType !== "external",
+      !isExternalColumn(c),
   );
 }
 

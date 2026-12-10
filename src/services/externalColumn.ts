@@ -3,12 +3,11 @@
 // データディレクトリ解決ロジックを集約するサービス層
 import { invoke } from "@tauri-apps/api/core";
 import { IPC_COMMANDS } from "../constants/ipc";
+import { isExternalColumn } from "../lib/columnKind";
 import type { Account, Column } from "../types";
 
-/** カラムが external（アカウント非依存の任意URLカラム）かどうかを判定する */
-export function isExternalColumn(column: Column): boolean {
-  return column.pageType === "external";
-}
+// 判定関数は lib/columnKind に置く（lib から services への逆依存を避けるため）。既存 import 互換のため再エクスポートする。
+export { isExternalColumn };
 
 /**
  * カラムに対応する WebView データディレクトリを解決する。

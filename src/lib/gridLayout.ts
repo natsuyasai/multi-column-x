@@ -2,6 +2,7 @@
 // カラムのグリッド配置に関する純粋な座標計算（Tauri 非依存）
 import { OFFSCREEN } from "../constants/ipc";
 import type { Column } from "../types";
+import { sortByOrder } from "./columnOrder";
 import { remToPx } from "./uiScale";
 
 // レイアウト高さは rem 値で持つ（SCSS 側の同名寸法と同じ rem 値に保つこと）。
@@ -208,7 +209,7 @@ export function mobileColumnLayout(
     return result;
   }
 
-  const sorted = [...columns].sort((a, b) => a.order - b.order);
+  const sorted = sortByOrder(columns);
   const activeIdx = sorted.findIndex((c) => c.id === activeColumnId);
   if (activeIdx === -1) {
     // フォールバックせず安全側（全カラム非表示のまま）

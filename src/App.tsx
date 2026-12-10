@@ -10,6 +10,7 @@ import React, {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { columnDisplayName } from "@/components/TopBar/columnDisplay";
+import { sortByOrder } from "@/lib/columnOrder";
 import { logError } from "@/lib/log";
 import { isExternalColumn } from "@/services/externalColumn";
 import { openReleasePage } from "@/services/releasePage";
@@ -409,9 +410,9 @@ const App: React.FC = () => {
   // 拡張機能のポップアップ / オプションを開くアカウント（アクティブカラム → 先頭カラム）
   const extensionPageAccountId = useMemo(() => {
     const knownAccountIds = new Set(accounts.map((a) => a.id));
-    const sortedColumns = [...columns]
-      .sort((a, b) => a.order - b.order)
-      .filter((col) => knownAccountIds.has(col.accountId));
+    const sortedColumns = sortByOrder(columns).filter((col) =>
+      knownAccountIds.has(col.accountId),
+    );
     const activeAccountId =
       sortedColumns.find((col) => col.id === activeColumnId)?.accountId ?? null;
     return resolveExtensionPageAccountId(
@@ -604,7 +605,7 @@ const App: React.FC = () => {
           const account = accounts.find((a) => a.id === column.accountId);
           const bounds = columnBounds[column.id];
           if (!bounds) return null;
-          if (column.pageType !== "external" && !account) return null;
+          if (!isExternalColumn(column) && !account) return null;
           return (
             <div
               key={column.id}

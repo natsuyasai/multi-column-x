@@ -1,3 +1,4 @@
+import { isExternalColumn } from "@/lib/columnKind";
 import type { Column } from "@/types";
 
 export type ColumnSettingsTabId = "basic" | "view" | "filter" | "css";
@@ -19,5 +20,5 @@ export const LINE_LIST_ERROR_TAB: ColumnSettingsTabId = "filter";
 export function columnSettingsTabs(
   column: Pick<Column, "pageType">,
 ): readonly ColumnSettingsTabId[] | null {
-  return column.pageType === "external" ? null : COLUMN_SETTINGS_TABS;
+  return isExternalColumn(column) ? null : COLUMN_SETTINGS_TABS;
 }

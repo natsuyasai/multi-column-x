@@ -22,6 +22,7 @@ import {
   buildGroups,
   resolveGroupMove,
   type ColumnGroup,
+  sortByOrder,
 } from "@/lib/columnOrder";
 import type { Account, Column } from "@/types";
 import CloseIcon from "../../assets/icons/close.svg?react";
@@ -177,7 +178,7 @@ export const SortableColumnGroups: React.FC<SortableColumnGroupsProps> = ({
   const groupedIds = new Set(
     groups.flatMap((group) => group.columns.map((c) => c.id)),
   );
-  const byOrder = [...columns].sort((a, b) => a.order - b.order);
+  const byOrder = sortByOrder(columns);
   const orderIndexById = new Map(byOrder.map((c, i) => [c.id, i]));
   const unassigned = byOrder.filter((c) => !groupedIds.has(c.id));
 
