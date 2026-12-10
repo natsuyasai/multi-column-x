@@ -1,6 +1,6 @@
 // src/hooks/useMobileSwipeBarSync.ts
 // モバイルスワイプバー（ネイティブオーバーレイ）の状態を Kotlin 側へ同期するフック。
-// ダイアログ開閉時（(d)）の同期は App.tsx の anyDialogOpen effect からこのフックが
+// ダイアログ開閉時（(d)）の同期は useColumnWebviewEvacuation の anyDialogOpen effect からこのフックが
 // 返す syncMobileSwipeBar を呼び出す形で行うため、ここには含めない。
 import { useCallback, useEffect, useRef } from "react";
 import {

@@ -82,6 +82,11 @@ multi-column-x/
 │   │   ├── useColumnNavigation.ts    # カラムへのジャンプ・スクロールバー追従・手動更新・フォーカスカラム状態
 │   │   ├── useH264Setup.ts           # Linux の OpenH264 ランタイム取得・有効化の状態管理
 │   │   ├── useMobileSwipeBarSync.ts  # モバイルのスワイプバー（ネイティブオーバーレイ）状態を Kotlin 側へ同期
+│   │   ├── useColumnWebviewEvacuation.ts # ダイアログ開閉・TopBar 開閉・UI倍率変化に応じたカラム WebView の退避/復元（effect の順序に依存）
+│   │   ├── usePendingColumnRemoval.ts # カラム削除確認ダイアログの保留状態
+│   │   ├── useExtensionsReload.ts    # 拡張機能の変更後に全カラムを再読込（二重送信防止）
+│   │   ├── useExtensionPageAccountId.ts # 拡張機能のポップアップ / オプションを開くアカウントの導出
+│   │   ├── useStartupHardwareVideoDecode.ts # 起動時のハードウェア動画デコード設定を再起動まで保持
 │   │   ├── usePlatformAttribute.ts   # <html> に data-platform（android/desktop）を付与
 │   │   ├── usePopupWindowHandlers.ts # リンクポップアップ・公式設定ポップアップ・投稿ウィンドウの起動処理
 │   │   ├── useSettingsApplyHandlers.ts # カラム個別設定・全体設定の「適用」処理

@@ -1,4 +1,6 @@
 import { platform } from "@tauri-apps/plugin-os";
+import { sortByOrder } from "@/lib/columnOrder";
+import type { Account, Column } from "@/types";
 
 /** 拡張機能の管理に対応する環境か（Windows デスクトップのみ） */
 export function isExtensionsSupported(
@@ -26,4 +28,25 @@ export function resolveExtensionPageAccountId(
   columnAccountIds: string[],
 ): string | null {
   return activeAccountId || columnAccountIds[0] || null;
+}
+
+/**
+ * 拡張機能のポップアップ / オプションを開くアカウント（アクティブカラム → 先頭カラム）を導出する。
+ * 登録済みアカウントのカラムだけを order 順に並べて対象にする。
+ */
+export function deriveExtensionPageAccountId(
+  accounts: Account[],
+  columns: Column[],
+  activeColumnId: string | null,
+): string | null {
+  const knownAccountIds = new Set(accounts.map((a) => a.id));
+  const sortedColumns = sortByOrder(columns).filter((col) =>
+    knownAccountIds.has(col.accountId),
+  );
+  const activeAccountId =
+    sortedColumns.find((col) => col.id === activeColumnId)?.accountId ?? null;
+  return resolveExtensionPageAccountId(
+    activeAccountId,
+    sortedColumns.map((col) => col.accountId),
+  );
 }
