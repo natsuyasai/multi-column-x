@@ -82,6 +82,38 @@ pub fn resolve_entry(
     }
 }
 
+/// エントリ 1 件分の操作を決める。`current` は「アプリが適用済みで、かつ実際に
+/// インストールされている」拡張（適用情報と現在の有効状態）。
+fn plan_entry(
+    entry: &ExtensionEntry,
+    resolved: Option<&ResolvedEntry>,
+    current: Option<(&AppliedExtension, bool)>,
+) -> Option<Action> {
+    match (resolved?, current) {
+        // 同じパスで適用済み: 有効状態がずれているときだけ切り替える。
+        (ResolvedEntry::Path(path), Some((a, enabled))) if a.applied_path == *path => {
+            (enabled != entry.enabled).then(|| Action::SetEnabled {
+                webview_id: a.webview_id.clone(),
+                enabled: entry.enabled,
+            })
+        }
+        // 未適用またはパスが変わった: 追加する（適用済みなら置き換え）。
+        (ResolvedEntry::Path(path), current) => Some(Action::Add {
+            entry_id: entry.id.clone(),
+            path: path.clone(),
+            replaces: current.map(|(a, _)| a.webview_id.clone()),
+            desired_enabled: entry.enabled,
+        }),
+        // 元のフォルダが無くなった: 有効なままなら無効化する。
+        (ResolvedEntry::Missing, Some((a, true))) => Some(Action::SetEnabled {
+            webview_id: a.webview_id.clone(),
+            enabled: false,
+        }),
+        // Error / 未インストール・無効の Missing は何もしない。
+        _ => None,
+    }
+}
+
 /// プロファイル 1 件分の操作計画を作る。
 ///
 /// アプリが把握していない `installed`（既定の Microsoft 拡張など）には一切触れない。
@@ -98,39 +130,11 @@ pub fn plan_profile(
     let mut actions = Vec::new();
 
     for entry in entries {
-        let applied_entry = applied.get(&entry.id);
-        let applied_installed = applied_entry
+        let current = applied
+            .get(&entry.id)
             .filter(|a| !a.webview_id.is_empty())
             .and_then(|a| installed_map.get(a.webview_id.as_str()).map(|e| (a, *e)));
-
-        match resolved.get(&entry.id) {
-            Some(ResolvedEntry::Path(path)) => match applied_installed {
-                Some((a, current_enabled)) if a.applied_path == *path => {
-                    if current_enabled != entry.enabled {
-                        actions.push(Action::SetEnabled {
-                            webview_id: a.webview_id.clone(),
-                            enabled: entry.enabled,
-                        });
-                    }
-                }
-                other => actions.push(Action::Add {
-                    entry_id: entry.id.clone(),
-                    path: path.clone(),
-                    replaces: other.map(|(a, _)| a.webview_id.clone()),
-                    desired_enabled: entry.enabled,
-                }),
-            },
-            Some(ResolvedEntry::Missing) => {
-                if let Some((a, true)) = applied_installed {
-                    actions.push(Action::SetEnabled {
-                        webview_id: a.webview_id.clone(),
-                        enabled: false,
-                    });
-                }
-            }
-            // Error / 未解決は何もしない。
-            Some(ResolvedEntry::Error(_)) | None => {}
-        }
+        actions.extend(plan_entry(entry, resolved.get(&entry.id), current));
     }
 
     // エントリ一覧から消えたものは削除する（決定的な順序にする）。
