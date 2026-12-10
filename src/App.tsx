@@ -48,6 +48,7 @@ import { usePendingDataDirectoryCleanup } from "./hooks/usePendingDataDirectoryC
 import { usePlatformAttribute } from "./hooks/usePlatformAttribute";
 import { usePopupWindowHandlers } from "./hooks/usePopupWindowHandlers";
 import { useSettingsApplyHandlers } from "./hooks/useSettingsApplyHandlers";
+import { useStartupHardwareVideoDecode } from "./hooks/useStartupHardwareVideoDecode";
 import { useTheme } from "./hooks/useTheme";
 import { useUiScale } from "./hooks/useUiScale";
 import {
@@ -204,16 +205,10 @@ const App: React.FC = () => {
     }
   }, [isMobile]);
   // 起動時に読み込んだハードウェアデコード設定。設定変更後も再起動までは「再起動後に反映」を出すため保持する
-  const [
-    startupHardwareVideoDecodeEnabled,
-    setStartupHardwareVideoDecodeEnabled,
-  ] = useState<boolean | null>(null);
-  useEffect(() => {
-    if (!isLoaded) return;
-    setStartupHardwareVideoDecodeEnabled(
-      (prev) => prev ?? globalSettings.hardwareVideoDecodeEnabled,
-    );
-  }, [isLoaded, globalSettings.hardwareVideoDecodeEnabled]);
+  const startupHardwareVideoDecodeEnabled = useStartupHardwareVideoDecode(
+    isLoaded,
+    globalSettings.hardwareVideoDecodeEnabled,
+  );
   // APIレート制限ポップオーバーの開閉状態（カラムWebView退避判定の anyDialogOpen に含めるため）
   const [apiRateLimitPopoverOpen, setApiRateLimitPopoverOpen] = useState(false);
 
