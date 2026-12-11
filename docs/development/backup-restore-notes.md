@@ -27,6 +27,7 @@
 
 - 出力は `BackupGlobalSettings`（端末依存項目を持たない専用型）へ変換する。`windowBounds` と `pendingDataDirectoryDeletions` は型に存在しない。アカウントの `dataDirectory` / `createdAt`、Cookie、プロファイルも出力しない。
 - `GlobalSettingsData` に項目を足すと `format_tests.rs` の「キー集合 ＝ 出力キー ∪ 除外リスト」テストが失敗する。新項目は `BackupGlobalSettings`（`From` と `apply_onto`）に足すか、`EXCLUDED_GLOBAL_SETTINGS_KEYS` に追加して端末依存として扱うかを決めること。
+- `mediaPreviewSound` は既定が `true` のため、キーを持たない旧バックアップを復元すると ON になる（既定 `false` の他の真偽値とは違う点）。値が真偽値でない場合は、既存の真偽値と同じくバックアップ全体を拒否する。
 - `defaultAccountId` は `null` でも出力する（キー集合テストのため）。TS 側（`normalizeBackupFile`）で `undefined` に正規化する。
 
 ## 上限
