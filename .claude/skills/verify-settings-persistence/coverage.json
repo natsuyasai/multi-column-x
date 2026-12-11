@@ -1,10 +1,11 @@
 {
-  "syncCommit": "bfe95e913cbf50d8e36c2ae8b013c4ea27eababd",
+  "syncCommit": "ac1ee8d0f9d410f95cb107d317199cd3202a8907",
   "files": [
     "src-tauri/src/commands/settings_file.rs",
     "src-tauri/src/commands/settings.rs",
     "src-tauri/src/commands/backup/mod.rs",
     "src-tauri/src/commands/extensions/store.rs",
+    "src-tauri/src/commands/webview/popup_bounds.rs",
     "src-tauri/src/lib.rs",
     "src/store/useAppStore.ts"
   ]
