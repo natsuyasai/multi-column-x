@@ -57,6 +57,11 @@ describe("TS/Rust デフォルト設定の契約", () => {
     expect(fixture.globalSettings.mediaPreviewSound).toBe(true);
   });
 
+  it("ポップアップの位置とサイズの既定値はどの定義でも従来どおりである", () => {
+    expect(DEFAULT_GLOBAL_SETTINGS.popupWindowBoundsMode).toBe("fixed");
+    expect(fixture.globalSettings.popupWindowBoundsMode).toBe("fixed");
+  });
+
   it("fixtureのaccounts/columnsは空配列である", () => {
     expect(fixture.accounts).toEqual([]);
     expect(fixture.columns).toEqual([]);

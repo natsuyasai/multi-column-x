@@ -8,19 +8,20 @@ CONSTANTS
   MaxUserSaves,         \* フロントの save_settings の回数（saveChain で直列）
   MaxExtSaves,          \* extensions::store::save の回数
   MaxBoundsSaves,       \* save_window_bounds の回数
+  MaxPopupSaves,        \* ポップアップの位置とサイズの記憶の回数
   MaxKills,             \* 強制終了の回数
   MaxCorrupt,           \* settings.json が外的要因で壊れる回数
-  FixSnapshotUnderLock, \* 仮の修正: store.entries() を SAVE_LOCK の中で取る
   FixBoundsAtomic,      \* 仮の修正: appSettings の読み取りと書き戻しを不可分にする
   MutSkipValidCheck,    \* 壊し: main の正常性を確かめずに prev へコピー
   MutDirectWrite,       \* 壊し: tmp + rename をやめて main へ直接書く
   MutNoPrevRestore      \* 壊し: 復旧で prev を使わない
 
-Writers == {"user", "ext", "bounds"}
+Writers == {"user", "ext", "bounds", "popup"}
 
 (* appSettings キー = user（ユーザーの設定）と bounds（ウィンドウ位置）、   *)
-(* browserExtensions キー = ext。値は「何回目の変更か」。0 は既定値。       *)
-Defaults == [user |-> 0, ext |-> 0, bounds |-> 0]
+(* browserExtensions キー = ext、popupWindowBounds キー = popup。           *)
+(* 値は「何回目の変更か」。0 は既定値。                                      *)
+Defaults == [user |-> 0, ext |-> 0, bounds |-> 0, popup |-> 0]
 
 Absent == [k |-> "absent", c |-> Defaults]
 Broken == [k |-> "broken", c |-> Defaults]
@@ -51,6 +52,7 @@ vars == <<phase, mem, main, prev, lock, pc, snap, got, rpc, count, kills,
 Limit(w) == CASE w = "user"   -> MaxUserSaves
               [] w = "ext"    -> MaxExtSaves
               [] w = "bounds" -> MaxBoundsSaves
+              [] w = "popup"  -> MaxPopupSaves
 
 Init ==
   /\ phase = "running"
@@ -83,7 +85,7 @@ UserStoreSet ==
   /\ mem' = [mem EXCEPT !.user = count["user"] + 1]
   /\ userAccepted' = count["user"] + 1
   /\ count' = [count EXCEPT !["user"] = @ + 1]
-  /\ Step("user", "entries")
+  /\ Step("user", "lock")
   /\ UNCHANGED <<phase, main, prev, lock, snap, got, rpc, kills, corrupted,
                  hurt, lastDisk, oldDisk, bootOk>>
 
@@ -92,7 +94,17 @@ ExtStoreSet ==
   /\ CanStart("ext")
   /\ mem' = [mem EXCEPT !.ext = count["ext"] + 1]
   /\ count' = [count EXCEPT !["ext"] = @ + 1]
-  /\ Step("ext", "entries")
+  /\ Step("ext", "lock")
+  /\ UNCHANGED <<phase, main, prev, lock, snap, got, rpc, kills, corrupted,
+                 hurt, userAccepted, lastDisk, oldDisk, bootOk>>
+
+\* webview/popup_bounds.rs record: store.set("popupWindowBounds", ...)
+\* appSettings を読まない（トップレベルの別キーだけを書く）
+PopupStoreSet ==
+  /\ CanStart("popup")
+  /\ mem' = [mem EXCEPT !.popup = count["popup"] + 1]
+  /\ count' = [count EXCEPT !["popup"] = @ + 1]
+  /\ Step("popup", "lock")
   /\ UNCHANGED <<phase, main, prev, lock, snap, got, rpc, kills, corrupted,
                  hurt, userAccepted, lastDisk, oldDisk, bootOk>>
 
@@ -113,26 +125,26 @@ BoundsStoreSet ==
             THEN [mem EXCEPT !.bounds = count["bounds"]]
             ELSE [mem EXCEPT !.user = got.user, !.bounds = count["bounds"]]
   /\ got' = Defaults
-  /\ Step("bounds", "entries")
+  /\ Step("bounds", "lock")
   /\ UNCHANGED <<phase, main, prev, lock, snap, rpc, count, kills, corrupted,
                  hurt, userAccepted, lastDisk, oldDisk, bootOk>>
-
-\* settings_file.rs save_store_atomically: store.entries() + to_vec_pretty
-Entries(w) ==
-  /\ phase = "running" /\ pc[w] = "entries"
-  /\ snap' = IF FixSnapshotUnderLock THEN snap ELSE [snap EXCEPT ![w] = mem]
-  /\ Step(w, "lock")
-  /\ UNCHANGED <<phase, mem, main, prev, lock, got, rpc, count, kills,
-                 corrupted, hurt, userAccepted, lastDisk, oldDisk, bootOk>>
 
 \* settings_file.rs save_store_atomically: SAVE_LOCK.lock()
 Lock(w) ==
   /\ phase = "running" /\ pc[w] = "lock" /\ lock = "free"
   /\ lock' = w
-  /\ snap' = IF FixSnapshotUnderLock THEN [snap EXCEPT ![w] = mem] ELSE snap
+  /\ Step(w, "entries")
+  /\ UNCHANGED <<phase, mem, main, prev, snap, got, rpc, count, kills,
+                 corrupted, hurt, userAccepted, lastDisk, oldDisk, bootOk>>
+
+\* settings_file.rs save_store_atomically: store.entries() + to_vec_pretty
+\* SAVE_LOCK を保持したまま写しを取る
+Entries(w) ==
+  /\ phase = "running" /\ pc[w] = "entries"
+  /\ snap' = [snap EXCEPT ![w] = mem]
   /\ Step(w, "check")
-  /\ UNCHANGED <<phase, mem, main, prev, got, rpc, count, kills, corrupted,
-                 hurt, userAccepted, lastDisk, oldDisk, bootOk>>
+  /\ UNCHANGED <<phase, mem, main, prev, lock, got, rpc, count, kills,
+                 corrupted, hurt, userAccepted, lastDisk, oldDisk, bootOk>>
 
 \* write_settings_atomically: fs::read(main) + is_valid_settings_bytes
 CheckMain(w) ==
@@ -272,11 +284,12 @@ BuildStore ==
 Next ==
   \/ UserStoreSet
   \/ ExtStoreSet
+  \/ PopupStoreSet
   \/ BoundsStoreGet
   \/ BoundsStoreSet
   \/ \E w \in Writers :
-       \/ Entries(w)
        \/ Lock(w)
+       \/ Entries(w)
        \/ CheckMain(w)
        \/ CopyPrevTruncate(w)
        \/ CopyPrevFinish(w)

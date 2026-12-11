@@ -59,6 +59,12 @@ pub struct AppState {
     /// 現在追跡中の公式設定ポップアップのラベル（アカウント切替時は新ラベルへ付け替える。
     /// 実際に破棄された時点でこのラベルと一致すれば OFFICIAL_SETTINGS_POPUP_CLOSED を emit する）。
     pub official_settings_popup_label: Mutex<Option<String>>,
+    /// 最後にフォーカスしたポップアップのラベル（アプリ終了時に位置とサイズを記憶する対象を選ぶ）。
+    #[cfg(desktop)]
+    pub last_focused_popup_label: Mutex<Option<String>>,
+    /// メインウィンドウの終了処理に入ったか。立った後は個々のポップアップが閉じても位置とサイズを記憶しない。
+    #[cfg(desktop)]
+    pub popup_bounds_exiting: std::sync::atomic::AtomicBool,
 }
 
 impl AppState {
@@ -69,6 +75,10 @@ impl AppState {
             }),
             compose: Mutex::new(None),
             official_settings_popup_label: Mutex::new(None),
+            #[cfg(desktop)]
+            last_focused_popup_label: Mutex::new(None),
+            #[cfg(desktop)]
+            popup_bounds_exiting: std::sync::atomic::AtomicBool::new(false),
         }
     }
 }

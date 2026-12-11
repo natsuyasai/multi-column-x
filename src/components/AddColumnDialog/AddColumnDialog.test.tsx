@@ -39,6 +39,7 @@ const mockGlobalSettings: GlobalSettings = {
   mediaPreviewMaxSize: "large",
   mediaPreviewWhileInactive: false,
   mediaPreviewSound: true,
+  popupWindowBoundsMode: "fixed",
   smallImageEnabled: false,
   smallImageWidth: "50%",
   blurImageEnabled: false,

@@ -10,7 +10,7 @@ use serde_json::Value;
 
 use crate::commands::settings::{
     AccountData, AppSettingsData, ColumnData, ColumnPresetData, ColumnSettings, GlobalSettingsData,
-    MediaPreviewMaxSize,
+    MediaPreviewMaxSize, PopupWindowBoundsMode,
 };
 
 /// ファイル先頭の形式識別子。
@@ -258,6 +258,10 @@ pub struct BackupGlobalSettings {
     pub media_preview_while_inactive: bool,
     #[serde(rename = "mediaPreviewSound")]
     pub media_preview_sound: bool,
+    /// 不正な値のバックアップは拒否せず「従来どおり」に丸める（`PopupWindowBoundsMode` の寛容な読み込み）。
+    /// 記憶した位置とサイズ（settings.json のトップレベル `popupWindowBounds`）は端末依存のため含めない。
+    #[serde(rename = "popupWindowBoundsMode")]
+    pub popup_window_bounds_mode: PopupWindowBoundsMode,
     #[serde(rename = "defaultShowCountdown")]
     pub default_show_countdown: bool,
     #[serde(rename = "defaultHideHeaderEnabled")]
@@ -328,6 +332,7 @@ impl From<&GlobalSettingsData> for BackupGlobalSettings {
             media_preview_max_size: g.media_preview_max_size,
             media_preview_while_inactive: g.media_preview_while_inactive,
             media_preview_sound: g.media_preview_sound,
+            popup_window_bounds_mode: g.popup_window_bounds_mode,
             default_show_countdown: g.default_show_countdown,
             default_hide_header_enabled: g.default_hide_header_enabled,
             default_hide_tweet_input_enabled: g.default_hide_tweet_input_enabled,
@@ -384,6 +389,7 @@ impl BackupGlobalSettings {
             media_preview_max_size: self.media_preview_max_size,
             media_preview_while_inactive: self.media_preview_while_inactive,
             media_preview_sound: self.media_preview_sound,
+            popup_window_bounds_mode: self.popup_window_bounds_mode,
             default_show_countdown: self.default_show_countdown,
             default_hide_header_enabled: self.default_hide_header_enabled,
             default_hide_tweet_input_enabled: self.default_hide_tweet_input_enabled,

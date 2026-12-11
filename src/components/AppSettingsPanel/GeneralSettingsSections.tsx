@@ -9,6 +9,7 @@ import {
   MEDIA_PREVIEW_MAX_SIZES,
   MEDIA_PREVIEW_MAX_SIZE_PERCENT,
 } from "@/lib/mediaPreviewMaxSize";
+import { POPUP_WINDOW_BOUNDS_MODES } from "@/lib/popupWindowBoundsMode";
 import { HelpPopover } from "../HelpPopover/HelpPopover";
 import styles from "./AppSettingsPanel.module.scss";
 import {
@@ -61,7 +62,10 @@ interface FilterSettingsSectionsProps extends SectionProps {
   repostHiddenUserIdsError?: string | null;
 }
 
-/** ポップアップウィンドウ設定セクション */
+/**
+ * ポップアップウィンドウ設定セクション。
+ * Esc で閉じる・位置とサイズ（従来どおり / 前回の位置とサイズを復元）は PC のみ表示する
+ */
 export const PopupSettingsSection: React.FC<
   SectionProps & { isMobile: boolean }
 > = ({ draft, set, isMobile }) => {
@@ -72,9 +76,36 @@ export const PopupSettingsSection: React.FC<
         {t("settings:general.popup.title")}
       </h3>
       {!isMobile && (
-        <DraftCheckbox draft={draft} set={set} field="popupEscCloseEnabled">
-          {t("settings:general.popup.escClose")}
-        </DraftCheckbox>
+        <>
+          <DraftCheckbox draft={draft} set={set} field="popupEscCloseEnabled">
+            {t("settings:general.popup.escClose")}
+          </DraftCheckbox>
+          <div className={styles.scaleRow}>
+            <span className={styles.scaleLabel}>
+              {t("settings:general.popup.boundsMode.label")}
+            </span>
+            <div
+              className={styles.scaleOptions}
+              role="group"
+              aria-label={t("settings:general.popup.boundsMode.label")}
+            >
+              {POPUP_WINDOW_BOUNDS_MODES.map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={`${styles.scaleBtn} ${draft.popupWindowBoundsMode === value ? styles.scaleBtnActive : ""}`}
+                  aria-pressed={draft.popupWindowBoundsMode === value}
+                  onClick={() => set("popupWindowBoundsMode", value)}
+                >
+                  {t(`settings:general.popup.boundsMode.options.${value}`)}
+                </button>
+              ))}
+            </div>
+          </div>
+          <p className={styles.hint}>
+            {t("settings:general.popup.boundsMode.hint")}
+          </p>
+        </>
       )}
       <DraftCheckbox draft={draft} set={set} field="imagePopupEnabled">
         {t("settings:general.popup.image")}

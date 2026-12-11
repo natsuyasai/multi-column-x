@@ -15,6 +15,8 @@ mod video;
 #[cfg(desktop)]
 use commands::settings_file::APP_SETTINGS_KEY;
 use commands::settings_file::SETTINGS_FILE;
+#[cfg(desktop)]
+use commands::window_geometry::{is_on_any_monitor, MonitorRect};
 use state::AppState;
 use tauri::Manager;
 #[cfg(desktop)]
@@ -121,23 +123,6 @@ fn restored_inner_size(width: f64, height: f64) -> (u32, u32) {
     (width.max(600.0) as u32, height.max(400.0) as u32)
 }
 
-/// 復元時、ウィンドウの左上がいずれかのモニターに「見えている」とみなす最小の重なり（物理 px）。
-#[cfg(desktop)]
-const MIN_VISIBLE_PX: f64 = 100.0;
-
-/// モニターの領域（物理座標の x, y, 幅, 高さ）。
-#[cfg(desktop)]
-type MonitorRect = (f64, f64, f64, f64);
-
-/// 保存済みの位置 `(x, y)` がいずれかのモニター上に `MIN_VISIBLE_PX` 以上見える位置かを判定する純粋関数。
-/// 外部モニターを外した後などに、画面外へ復元してしまうのを防ぐ。
-#[cfg(desktop)]
-fn is_on_any_monitor(x: f64, y: f64, monitors: &[MonitorRect]) -> bool {
-    monitors.iter().any(|&(mx, my, mw, mh)| {
-        x + MIN_VISIBLE_PX > mx && x < mx + mw && y + MIN_VISIBLE_PX > my && y < my + mh
-    })
-}
-
 /// 保存済みのウィンドウ位置・サイズをメインウィンドウへ復元する。
 /// 設定が未保存・解析不能、またはメインウィンドウが無い場合は何もしない。
 #[cfg(desktop)]
@@ -219,6 +204,8 @@ fn opener_js_links_on_click() -> bool {
 #[cfg(desktop)]
 fn on_main_window_close_requested(window: &tauri::Window) {
     save_window_bounds(window);
+    // ポップアップを閉じる（= 個別の CloseRequested が走る）前に、終了時に記憶する 1 つを記憶して終了中にする。
+    crate::commands::webview::popup_bounds::record_on_main_exit(window.app_handle());
 
     // アプリ終了処理に入る前に、公式設定ポップアップの追跡を止める。
     // 終了時にポップアップが道連れで閉じられても OFFICIAL_SETTINGS_POPUP_CLOSED を
@@ -260,6 +247,18 @@ fn handle_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
     // 拡大表示は、元のウィンドウの移動・終了やフォーカスの変化に追従する
     commands::media_preview::window_event(window.app_handle(), window.label(), event);
 
+    if let tauri::WindowEvent::Focused(true) = event {
+        if window
+            .label()
+            .starts_with(crate::ipc_constants::labels::POPUP_PREFIX)
+        {
+            crate::commands::webview::popup_bounds::note_focused(
+                window.app_handle(),
+                window.label(),
+            );
+        }
+    }
+
     if let tauri::WindowEvent::CloseRequested { .. } = event {
         if window.label() == crate::ipc_constants::labels::MAIN {
             on_main_window_close_requested(window);
@@ -267,6 +266,8 @@ fn handle_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
             .label()
             .starts_with(crate::ipc_constants::labels::POPUP_PREFIX)
         {
+            // 位置とサイズの記憶は、閉じる処理（追跡の解除・通知）より先に行う。
+            crate::commands::webview::popup_bounds::record(window);
             // 公式設定ポップアップが実際に閉じられた（アカウント切替による内部的な閉じ直しではない）
             // ことを検出し、追跡中のラベルと一致すれば OFFICIAL_SETTINGS_POPUP_CLOSED を emit する。
             crate::commands::webview::handle_popup_closed(window.app_handle(), window.label());
@@ -570,45 +571,6 @@ mod tests {
         assert_eq!(restored_inner_size(601.0, 401.0), (601, 401));
     }
 
-    const モニター1: MonitorRect = (0.0, 0.0, 1920.0, 1080.0);
-    const モニター2: MonitorRect = (1920.0, 0.0, 1280.0, 1024.0);
-
-    #[test]
-    fn モニター内の位置は画面上と判定される() {
-        assert!(is_on_any_monitor(100.0, 100.0, &[モニター1]));
-    }
-
-    #[test]
-    fn モニターが無い場合は画面外と判定される() {
-        assert!(!is_on_any_monitor(0.0, 0.0, &[]));
-    }
-
-    #[test]
-    fn 左端から100px未満しか重ならない位置は境界で画面外になる() {
-        // x + 100 > mx が条件のため、x = -100 は画面外、x = -99 は画面上
-        assert!(!is_on_any_monitor(-100.0, 0.0, &[モニター1]));
-        assert!(is_on_any_monitor(-99.0, 0.0, &[モニター1]));
-    }
-
-    #[test]
-    fn 右端と下端の境界は含まれない() {
-        assert!(!is_on_any_monitor(1920.0, 0.0, &[モニター1]));
-        assert!(is_on_any_monitor(1919.0, 0.0, &[モニター1]));
-        assert!(!is_on_any_monitor(0.0, 1080.0, &[モニター1]));
-        assert!(is_on_any_monitor(0.0, 1079.0, &[モニター1]));
-    }
-
-    #[test]
-    fn 複数モニターのいずれかに入っていれば画面上と判定される() {
-        assert!(is_on_any_monitor(2500.0, 500.0, &[モニター1, モニター2]));
-        assert!(!is_on_any_monitor(2500.0, 500.0, &[モニター1]));
-    }
-
-    #[test]
-    fn 外部モニターを外した後の座標は画面外と判定される() {
-        assert!(!is_on_any_monitor(-1800.0, 200.0, &[モニター1]));
-    }
-
     fn strs(v: &[String]) -> Vec<&str> {
         v.iter().map(String::as_str).collect()
     }
@@ -698,6 +660,60 @@ mod tests {
         assert!(
             untrack < windows_pos,
             "追跡解除が webview_windows より後ろにある"
+        );
+    }
+
+    #[test]
+    fn メイン終了時はポップアップの位置とサイズの記憶をウィンドウ後始末より先に行う() {
+        let code = production_code();
+        let start = code
+            .find("fn on_main_window_close_requested(")
+            .expect("メイン終了時の後始末関数が見つからない");
+        let rest = &code[start..];
+        let end = rest
+            .find("\n}\n")
+            .expect("メイン終了時の後始末関数の終端が見つからない");
+        let body = &rest[..end];
+
+        let record = body
+            .find("popup_bounds::record_on_main_exit(")
+            .expect("終了時のポップアップ記憶が呼ばれていない");
+        let plan_pos = body
+            .find("windows_to_close_on_main_exit(")
+            .expect("後始末対象の選定が見つからない");
+        let close_pos = body.find(".close()").expect("close 呼び出しが見つからない");
+        assert!(
+            record < plan_pos,
+            "記憶がポップアップの後始末より後ろにある"
+        );
+        assert!(
+            record < close_pos,
+            "記憶がポップアップの close より後ろにある"
+        );
+    }
+
+    #[test]
+    fn ポップアップを閉じるときは記憶を閉じる後始末より先に行う() {
+        let code = production_code();
+        let start = code
+            .find("fn handle_window_event(")
+            .expect("ウィンドウイベントハンドラが見つからない");
+        let rest = &code[start..];
+        let end = rest
+            .find("\n}\n")
+            .expect("ウィンドウイベントハンドラの終端が見つからない");
+        let body = &rest[..end];
+
+        let record = body
+            .find("popup_bounds::record(window)")
+            .expect("ポップアップを閉じるときの記憶が呼ばれていない");
+        let closed = body
+            .find("handle_popup_closed(")
+            .expect("ポップアップの閉鎖処理が見つからない");
+        assert!(record < closed, "記憶が閉鎖処理より後ろにある");
+        assert!(
+            body.contains("popup_bounds::note_focused("),
+            "フォーカスしたポップアップを控えていない"
         );
     }
 

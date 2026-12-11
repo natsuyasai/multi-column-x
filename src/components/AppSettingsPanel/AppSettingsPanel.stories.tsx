@@ -54,6 +54,7 @@ const globalSettings: GlobalSettings = {
   mediaPreviewMaxSize: "large",
   mediaPreviewWhileInactive: false,
   mediaPreviewSound: true,
+  popupWindowBoundsMode: "fixed",
   smallImageEnabled: false,
   smallImageWidth: "50%",
   blurImageEnabled: false,
@@ -763,6 +764,28 @@ export const MediaPreviewMaxSizeDesktop: Story = {
     await expect(
       canvas.queryByRole("group", { name: "最大サイズ" }),
     ).not.toBeInTheDocument();
+  },
+};
+
+export const PopupWindowBoundsModeRestoreDesktop: Story = {
+  name: "メディア: ポップアップの位置とサイズを前回の位置とサイズを復元に切り替えられる",
+  args: {
+    settings: { ...globalSettings, popupWindowBoundsMode: "fixed" },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await openCategory(canvas, "メディア");
+    const group = canvas.getByRole("group", {
+      name: "ポップアップの位置とサイズ",
+    });
+    const fixed = within(group).getByRole("button", { name: "従来どおり" });
+    const restore = within(group).getByRole("button", {
+      name: "前回の位置とサイズを復元",
+    });
+    await expect(fixed).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(restore);
+    await expect(restore).toHaveAttribute("aria-pressed", "true");
+    await expect(fixed).toHaveAttribute("aria-pressed", "false");
   },
 };
 

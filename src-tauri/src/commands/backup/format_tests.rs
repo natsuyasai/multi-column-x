@@ -6,7 +6,9 @@ use super::format::{
     build_export, io_coded, migrate_to_current, parse_backup, BackupError, BACKUP_FORMAT,
     EXCLUDED_GLOBAL_SETTINGS_KEYS, MAX_COLUMNS, MAX_FILE_BYTES, SCHEMA_VERSION,
 };
-use crate::commands::settings::{AppSettingsData, GlobalSettingsData, MediaPreviewMaxSize};
+use crate::commands::settings::{
+    AppSettingsData, GlobalSettingsData, MediaPreviewMaxSize, PopupWindowBoundsMode,
+};
 
 const FORBIDDEN_KEYS: [&str; 6] = [
     "dataDirectory",
@@ -520,6 +522,72 @@ fn 最大サイズが不正な値のバックアップは拒否されず大に�
         assert_eq!(
             restored.media_preview_max_size,
             MediaPreviewMaxSize::Large,
+            "{invalid}"
+        );
+    }
+}
+
+#[test]
+fn ポップアップの位置とサイズの選択はバックアップに含まれ復元で戻る() {
+    let mut settings = sample_settings();
+    settings.global_settings.popup_window_bounds_mode = PopupWindowBoundsMode::Restore;
+
+    let file = build_export(&settings, "1.0.0", "2026-01-01T00:00:00Z");
+    let out: Value = serde_json::to_value(&file).unwrap();
+    assert_eq!(
+        out["globalSettings"]["popupWindowBoundsMode"],
+        json!("restore")
+    );
+
+    let bytes = serde_json::to_vec(&file).unwrap();
+    let parsed = parse_backup(&bytes).expect("読み込める");
+    let current = GlobalSettingsData {
+        popup_window_bounds_mode: PopupWindowBoundsMode::Fixed,
+        ..GlobalSettingsData::default()
+    };
+    let restored = parsed.global_settings.apply_onto(&current);
+    assert_eq!(
+        restored.popup_window_bounds_mode,
+        PopupWindowBoundsMode::Restore
+    );
+}
+
+#[test]
+fn ポップアップの位置とサイズの値がない古いバックアップを復元すると従来どおりになる() {
+    let mut v = envelope(vec![]);
+    v["globalSettings"] = json!({ "theme": "dark" });
+    let bytes = serde_json::to_vec(&v).unwrap();
+    let parsed = parse_backup(&bytes).expect("読み込める");
+
+    let current = GlobalSettingsData {
+        popup_window_bounds_mode: PopupWindowBoundsMode::Restore,
+        ..GlobalSettingsData::default()
+    };
+    let restored = parsed.global_settings.apply_onto(&current);
+
+    assert_eq!(
+        restored.popup_window_bounds_mode,
+        PopupWindowBoundsMode::Fixed
+    );
+}
+
+#[test]
+fn ポップアップの位置とサイズが不正な値のバックアップは拒否されず従来どおりに丸められる() {
+    for invalid in [json!(""), json!("unknown"), json!(123), Value::Null] {
+        let mut v = envelope(vec![]);
+        v["globalSettings"] = json!({ "theme": "dark", "popupWindowBoundsMode": invalid });
+        let bytes = serde_json::to_vec(&v).unwrap();
+        let parsed = parse_backup(&bytes).expect("拒否されない");
+
+        let current = GlobalSettingsData {
+            popup_window_bounds_mode: PopupWindowBoundsMode::Restore,
+            ..GlobalSettingsData::default()
+        };
+        let restored = parsed.global_settings.apply_onto(&current);
+
+        assert_eq!(
+            restored.popup_window_bounds_mode,
+            PopupWindowBoundsMode::Fixed,
             "{invalid}"
         );
     }

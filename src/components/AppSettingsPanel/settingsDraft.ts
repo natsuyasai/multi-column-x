@@ -4,6 +4,10 @@ import {
   normalizeMediaPreviewMaxSize,
   type MediaPreviewMaxSize,
 } from "@/lib/mediaPreviewMaxSize";
+import {
+  normalizePopupWindowBoundsMode,
+  type PopupWindowBoundsMode,
+} from "@/lib/popupWindowBoundsMode";
 import type {
   ColumnScale,
   ColumnSettings,
@@ -40,6 +44,7 @@ export interface SettingsDraft {
   mediaPreviewMaxSize: MediaPreviewMaxSize;
   mediaPreviewWhileInactive: boolean;
   mediaPreviewSound: boolean;
+  popupWindowBoundsMode: PopupWindowBoundsMode;
   smallImageEnabled: boolean;
   smallImageWidth: string;
   blurImageEnabled: boolean;
@@ -101,6 +106,9 @@ export function createSettingsDraft(settings: GlobalSettings): SettingsDraft {
     ),
     mediaPreviewWhileInactive: settings.mediaPreviewWhileInactive ?? false,
     mediaPreviewSound: settings.mediaPreviewSound ?? true,
+    popupWindowBoundsMode: normalizePopupWindowBoundsMode(
+      settings.popupWindowBoundsMode,
+    ),
     smallImageEnabled: settings.smallImageEnabled,
     smallImageWidth: settings.smallImageWidth,
     blurImageEnabled: settings.blurImageEnabled,
@@ -161,6 +169,7 @@ export function toGlobalSettingsPatch(
     mediaPreviewMaxSize: draft.mediaPreviewMaxSize,
     mediaPreviewWhileInactive: draft.mediaPreviewWhileInactive,
     mediaPreviewSound: draft.mediaPreviewSound,
+    popupWindowBoundsMode: draft.popupWindowBoundsMode,
     smallImageEnabled: draft.smallImageEnabled,
     smallImageWidth: draft.smallImageWidth,
     blurImageEnabled: draft.blurImageEnabled,

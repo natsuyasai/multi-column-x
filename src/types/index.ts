@@ -1,6 +1,7 @@
 import type { AppTFunction } from "@/i18n/types";
 import type { LanguageSetting } from "@/lib/language";
 import type { MediaPreviewMaxSize } from "@/lib/mediaPreviewMaxSize";
+import type { PopupWindowBoundsMode } from "@/lib/popupWindowBoundsMode";
 
 export type PageType =
   | "home"
@@ -92,6 +93,8 @@ export interface GlobalSettings {
   mediaPreviewWhileInactive: boolean;
   /** 拡大表示の動画を音ありで再生する（PC・Android）。既定は ON。GIF は常に無音 */
   mediaPreviewSound: boolean;
+  /** ポップアップ（メディア・リンク）を開くときの位置とサイズの決め方（PC のみ）。既定は従来どおり（"fixed"） */
+  popupWindowBoundsMode: PopupWindowBoundsMode;
   smallImageEnabled: boolean;
   smallImageWidth: string;
   blurImageEnabled: boolean;
@@ -241,6 +244,7 @@ export const DEFAULT_GLOBAL_SETTINGS: GlobalSettings = {
   mediaPreviewMaxSize: "large",
   mediaPreviewWhileInactive: false,
   mediaPreviewSound: true,
+  popupWindowBoundsMode: "fixed",
   smallImageEnabled: false,
   smallImageWidth: "50%",
   blurImageEnabled: false,
