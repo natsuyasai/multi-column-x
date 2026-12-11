@@ -77,6 +77,14 @@
     "popup": {
       "title": "Popup windows",
       "escClose": "Close with the Esc key",
+      "boundsMode": {
+        "label": "Popup position and size",
+        "options": {
+          "fixed": "Default",
+          "restore": "Restore last position and size"
+        },
+        "hint": "When restore is selected, the position and size of a popup are remembered when it closes and used the next time one opens. Shared by image, video, and link popups."
+      },
       "image": "Open images in a popup window",
       "video": "Open videos in a popup window",
       "mobileNote": "Applies only while multiple columns are shown. With a single column, media opens inside the column as before."

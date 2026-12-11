@@ -138,6 +138,38 @@ impl<'de> Deserialize<'de> for MediaPreviewMaxSize {
     }
 }
 
+/// ポップアップ（メディア・リンク）を開くときの位置とサイズの決め方（PC のみ）。
+/// - `Fixed`: 従来どおり（メインウィンドウを基準に毎回計算する）
+/// - `Restore`: 前回閉じたときの位置とサイズを復元する
+///
+/// 保存値が `"fixed"` / `"restore"` 以外（未知の文字列・空文字・数値・null）でも設定全体の
+/// 読み込みを失敗させず、既定の「従来どおり」として扱う（`Deserialize` を手書きで寛容にしている）。
+/// TypeScript 側の対応定義: src/lib/popupWindowBoundsMode.ts の PopupWindowBoundsMode
+#[derive(Serialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum PopupWindowBoundsMode {
+    #[default]
+    Fixed,
+    Restore,
+}
+
+impl PopupWindowBoundsMode {
+    /// 保存値から作る。`"restore"` 以外（キー無し・null・数値を含む）は「従来どおり」。
+    pub fn from_value(value: Option<&serde_json::Value>) -> Self {
+        match value.and_then(serde_json::Value::as_str) {
+            Some("restore") => Self::Restore,
+            _ => Self::Fixed,
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for PopupWindowBoundsMode {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = serde_json::Value::deserialize(deserializer)?;
+        Ok(Self::from_value(Some(&value)))
+    }
+}
+
 // デシリアライズ時のデフォルト値ヘルパー関数。
 // ColumnData / GlobalSettingsData の一部フィールドで個別に参照する。
 fn default_height_mode() -> String {
@@ -190,6 +222,7 @@ impl Default for GlobalSettingsData {
             media_preview_max_size: MediaPreviewMaxSize::default(),
             media_preview_while_inactive: false,
             media_preview_sound: true,
+            popup_window_bounds_mode: PopupWindowBoundsMode::default(),
             small_image_enabled: false,
             small_image_width: "50%".to_string(),
             blur_image_enabled: false,
@@ -306,6 +339,9 @@ pub struct GlobalSettingsData {
     /// 拡大表示の動画を音ありで再生する（PC・Android）。既定は true（従来どおり音あり）
     #[serde(rename = "mediaPreviewSound")]
     pub media_preview_sound: bool,
+    /// ポップアップを開くときの位置とサイズの決め方（PC のみ）。既定は従来どおり
+    #[serde(rename = "popupWindowBoundsMode")]
+    pub popup_window_bounds_mode: PopupWindowBoundsMode,
     #[serde(rename = "defaultShowCountdown")]
     pub default_show_countdown: bool,
     #[serde(rename = "defaultHideHeaderEnabled")]
@@ -828,6 +864,114 @@ mod tests {
             assert_eq!(json["globalSettings"]["mediaPreviewMaxSize"], text);
             let restored: AppSettingsData = serde_json::from_value(json).unwrap();
             assert_eq!(restored.global_settings.media_preview_max_size, size);
+        }
+    }
+
+    #[test]
+    fn ポップアップの位置とサイズの既定値は従来どおりである() {
+        assert_eq!(
+            PopupWindowBoundsMode::default(),
+            PopupWindowBoundsMode::Fixed
+        );
+        assert_eq!(
+            GlobalSettingsData::default().popup_window_bounds_mode,
+            PopupWindowBoundsMode::Fixed
+        );
+    }
+
+    #[test]
+    fn この設定項目を持たない既存の設定ファイルを読むと従来どおりになる() {
+        let json = serde_json::json!({ "popupEscCloseEnabled": false });
+        let gs: GlobalSettingsData = serde_json::from_value(json).unwrap();
+        assert_eq!(gs.popup_window_bounds_mode, PopupWindowBoundsMode::Fixed);
+    }
+
+    #[test]
+    fn ポップアップの位置とサイズはfixedとrestoreがそれぞれ対応する値になる() {
+        for (text, expected) in [
+            ("fixed", PopupWindowBoundsMode::Fixed),
+            ("restore", PopupWindowBoundsMode::Restore),
+        ] {
+            let value = serde_json::json!(text);
+            assert_eq!(PopupWindowBoundsMode::from_value(Some(&value)), expected);
+        }
+    }
+
+    #[test]
+    fn ポップアップの位置とサイズが空や未知の文字列や数値やnullやキーなしのときは従来どおりになる()
+    {
+        for value in [
+            serde_json::json!(""),
+            serde_json::json!("unknown"),
+            serde_json::json!("Restore"),
+            serde_json::json!(123),
+            serde_json::json!(true),
+            serde_json::json!([]),
+            serde_json::Value::Null,
+        ] {
+            assert_eq!(
+                PopupWindowBoundsMode::from_value(Some(&value)),
+                PopupWindowBoundsMode::Fixed,
+                "{value}"
+            );
+        }
+        assert_eq!(
+            PopupWindowBoundsMode::from_value(None),
+            PopupWindowBoundsMode::Fixed
+        );
+    }
+
+    #[test]
+    fn 未知の値が保存されている場合は他の設定項目が正常に読み込まれる() {
+        for value in [
+            serde_json::json!("unknown"),
+            serde_json::json!(""),
+            serde_json::json!(123),
+            serde_json::Value::Null,
+        ] {
+            let json = serde_json::json!({
+                "accounts": [{
+                    "id": "acc1",
+                    "label": "User 1",
+                    "dataDirectory": "acc1",
+                    "color": "#1d9bf0",
+                    "createdAt": "2026-01-01T00:00:00Z",
+                }],
+                "columns": [],
+                "globalSettings": {
+                    "theme": "dark",
+                    "popupEscCloseEnabled": false,
+                    "mediaPreviewMaxSize": "small",
+                    "popupWindowBoundsMode": value,
+                },
+            });
+            let settings: AppSettingsData = serde_json::from_value(json).unwrap();
+            let gs = &settings.global_settings;
+            assert_eq!(
+                gs.popup_window_bounds_mode,
+                PopupWindowBoundsMode::Fixed,
+                "{value}"
+            );
+            assert_eq!(gs.theme, "dark", "{value}");
+            assert!(!gs.popup_esc_close_enabled, "{value}");
+            assert_eq!(gs.media_preview_max_size, MediaPreviewMaxSize::Small);
+            assert_eq!(settings.accounts.len(), 1, "{value}");
+            assert_eq!(settings.accounts[0].id, "acc1");
+        }
+    }
+
+    #[test]
+    fn 選んだポップアップの位置とサイズは保存と読み込みの往復で保たれる() {
+        for (mode, text) in [
+            (PopupWindowBoundsMode::Fixed, "fixed"),
+            (PopupWindowBoundsMode::Restore, "restore"),
+        ] {
+            let mut settings = AppSettingsData::default();
+            settings.global_settings.popup_window_bounds_mode = mode;
+            let json = serde_json::to_value(&settings).unwrap();
+            assert_eq!(json["globalSettings"]["popupWindowBoundsMode"], text);
+            let restored: AppSettingsData = serde_json::from_value(json).unwrap();
+            assert_eq!(restored.global_settings.popup_window_bounds_mode, mode);
         }
     }
 

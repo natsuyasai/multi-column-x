@@ -26,6 +26,7 @@ const baseGlobalSettings: GlobalSettings = {
   mediaPreviewMaxSize: "large",
   mediaPreviewWhileInactive: false,
   mediaPreviewSound: true,
+  popupWindowBoundsMode: "fixed",
   smallImageEnabled: false,
   smallImageWidth: "50%",
   blurImageEnabled: false,
@@ -75,6 +76,7 @@ describe("toGlobalSettingsPatch", () => {
       mediaPreviewMaxSize: "large",
       mediaPreviewWhileInactive: false,
       mediaPreviewSound: true,
+      popupWindowBoundsMode: "fixed",
       smallImageEnabled: false,
       smallImageWidth: "50%",
       blurImageEnabled: false,
@@ -151,6 +153,32 @@ describe("toGlobalSettingsPatch", () => {
     });
     expect(patch.mediaPreviewEnabled).toBe(false);
     expect(patch.mediaPreviewMaxSize).toBe("small");
+  });
+
+  it("popupWindowBoundsModeが設定からドラフトを経てパッチへ往復する", () => {
+    for (const value of ["fixed", "restore"] as const) {
+      const draft = createSettingsDraft({
+        ...baseGlobalSettings,
+        popupWindowBoundsMode: value,
+      });
+      expect(draft.popupWindowBoundsMode).toBe(value);
+      const patch = toGlobalSettingsPatch(draft, {
+        ngWords: [],
+        repostHiddenUserIds: [],
+      });
+      expect(patch.popupWindowBoundsMode).toBe(value);
+    }
+  });
+
+  it("未知のポップアップの位置とサイズが保存されていてもdraftでは従来どおりに正規化される", () => {
+    for (const value of ["", "unknown", 1, null, undefined]) {
+      const draft = createSettingsDraft({
+        ...baseGlobalSettings,
+        popupWindowBoundsMode:
+          value as unknown as GlobalSettings["popupWindowBoundsMode"],
+      });
+      expect(draft.popupWindowBoundsMode).toBe("fixed");
+    }
   });
 
   it("mediaPreviewWhileInactiveが設定からドラフトを経てパッチへ往復する", () => {

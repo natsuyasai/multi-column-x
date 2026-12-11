@@ -68,6 +68,7 @@ const baseGlobalSettings: GlobalSettings = {
   mediaPreviewMaxSize: "large",
   mediaPreviewWhileInactive: false,
   mediaPreviewSound: true,
+  popupWindowBoundsMode: "fixed",
   smallImageEnabled: false,
   smallImageWidth: "50%",
   blurImageEnabled: false,
@@ -902,6 +903,94 @@ describe("AppSettingsPanel メディアの拡大表示", () => {
   );
 });
 
+describe("AppSettingsPanel ポップアップの位置とサイズ", () => {
+  const boundsModeGroup = () =>
+    screen.queryByRole("group", { name: "ポップアップの位置とサイズ" });
+
+  it("PC版のアプリ設定のポップアップ節に位置とサイズの2択が表示される", () => {
+    render(<AppSettingsPanel {...defaultProps} />);
+    openCategory("メディア");
+
+    const group = boundsModeGroup();
+    expect(group).toBeInTheDocument();
+    const fixed = within(group!).getByRole("button", { name: "従来どおり" });
+    const restore = within(group!).getByRole("button", {
+      name: "前回の位置とサイズを復元",
+    });
+    expect(fixed).toHaveAttribute("aria-pressed", "true");
+    expect(restore).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("Android版ではポップアップの位置とサイズの選択肢が表示されない", () => {
+    mockStoreState.isMobile = true;
+    render(<AppSettingsPanel {...defaultProps} />);
+    openCategory("メディア");
+
+    expect(boundsModeGroup()).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "前回の位置とサイズを復元" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("前回の位置とサイズを復元を選んで保存すると設定に反映される", () => {
+    const onApply = vi.fn();
+    render(<AppSettingsPanel {...defaultProps} onApply={onApply} />);
+    openCategory("メディア");
+
+    const restore = screen.getByRole("button", {
+      name: "前回の位置とサイズを復元",
+    });
+    fireEvent.click(restore);
+    expect(restore).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("button", { name: "適用" }));
+
+    expect(onApply).toHaveBeenCalledWith(
+      expect.objectContaining({ popupWindowBoundsMode: "restore" }),
+    );
+  });
+
+  it("保存値が未知の値でも従来どおりが選ばれている", () => {
+    render(
+      <AppSettingsPanel
+        {...defaultProps}
+        settings={{
+          ...baseGlobalSettings,
+          popupWindowBoundsMode:
+            "unknown" as unknown as GlobalSettings["popupWindowBoundsMode"],
+        }}
+      />,
+    );
+    openCategory("メディア");
+
+    expect(screen.getByRole("button", { name: "従来どおり" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+
+  it("表示言語が英語なら位置とサイズの項目も英語で表示される", async () => {
+    await i18n.changeLanguage("en");
+    try {
+      render(<AppSettingsPanel {...defaultProps} />);
+      openCategory("Media");
+
+      const group = screen.getByRole("group", {
+        name: "Popup position and size",
+      });
+      expect(
+        within(group).getByRole("button", { name: "Default" }),
+      ).toHaveAttribute("aria-pressed", "true");
+      expect(
+        within(group).getByRole("button", {
+          name: "Restore last position and size",
+        }),
+      ).toBeInTheDocument();
+    } finally {
+      await i18n.changeLanguage("ja");
+    }
+  });
+});
+
 describe("AppSettingsPanel メディアの拡大表示の最大サイズ", () => {
   const enabledSettings: GlobalSettings = {
     ...baseGlobalSettings,
@@ -1455,6 +1544,7 @@ describe("AppSettingsPanel 設定パッチの全項目反映", () => {
     videoPopupEnabled: false,
     mediaPreviewEnabled: true,
     mediaPreviewMaxSize: "small",
+    popupWindowBoundsMode: "restore",
     smallImageEnabled: true,
     smallImageWidth: "70%",
     blurImageEnabled: true,
@@ -1501,6 +1591,7 @@ describe("AppSettingsPanel 設定パッチの全項目反映", () => {
       mediaPreviewMaxSize: "small",
       mediaPreviewWhileInactive: false,
       mediaPreviewSound: true,
+      popupWindowBoundsMode: "restore",
       smallImageEnabled: true,
       smallImageWidth: "70%",
       blurImageEnabled: true,

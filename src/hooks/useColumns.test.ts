@@ -182,6 +182,7 @@ describe("useColumns mobile", () => {
         mediaPreviewMaxSize: "large",
         mediaPreviewWhileInactive: false,
         mediaPreviewSound: true,
+        popupWindowBoundsMode: "fixed",
         smallImageEnabled: false,
         smallImageWidth: "50%",
         blurImageEnabled: false,

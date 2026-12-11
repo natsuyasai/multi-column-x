@@ -21,6 +21,7 @@
     "mediaPreviewMaxSize": "large",
     "mediaPreviewWhileInactive": false,
     "mediaPreviewSound": true,
+    "popupWindowBoundsMode": "fixed",
     "defaultShowCountdown": true,
     "defaultHideHeaderEnabled": true,
     "defaultHideTweetInputEnabled": true,

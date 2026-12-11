@@ -3,7 +3,7 @@
 use tauri::AppHandle;
 use tauri_plugin_store::StoreExt;
 
-use crate::commands::settings::{GlobalSettingsData, MediaPreviewMaxSize};
+use crate::commands::settings::{GlobalSettingsData, MediaPreviewMaxSize, PopupWindowBoundsMode};
 use crate::commands::settings_file::{APP_SETTINGS_KEY, SETTINGS_FILE};
 
 /// settings.json の `appSettings` 値をそのまま取得する。ストアが開けない・未保存なら None。
@@ -164,6 +164,22 @@ fn media_preview_max_size_from(global: &serde_json::Value) -> MediaPreviewMaxSiz
 #[cfg_attr(target_os = "android", allow(dead_code))]
 pub(crate) fn load_media_preview_max_size(app: &AppHandle) -> MediaPreviewMaxSize {
     media_preview_max_size_from(&load_global_settings(app))
+}
+
+/// 読み込み済みの `globalSettings` JSON からポップアップの位置とサイズの決め方を取り出す。
+/// キーが無い・許可外の値（空文字・未知の文字列・数値・null）は「従来どおり」。
+// 読み出し側（ポップアップの記憶と復元）は後続の変更で追加する。それまでの未使用警告を抑える。
+#[allow(dead_code)]
+fn popup_window_bounds_mode_from(global: &serde_json::Value) -> PopupWindowBoundsMode {
+    PopupWindowBoundsMode::from_value(global.get("popupWindowBoundsMode"))
+}
+
+/// ポップアップの位置とサイズの決め方を、呼び出しのたびに保存済みの設定から読む（PC のみで使う）。
+/// ポップアップを開く時点・閉じる時点の値を使うため、キャッシュしない。
+// 読み出し側（ポップアップの記憶と復元）は後続の変更で追加する。それまでの未使用警告を抑える。
+#[allow(dead_code)]
+pub(crate) fn load_popup_window_bounds_mode(app: &AppHandle) -> PopupWindowBoundsMode {
+    popup_window_bounds_mode_from(&load_global_settings(app))
 }
 
 /// 読み込み済みの `globalSettings` JSON から「非アクティブでも拡大表示する」を取り出す。
@@ -401,6 +417,35 @@ mod tests {
             assert_eq!(
                 media_preview_max_size_from(&global),
                 MediaPreviewMaxSize::Large,
+                "{global}"
+            );
+        }
+    }
+
+    #[test]
+    fn 保存済みの設定からポップアップの位置とサイズの決め方を読み出す() {
+        for (text, expected) in [
+            ("fixed", PopupWindowBoundsMode::Fixed),
+            ("restore", PopupWindowBoundsMode::Restore),
+        ] {
+            let global = serde_json::json!({ "popupWindowBoundsMode": text });
+            assert_eq!(popup_window_bounds_mode_from(&global), expected);
+        }
+    }
+
+    #[test]
+    fn ポップアップの位置とサイズが無いか不正な保存値のときは従来どおりを返す() {
+        for global in [
+            serde_json::json!({}),
+            serde_json::Value::Null,
+            serde_json::json!({ "popupWindowBoundsMode": "" }),
+            serde_json::json!({ "popupWindowBoundsMode": "unknown" }),
+            serde_json::json!({ "popupWindowBoundsMode": 123 }),
+            serde_json::json!({ "popupWindowBoundsMode": null }),
+        ] {
+            assert_eq!(
+                popup_window_bounds_mode_from(&global),
+                PopupWindowBoundsMode::Fixed,
                 "{global}"
             );
         }
