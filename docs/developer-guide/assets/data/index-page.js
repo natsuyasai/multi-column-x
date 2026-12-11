@@ -776,8 +776,8 @@ Object.assign(window.MCX_DATA.catalogs, {
         summary: "Gherkin 仕様（.feature）。",
         layer: "文書",
         detail:
-          "<p>機能追加・挙動変更・バグ修正で仕様を日本語 Gherkin で定義する運用の置き場。テストやコミットからは参照しない。</p>",
-        files: ["docs/specs"],
+          "<p>機能追加・挙動変更・バグ修正で仕様を日本語 Gherkin で定義する運用の置き場（gitignore 対象のローカル作業領域のため、新規クローンには存在しない）。テストやコミットからは参照しない。</p>",
+        files: [],
       },
       {
         name: ".claude/skills/",
