@@ -184,7 +184,7 @@ jsdom（31 で実測）は `HTMLDialogElement.showModal` / `close` / `inert` を
 5. 最初にフォーカスさせたい要素に `data-autofocus` を付ける（`autoFocus` は使わない）。
 6. `useRestoreFocus` は呼ばない（`ModalDialog` が呼ぶ）。
 7. パネル型なら `_dialog-fullscreen.scss` のミキシンで Android 全画面化する（`ui-scale-notes.md`）。
-8. `anyDialogOpen`（`App.tsx`）に条件を足し、`ModalDialog.stories.tsx` の `ALL_DIALOGS` にも足す（Tab 巡回の検証対象にする）。
+8. `anyDialogOpen`（`src/hooks/useAppColumnEvacuation.ts` の `isAnyDialogOpen` に渡すオブジェクト）にキーを足し、`ModalDialog.stories.tsx` の `ALL_DIALOGS` にも足す（Tab 巡回の検証対象にする）。
 
 ## 8. 共通ヘルパ
 

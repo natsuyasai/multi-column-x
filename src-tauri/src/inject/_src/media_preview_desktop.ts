@@ -36,6 +36,191 @@ interface McxPreviewRequest {
   resumeVideos: (() => void) | null;
 }
 
+/** Tauri のコマンドを呼ぶ。IPC が無い環境では失敗を返す。 */
+function mcxPreviewDesktopInvoke(
+  command: string,
+  args: Record<string, unknown>,
+): Promise<unknown> {
+  const call = window.__TAURI__?.core?.invoke ?? window.__TAURI__?.invoke;
+  return call
+    ? call(command, args)
+    : Promise.reject(new Error("Tauri IPC is not available"));
+}
+
+function mcxPreviewDesktopFindTarget(
+  node: EventTarget | null,
+): McxPreviewTarget | null {
+  if (!(node instanceof Element)) return null;
+  return mcxPreviewFindTarget(node, {
+    pathname: window.location.pathname,
+    blurEnabled: window.__multiColumnXConfig?.blurImageEnabled === true,
+  });
+}
+
+function mcxPreviewDesktopIsMenuOpen(): boolean {
+  return document.querySelector(MCX_PREVIEW_MENU_SELECTOR) !== null;
+}
+
+interface McxPreviewVisibleRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** 画面内に見えている部分。 */
+function mcxPreviewDesktopVisibleRect(rect: DOMRect): McxPreviewVisibleRect {
+  const x = Math.max(rect.left, 0);
+  const y = Math.max(rect.top, 0);
+  return {
+    x,
+    y,
+    width: Math.min(rect.right, window.innerWidth) - x,
+    height: Math.min(rect.bottom, window.innerHeight) - y,
+  };
+}
+
+export function mcxPreviewDesktopIsSamePlace(a: DOMRect, b: DOMRect): boolean {
+  return [
+    a.left - b.left,
+    a.top - b.top,
+    a.width - b.width,
+    a.height - b.height,
+  ].every(
+    (difference) => Math.abs(difference) <= MCX_PREVIEW_RECT_TOLERANCE_PX,
+  );
+}
+
+/**
+ * 表示してよい対象なら、その位置と画面内に見えている部分を返す。
+ * 対象が変わった・メニューが開いている・画面内に見えていない場合は null。
+ */
+function mcxPreviewDesktopShowablePlace(
+  target: McxPreviewTarget | null,
+  key: string,
+): { rect: DOMRect; visible: McxPreviewVisibleRect } | null {
+  const rect = target?.element.getBoundingClientRect();
+  const visible = rect && mcxPreviewDesktopVisibleRect(rect);
+  if (
+    !target ||
+    !rect ||
+    !visible ||
+    target.key !== key ||
+    mcxPreviewDesktopIsMenuOpen() ||
+    visible.width < 1 ||
+    visible.height < 1
+  ) {
+    return null;
+  }
+  return { rect, visible };
+}
+
+/** 表示中の要求の対象が、同じ場所でカーソルの下にあり続けているか。 */
+function mcxPreviewDesktopIsStillShown(
+  target: McxPreviewTarget | null,
+  request: McxPreviewRequest,
+): target is McxPreviewTarget {
+  return (
+    target !== null &&
+    target.key === request.target.key &&
+    !mcxPreviewDesktopIsMenuOpen() &&
+    mcxPreviewDesktopIsSamePlace(
+      target.element.getBoundingClientRect(),
+      request.rect,
+    )
+  );
+}
+
+/** 本体へ送る表示の要求。 */
+function mcxPreviewDesktopShowRequest(
+  requestId: number,
+  target: McxPreviewTarget,
+  pointer: { x: number; y: number },
+  visible: McxPreviewVisibleRect,
+  waitStartedAt: number,
+): Record<string, unknown> {
+  return {
+    requestId,
+    kind: target.kind,
+    thumbnailUrl: target.thumbnailUrl,
+    sourceUrl:
+      target.kind === "photo"
+        ? mcxPreviewImageUrl(target.thumbnailUrl)
+        : mcxPreviewVideoUrl(target),
+    pointerX: pointer.x,
+    pointerY: pointer.y,
+    mediaX: visible.x,
+    mediaY: visible.y,
+    mediaWidth: visible.width,
+    mediaHeight: visible.height,
+    devicePixelRatio: window.devicePixelRatio,
+    naturalWidth: target.naturalWidth,
+    naturalHeight: target.naturalHeight,
+    waitStartedAt,
+  };
+}
+
+/** 観測するイベントと、それをホバーの状態への入力に変えるリスナー。 */
+function mcxPreviewDesktopListeners(
+  pointer: { x: number; y: number },
+  dispatch: (input: McxPreviewHoverInput) => void,
+): [string, (event: Event) => void][] {
+  return [
+    [
+      "pointermove",
+      (event) => {
+        const move = event as PointerEvent;
+        pointer.x = move.clientX;
+        pointer.y = move.clientY;
+        dispatch({
+          type: "move",
+          x: move.screenX,
+          y: move.screenY,
+          key: mcxPreviewDesktopFindTarget(move.target)?.key ?? null,
+          pointerType: move.pointerType,
+          buttons: move.buttons,
+          menuOpen: mcxPreviewDesktopIsMenuOpen(),
+        });
+      },
+    ],
+    [
+      "pointerdown",
+      (event) =>
+        dispatch({
+          type: "press",
+          key: mcxPreviewDesktopFindTarget(event.target)?.key ?? null,
+        }),
+    ],
+    [
+      "contextmenu",
+      (event) =>
+        dispatch({
+          type: "press",
+          key: mcxPreviewDesktopFindTarget(event.target)?.key ?? null,
+        }),
+    ],
+    [
+      "pointerout",
+      (event) => {
+        // カーソルがページの外へ出た
+        if ((event as PointerEvent).relatedTarget === null) {
+          dispatch({ type: "leave" });
+        }
+      },
+    ],
+    // window の blur はアプリ内の別の場所の操作でも起きるため使わない
+    [
+      "visibilitychange",
+      () => {
+        if (document.visibilityState === "hidden") dispatch({ type: "leave" });
+      },
+    ],
+    ["pagehide", () => dispatch({ type: "leave" })],
+    ["scroll", () => dispatch({ type: "invalidate" })],
+    ["resize", () => dispatch({ type: "invalidate" })],
+  ];
+}
+
 export function mcxPreviewStartDesktop(): void {
   let hover = MCX_PREVIEW_INITIAL_HOVER_STATE;
   const pointer = { x: 0, y: 0 };
@@ -46,30 +231,10 @@ export function mcxPreviewStartDesktop(): void {
   let lastRequestId = 0;
   const spinner = mcxPreviewCreateSpinner();
 
-  function invoke(
-    command: string,
-    args: Record<string, unknown>,
-  ): Promise<unknown> {
-    const call = window.__TAURI__?.core?.invoke ?? window.__TAURI__?.invoke;
-    return call
-      ? call(command, args)
-      : Promise.reject(new Error("Tauri IPC is not available"));
-  }
-
-  function findTarget(node: EventTarget | null): McxPreviewTarget | null {
-    if (!(node instanceof Element)) return null;
-    return mcxPreviewFindTarget(node, {
-      pathname: window.location.pathname,
-      blurEnabled: window.__multiColumnXConfig?.blurImageEnabled === true,
-    });
-  }
-
   function targetUnderPointer(): McxPreviewTarget | null {
-    return findTarget(document.elementFromPoint(pointer.x, pointer.y));
-  }
-
-  function isMenuOpen(): boolean {
-    return document.querySelector(MCX_PREVIEW_MENU_SELECTOR) !== null;
+    return mcxPreviewDesktopFindTarget(
+      document.elementFromPoint(pointer.x, pointer.y),
+    );
   }
 
   function cancelDwell(): void {
@@ -127,7 +292,9 @@ export function mcxPreviewStartDesktop(): void {
     monitorTimer = null;
     window.__mcxMediaPreviewHold = false;
     if (sendClose) {
-      invoke(MCX_PREVIEW_CLOSE_COMMAND, { requestId }).catch(() => {});
+      mcxPreviewDesktopInvoke(MCX_PREVIEW_CLOSE_COMMAND, { requestId }).catch(
+        () => {},
+      );
     }
   }
 
@@ -137,35 +304,15 @@ export function mcxPreviewStartDesktop(): void {
     finishRequest(false);
   }
 
-  /** 画面内に見えている部分。 */
-  function visibleRect(rect: DOMRect) {
-    const x = Math.max(rect.left, 0);
-    const y = Math.max(rect.top, 0);
-    return {
-      x,
-      y,
-      width: Math.min(rect.right, window.innerWidth) - x,
-      height: Math.min(rect.bottom, window.innerHeight) - y,
-    };
-  }
-
   function show(key: string): void {
     // 待っている間に下の内容が変わっていないかを確かめる
     const target = targetUnderPointer();
-    const rect = target?.element.getBoundingClientRect();
-    const visible = rect && visibleRect(rect);
-    if (
-      !target ||
-      !rect ||
-      !visible ||
-      target.key !== key ||
-      isMenuOpen() ||
-      visible.width < 1 ||
-      visible.height < 1
-    ) {
+    const place = mcxPreviewDesktopShowablePlace(target, key);
+    if (!target || !place) {
       dispatch({ type: "invalidate" });
       return;
     }
+    const { rect, visible } = place;
     // ページを読み込み直しても番号が戻らないようにする
     lastRequestId = Math.max(lastRequestId + 1, Date.now());
     const requestId = lastRequestId;
@@ -178,26 +325,14 @@ export function mcxPreviewStartDesktop(): void {
     };
     window.__mcxMediaPreviewHold = true;
     monitorTimer = setInterval(monitor, MCX_PREVIEW_MONITOR_MS);
-    const request = {
+    const request = mcxPreviewDesktopShowRequest(
       requestId,
-      kind: target.kind,
-      thumbnailUrl: target.thumbnailUrl,
-      sourceUrl:
-        target.kind === "photo"
-          ? mcxPreviewImageUrl(target.thumbnailUrl)
-          : mcxPreviewVideoUrl(target),
-      pointerX: pointer.x,
-      pointerY: pointer.y,
-      mediaX: visible.x,
-      mediaY: visible.y,
-      mediaWidth: visible.width,
-      mediaHeight: visible.height,
-      devicePixelRatio: window.devicePixelRatio,
-      naturalWidth: target.naturalWidth,
-      naturalHeight: target.naturalHeight,
+      target,
+      pointer,
+      visible,
       waitStartedAt,
-    };
-    invoke(MCX_PREVIEW_SHOW_COMMAND, { request }).then(
+    );
+    mcxPreviewDesktopInvoke(MCX_PREVIEW_SHOW_COMMAND, { request }).then(
       (accepted) => {
         if (current?.requestId !== requestId) return;
         if (accepted === true) current.accepted = true;
@@ -219,33 +354,17 @@ export function mcxPreviewStartDesktop(): void {
     current.resumeVideos = mcxPreviewHoldVideos(current.target.element);
   }
 
-  function isSamePlace(a: DOMRect, b: DOMRect): boolean {
-    return [
-      a.left - b.left,
-      a.top - b.top,
-      a.width - b.width,
-      a.height - b.height,
-    ].every(
-      (difference) => Math.abs(difference) <= MCX_PREVIEW_RECT_TOLERANCE_PX,
-    );
-  }
-
   function monitor(): void {
     if (!current) return;
     const target = targetUnderPointer();
-    if (
-      !target ||
-      target.key !== current.target.key ||
-      isMenuOpen() ||
-      !isSamePlace(target.element.getBoundingClientRect(), current.rect)
-    ) {
+    if (!mcxPreviewDesktopIsStillShown(target, current)) {
       dispatch({ type: "invalidate" });
       return;
     }
     // X は再描画で要素を作り直すため、現在の要素を覚え直す
     current.target = target;
     const { requestId, accepted } = current;
-    invoke(MCX_PREVIEW_KEEP_COMMAND, { requestId }).then(
+    mcxPreviewDesktopInvoke(MCX_PREVIEW_KEEP_COMMAND, { requestId }).then(
       (alive) => {
         // 受け付けられる前の false は、表示要求より先に処理されただけ
         if (accepted && alive === false) end(requestId);
@@ -254,54 +373,7 @@ export function mcxPreviewStartDesktop(): void {
     );
   }
 
-  const listeners: [string, (event: Event) => void][] = [
-    [
-      "pointermove",
-      (event) => {
-        const move = event as PointerEvent;
-        pointer.x = move.clientX;
-        pointer.y = move.clientY;
-        dispatch({
-          type: "move",
-          x: move.screenX,
-          y: move.screenY,
-          key: findTarget(move.target)?.key ?? null,
-          pointerType: move.pointerType,
-          buttons: move.buttons,
-          menuOpen: isMenuOpen(),
-        });
-      },
-    ],
-    [
-      "pointerdown",
-      (event) =>
-        dispatch({ type: "press", key: findTarget(event.target)?.key ?? null }),
-    ],
-    [
-      "contextmenu",
-      (event) =>
-        dispatch({ type: "press", key: findTarget(event.target)?.key ?? null }),
-    ],
-    [
-      "pointerout",
-      (event) => {
-        // カーソルがページの外へ出た
-        if ((event as PointerEvent).relatedTarget === null) {
-          dispatch({ type: "leave" });
-        }
-      },
-    ],
-    // window の blur はアプリ内の別の場所の操作でも起きるため使わない
-    [
-      "visibilitychange",
-      () => {
-        if (document.visibilityState === "hidden") dispatch({ type: "leave" });
-      },
-    ],
-    ["pagehide", () => dispatch({ type: "leave" })],
-    ["scroll", () => dispatch({ type: "invalidate" })],
-    ["resize", () => dispatch({ type: "invalidate" })],
-  ];
+  const listeners = mcxPreviewDesktopListeners(pointer, dispatch);
   // 元の操作を変えないよう、観測するだけにする
   const options: AddEventListenerOptions = { capture: true, passive: true };
   for (const [type, listener] of listeners) {

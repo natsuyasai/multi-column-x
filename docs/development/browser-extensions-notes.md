@@ -23,7 +23,7 @@
   - `state.rs` — `WebviewRegistry::distinct_data_directories`
   - `ipc_constants.rs` — `labels::EXTENSION_PREFIX`（`extension-`）
   - `build.rs` / `capabilities/default.json` / `lib.rs` — ACL 3 点セット
-- TS: `src/components/AppSettingsPanel/ExtensionsTab.tsx`（+ `.module.scss` / `.stories.tsx` / `.test.tsx`）、`src/lib/extensionsSupport.ts`、`src/services/extensions.ts`、`src/constants/ipc.ts`、`src/types/index.ts`、`src/hooks/useExtensionsReload.ts`（全カラム再読込）、`src/hooks/useExtensionPageAccountId.ts`（ポップアップを開くアカウント）
+- TS: `src/components/AppSettingsPanel/ExtensionsTab.tsx`（+ `.module.scss` / `.stories.tsx` / `.test.tsx`）、`src/components/AppSettingsPanel/useExtensionsTab.ts`（タブの状態と操作）、`src/lib/extensionsSupport.ts`、`src/services/extensions.ts`、`src/constants/ipc.ts`、`src/types/index.ts`、`src/hooks/useExtensionsReload.ts`（全カラム再読込）、`src/hooks/useExtensionPageAccountId.ts`（ポップアップを開くアカウント）
 
 ## 概要と対象 OS
 
@@ -84,7 +84,7 @@
 
 - 設定画面の「拡張機能」タブは `isExtensionsSupported(platformName, isMobile)`（Windows かつ非モバイル）のときだけ表示。
 - フォルダ選択ダイアログは Rust 側 `pick_extension_folder` で開く（フロントに dialog 権限を与えない）。
-- 変更（追加 / 削除 / 有効無効）の成功後に `onExtensionsChanged` を呼び、`useExtensionsReload`（`App.tsx` から呼ぶ）が全カラムへ `WEBVIEW_SCRIPTS.RELOAD_PAGE`（`location.reload();`）を送る。多重実行は `extensionsReloadingRef` で防ぐ。失敗時は再読込しない。
+- 変更（追加 / 削除 / 有効無効）の成功後に `onExtensionsChanged` を呼び、`useExtensionsReload`（`src/hooks/useAppSettingsHandlers.ts` から呼ぶ）が全カラムへ `WEBVIEW_SCRIPTS.RELOAD_PAGE`（`location.reload();`）を送る。多重実行は `extensionsReloadingRef` で防ぐ。失敗時は再読込しない。
 - 拡張一覧はコンポーネントローカル状態（zustand には入れない）。
 
 ## PoC で確認した WebView2 の事実

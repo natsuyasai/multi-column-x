@@ -240,6 +240,7 @@ Object.assign(window.MCX_DATA.flows, {
           "src/hooks/useColumns.ts",
           "src/hooks/useDesktopColumns.ts",
           "src/hooks/useMobileColumns.ts",
+          "src/hooks/mobileColumnActivation.ts",
         ],
       },
       {
@@ -307,8 +308,12 @@ Object.assign(window.MCX_DATA.flows, {
         label: "invoke('open_add_account_window')",
         kind: "invoke",
         detail:
-          "<p>追加の二重実行や復元中は <code>startAddAccount</code> が弾きます。</p>",
-        files: ["src/hooks/useAccounts.ts"],
+          "<p>追加の二重実行や復元中は <code>startAddAccount</code>（<code>useAccounts</code> の内部フック <code>useAccountAddition</code>）が弾きます。</p>",
+        files: [
+          "src/hooks/useAccounts.ts",
+          "src/hooks/useAccountAddition.ts",
+          "src/hooks/accountWindowFlows.ts",
+        ],
       },
       {
         from: "rs",
@@ -373,7 +378,10 @@ Object.assign(window.MCX_DATA.flows, {
         kind: "invoke",
         detail:
           "<p>この invoke は<b>ログイン完了までブロック</b>します（desktop と違い戻り値が完了の合図）。</p>",
-        files: ["src/hooks/useAccounts.ts"],
+        files: [
+          "src/hooks/useAccountAddition.ts",
+          "src/hooks/accountWindowFlows.ts",
+        ],
       },
       {
         from: "rs",

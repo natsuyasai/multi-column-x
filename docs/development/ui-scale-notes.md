@@ -8,7 +8,8 @@
 - `src/hooks/useUiScale.ts` — 倍率を `<html>` の `font-size` と `rootFontPx` へ反映するフック。Android の端末倍率を読み取り・再読み取りする
 - `src/lib/gridLayout.ts` — ネイティブ WebView の bounds に使う高さの rem 定数（`HEADER_HEIGHT_REM` など）と px を返す `get*Height()`
 - `src/lib/gridLayout.contract.test.ts` — SCSS の寸法と rem 定数の一致を検証する契約テスト
-- `src/App.tsx` — `useUiScale` の配線と、倍率変更時の bounds 再計算 effect
+- `src/hooks/useAppStartup.ts` — `useUiScale` の配線（App の起動時初期化）
+- `src/hooks/useColumnWebviewEvacuation.ts` — 倍率変更時の bounds 再計算 effect
 - `src/components/AppSettingsPanel/DisplaySettingsSection.tsx` — 設定画面の「アプリUIの表示サイズ」「カラム内の表示サイズ」
 
 ## 方式
@@ -39,7 +40,7 @@
 
 ## effect の宣言順と bounds 再計算
 
-- `useUiScale` は `useAppBootstrap` の**直前**に呼ぶ。effect は宣言順に実行されるため、`restoreColumns` の effect より前に `rootFontPx` が確定している必要がある。
+- `useUiScale` は `useAppStartup` の中で `useAppBootstrap` の**直前**に呼ぶ。effect は宣言順に実行されるため、`restoreColumns` の effect より前に `rootFontPx` が確定している必要がある。
 - `topBarHeight` は描画時に計算されるため、倍率適用前の値になり得る。復元時は `restoreColumns(getTopBarHeight(topBarExpanded))` のように呼び出し時に取り直す。
 - 倍率変更時の全カラム bounds 再計算（`recalculateAllBounds()`、モバイルは `syncMobileSwipeBar()` も）は、`dialogOpen` effect とは**別の effect**にしている。`dialogOpen` effect は `anyDialogOpen` のみで発火し他の依存では再実行しない設計のため、依存を足して壊さないこと。別 effect は前回値との比較で初回を除外し、復元前とダイアログ表示中（閉じたときの復元に任せる）は何もしない。
 
@@ -47,7 +48,7 @@
 
 Android では画面が狭く、表示サイズを大きくすると中央カード型のダイアログが見切れる。そのため大きいパネル型ダイアログは Android のみ画面全体に表示する。デスクトップの見た目は変えない。
 
-- **プラットフォーム判定**: `<html data-platform="android"|"desktop">` を `usePlatformAttribute`（`src/hooks/usePlatformAttribute.ts`）が付与する。`App.tsx` でストアの `isMobile` に連動して設定する。SCSS 側は CSS Modules 内で `:global([data-platform="android"]) &` により参照する。
+- **プラットフォーム判定**: `<html data-platform="android"|"desktop">` を `usePlatformAttribute`（`src/hooks/usePlatformAttribute.ts`）が付与する。`useAppStartup`（`src/hooks/useAppStartup.ts`）でストアの `isMobile` に連動して設定する。SCSS 側は CSS Modules 内で `:global([data-platform="android"]) &` により参照する。
 - **共有ミキシン** `src/styles/_dialog-fullscreen.scss`
   - `android-fullscreen-overlay`: overlay の padding を 0 にし、パネルを画面いっぱいに広げ、`overflow-y: hidden` にする（スクロールは panel/本文の 1 箇所だけ）。
   - `android-fullscreen-panel($padding)`: 幅・高さ 100%、角丸・枠線なし。`$padding` に panel 元々の上下 padding を渡すと、そこへ `env(safe-area-inset-top/bottom)` を加算する（ノッチ・ナビゲーションバー対策）。
