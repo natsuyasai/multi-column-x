@@ -23,6 +23,9 @@ from gi.repository import Atspi  # noqa: E402
 
 SAVE = re.compile(r"^(保存|Save)")
 CANCEL = re.compile(r"^(キャンセル|Cancel)")
+# ロール名は at-spi2-core の版で違う（Ubuntu 26.04: button / filler、24.04（WSL）: push button / panel）
+BUTTON_ROLES = ("button", "push button")
+CONTAINER_ROLES = ("filler", "panel")
 
 
 def find_dialog():
@@ -49,7 +52,7 @@ def walk(o, depth=0):
 def name_entry(dlg):
     """「名前」欄（label が 名前 / Name の兄弟にある text）を返す。"""
     for o, _ in walk(dlg):
-        if o.get_role_name() != "filler" or o.get_child_count() < 2:
+        if o.get_role_name() not in CONTAINER_ROLES or o.get_child_count() < 2:
             continue
         kids = [o.get_child_at_index(k) for k in range(o.get_child_count())]
         if any(c is not None and c.get_role_name() == "label" and re.match(r"^(名前|Name)", c.get_name() or "") for c in kids):
@@ -68,7 +71,7 @@ def text_of(o):
 
 def press(dlg, pattern):
     for o, _ in walk(dlg):
-        if o.get_role_name() == "button" and pattern.match(o.get_name() or ""):
+        if o.get_role_name() in BUTTON_ROLES and pattern.match(o.get_name() or ""):
             Atspi.Action.do_action(o.get_action_iface(), 0)
             return True
     return False
