@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="mcx-synced-commit" content="d612ee8e" />
+    <meta name="mcx-synced-commit" content="f65120ec" />
     <title>React 層 | MCX 開発者ガイド</title>
     <link rel="stylesheet" href="assets/common.css" />
   </head>
@@ -127,8 +127,9 @@
               の画面が上に表示されてしまいます。そこでダイアログ表示中は全カラムを画面外（x=-9999）へ退避し、閉じたら元に戻します（フローは
               <a href="#flows">フロー</a
               >参照）。新しいダイアログ・ポップアップ系 UI を足すときは
-              <code>App.tsx</code> の
-              <code>anyDialogOpen</code> に条件を足すこと。詳しくは
+              <code class="path">src/hooks/useAppColumnEvacuation.ts</code> の
+              <code>anyDialogOpen</code>（<code>isAnyDialogOpen</code>
+              に渡すオブジェクト）にキーを足すこと。詳しくは
               <a href="../development/column-layout-notes.md"
                 >column-layout-notes.md</a
               >。
@@ -617,8 +618,8 @@
           <h3 id="dialogs">ダイアログ群と TopBar / MobileTabBar</h3>
           <p>
             ダイアログの開閉は <code>useDialogState</code> で一元管理され、その
-            OR が <code>dialogOpen</code>。App
-            では更新通知・アカウント名入力・レート制限ポップオーバーなども足した
+            OR が <code>dialogOpen</code>。<code>useAppColumnEvacuation</code>
+            で更新通知・アカウント名入力・レート制限ポップオーバーなども足した
             <code>anyDialogOpen</code> が WebView
             退避の条件です。モーダルダイアログは素の <code>div</code> +
             <code>role="dialog"</code> ではなく、共通部品
@@ -880,15 +881,14 @@
           <ul>
             <li>
               <b>ダイアログを足したのに WebView が前面に残る</b> →
-              <code>App.tsx</code> の
+              <code>useAppColumnEvacuation.ts</code> の
               <code>anyDialogOpen</code> に条件を足し忘れている。
             </li>
             <li>
               <b>effect の順序を入れ替えて起動が壊れる</b> →
-              <code>useUiScale</code> → <code>useAppBootstrap</code>、<code
-                >isMobile</code
-              >
-              確定 → <code>loadSettings</code> の順は仕様。
+              <code>useAppStartup</code> 内の <code>useUiScale</code> →
+              <code>useAppBootstrap</code>、<code>isMobile</code> 確定 →
+              <code>loadSettings</code> の順は仕様。
             </li>
             <li>
               <b><code>anyDialogOpen</code> の effect に依存を足す</b> →

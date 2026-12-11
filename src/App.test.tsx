@@ -1517,3 +1517,146 @@ describe("App (表示言語)", () => {
     ).toBeInTheDocument();
   });
 });
+
+describe("App (コンポーネント分割前の特性テスト)", () => {
+  const callsOf = (cmd: string) =>
+    mockInvoke.mock.calls.filter((c) => c[0] === cmd);
+
+  describe("デスクトップ", () => {
+    beforeEach(() => {
+      vi.clearAllMocks();
+      mockInvokeWithCurrentSettings();
+      mockPlatform.mockReturnValue("windows");
+      useAppStore.setState({
+        accounts: [account],
+        columns: [column],
+        globalSettings,
+        isLoaded: true,
+        isMobile: false,
+        topBarExpanded: false,
+        unreadCounts: {},
+      });
+    });
+
+    it("カラムヘッダーのページ再読み込みは軽量リロードせずWebViewを作り直す", async () => {
+      await act(async () => {
+        render(<App />);
+      });
+      mockInvoke.mockClear();
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "ページを再読み込み" }),
+      );
+
+      await waitFor(() => {
+        expect(callsOf("remove_column_webview")).toEqual([
+          ["remove_column_webview", { columnId: "col-1" }],
+        ]);
+      });
+      expect(
+        callsOf("eval_in_webview").filter(
+          (c) =>
+            (c[1] as { script?: string }).script ===
+            WEBVIEW_SCRIPTS.RELOAD_PAGE,
+        ),
+      ).toHaveLength(0);
+    });
+
+    it("アプリ設定の「既存の全カラムに適用」で編集中のカラム既定値が全カラムの設定に反映される", async () => {
+      const secondColumn: Column = {
+        ...column,
+        id: "col-2",
+        order: 1,
+        gridCol: 2,
+      };
+      useAppStore.setState({ columns: [column, secondColumn] });
+      await act(async () => {
+        render(<App />);
+      });
+      fireEvent.click(screen.getByTitle("アプリ設定 (Ctrl+,)"));
+      fireEvent.click(
+        within(
+          screen.getByRole("navigation", { name: "設定のカテゴリ" }),
+        ).getByRole("button", { name: /^カラム既定値/ }),
+      );
+      const hideHeader = screen.getByRole("checkbox", {
+        name: "ヘッダーを非表示にする",
+      });
+      const next = !(hideHeader as HTMLInputElement).checked;
+      fireEvent.click(hideHeader);
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "既存の全カラムに適用" }),
+      );
+
+      expect(
+        useAppStore
+          .getState()
+          .columns.map((c) => [c.id, c.settings.hideHeaderEnabled]),
+      ).toEqual([
+        ["col-1", next],
+        ["col-2", next],
+      ]);
+    });
+  });
+
+  describe("モバイルのタブ操作ダイアログ", () => {
+    beforeEach(() => {
+      vi.clearAllMocks();
+      mockInvokeWithCurrentSettings();
+      mockPlatform.mockReturnValue("android");
+      useAppStore.setState({
+        accounts: [account],
+        columns: [column],
+        globalSettings,
+        isLoaded: true,
+        isMobile: true,
+        topBarExpanded: false,
+        unreadCounts: {},
+      });
+    });
+
+    async function openTabAction() {
+      await act(async () => {
+        render(<App />);
+      });
+      fireEvent.contextMenu(screen.getByText("ホーム"));
+      return screen.findByRole("dialog", { name: "ホーム" });
+    }
+
+    it("タブ操作ダイアログで再読み込みを選ぶとダイアログが閉じページが再読み込みされる", async () => {
+      const dialog = await openTabAction();
+      mockInvoke.mockClear();
+
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "再読み込み" }),
+      );
+
+      await waitFor(() => {
+        expect(callsOf("eval_in_webview")).toEqual([
+          [
+            "eval_in_webview",
+            { label: "column-col-1", script: WEBVIEW_SCRIPTS.RELOAD_PAGE },
+          ],
+        ]);
+      });
+      expect(callsOf("remove_column_webview")).toHaveLength(0);
+      expect(
+        screen.queryByRole("dialog", { name: "ホーム" }),
+      ).not.toBeInTheDocument();
+    });
+
+    it("タブ操作ダイアログで設定を選ぶとダイアログが閉じカラム設定が開く", async () => {
+      const dialog = await openTabAction();
+
+      fireEvent.click(within(dialog).getByRole("button", { name: "設定" }));
+
+      expect(
+        screen.queryByRole("dialog", { name: "ホーム" }),
+      ).not.toBeInTheDocument();
+      expect(
+        await screen.findByRole("dialog", { name: "カラム設定" }),
+      ).toBeInTheDocument();
+    });
+  });
+});

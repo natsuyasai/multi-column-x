@@ -1,7 +1,7 @@
 // useHeaderCustomizer.ts の hideHeaderEnabled / hideTweetInputEnabled による
-// スタイル挿入制御を検証する。3つ目の useEffect（リンク抽出）は
-// window.__multiColumnXConfig?.visibleLinks に依存するのみで今回のスコープ外。
-import { renderHook, cleanup, waitFor } from "@testing-library/react";
+// スタイル挿入制御と、ヘッダーのリンク抽出（visibleLinks による絞り込み・既定リンクへの
+// フォールバック）、ナビ・投稿欄の表示切り替えを検証する。
+import { renderHook, cleanup, waitFor, act } from "@testing-library/react";
 import {
   describe,
   it,
@@ -14,10 +14,14 @@ import {
 } from "vitest";
 import {
   BOTTOM_BAR_NAVIGATION_SELECTOR,
+  CLOSE_ICON_PATH,
+  COMPOSE_ICON_PATH,
+  DEFAULT_NAV_LINKS,
   HEADER_HIDE_STYLE_ID,
+  NAV_VISIBLE_KEY,
   TWEET_INPUT_HIDE_STYLE_ID,
 } from "./headerCustomizerTypes";
-import { useHeaderCustomizer } from "./useHeaderCustomizer";
+import { fallbackNavLinks, useHeaderCustomizer } from "./useHeaderCustomizer";
 // 画面文言の共有ハブ（window.__mcxI18n）を読み込む（日本語固定の既定言語で従来の文言を検証する）
 import "./i18n";
 
@@ -260,5 +264,190 @@ describe("useHeaderCustomizer の共有ハブ非存在時のフォールバッ�
     await waitFor(() => {
       expect(document.getElementById(HEADER_HIDE_STYLE_ID)).toBeNull();
     });
+  });
+});
+
+/** header[role="banner"] に a[role="link"] を並べて document.body に追加する。 */
+function appendHeaderWithLinks(
+  links: { href: string; ariaLabel: string }[],
+): void {
+  const header = document.createElement("header");
+  header.setAttribute("role", "banner");
+  for (const link of links) {
+    const anchor = document.createElement("a");
+    anchor.setAttribute("role", "link");
+    anchor.setAttribute("href", link.href);
+    anchor.setAttribute("aria-label", link.ariaLabel);
+    anchor.innerHTML = `<svg data-label="${link.ariaLabel}"></svg>`;
+    header.appendChild(anchor);
+  }
+  document.body.appendChild(header);
+}
+
+describe("useHeaderCustomizer のリンク抽出と切り替え", () => {
+  beforeEach(() => {
+    document.head.innerHTML = "";
+    document.body.innerHTML = "";
+    localStorage.clear();
+    window.__multiColumnXConfig = undefined;
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+    localStorage.clear();
+    window.__multiColumnXConfig = undefined;
+  });
+
+  it("ヘッダーのリンクからaria-labelがXのものを除き表示対象のリンクだけを抽出する", () => {
+    window.__multiColumnXConfig = {
+      hideHeaderEnabled: true,
+      hideTweetInputEnabled: true,
+      visibleLinks: ["Home", "Explore"],
+    } as unknown as Window["__multiColumnXConfig"];
+    appendHeaderWithLinks([
+      { href: "/", ariaLabel: "X" },
+      { href: "/home", ariaLabel: "Home" },
+      { href: "/notifications", ariaLabel: "Notifications" },
+      { href: "/explore", ariaLabel: "Explore" },
+    ]);
+
+    const { result } = renderHook(() => useHeaderCustomizer());
+    act(() => {
+      vi.advanceTimersByTime(100);
+    });
+
+    expect(result.current.navLinks).toEqual([
+      {
+        href: "/home",
+        ariaLabel: "Home",
+        svgContent: '<svg data-label="Home"></svg>',
+        label: "Home",
+      },
+      {
+        href: "/explore",
+        ariaLabel: "Explore",
+        svgContent: '<svg data-label="Explore"></svg>',
+        label: "Explore",
+      },
+    ]);
+  });
+
+  it("表示対象の指定が空ならヘッダーのX以外のリンクをすべて抽出する", () => {
+    appendHeaderWithLinks([
+      { href: "/", ariaLabel: "X" },
+      { href: "/home", ariaLabel: "Home" },
+      { href: "/notifications", ariaLabel: "Notifications" },
+    ]);
+
+    const { result } = renderHook(() => useHeaderCustomizer());
+    act(() => {
+      vi.advanceTimersByTime(100);
+    });
+
+    expect(result.current.navLinks.map((link) => link.href)).toEqual([
+      "/home",
+      "/notifications",
+    ]);
+  });
+
+  it("ヘッダーが見つからないまま5秒経つと表示対象に対応する既定のリンクを使う", () => {
+    const [firstKey, secondKey] = Object.keys(DEFAULT_NAV_LINKS);
+    window.__multiColumnXConfig = {
+      hideHeaderEnabled: true,
+      hideTweetInputEnabled: true,
+      visibleLinks: [secondKey, "存在しないリンク", firstKey],
+    } as unknown as Window["__multiColumnXConfig"];
+
+    const { result } = renderHook(() => useHeaderCustomizer());
+    act(() => {
+      vi.advanceTimersByTime(4000);
+    });
+    expect(result.current.navLinks).toEqual([]);
+
+    act(() => {
+      vi.advanceTimersByTime(1200);
+    });
+    expect(result.current.navLinks).toEqual([
+      DEFAULT_NAV_LINKS[secondKey],
+      DEFAULT_NAV_LINKS[firstKey],
+    ]);
+  });
+
+  it("ヘッダーが遅れて現れたときは再試行で抽出する", () => {
+    const { result } = renderHook(() => useHeaderCustomizer());
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(result.current.navLinks).toEqual([]);
+
+    appendHeaderWithLinks([{ href: "/home", ariaLabel: "Home" }]);
+    act(() => {
+      vi.advanceTimersByTime(200);
+    });
+    expect(result.current.navLinks.map((link) => link.href)).toEqual(["/home"]);
+
+    // 抽出できた後は既定のリンクで上書きしない
+    act(() => {
+      vi.advanceTimersByTime(6000);
+    });
+    expect(result.current.navLinks.map((link) => link.href)).toEqual(["/home"]);
+  });
+
+  it("ナビの表示切り替えは状態を反転してlocalStorageに保存する", () => {
+    localStorage.setItem(NAV_VISIBLE_KEY, "true");
+    const { result } = renderHook(() => useHeaderCustomizer());
+    expect(result.current.isNavVisible).toBe(true);
+
+    act(() => {
+      result.current.toggleNavVisibility();
+    });
+
+    expect(result.current.isNavVisible).toBe(false);
+    expect(localStorage.getItem(NAV_VISIBLE_KEY)).toBe("false");
+  });
+
+  it("投稿欄の切り替えで非表示styleと投稿ボタンのアイコン・aria-labelが入れ替わる", () => {
+    const { result } = renderHook(() => useHeaderCustomizer());
+    const button = document.createElement("a");
+    button.innerHTML = "<svg></svg>";
+    result.current.composeButtonRef.current = button;
+    expect(document.getElementById(TWEET_INPUT_HIDE_STYLE_ID)).not.toBeNull();
+
+    act(() => {
+      result.current.toggleTweetInputArea();
+    });
+    expect(result.current.isTweetInputVisible).toBe(true);
+    expect(document.getElementById(TWEET_INPUT_HIDE_STYLE_ID)).toBeNull();
+    expect(button.querySelector("svg")?.innerHTML).toBe(
+      `<path d="${CLOSE_ICON_PATH}"></path>`,
+    );
+    expect(button.getAttribute("aria-label")).toBe("閉じる");
+
+    act(() => {
+      result.current.toggleTweetInputArea();
+    });
+    expect(result.current.isTweetInputVisible).toBe(false);
+    expect(document.getElementById(TWEET_INPUT_HIDE_STYLE_ID)).not.toBeNull();
+    expect(button.querySelector("svg")?.innerHTML).toBe(
+      `<path d="${COMPOSE_ICON_PATH}"></path>`,
+    );
+    expect(button.getAttribute("aria-label")).toBe("ポストする");
+  });
+});
+
+describe("fallbackNavLinks", () => {
+  it("表示対象の指定が空なら既定のリンクをすべて返す", () => {
+    expect(fallbackNavLinks([])).toEqual(Object.values(DEFAULT_NAV_LINKS));
+  });
+
+  it("表示対象の指定順に既定のリンクを返し、既定に無いものは除く", () => {
+    const [firstKey, secondKey] = Object.keys(DEFAULT_NAV_LINKS);
+    expect(fallbackNavLinks([secondKey, "存在しないリンク", firstKey])).toEqual(
+      [DEFAULT_NAV_LINKS[secondKey], DEFAULT_NAV_LINKS[firstKey]],
+    );
   });
 });

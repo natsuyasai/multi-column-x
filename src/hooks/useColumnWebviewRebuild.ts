@@ -1,0 +1,99 @@
+// src/hooks/useColumnWebviewRebuild.ts
+// 複数カラムの WebView をまとめて破棄・作り直す操作。useColumns の内部フック
+import { useCallback } from "react";
+import { isColumnBuildStale } from "@/lib/columnBuildRegistry";
+import { getTopBarHeight } from "@/lib/gridLayout";
+import { logError } from "@/lib/log";
+import { removeColumnWebview } from "@/services/columnWebview";
+import { useAppStore } from "@/store/useAppStore";
+import type { Column } from "@/types";
+
+interface ColumnWebviewRebuildDeps {
+  dialogOpenRef: React.RefObject<boolean>;
+  restoreColumns: (topBarHeight: number) => Promise<void>;
+  hideColumnWebviews: () => Promise<void>;
+  recreateColumnWebview: (columnId: string) => Promise<void>;
+}
+
+export function useColumnWebviewRebuild({
+  dialogOpenRef,
+  restoreColumns,
+  hideColumnWebviews,
+  recreateColumnWebview,
+}: ColumnWebviewRebuildDeps) {
+  // 構築後に埋め込み設定が変わったカラムだけを、直列に作り直す。
+  // 対象はループ開始時点で確定する（再構築中にレジストリが更新されるため）。
+  const recreateStaleColumns = useCallback(async () => {
+    const { columns: currentColumns, globalSettings } = useAppStore.getState();
+    const staleColumns = currentColumns.filter((c) =>
+      isColumnBuildStale(c, globalSettings),
+    );
+    for (const column of staleColumns) {
+      await recreateColumnWebview(column.id);
+    }
+  }, [recreateColumnWebview]);
+
+  // 指定カラム群の WebView をすべて破棄する（remove_column_webview の失敗は握りつぶす）
+  const removeWebviewsOf = useCallback(async (cols: Column[]) => {
+    for (const column of cols) {
+      await removeColumnWebview(column.id).catch(
+        logError("removeWebviewsOf:removeColumnWebview"),
+      );
+    }
+  }, []);
+
+  // store の現在の columns から WebView を作り直す（作成後の退避判定を含む）
+  const rebuildWebviews = useCallback(async () => {
+    const { topBarExpanded } = useAppStore.getState();
+    await restoreColumns(getTopBarHeight(topBarExpanded));
+    // ダイアログ表示中（再認証や GlobalSettings の全再読込など）に呼ばれた場合、
+    // restoreColumns は列 WebView を通常座標に表示してしまう。native WebView は
+    // z-index を無視するため、そのままだと TopBar やダイアログの前面に居座り操作
+    // 不能になる。ダイアログを閉じた時点で App 側の anyDialogOpen effect が
+    // recalculateAllBounds で正しく再表示するので、ここでは退避状態を維持する。
+    if (dialogOpenRef.current) {
+      await hideColumnWebviews();
+    }
+  }, [restoreColumns, hideColumnWebviews, dialogOpenRef]);
+
+  const recreateAllWebviews = useCallback(async () => {
+    const { columns: currentColumns } = useAppStore.getState();
+    await removeWebviewsOf(currentColumns);
+    await rebuildWebviews();
+  }, [removeWebviewsOf, rebuildWebviews]);
+
+  // プリセットを読み込み、差し替え前の全カラムの WebView を破棄したうえで
+  // プリセット側のカラムの WebView を作り直す。同じ id のカラムがあっても
+  // 一度破棄してから作り直すため、プリセット側の設定で確実に再作成される。
+  const loadPresetAndRecreateWebviews = useCallback(
+    async (presetId: string) => {
+      const { columns: before, globalSettings } = useAppStore.getState();
+      if (!(globalSettings.presets ?? []).some((p) => p.id === presetId)) {
+        return;
+      }
+      await removeWebviewsOf(before);
+      useAppStore.getState().loadPreset(presetId);
+      await rebuildWebviews();
+    },
+    [removeWebviewsOf, rebuildWebviews],
+  );
+
+  // バックアップ復元: 現在の全カラムの WebView を破棄し、apply でストアを置換（保存はしない）してから
+  // 置換後のカラムの WebView を作り直す。置換前に旧 id の WebView を必ず破棄する（id が変わるため）。
+  const replaceColumnsAndRecreateWebviews = useCallback(
+    async (apply: () => void) => {
+      const { columns: before } = useAppStore.getState();
+      await removeWebviewsOf(before);
+      apply();
+      await rebuildWebviews();
+    },
+    [removeWebviewsOf, rebuildWebviews],
+  );
+
+  return {
+    recreateStaleColumns,
+    recreateAllWebviews,
+    loadPresetAndRecreateWebviews,
+    replaceColumnsAndRecreateWebviews,
+  };
+}

@@ -513,6 +513,152 @@ describe("AddColumnDialog", () => {
     expect(labelInput).toHaveAttribute("maxLength", "30");
   });
 
+  describe("追加されるカラムの内容", () => {
+    const renderWith = (
+      props: Partial<React.ComponentProps<typeof AddColumnDialog>> = {},
+    ) => {
+      const onAdd = vi.fn();
+      render(
+        <AddColumnDialog
+          accounts={mockAccounts}
+          globalSettings={mockGlobalSettings}
+          existingColumns={[]}
+          onAdd={onAdd}
+          onCancel={vi.fn()}
+          {...props}
+        />,
+      );
+      return onAdd;
+    };
+    const submit = () =>
+      userEvent.click(screen.getByRole("button", { name: "追加" }));
+    const added = (onAdd: ReturnType<typeof vi.fn>) =>
+      onAdd.mock.calls[0][0] as Column;
+
+    it("既存カラムが無いときは1列目の1行目に配置される", async () => {
+      const onAdd = renderWith();
+      await submit();
+      expect(added(onAdd)).toEqual(
+        expect.objectContaining<Partial<Column>>({
+          gridRow: 1,
+          gridCol: 1,
+          width: 350,
+          order: 9999,
+          heightMode: "auto",
+          accountId: "acc-1",
+        }),
+      );
+    });
+
+    it("既存カラムの最大の列番号の次の列に配置され0以下の列番号は無視される", async () => {
+      const existingColumns = [
+        { gridCol: 3 },
+        { gridCol: 0 },
+        { gridCol: 2 },
+      ] as Column[];
+      const onAdd = renderWith({ existingColumns });
+      await submit();
+      expect(added(onAdd).gridCol).toBe(4);
+    });
+
+    it("既存カラムの列番号がすべて0以下なら1列目に配置される", async () => {
+      const onAdd = renderWith({
+        existingColumns: [{ gridCol: 0 }] as Column[],
+      });
+      await submit();
+      expect(added(onAdd).gridCol).toBe(1);
+    });
+
+    it("ホームでタブ名を入力するとhomeTabNameが設定される", async () => {
+      const onAdd = renderWith();
+      await userEvent.type(
+        screen.getByRole("textbox", { name: "タブ名（任意）" }),
+        "フォロー中",
+      );
+      await submit();
+      expect(added(onAdd).homeTabName).toBe("フォロー中");
+    });
+
+    it("ホームでタブ名が空のときhomeTabNameはundefinedになる", async () => {
+      const onAdd = renderWith();
+      await submit();
+      expect(added(onAdd).homeTabName).toBeUndefined();
+    });
+
+    it("リストを選んでリストIDを入力するとlistIdだけが設定される", async () => {
+      const onAdd = renderWith();
+      await userEvent.selectOptions(
+        screen.getByLabelText("ページタイプ"),
+        "リスト",
+      );
+      await userEvent.type(screen.getByLabelText("リストID"), "12345");
+      await submit();
+      expect(added(onAdd)).toEqual(
+        expect.objectContaining<Partial<Column>>({
+          pageType: "list",
+          listId: "12345",
+          searchQuery: undefined,
+          customUrl: undefined,
+          homeTabName: undefined,
+        }),
+      );
+    });
+
+    it("カスタムURLを選んでURLを入力するとcustomUrlが設定され外部向けの注意書きは出ない", async () => {
+      const onAdd = renderWith();
+      await userEvent.selectOptions(
+        screen.getByLabelText("ページタイプ"),
+        "カスタムURL",
+      );
+      expect(
+        screen.queryByText(/アカウントに依存しない専用セッション/),
+      ).not.toBeInTheDocument();
+      await userEvent.type(screen.getByLabelText("URL"), "https://x.com/a");
+      await submit();
+      expect(added(onAdd)).toEqual(
+        expect.objectContaining<Partial<Column>>({
+          pageType: "custom",
+          customUrl: "https://x.com/a",
+          accountId: "acc-1",
+        }),
+      );
+    });
+
+    it("外部URL以外ではグローバル設定の既定値が新規カラムの設定にコピーされる", async () => {
+      const onAdd = renderWith({
+        globalSettings: {
+          ...mockGlobalSettings,
+          defaultAutoReloadEnabled: false,
+          defaultAutoReloadInterval: 120,
+          defaultShowCountdown: false,
+          defaultShowCustomMenu: true,
+          defaultScrollPosRestoreEnabled: false,
+          defaultColumnCustomCSS: "a{}",
+          smallImageEnabled: true,
+          smallImageWidth: "30%",
+          blurImageEnabled: true,
+          blurImageAmount: "5px",
+        },
+      });
+      await submit();
+      expect(added(onAdd).settings).toEqual({
+        ...DEFAULT_COLUMN_SETTINGS,
+        autoReloadEnabled: false,
+        autoReloadInterval: 120,
+        showCountdown: false,
+        hideHeaderEnabled: true,
+        hideTweetInputEnabled: true,
+        showCustomMenu: true,
+        scrollPosRestoreEnabled: false,
+        customCSS: "a{}",
+        smallImageEnabled: true,
+        smallImageWidth: "30%",
+        blurImageEnabled: true,
+        blurImageAmount: "5px",
+      });
+    });
+  });
+
   describe("ダイアログのアクセシビリティ", () => {
     const renderDialog = (
       props: Partial<React.ComponentProps<typeof AddColumnDialog>> = {},

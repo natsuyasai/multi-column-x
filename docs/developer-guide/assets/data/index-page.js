@@ -240,6 +240,7 @@ Object.assign(window.MCX_DATA.flows, {
           "src/hooks/useColumns.ts",
           "src/hooks/useDesktopColumns.ts",
           "src/hooks/useMobileColumns.ts",
+          "src/hooks/mobileColumnActivation.ts",
         ],
       },
       {
@@ -307,8 +308,12 @@ Object.assign(window.MCX_DATA.flows, {
         label: "invoke('open_add_account_window')",
         kind: "invoke",
         detail:
-          "<p>追加の二重実行や復元中は <code>startAddAccount</code> が弾きます。</p>",
-        files: ["src/hooks/useAccounts.ts"],
+          "<p>追加の二重実行や復元中は <code>startAddAccount</code>（<code>useAccounts</code> の内部フック <code>useAccountAddition</code>）が弾きます。</p>",
+        files: [
+          "src/hooks/useAccounts.ts",
+          "src/hooks/useAccountAddition.ts",
+          "src/hooks/accountWindowFlows.ts",
+        ],
       },
       {
         from: "rs",
@@ -373,7 +378,10 @@ Object.assign(window.MCX_DATA.flows, {
         kind: "invoke",
         detail:
           "<p>この invoke は<b>ログイン完了までブロック</b>します（desktop と違い戻り値が完了の合図）。</p>",
-        files: ["src/hooks/useAccounts.ts"],
+        files: [
+          "src/hooks/useAccountAddition.ts",
+          "src/hooks/accountWindowFlows.ts",
+        ],
       },
       {
         from: "rs",
@@ -768,8 +776,8 @@ Object.assign(window.MCX_DATA.catalogs, {
         summary: "Gherkin 仕様（.feature）。",
         layer: "文書",
         detail:
-          "<p>機能追加・挙動変更・バグ修正で仕様を日本語 Gherkin で定義する運用の置き場。テストやコミットからは参照しない。</p>",
-        files: ["docs/specs"],
+          "<p>機能追加・挙動変更・バグ修正で仕様を日本語 Gherkin で定義する運用の置き場（gitignore 対象のローカル作業領域のため、新規クローンには存在しない）。テストやコミットからは参照しない。</p>",
+        files: [],
       },
       {
         name: ".claude/skills/",

@@ -31,6 +31,7 @@ import {
   trackListeners,
   wait,
 } from "./media_preview_test_harness";
+import { mcxPreviewDesktopIsSamePlace } from "./media_preview_desktop";
 
 const createdObservers = new Set<MutationObserver>();
 const OriginalMutationObserver = globalThis.MutationObserver;
@@ -1019,5 +1020,24 @@ describe("inject/media_preview_desktop", () => {
 
       expect(next.video.paused).toBe(true);
     });
+  });
+});
+
+describe("mcxPreviewDesktopIsSamePlace", () => {
+  const base = new DOMRect(100, 200, 300, 400);
+
+  it("位置と大きさの差が 8px 以内なら同じ場所とみなす", () => {
+    expect(
+      mcxPreviewDesktopIsSamePlace(new DOMRect(108, 192, 308, 392), base),
+    ).toBe(true);
+  });
+
+  it("位置か大きさのどれかが 8px を超えて変わったら別の場所とみなす", () => {
+    expect(
+      mcxPreviewDesktopIsSamePlace(new DOMRect(109, 200, 300, 400), base),
+    ).toBe(false);
+    expect(
+      mcxPreviewDesktopIsSamePlace(new DOMRect(100, 200, 300, 409), base),
+    ).toBe(false);
   });
 });

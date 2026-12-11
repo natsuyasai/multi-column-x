@@ -1,39 +1,30 @@
-import React, { useId, useMemo, useRef, useState } from "react";
+import React, { useId, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { StatusMark } from "@/components/StatusMark/StatusMark";
 import {
   getApiRateLimitDescription,
   getApiRateLimitLabel,
-  getColumnRelatedBucketKeys,
-  isColumnRelatedApiBucket,
 } from "@/constants/apiRateLimitLabels";
-import { useAndroidBackHandler } from "@/hooks/useAndroidBackHandler";
-import { useEscapeKey } from "@/hooks/useEscapeKey";
-import { useOutsideClick } from "@/hooks/useOutsideClick";
 import type { AppTFunction } from "@/i18n/types";
 import { getRateLimitSeverity } from "@/lib/apiRateLimit";
 import { joinClassNames } from "@/lib/joinClassNames";
 import type { Account, ApiRateLimitBucket } from "@/types";
 import styles from "./ApiRateLimitIndicator.module.scss";
+import {
+  buildBucketList,
+  computeOverallSeverity,
+  type Severity,
+} from "./rateLimitIndicatorModel";
+import { useRateLimitPopover } from "./useRateLimitPopover";
+
+type ApiRateLimits = Record<string, Record<string, ApiRateLimitBucket>>;
 
 interface ApiRateLimitIndicatorProps {
   accounts: Account[];
-  apiRateLimits: Record<string, Record<string, ApiRateLimitBucket>>;
+  apiRateLimits: ApiRateLimits;
   onOpenChange?: (isOpen: boolean) => void;
   isMobile?: boolean;
 }
-
-type BucketListItem =
-  | { bucketKey: string; observed: true; bucket: ApiRateLimitBucket }
-  | { bucketKey: string; observed: false };
-
-type Severity = "normal" | "warning" | "critical";
-
-const SEVERITY_ORDER: Record<Severity, number> = {
-  normal: 0,
-  warning: 1,
-  critical: 2,
-};
 
 /**
  * reset（Unix秒）から「あとN分」形式のラベルを作る。
@@ -59,6 +50,128 @@ function severityText(
     : t("rateLimit:indicator.severityWarning");
 }
 
+/** まだ一度も観測していない bucket の行 */
+const UnobservedBucketRow: React.FC<{ bucketKey: string }> = ({
+  bucketKey,
+}) => {
+  const { t } = useTranslation();
+  const description = getApiRateLimitDescription(bucketKey, t);
+  return (
+    <li className={styles.bucketRow}>
+      <div className={styles.bucketMain}>
+        <span className={styles.bucketLabel}>
+          {getApiRateLimitLabel(bucketKey, t)}
+        </span>
+        <span className={styles.bucketRemaining}>-/-</span>
+        <span className={styles.bucketReset}>-</span>
+      </div>
+      <p className={styles.bucketDescription}>
+        {description
+          ? t("rateLimit:indicator.unobservedWithDescription", {
+              description,
+            })
+          : t("rateLimit:indicator.unobserved")}
+      </p>
+    </li>
+  );
+};
+
+/** 観測済みの bucket の行（残り回数・解除までの時間・深刻度） */
+const ObservedBucketRow: React.FC<{ bucket: ApiRateLimitBucket }> = ({
+  bucket,
+}) => {
+  const { t } = useTranslation();
+  const severity = getRateLimitSeverity(bucket.remaining, bucket.limit);
+  const rowClassName = joinClassNames(
+    styles.bucketRow,
+    severity === "warning" && styles.warning,
+    severity === "critical" && styles.critical,
+  );
+  const description = getApiRateLimitDescription(bucket.bucketKey, t);
+
+  return (
+    <li className={rowClassName}>
+      <div className={styles.bucketMain}>
+        {severity !== "normal" && (
+          <>
+            <StatusMark kind="warning" />
+            <span className={styles.visuallyHidden}>
+              {severityText(severity, t)}
+            </span>
+          </>
+        )}
+        <span className={styles.bucketLabel}>
+          {getApiRateLimitLabel(bucket.bucketKey, t)}
+        </span>
+        <span className={styles.bucketRemaining}>
+          {bucket.remaining}/{bucket.limit}
+        </span>
+        <span className={styles.bucketReset}>
+          {formatResetLabel(bucket.reset, t)}
+        </span>
+      </div>
+      {description && <p className={styles.bucketDescription}>{description}</p>}
+    </li>
+  );
+};
+
+interface AccountBucketSectionProps {
+  account: Account;
+  observedBuckets: Record<string, ApiRateLimitBucket>;
+}
+
+/** アカウント1件分の bucket 一覧 */
+const AccountBucketSection: React.FC<AccountBucketSectionProps> = ({
+  account,
+  observedBuckets,
+}) => (
+  <div className={styles.accountSection}>
+    <div className={styles.accountHeader}>
+      <span className={styles.dot} style={{ backgroundColor: account.color }} />
+      <span className={styles.accountLabel}>{account.label}</span>
+    </div>
+    <ul className={styles.bucketList}>
+      {buildBucketList(observedBuckets).map((item) =>
+        item.observed ? (
+          <ObservedBucketRow key={item.bucket.bucketKey} bucket={item.bucket} />
+        ) : (
+          <UnobservedBucketRow
+            key={item.bucketKey}
+            bucketKey={item.bucketKey}
+          />
+        ),
+      )}
+    </ul>
+  </div>
+);
+
+interface PopoverContentProps {
+  accounts: Account[];
+  apiRateLimits: ApiRateLimits;
+}
+
+/** ポップオーバーの中身（アカウントごとの bucket 一覧） */
+const PopoverContent: React.FC<PopoverContentProps> = ({
+  accounts,
+  apiRateLimits,
+}) => {
+  const { t } = useTranslation();
+  return (
+    <>
+      {accounts.length === 0 && (
+        <p className={styles.empty}>{t("rateLimit:indicator.noData")}</p>
+      )}
+      {accounts.map((account) => (
+        <AccountBucketSection
+          key={account.id}
+          account={account}
+          observedBuckets={apiRateLimits[account.id] ?? {}}
+        />
+      ))}
+    </>
+  );
+};
+
 export const ApiRateLimitIndicator: React.FC<ApiRateLimitIndicatorProps> = ({
   accounts,
   apiRateLimits,
@@ -66,45 +179,15 @@ export const ApiRateLimitIndicator: React.FC<ApiRateLimitIndicatorProps> = ({
   isMobile = false,
 }) => {
   const { t } = useTranslation();
-  const [isOpen, setIsOpen] = useState(false);
-  const containerRef = useRef<HTMLDivElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
+  const { isOpen, containerRef, triggerRef, close, toggle } =
+    useRateLimitPopover(onOpenChange);
   const popoverId = useId();
   const severityId = useId();
 
-  const close = () => {
-    setIsOpen(false);
-    onOpenChange?.(false);
-  };
-
-  // Escape で閉じたときは、開いたトリガーへフォーカスを戻す（外側クリックではフォーカスを奪わない）
-  const closeByEscape = () => {
-    if (!isOpen) return;
-    close();
-    triggerRef.current?.focus();
-  };
-
-  useEscapeKey(closeByEscape);
-  // Android の戻る操作でも Esc と同様に閉じる
-  useAndroidBackHandler(isOpen, () => {
-    closeByEscape();
-    return true;
-  });
-  useOutsideClick(containerRef, close, isOpen);
-
-  const overallSeverity = useMemo<Severity>(() => {
-    let worst: Severity = "normal";
-    for (const buckets of Object.values(apiRateLimits)) {
-      for (const bucket of Object.values(buckets)) {
-        if (!isColumnRelatedApiBucket(bucket.bucketKey)) continue;
-        const severity = getRateLimitSeverity(bucket.remaining, bucket.limit);
-        if (SEVERITY_ORDER[severity] > SEVERITY_ORDER[worst]) {
-          worst = severity;
-        }
-      }
-    }
-    return worst;
-  }, [apiRateLimits]);
+  const overallSeverity = useMemo(
+    () => computeOverallSeverity(apiRateLimits),
+    [apiRateLimits],
+  );
 
   const triggerClassName = joinClassNames(
     styles.trigger,
@@ -113,104 +196,7 @@ export const ApiRateLimitIndicator: React.FC<ApiRateLimitIndicatorProps> = ({
   );
 
   const popoverContent = (
-    <>
-      {accounts.length === 0 && (
-        <p className={styles.empty}>{t("rateLimit:indicator.noData")}</p>
-      )}
-      {accounts.map((account) => {
-        const observedBuckets = apiRateLimits[account.id] ?? {};
-        const bucketList: BucketListItem[] = getColumnRelatedBucketKeys().map(
-          (bucketKey) => {
-            const observed = observedBuckets[bucketKey];
-            return observed
-              ? { bucketKey, observed: true as const, bucket: observed }
-              : { bucketKey, observed: false as const };
-          },
-        );
-
-        return (
-          <div key={account.id} className={styles.accountSection}>
-            <div className={styles.accountHeader}>
-              <span
-                className={styles.dot}
-                style={{ backgroundColor: account.color }}
-              />
-              <span className={styles.accountLabel}>{account.label}</span>
-            </div>
-            <ul className={styles.bucketList}>
-              {bucketList.map((item) => {
-                if (!item.observed) {
-                  const description = getApiRateLimitDescription(
-                    item.bucketKey,
-                    t,
-                  );
-                  return (
-                    <li key={item.bucketKey} className={styles.bucketRow}>
-                      <div className={styles.bucketMain}>
-                        <span className={styles.bucketLabel}>
-                          {getApiRateLimitLabel(item.bucketKey, t)}
-                        </span>
-                        <span className={styles.bucketRemaining}>-/-</span>
-                        <span className={styles.bucketReset}>-</span>
-                      </div>
-                      <p className={styles.bucketDescription}>
-                        {description
-                          ? t("rateLimit:indicator.unobservedWithDescription", {
-                              description,
-                            })
-                          : t("rateLimit:indicator.unobserved")}
-                      </p>
-                    </li>
-                  );
-                }
-
-                const { bucket } = item;
-                const severity = getRateLimitSeverity(
-                  bucket.remaining,
-                  bucket.limit,
-                );
-                const rowClassName = joinClassNames(
-                  styles.bucketRow,
-                  severity === "warning" && styles.warning,
-                  severity === "critical" && styles.critical,
-                );
-                const description = getApiRateLimitDescription(
-                  bucket.bucketKey,
-                  t,
-                );
-
-                return (
-                  <li key={bucket.bucketKey} className={rowClassName}>
-                    <div className={styles.bucketMain}>
-                      {severity !== "normal" && (
-                        <>
-                          <StatusMark kind="warning" />
-                          <span className={styles.visuallyHidden}>
-                            {severityText(severity, t)}
-                          </span>
-                        </>
-                      )}
-                      <span className={styles.bucketLabel}>
-                        {getApiRateLimitLabel(bucket.bucketKey, t)}
-                      </span>
-                      <span className={styles.bucketRemaining}>
-                        {bucket.remaining}/{bucket.limit}
-                      </span>
-                      <span className={styles.bucketReset}>
-                        {formatResetLabel(bucket.reset, t)}
-                      </span>
-                    </div>
-                    {description && (
-                      <p className={styles.bucketDescription}>{description}</p>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        );
-      })}
-    </>
+    <PopoverContent accounts={accounts} apiRateLimits={apiRateLimits} />
   );
 
   return (
@@ -219,13 +205,7 @@ export const ApiRateLimitIndicator: React.FC<ApiRateLimitIndicatorProps> = ({
         ref={triggerRef}
         type="button"
         className={triggerClassName}
-        onClick={() =>
-          setIsOpen((prev) => {
-            const next = !prev;
-            onOpenChange?.(next);
-            return next;
-          })
-        }
+        onClick={toggle}
         aria-label={t("rateLimit:indicator.triggerLabel")}
         aria-expanded={isOpen}
         aria-haspopup="dialog"
