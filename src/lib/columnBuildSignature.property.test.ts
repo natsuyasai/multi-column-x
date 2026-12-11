@@ -153,7 +153,7 @@ describe("columnBuildSignature プロパティ", () => {
     );
   });
 
-  it("幅・並び順・グリッド位置・ラベル・自動更新間隔・テーマ・表示サイズ・拡大表示の最大サイズを変えても署名は変わらない", () => {
+  it("幅・並び順・グリッド位置・ラベル・自動更新間隔・テーマ・表示サイズ・拡大表示の最大サイズ・拡大表示の動画の音を変えても署名は変わらない", () => {
     fc.assert(
       fc.property(
         columnArb,
@@ -168,6 +168,7 @@ describe("columnBuildSignature プロパティ", () => {
           theme: fc.constantFrom("dark", "light", "system"),
           uiScale: fc.constantFrom("auto", "small", "large"),
           mediaPreviewMaxSize: fc.constantFrom("small", "medium", "large"),
+          mediaPreviewSound: fc.boolean(),
         }),
         (c, g, o) => {
           const {
@@ -175,6 +176,7 @@ describe("columnBuildSignature プロパティ", () => {
             theme,
             uiScale,
             mediaPreviewMaxSize,
+            mediaPreviewSound,
             ...colOverrides
           } = o;
           const c2 = withSettings(
@@ -186,6 +188,7 @@ describe("columnBuildSignature プロパティ", () => {
             theme,
             uiScale,
             mediaPreviewMaxSize,
+            mediaPreviewSound,
           } as GlobalSettings;
           expect(columnBuildSignature(c2, g2)).toBe(columnBuildSignature(c, g));
         },

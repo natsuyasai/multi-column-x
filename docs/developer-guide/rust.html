@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="mcx-synced-commit" content="83d20085" />
+    <meta name="mcx-synced-commit" content="d612ee8e" />
     <title>Rust 層 | MCX 開発者ガイド</title>
     <link rel="stylesheet" href="assets/common.css" />
   </head>
@@ -744,8 +744,12 @@
             <code>mediaPreviewWhileInactive</code>（既定 OFF）も同じ経路で
             <code>NewSession.allow_inactive</code>
             に載せ、ON
-            なら非アクティブでも受け付け、表示中に非アクティブが続いても閉じない。
-            Linux の実機と macOS は未確認。詳細は
+            なら非アクティブでも受け付け、表示中に非アクティブが続いても閉じない。設定
+            <code>mediaPreviewSound</code>（既定 ON）も同じ経路で読み、
+            <code>PreviewContent.sound</code> →
+            <code>PagePayload.sound</code> で拡大ページに渡す（動画の
+            <code>muted</code> は GIF か音 OFF のとき true）。 Linux の実機と
+            macOS は未確認。詳細は
             <a href="../development/media-preview-notes.md"
               >media-preview-notes.md</a
             >。

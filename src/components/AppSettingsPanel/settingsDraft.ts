@@ -39,6 +39,7 @@ export interface SettingsDraft {
   mediaPreviewEnabled: boolean;
   mediaPreviewMaxSize: MediaPreviewMaxSize;
   mediaPreviewWhileInactive: boolean;
+  mediaPreviewSound: boolean;
   smallImageEnabled: boolean;
   smallImageWidth: string;
   blurImageEnabled: boolean;
@@ -99,6 +100,7 @@ export function createSettingsDraft(settings: GlobalSettings): SettingsDraft {
       settings.mediaPreviewMaxSize,
     ),
     mediaPreviewWhileInactive: settings.mediaPreviewWhileInactive ?? false,
+    mediaPreviewSound: settings.mediaPreviewSound ?? true,
     smallImageEnabled: settings.smallImageEnabled,
     smallImageWidth: settings.smallImageWidth,
     blurImageEnabled: settings.blurImageEnabled,
@@ -158,6 +160,7 @@ export function toGlobalSettingsPatch(
     mediaPreviewEnabled: draft.mediaPreviewEnabled,
     mediaPreviewMaxSize: draft.mediaPreviewMaxSize,
     mediaPreviewWhileInactive: draft.mediaPreviewWhileInactive,
+    mediaPreviewSound: draft.mediaPreviewSound,
     smallImageEnabled: draft.smallImageEnabled,
     smallImageWidth: draft.smallImageWidth,
     blurImageEnabled: draft.blurImageEnabled,

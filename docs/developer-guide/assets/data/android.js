@@ -1361,7 +1361,7 @@ Object.assign(window.MCX_DATA.details, {
     layer: "android",
     summary:
       "長押しメニューと画像・動画の拡大表示を、画面全体のネイティブ View で出す",
-    body: "<p>状態は <code>MediaLayerController</code>、View は <code>MediaLayer</code> / <code>MediaLayerView</code>。WebView を使わず、同時に 1 つだけ。触れた操作はすべて受けて下へ渡さない。</p><p>出すときは長押し中の WebView の操作を合成した <code>ACTION_CANCEL</code> で取り消し、残りの指の操作を渡さない。WebView を外す経路では <code>forgetMediaSource</code>（通知は送らない）を、カラムの非表示（<code>hideColumnWebView</code>）では <code>sourceHidden</code>（閉じて <code>onClosed</code> を送る）を呼ぶ。</p>",
+    body: "<p>状態は <code>MediaLayerController</code>、View は <code>MediaLayer</code> / <code>MediaLayerView</code>。WebView を使わず、同時に 1 つだけ。触れた操作はすべて受けて下へ渡さない。</p><p>出すときは長押し中の WebView の操作を合成した <code>ACTION_CANCEL</code> で取り消し、残りの指の操作を渡さない。WebView を外す経路では <code>forgetMediaSource</code>（通知は送らない）を、カラムの非表示（<code>hideColumnWebView</code>）では <code>sourceHidden</code>（閉じて <code>onClosed</code> を送る）を呼ぶ。</p><p>動画の音は <code>MediaLayerSpec.sound</code>（設定「拡大表示の動画の音を出す」。メニューを出す時点の値で固定）で決まり、GIF と音なしの動画は無音（<code>playsSilently()</code>）。</p>",
     files: [
       ANDROID_DIR + "media/MediaLayer.kt",
       ANDROID_DIR + "media/MediaLayerView.kt",

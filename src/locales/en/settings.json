@@ -84,7 +84,14 @@
     "mediaPreview": {
       "title": "Media preview",
       "enable": "Enable media preview",
-      "hint": "Shows a larger preview when you hover over an image or video (desktop) or long-press it (Android). Videos play with sound.",
+      "hint": "Shows a larger preview when you hover over an image or video (desktop) or long-press it (Android).",
+      "children": {
+        "label": "Media preview options"
+      },
+      "sound": {
+        "label": "Play sound in video previews",
+        "hint": "A change takes effect from the next preview."
+      },
       "maxSize": {
         "label": "Maximum size",
         "options": {

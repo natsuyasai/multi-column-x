@@ -181,6 +181,7 @@ describe("useColumns mobile", () => {
         mediaPreviewEnabled: false,
         mediaPreviewMaxSize: "large",
         mediaPreviewWhileInactive: false,
+        mediaPreviewSound: true,
         smallImageEnabled: false,
         smallImageWidth: "50%",
         blurImageEnabled: false,
@@ -1932,6 +1933,7 @@ describe("useColumns desktop recreateStaleColumns", () => {
         mediaPreviewEnabled: true,
         mediaPreviewMaxSize: "large",
         mediaPreviewWhileInactive: false,
+        mediaPreviewSound: true,
       },
     });
     const { result } = await setup();

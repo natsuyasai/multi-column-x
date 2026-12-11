@@ -32,10 +32,39 @@ class MediaLayerSpecTest {
         sourceUrl = TEST_VIDEO_URL,
         downloadPayload = "download",
         popupUrl = TEST_PAGE_URL,
+        sound = true,
         labels = TEST_LABELS,
       ),
       spec,
     )
+  }
+
+  @Test
+  fun `音の指示を含まない内容は音ありとして読む`() {
+    val json = video()
+    json.remove("sound")
+
+    val spec = parse(json)
+
+    assertEquals(true, spec?.sound)
+    assertEquals(false, spec?.playsSilently())
+  }
+
+  @Test
+  fun `音の指示がoffの動画は無音で再生する`() {
+    val spec = parse(JSONObject(mediaLayerSpecJson(sound = false)))
+
+    assertEquals(false, spec?.sound)
+    assertEquals(true, spec?.playsSilently())
+  }
+
+  @Test
+  fun `動画の無音の判定は種類と音の設定の組み合わせで決まる`() {
+    // 動画: 音の設定に従う / GIF: 設定にかかわらず常に無音
+    assertEquals(false, testVideoSpec(kind = MediaKind.VIDEO, sound = true).playsSilently())
+    assertEquals(true, testVideoSpec(kind = MediaKind.VIDEO, sound = false).playsSilently())
+    assertEquals(true, testVideoSpec(kind = MediaKind.GIF, sound = true).playsSilently())
+    assertEquals(true, testVideoSpec(kind = MediaKind.GIF, sound = false).playsSilently())
   }
 
   @Test

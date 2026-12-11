@@ -189,6 +189,7 @@ impl Default for GlobalSettingsData {
             media_preview_enabled: false,
             media_preview_max_size: MediaPreviewMaxSize::default(),
             media_preview_while_inactive: false,
+            media_preview_sound: true,
             small_image_enabled: false,
             small_image_width: "50%".to_string(),
             blur_image_enabled: false,
@@ -302,6 +303,9 @@ pub struct GlobalSettingsData {
     /// アプリが非アクティブでも拡大表示する（PC のみ）。既定は false
     #[serde(rename = "mediaPreviewWhileInactive")]
     pub media_preview_while_inactive: bool,
+    /// 拡大表示の動画を音ありで再生する（PC・Android）。既定は true（従来どおり音あり）
+    #[serde(rename = "mediaPreviewSound")]
+    pub media_preview_sound: bool,
     #[serde(rename = "defaultShowCountdown")]
     pub default_show_countdown: bool,
     #[serde(rename = "defaultHideHeaderEnabled")]
@@ -705,6 +709,28 @@ mod tests {
         let json = serde_json::json!({ "mediaPreviewEnabled": true });
         let gs: GlobalSettingsData = serde_json::from_value(json).unwrap();
         assert_eq!(gs.media_preview_max_size, MediaPreviewMaxSize::Large);
+    }
+
+    #[test]
+    fn 拡大表示の動画の音の設定の既定値はonで古い設定でもonになる() {
+        assert!(GlobalSettingsData::default().media_preview_sound);
+
+        let json = serde_json::json!({ "mediaPreviewEnabled": true });
+        let gs: GlobalSettingsData = serde_json::from_value(json).unwrap();
+        assert!(gs.media_preview_sound);
+    }
+
+    #[test]
+    fn 拡大表示の動画の音の設定はキー名mediapreviewsoundで保存される() {
+        let gs = GlobalSettingsData {
+            media_preview_sound: false,
+            ..GlobalSettingsData::default()
+        };
+        let json = serde_json::to_value(&gs).unwrap();
+        assert_eq!(json["mediaPreviewSound"], serde_json::json!(false));
+
+        let restored: GlobalSettingsData = serde_json::from_value(json).unwrap();
+        assert!(!restored.media_preview_sound);
     }
 
     #[test]

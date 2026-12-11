@@ -32,6 +32,9 @@ pub struct PreviewContent {
     pub thumbnail_url: String,
     pub source_url: Option<String>,
     pub labels: PreviewLabels,
+    /// 設定「拡大表示の動画の音を出す」の値。受け付けた時点で固定し、表示中の設定変更では変わらない。
+    /// GIF は値にかかわらず拡大ページが無音にする
+    pub sound: bool,
 }
 
 /// 表示要求 1 件分。位置と大きさは物理ピクセル。

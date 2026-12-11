@@ -19,7 +19,7 @@ val TEST_LABELS =
   )
 
 /** Rust が作る内容と同じ形の、動画のメニューの JSON。 */
-fun mediaLayerSpecJson(): String =
+fun mediaLayerSpecJson(sound: Boolean = true): String =
   JSONObject()
     .put("requestId", 7)
     .put("mode", "menu")
@@ -28,6 +28,7 @@ fun mediaLayerSpecJson(): String =
     .put("sourceUrl", TEST_VIDEO_URL)
     .put("downloadPayload", "download")
     .put("popupUrl", TEST_PAGE_URL)
+    .put("sound", sound)
     .put(
       "labels",
       JSONObject()
@@ -45,6 +46,7 @@ fun testVideoSpec(
   sourceUrl: String? = TEST_VIDEO_URL,
   downloadPayload: String? = "download",
   popupUrl: String? = TEST_PAGE_URL,
+  sound: Boolean = true,
 ): MediaLayerSpec =
   MediaLayerSpec(
     requestId = 7,
@@ -54,6 +56,7 @@ fun testVideoSpec(
     sourceUrl = sourceUrl,
     downloadPayload = downloadPayload,
     popupUrl = popupUrl,
+    sound = sound,
     labels = TEST_LABELS,
   )
 
@@ -66,5 +69,6 @@ fun testPhotoSpec(): MediaLayerSpec =
     sourceUrl = TEST_IMAGE_URL,
     downloadPayload = null,
     popupUrl = null,
+    sound = true,
     labels = TEST_LABELS,
   )

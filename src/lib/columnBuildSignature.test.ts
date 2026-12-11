@@ -117,6 +117,17 @@ describe("columnBuildSignature", () => {
     expect(new Set(signatures).size).toBe(1);
   });
 
+  it("拡大表示の動画の音だけを変えても署名は変わらずカラムは再構築されない", () => {
+    const signatures = [true, false].map((mediaPreviewSound) =>
+      columnBuildSignature(column, {
+        ...DEFAULT_GLOBAL_SETTINGS,
+        mediaPreviewEnabled: true,
+        mediaPreviewSound,
+      }),
+    );
+    expect(new Set(signatures).size).toBe(1);
+  });
+
   it("旧データで repostHiddenUserIds が無くても空配列と同じ署名になる", () => {
     const legacy = {
       ...column,

@@ -67,6 +67,7 @@ const baseGlobalSettings: GlobalSettings = {
   mediaPreviewEnabled: false,
   mediaPreviewMaxSize: "large",
   mediaPreviewWhileInactive: false,
+  mediaPreviewSound: true,
   smallImageEnabled: false,
   smallImageWidth: "50%",
   blurImageEnabled: false,
@@ -836,7 +837,7 @@ describe("AppSettingsPanel ポップアップウィンドウ", () => {
 });
 
 describe("AppSettingsPanel メディアの拡大表示", () => {
-  it("拡大表示の設定には出し方と音の説明がある", () => {
+  it("拡大表示の設定には出し方の説明があり音ありで再生する旨の一文は含まれない", () => {
     render(<AppSettingsPanel {...defaultProps} />);
     openCategory("メディア");
 
@@ -845,9 +846,10 @@ describe("AppSettingsPanel メディアの拡大表示", () => {
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        "PC は画像や動画にカーソルを乗せると、Android は長押しすると拡大表示します。動画は音ありで再生します。",
+        "PC は画像や動画にカーソルを乗せると、Android は長押しすると拡大表示します。",
       ),
     ).toBeInTheDocument();
+    expect(screen.queryByText(/動画は音ありで再生します/)).toBeNull();
   });
 
   it("拡大表示の設定の説明は表示言語が英語なら英語で表示される", async () => {
@@ -858,9 +860,10 @@ describe("AppSettingsPanel メディアの拡大表示", () => {
 
       expect(
         screen.getByText(
-          "Shows a larger preview when you hover over an image or video (desktop) or long-press it (Android). Videos play with sound.",
+          "Shows a larger preview when you hover over an image or video (desktop) or long-press it (Android).",
         ),
       ).toBeInTheDocument();
+      expect(screen.queryByText(/Videos play with sound/)).toBeNull();
       expect(
         screen.getByRole("checkbox", { name: "Enable media preview" }),
       ).toBeInTheDocument();
@@ -1497,6 +1500,7 @@ describe("AppSettingsPanel 設定パッチの全項目反映", () => {
       mediaPreviewEnabled: true,
       mediaPreviewMaxSize: "small",
       mediaPreviewWhileInactive: false,
+      mediaPreviewSound: true,
       smallImageEnabled: true,
       smallImageWidth: "70%",
       blurImageEnabled: true,
@@ -3946,6 +3950,157 @@ describe("AppSettingsPanel 非アクティブでも拡大表示する設定", ()
         screen.getByRole("checkbox", {
           name: "Show previews even when the app is inactive",
         }),
+      ).toBeInTheDocument();
+    } finally {
+      await i18n.changeLanguage("ja");
+    }
+  });
+});
+
+describe("AppSettingsPanel 拡大表示の動画の音の設定", () => {
+  const label = "拡大表示の動画の音を出す";
+  const hint = "変更は次の拡大表示から反映されます。";
+  const enabledSettings: GlobalSettings = {
+    ...baseGlobalSettings,
+    mediaPreviewEnabled: true,
+  };
+  const groupName = "拡大表示の詳細設定";
+
+  it.each([[false], [true]])(
+    "音のチェックボックスと補足が表示される（Androidか: %s）",
+    (isMobile) => {
+      mockStoreState.isMobile = isMobile;
+      render(<AppSettingsPanel {...defaultProps} settings={enabledSettings} />);
+      openCategory("メディア");
+
+      const checkbox = screen.getByRole("checkbox", { name: label });
+      expect(checkbox).toBeInTheDocument();
+      const labelEl = checkbox.closest("label") ?? checkbox;
+      expect(labelEl.nextElementSibling).toHaveTextContent(hint);
+    },
+  );
+
+  it("既定では音のチェックがONで操作できる", () => {
+    render(<AppSettingsPanel {...defaultProps} settings={enabledSettings} />);
+    openCategory("メディア");
+
+    const checkbox = screen.getByRole("checkbox", { name: label });
+    expect(checkbox).toBeChecked();
+    expect(checkbox).toBeEnabled();
+  });
+
+  it("拡大表示がOFFのとき音のチェックは無効表示になり親をONにすると有効になる", () => {
+    render(
+      <AppSettingsPanel
+        {...defaultProps}
+        settings={{ ...baseGlobalSettings, mediaPreviewEnabled: false }}
+      />,
+    );
+    openCategory("メディア");
+
+    expect(screen.getByRole("checkbox", { name: label })).toBeDisabled();
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "メディアの拡大表示を有効にする" }),
+    );
+    expect(screen.getByRole("checkbox", { name: label })).toBeEnabled();
+  });
+
+  it("拡大表示をOFFにして適用しても音の設定値は保持される", () => {
+    const onApply = vi.fn();
+    render(
+      <AppSettingsPanel
+        {...defaultProps}
+        settings={{ ...enabledSettings, mediaPreviewSound: false }}
+        onApply={onApply}
+      />,
+    );
+    openCategory("メディア");
+
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "メディアの拡大表示を有効にする" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "適用" }));
+
+    expect(onApply).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mediaPreviewEnabled: false,
+        mediaPreviewSound: false,
+      }),
+    );
+  });
+
+  it("音をOFFにして適用すると保存される値に反映される", () => {
+    const onApply = vi.fn();
+    render(
+      <AppSettingsPanel
+        {...defaultProps}
+        settings={enabledSettings}
+        onApply={onApply}
+      />,
+    );
+    openCategory("メディア");
+
+    fireEvent.click(screen.getByRole("checkbox", { name: label }));
+    fireEvent.click(screen.getByRole("button", { name: "適用" }));
+
+    expect(onApply).toHaveBeenCalledWith(
+      expect.objectContaining({ mediaPreviewSound: false }),
+    );
+  });
+
+  it("PCでは子の設定が音・最大サイズ・非アクティブの順に字下げグループの中へ並び親のチェックは外にある", () => {
+    render(<AppSettingsPanel {...defaultProps} settings={enabledSettings} />);
+    openCategory("メディア");
+
+    const group = screen.getByRole("group", { name: groupName });
+    const sound = within(group).getByRole("checkbox", { name: label });
+    const maxSize = within(group).getByRole("group", { name: "最大サイズ" });
+    const inactive = within(group).getByRole("checkbox", {
+      name: "アプリが非アクティブでも拡大表示する",
+    });
+    expect(
+      sound.compareDocumentPosition(maxSize) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      maxSize.compareDocumentPosition(inactive) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      within(group).queryByRole("checkbox", {
+        name: "メディアの拡大表示を有効にする",
+      }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("checkbox", { name: "メディアの拡大表示を有効にする" }),
+    ).toBeInTheDocument();
+  });
+
+  it("Androidでは字下げグループの中に音だけがあり最大サイズと非アクティブは出ない", () => {
+    mockStoreState.isMobile = true;
+    render(<AppSettingsPanel {...defaultProps} settings={enabledSettings} />);
+    openCategory("メディア");
+
+    const group = screen.getByRole("group", { name: groupName });
+    expect(
+      within(group).getByRole("checkbox", { name: label }),
+    ).toBeInTheDocument();
+    expect(within(group).getAllByRole("checkbox")).toHaveLength(1);
+    expect(screen.queryByRole("group", { name: "最大サイズ" })).toBeNull();
+    expect(
+      screen.queryByRole("checkbox", {
+        name: "アプリが非アクティブでも拡大表示する",
+      }),
+    ).toBeNull();
+  });
+
+  it("表示言語が英語なら音のチェックも英語で表示される", async () => {
+    await i18n.changeLanguage("en");
+    try {
+      render(<AppSettingsPanel {...defaultProps} settings={enabledSettings} />);
+      openCategory("Media");
+
+      expect(
+        screen.getByRole("checkbox", { name: "Play sound in video previews" }),
       ).toBeInTheDocument();
     } finally {
       await i18n.changeLanguage("ja");

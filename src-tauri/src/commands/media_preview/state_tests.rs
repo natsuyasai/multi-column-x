@@ -27,6 +27,7 @@ fn session(source: &str, request_id: u64, kind: PreviewKind) -> Box<NewSession> 
                 load_failed: "load failed",
                 play_failed: "play failed",
             },
+            sound: true,
         },
         media: MEDIA,
         cursor: ON_MEDIA,
@@ -1096,4 +1097,76 @@ fn 非アクティブでも拡大表示する設定でもカーソルが範囲�
     let effects = tick(&mut state, START + 200, false, false, OFF_MEDIA);
 
     assert_eq!(effects, closed(COLUMN, 1));
+}
+
+#[test]
+fn 拡大表示の内容には受け付けた時点の音の設定が保たれ再描画の指示でも変わらない() {
+    let mut state = State::default();
+    let mut new = session(COLUMN, 1, PreviewKind::Video);
+    new.content.sound = false;
+    let effects = state.handle(Input::Show {
+        new,
+        app_active: true,
+        front: None,
+        source_area: SOURCE_AREA,
+        now: START,
+    });
+    let generation = generation_of(&effects);
+
+    assert_eq!(state.content(generation).map(|c| c.sound), Some(false));
+    let _ = page(&mut state, generation, PageEvent::Thumb((600.0, 400.0)));
+    assert_eq!(state.content(generation).map(|c| c.sound), Some(false));
+}
+
+#[test]
+fn 次に出す拡大表示は新しい音の設定を使い表示中の音は変わらない() {
+    let mut state = State::default();
+    let first = generation_of(&show(&mut state, COLUMN, 1, PreviewKind::Video));
+    assert_eq!(state.content(first).map(|c| c.sound), Some(true));
+
+    // 設定が OFF に変わったあとの要求
+    let mut next = session(COLUMN, 2, PreviewKind::Video);
+    next.content.sound = false;
+    let effects = state.handle(Input::Show {
+        new: next,
+        app_active: true,
+        front: None,
+        source_area: SOURCE_AREA,
+        now: LATER,
+    });
+    let second = generation_of(&effects);
+
+    assert_eq!(state.content(second).map(|c| c.sound), Some(false));
+}
+
+#[test]
+fn 音なしの動画でも再生開始は要求元へ一度だけ知らせる() {
+    let mut state = State::default();
+    let mut new = session(COLUMN, 1, PreviewKind::Video);
+    new.content.sound = false;
+    let generation = generation_of(&state.handle(Input::Show {
+        new,
+        app_active: true,
+        front: None,
+        source_area: SOURCE_AREA,
+        now: START,
+    }));
+    let playing = PageEvent::Playing((1280.0, 720.0));
+
+    let notifications = [
+        page(&mut state, generation, playing),
+        page(&mut state, generation, playing),
+    ]
+    .concat()
+    .iter()
+    .filter(|effect| {
+        **effect
+            == Effect::NotifyPlaying {
+                source: COLUMN.to_string(),
+                request_id: 1,
+            }
+    })
+    .count();
+
+    assert_eq!(notifications, 1);
 }

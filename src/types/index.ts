@@ -90,6 +90,8 @@ export interface GlobalSettings {
   mediaPreviewMaxSize: MediaPreviewMaxSize;
   /** PC のホバーの拡大表示を、アプリが非アクティブ（他のアプリが前面）でも出す。既定は OFF。Android には効かない */
   mediaPreviewWhileInactive: boolean;
+  /** 拡大表示の動画を音ありで再生する（PC・Android）。既定は ON。GIF は常に無音 */
+  mediaPreviewSound: boolean;
   smallImageEnabled: boolean;
   smallImageWidth: string;
   blurImageEnabled: boolean;
@@ -238,6 +240,7 @@ export const DEFAULT_GLOBAL_SETTINGS: GlobalSettings = {
   mediaPreviewEnabled: false,
   mediaPreviewMaxSize: "large",
   mediaPreviewWhileInactive: false,
+  mediaPreviewSound: true,
   smallImageEnabled: false,
   smallImageWidth: "50%",
   blurImageEnabled: false,

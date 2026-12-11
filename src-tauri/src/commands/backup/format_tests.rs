@@ -562,6 +562,50 @@ fn 非アクティブでも拡大表示する設定の値がない古いバッ�
 }
 
 #[test]
+fn 拡大表示の動画の音の設定はバックアップから復元される() {
+    let mut settings = sample_settings();
+    settings.global_settings.media_preview_sound = false;
+
+    let file = build_export(&settings, "1.0.0", "2026-01-01T00:00:00Z");
+    let out: Value = serde_json::to_value(&file).unwrap();
+    assert_eq!(out["globalSettings"]["mediaPreviewSound"], json!(false));
+
+    let bytes = serde_json::to_vec(&file).unwrap();
+    let parsed = parse_backup(&bytes).expect("読み込める");
+    let restored = parsed
+        .global_settings
+        .apply_onto(&GlobalSettingsData::default());
+    assert!(!restored.media_preview_sound);
+}
+
+#[test]
+fn 拡大表示の動画の音の設定の値がない古いバックアップを復元するとonになる() {
+    let mut v = envelope(vec![]);
+    v["globalSettings"] = json!({ "theme": "dark" });
+    let bytes = serde_json::to_vec(&v).unwrap();
+    let parsed = parse_backup(&bytes).expect("読み込める");
+
+    let current = GlobalSettingsData {
+        media_preview_sound: false,
+        ..GlobalSettingsData::default()
+    };
+    let restored = parsed.global_settings.apply_onto(&current);
+
+    assert!(restored.media_preview_sound);
+}
+
+#[test]
+fn 拡大表示の動画の音の設定が真偽値でないバックアップは拒否される() {
+    for invalid in [json!("yes"), json!(0), Value::Null] {
+        let mut v = envelope(vec![]);
+        v["globalSettings"] = json!({ "theme": "dark", "mediaPreviewSound": invalid });
+        let bytes = serde_json::to_vec(&v).unwrap();
+
+        assert!(parse_backup(&bytes).is_err(), "{invalid}");
+    }
+}
+
+#[test]
 fn エクスポートしたファイルはそのまま読み込める() {
     let file = build_export(&sample_settings(), "1.0.0", "2026-01-01T00:00:00Z");
     let bytes = serde_json::to_vec_pretty(&file).unwrap();

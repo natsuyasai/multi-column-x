@@ -70,7 +70,7 @@ class MediaLayer(
     if (videoUrl != null) {
       preview.play(
         videoUrl,
-        silent = spec.kind == MediaKind.GIF,
+        silent = spec.playsSilently(),
         onRendering = { controller.sourceResult(token, true) },
         onError = { controller.sourceResult(token, false) },
       )

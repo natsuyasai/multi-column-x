@@ -81,6 +81,7 @@ Turn on **"Enable media preview"** in the "Media" category of the app settings (
 
 - **Images** — Long-press to see the image full screen.
 - **Videos and GIFs** — Long-press to open a menu. Choose **"Enlarge"** to play it full screen. You can also download it or show it in a popup when those are available.
+- **Sound** — Videos play with sound by default. Turn off **"Play sound in video previews"** in the "Media" category of the app settings to play them silently (GIFs are always silent).
 - **Closing** — Close the preview with a tap or the back gesture. The menu closes when you tap outside it, scroll, or use the back gesture.
 
 See [Media preview](./settings#media-preview) for details.

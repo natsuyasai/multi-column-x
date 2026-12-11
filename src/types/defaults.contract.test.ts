@@ -52,6 +52,11 @@ describe("TS/Rust デフォルト設定の契約", () => {
     expect(fixture.globalSettings.mediaPreviewWhileInactive).toBe(false);
   });
 
+  it("設定の値がない状態で起動すると拡大表示の動画の音はONになる", () => {
+    expect(DEFAULT_GLOBAL_SETTINGS.mediaPreviewSound).toBe(true);
+    expect(fixture.globalSettings.mediaPreviewSound).toBe(true);
+  });
+
   it("fixtureのaccounts/columnsは空配列である", () => {
     expect(fixture.accounts).toEqual([]);
     expect(fixture.columns).toEqual([]);
