@@ -27,6 +27,8 @@ export interface McxPreviewTargetContext {
 const MCX_PREVIEW_THUMBNAIL_HOST = "pbs.twimg.com";
 const MCX_PREVIEW_VIDEO_BOX_SELECTOR =
   'video, [data-testid="videoPlayer"], [data-testid="previewInterstitial"]';
+const MCX_PREVIEW_CARD_MEDIA_SELECTOR =
+  '[data-testid="card.layoutSmall.media"], [data-testid="card.layoutLarge.media"]';
 const MCX_PREVIEW_PLAYER_SELECTOR =
   '[data-testid="videoPlayer"], [data-testid="videoComponent"]';
 
@@ -95,6 +97,17 @@ function mcxPreviewFindCardBox(node: Element): HTMLElement | null {
       return current;
     }
     current = current.parentElement;
+  }
+  // 小さい動画リンクカードは、画像の枝と中央の「プレイ」の重ね表示の枝が兄弟で、
+  // 重ね表示の上からは画像の枝をたどれない。画像部分（media）ごと対象にする
+  // （文字の部分は media の外にあるため含まれない）
+  const media = node.closest<HTMLElement>(MCX_PREVIEW_CARD_MEDIA_SELECTOR);
+  if (
+    media &&
+    card.contains(media) &&
+    Array.from(media.querySelectorAll("div")).some(mcxPreviewIsBackgroundImage)
+  ) {
+    return media;
   }
   return null;
 }
