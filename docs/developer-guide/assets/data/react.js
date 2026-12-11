@@ -15,13 +15,25 @@ Object.assign(window.MCX_DATA.details, {
     title: "App.tsx",
     layer: "react",
     summary:
-      "全フックを束ね、ダイアログ・TopBar・ColumnHeader を描画するルートコンポーネント（約 740 行）。",
+      "useApp* フックと App* 表示コンポーネントを組み立てるルートコンポーネント（配線役）。",
     body:
-      "<p>状態は <code>useAppStore</code>、カラム操作は <code>useColumns</code>、アカウントは <code>useAccounts</code>、ダイアログ開閉は <code>useDialogState</code> から受け取り、子コンポーネントへ props で配る「配線役」。</p>" +
-      "<ul><li><b>anyDialogOpen</b>: ダイアログ系の表示状態を OR した値。変化時のみ effect が走り、カラム WebView を画面外へ退避／復元する（z-index が効かないため）。</li>" +
-      "<li><b>effect の宣言順</b>が意味を持つ（useUiScale → useAppBootstrap の順など）。並べ替えない。</li>" +
-      "<li>新しいダイアログを足したら <code>anyDialogOpen</code> に条件を足す。</li></ul>",
-    files: ["src/App.tsx", "src/App.module.scss"],
+      "<p>状態は <code>useAppStore</code>、カラム操作は <code>useColumns</code>、アカウントは <code>useAccounts</code>、ダイアログ開閉は <code>useDialogState</code> から受け取り、App 専用のフックと表示コンポーネントへ渡す「配線役」。</p>" +
+      "<ul><li><b>useApp* フック</b>（<code>src/hooks/</code>）: 起動時初期化 <code>useAppStartup</code>（UI 倍率・data-platform・Android 戻るの入口・<code>useAppBootstrap</code>・更新確認・<code>isLinux</code>）、WebView イベント <code>useAppWebviewEvents</code>、退避 <code>useAppColumnEvacuation</code>、カラム操作 <code>useAppColumnActions</code>、ダイアログ開閉 <code>useAppDialogHandlers</code>、設定画面の配線 <code>useAppSettingsHandlers</code>、ショートカット <code>useAppKeyboardShortcuts</code>。引数の型は <code>appControllerTypes.ts</code>。</li>" +
+      "<li><b>App* 表示コンポーネント</b>（状態を持たない）: <code>AppNavigationBar</code>（TopBar / MobileTabBar）、<code>AppColumnArea</code>（カラムヘッダー群・横スクロールバー）、<code>AppPrimaryDialogs</code> / <code>AppConfirmDialogs</code> / <code>AppSettingsDialogs</code> / <code>AppUpdateDialogs</code>。</li>" +
+      "<li><b>anyDialogOpen</b>: <code>useAppColumnEvacuation</code> が <code>isAnyDialogOpen({...})</code> でダイアログ系の表示状態をまとめた値。変化時のみ <code>useColumnWebviewEvacuation</code> の effect が走り、カラム WebView を画面外へ退避／復元する（z-index が効かないため）。新しいダイアログを足したらこのオブジェクトにキーを足す。</li>" +
+      "<li><b>フック（effect）の呼び出し順</b>が意味を持つ（<code>useAppStartup</code> 内の useUiScale → useAppBootstrap、App 内の <code>useAppColumnEvacuation</code> の位置など）。並べ替えない。</li></ul>",
+    files: [
+      "src/App.tsx",
+      "src/App.module.scss",
+      "src/hooks/useAppStartup.ts",
+      "src/hooks/useAppColumnEvacuation.ts",
+      "src/hooks/useAppColumnActions.ts",
+      "src/hooks/appControllerTypes.ts",
+      "src/components/AppNavigationBar/AppNavigationBar.tsx",
+      "src/components/AppColumnArea/AppColumnArea.tsx",
+      "src/components/AppPrimaryDialogs/AppPrimaryDialogs.tsx",
+      "src/components/AppSettingsDialogs/AppSettingsDialogs.tsx",
+    ],
     docs: [
       "../development/column-layout-notes.md",
       "../development/ui-scale-notes.md",
@@ -45,7 +57,7 @@ Object.assign(window.MCX_DATA.details, {
     layer: "react",
     summary:
       "副作用と状態の取りまとめ。カラム操作・起動・イベント購読・テーマなどの実体。",
-    body: "<p>ロジックの大半はここ。<code>useColumns</code> は desktop／mobile 実装（<code>useDesktopColumns</code> / <code>useMobileColumns</code>）を束ねるファサード。イベント購読は <code>useWebviewEvents.ts</code> に集約。一覧は下の「フック一覧」。</p>",
+    body: "<p>ロジックの大半はここ。<code>useColumns</code> は desktop／mobile 実装（<code>useDesktopColumns</code> / <code>useMobileColumns</code>）を束ねるファサードで、追加・削除・再作成・一括再構築は内部フック（<code>useColumnAddition</code> / <code>useColumnRemoval</code> / <code>useColumnRecreation</code> / <code>useColumnWebviewRebuild</code>）に分かれる。<code>useAccounts</code> も同様に <code>useAccountAddition</code> / <code>useAccountRemoval</code> と補助関数 <code>accountWindowFlows.ts</code> に分かれる。App 専用の配線フックは <code>useApp*</code>。イベント購読は <code>useWebviewEvents.ts</code> に集約。一覧は下の「フック一覧」。</p>",
     files: [
       "src/hooks/useColumns.ts",
       "src/hooks/useDesktopColumns.ts",
@@ -183,11 +195,11 @@ Object.assign(window.MCX_DATA.details, {
 
 Object.assign(window.MCX_DATA.flows, {
   "react.startup": {
-    title: "起動時の初期化（useAppBootstrap）",
+    title: "起動時の初期化（useAppStartup / useAppBootstrap）",
     description:
       "プラットフォーム検出 → 設定ロード → カラム復元までの effect の流れ。宣言順が意味を持つ。",
     actors: [
-      { id: "app", label: "App / useAppBootstrap", layer: "react" },
+      { id: "app", label: "useAppStartup / useAppBootstrap", layer: "react" },
       { id: "st", label: "useAppStore", layer: "react" },
       { id: "svc", label: "services/columnWebview", layer: "react" },
       { id: "rs", label: "Rust", layer: "rust" },
@@ -262,7 +274,11 @@ Object.assign(window.MCX_DATA.flows, {
     description:
       "AddColumnDialog の「追加」から、子 WebView の作成までの流れ（desktop 中心。mobile の差分は各ステップに記載）。",
     actors: [
-      { id: "dlg", label: "AddColumnDialog / App", layer: "react" },
+      {
+        id: "dlg",
+        label: "AddColumnDialog / useAppColumnActions",
+        layer: "react",
+      },
       { id: "col", label: "useColumns.handleAddColumn", layer: "react" },
       { id: "st", label: "useAppStore", layer: "react" },
       { id: "svc", label: "services/columnWebview", layer: "react" },
@@ -274,8 +290,12 @@ Object.assign(window.MCX_DATA.flows, {
         to: "col",
         label: "onAdd(column)",
         detail:
-          "<p>App.tsx の <code>onAdd</code> が <code>handleAddColumn(column)</code> を呼び、ダイアログを閉じる。</p>",
-        files: ["src/App.tsx"],
+          "<p><code>AppPrimaryDialogs</code> が <code>onAdd</code> に渡す <code>handleAddColumnConfirmed</code>（<code>useAppColumnActions</code>）が <code>handleAddColumn(column)</code> を呼び、ダイアログを閉じる。desktop は追加成功後に新カラムへ横スクロールする。<code>handleAddColumn</code> の実体は <code>useColumns</code> の内部フック <code>useColumnAddition</code>。</p>",
+        files: [
+          "src/components/AppPrimaryDialogs/AppPrimaryDialogs.tsx",
+          "src/hooks/useAppColumnActions.ts",
+          "src/hooks/useColumnAddition.ts",
+        ],
       },
       {
         from: "col",
@@ -473,7 +493,11 @@ Object.assign(window.MCX_DATA.flows, {
     description:
       "子 WebView は z-index が効かないため、ダイアログ中は画面外へ逃がす。",
     actors: [
-      { id: "app", label: "App.tsx (anyDialogOpen effect)", layer: "react" },
+      {
+        id: "app",
+        label: "useAppColumnEvacuation / useColumnWebviewEvacuation",
+        layer: "react",
+      },
       { id: "col", label: "useColumns", layer: "react" },
       { id: "svc", label: "services/columnWebview", layer: "react" },
       { id: "rs", label: "Rust", layer: "rust" },
@@ -484,8 +508,11 @@ Object.assign(window.MCX_DATA.flows, {
         to: "app",
         label: "anyDialogOpen が true に変化",
         detail:
-          "<p>ダイアログ・更新通知・アカウント名入力・レート制限ポップオーバー等の OR。この値の変化<b>だけ</b>で effect が走る設計。</p>",
-        files: ["src/App.tsx"],
+          "<p>ダイアログ・更新通知・アカウント名入力・レート制限ポップオーバー等のいずれかが開いているか（<code>useAppColumnEvacuation</code> が <code>isAnyDialogOpen({...})</code> で組み立てる）。この値の変化<b>だけ</b>で <code>useColumnWebviewEvacuation</code> の effect が走る設計。</p>",
+        files: [
+          "src/hooks/useAppColumnEvacuation.ts",
+          "src/hooks/useColumnWebviewEvacuation.ts",
+        ],
       },
       {
         from: "app",
@@ -617,9 +644,11 @@ Object.assign(window.MCX_DATA.catalogs, {
           "ツールバーの API レート制限モニター（ポップオーバー）。バケット別の残量と severity を表示。",
         kind: "常設UI",
         detail:
-          "<p>props: <code>accounts / apiRateLimits / onOpenChange / isMobile</code>。開閉は App の anyDialogOpen に含まれる（子 WebView を退避するため）。バケット名の表示は <code>constants/apiRateLimitLabels.ts</code>。</p>",
+          "<p>props: <code>accounts / apiRateLimits / onOpenChange / isMobile</code>。開閉状態は App の anyDialogOpen（<code>useAppColumnEvacuation</code>）に含まれる（子 WebView を退避するため）。全体の深刻度と bucket の並びは純粋関数 <code>rateLimitIndicatorModel.ts</code>、開閉（Esc・Android の戻る・外側クリック）は <code>useRateLimitPopover.ts</code>。バケット名の表示は <code>constants/apiRateLimitLabels.ts</code>。</p>",
         files: [
           "src/components/ApiRateLimitIndicator/ApiRateLimitIndicator.tsx",
+          "src/components/ApiRateLimitIndicator/rateLimitIndicatorModel.ts",
+          "src/components/ApiRateLimitIndicator/useRateLimitPopover.ts",
           "src/constants/apiRateLimitLabels.ts",
           "src/lib/apiRateLimit.ts",
         ],
@@ -645,17 +674,21 @@ Object.assign(window.MCX_DATA.catalogs, {
           "カラム追加ダイアログ（アカウント・ページ種別・URL 等を選ぶ）。",
         kind: "ダイアログ",
         detail:
-          "<p>props: <code>accounts / globalSettings / existingColumns / onAdd / onCancel</code>。新規カラムは既存の最大 gridCol + 1 に置かれる。</p>",
-        files: ["src/components/AddColumnDialog/AddColumnDialog.tsx"],
+          "<p>props: <code>accounts / globalSettings / existingColumns / onAdd / onCancel</code>。新規カラムは既存の最大 gridCol + 1 に置かれる。入力から追加するカラムを作る処理は純粋関数 <code>buildNewColumn.ts</code>。</p>",
+        files: [
+          "src/components/AddColumnDialog/AddColumnDialog.tsx",
+          "src/components/AddColumnDialog/buildNewColumn.ts",
+        ],
       },
       {
         name: "AccountManager",
         summary: "アカウントの追加・削除・名前／色変更・既定指定・再認証。",
         kind: "ダイアログ",
         detail:
-          "<p>props: <code>accounts / onAddAccount / onRemoveAccount / onSetDefault / onUpdateAccount / onReauthAccount / onClose</code>。ロジックは <code>useAccounts</code> 側。</p>",
+          "<p>props: <code>accounts / onAddAccount / onRemoveAccount / onSetDefault / onUpdateAccount / onReauthAccount / onClose</code>。ロジックは <code>useAccounts</code> 側。表示名の編集状態は <code>useAccountLabelEditing.ts</code>。</p>",
         files: [
           "src/components/AccountManager/AccountManager.tsx",
+          "src/components/AccountManager/useAccountLabelEditing.ts",
           "src/hooks/useAccounts.ts",
         ],
       },
@@ -673,9 +706,12 @@ Object.assign(window.MCX_DATA.catalogs, {
           "カラム個別設定パネル。適用時は当該カラムの WebView を再構築。",
         kind: "ダイアログ",
         detail:
-          "<p>props: <code>column / onApply / onClose / onReload / isMobile</code>。<code>SettingsSections.tsx</code>、<code>lineListInputs.ts</code>（NG ワード等の行入力）を内包。タブ（基本 / 表示 / フィルタ / カスタム CSS。外部サイトカラムはタブ無し）は <code>columnSettingsTabs.ts</code>、キー移動は <code>useTabListKeyboard</code>。</p>",
+          "<p>props: <code>column / onApply / onClose / onReload / isMobile</code>。<code>SettingsSections.tsx</code>、<code>lineListInputs.ts</code>（NG ワード等の行入力）を内包。タブ（基本 / 表示 / フィルタ / カスタム CSS。外部サイトカラムはタブ無し）の定義は <code>columnSettingsTabs.ts</code>、タブ列・タブ内容・フッターの部品は <code>SettingsPanelParts.tsx</code>、選択中のタブとキー移動（<code>useTabListKeyboard</code>）は <code>useColumnSettingsTabs.ts</code>、フォームの下書きと未適用の確認は <code>useColumnSettingsForm.ts</code>。</p>",
         files: [
           "src/components/SettingsPanel/SettingsPanel.tsx",
+          "src/components/SettingsPanel/SettingsPanelParts.tsx",
+          "src/components/SettingsPanel/useColumnSettingsTabs.ts",
+          "src/components/SettingsPanel/useColumnSettingsForm.ts",
           "src/components/SettingsPanel/SettingsSections.tsx",
           "src/components/SettingsPanel/columnSettingsTabs.ts",
         ],
@@ -686,14 +722,18 @@ Object.assign(window.MCX_DATA.catalogs, {
           "アプリ全体設定パネル（サイドナビのカテゴリ切り替え。表示・閲覧・フィルタ・メディア・カラム既定値・Android専用・カラム配置・プリセット・拡張機能・バックアップ・メンテナンス・このアプリについて）。",
         kind: "ダイアログ",
         detail:
-          "<p>props: <code>settings / columns / accounts / onApply / onApplyLayout / onApplyColumnDefaults …</code>。カテゴリ定義は <code>settingsCategories.ts</code>（唯一の場所。<code>DRAFT_KEY_CATEGORY</code> が下書きキーの割当を型で強制し、<code>dirtyCategories</code> が値比較で未適用の印を出す）、ナビは <code>SettingsCategoryNav</code>（Android は <code>SettingsCategoryList</code>）。カテゴリ単位のファイル（<code>ColumnLayoutTab / PresetsTab / BackupTab / ExtensionsTab</code>）と、セクション分割（<code>GeneralSettingsSections</code> / <code>AppInfoSections</code> など。メディアの拡大表示 <code>mediaPreviewEnabled</code> はメディア分類の <code>MediaPreviewSettingsSection</code>）。下書き管理は <code>settingsDraft.ts</code> / <code>columnLayoutDraft.ts</code>。表示 / 閲覧・フィルタ / メディア / カラム既定値 / Android専用 は 1 つの下書きを共有し「適用」でまとめて保存。Android の戻る操作は <code>useAndroidBackHandler</code>。詳細は <code>settings-panel-navigation-notes.md</code>。</p>",
+          "<p>props: <code>settings / columns / accounts / onApply / onApplyLayout / onApplyColumnDefaults …</code>。カテゴリ定義は <code>settingsCategories.ts</code>（唯一の場所。<code>DRAFT_KEY_CATEGORY</code> が下書きキーの割当を型で強制し、<code>dirtyCategories</code> が値比較で未適用の印を出す）、ナビは <code>SettingsCategoryNav</code>（Android は <code>SettingsCategoryList</code>）。カテゴリ単位のファイル（<code>ColumnLayoutTab / PresetsTab / BackupTab / ExtensionsTab</code>）と、セクション分割（<code>GeneralSettingsSections</code> / <code>AppInfoSections</code> など。メディアの拡大表示 <code>mediaPreviewEnabled</code> はメディア分類の <code>MediaPreviewSettingsSection</code>）。下書き管理は <code>settingsDraft.ts</code> / <code>columnLayoutDraft.ts</code>（状態はフック <code>useAppSettingsDraft</code> / <code>useColumnLayoutDraft</code>）。表示 / 閲覧・フィルタ / メディア / カラム既定値 / Android専用 は 1 つの下書きを共有し「適用」でまとめて保存。カテゴリ切替と Android の戻る操作（詳細→一覧、<code>useAndroidBackHandler</code>）は <code>useSettingsCategoryNavigation</code>。拡張機能タブの状態は <code>useExtensionsTab</code>。詳細は <code>settings-panel-navigation-notes.md</code>。</p>",
         files: [
           "src/components/AppSettingsPanel/AppSettingsPanel.tsx",
           "src/components/AppSettingsPanel/settingsCategories.ts",
           "src/components/AppSettingsPanel/SettingsCategoryNav.tsx",
           "src/components/AppSettingsPanel/SettingsCategoryList.tsx",
+          "src/components/AppSettingsPanel/useSettingsCategoryNavigation.ts",
+          "src/components/AppSettingsPanel/useAppSettingsDraft.ts",
+          "src/components/AppSettingsPanel/useColumnLayoutDraft.ts",
           "src/components/AppSettingsPanel/BackupTab.tsx",
           "src/components/AppSettingsPanel/ExtensionsTab.tsx",
+          "src/components/AppSettingsPanel/useExtensionsTab.ts",
         ],
       },
       {
@@ -817,8 +857,27 @@ Object.assign(window.MCX_DATA.catalogs, {
           "起動時の初期化（platform 検出→設定ロード→バージョン取得→カラム復元→表示サイズ適用）。",
         area: "起動",
         detail:
-          "<p>effect の宣言順が意味を持つ。<code>columnsRestored</code> を返し、更新チェックなどをカラム復元後にゲートする。</p>",
+          "<p>effect の宣言順が意味を持つ。<code>columnsRestored</code> を返し、更新チェックなどをカラム復元後にゲートする。<code>useAppStartup</code> から呼ばれる。</p>",
         files: ["src/hooks/useAppBootstrap.ts"],
+      },
+      {
+        name: "useApp*（App の配線フック）",
+        summary:
+          "App.tsx から切り出した配線フック群（起動・WebView イベント・退避・カラム操作・ダイアログ開閉・設定画面・ショートカット）。",
+        area: "起動",
+        detail:
+          "<p><code>useAppStartup</code>（UI 倍率 → data-platform → Android 戻るの入口 <code>installAndroidBackBridge</code> → <code>useAppBootstrap</code> → 更新確認・What's New・H.264・<code>isLinux</code> 導出）、<code>useAppWebviewEvents</code>、<code>useAppColumnEvacuation</code>（<code>anyDialogOpen</code> の組み立て。App 内の呼び出し位置を動かさない）、<code>useAppColumnActions</code>、<code>useAppDialogHandlers</code>、<code>useAppSettingsHandlers</code>（拡張機能の再読込・設定の適用）、<code>useAppKeyboardShortcuts</code>。effect を持つものは App から切り出す前と同じ順で呼ぶ。引数の型は <code>appControllerTypes.ts</code>。</p>",
+        files: [
+          "src/hooks/useAppStartup.ts",
+          "src/hooks/useAppWebviewEvents.ts",
+          "src/hooks/useAppColumnEvacuation.ts",
+          "src/hooks/useAppColumnActions.ts",
+          "src/hooks/useAppDialogHandlers.ts",
+          "src/hooks/useAppSettingsHandlers.ts",
+          "src/hooks/useAppKeyboardShortcuts.ts",
+          "src/hooks/appControllerTypes.ts",
+        ],
+        docs: ["../development/column-layout-notes.md"],
       },
       {
         name: "useColumns",
@@ -826,8 +885,15 @@ Object.assign(window.MCX_DATA.catalogs, {
           "カラム操作のファサード。追加・削除・並べ替え・再構築・復元・ダイアログ時の退避。",
         area: "カラム",
         detail:
-          "<p><code>useMobileColumns</code> と <code>useDesktopColumns</code> を組み合わせ、<code>handleAddColumn / handleRemoveColumn / recreateColumnWebview / recreateStaleColumns / hideColumnWebviews / loadPresetAndRecreateWebviews / replaceColumnsAndRecreateWebviews</code> などを返す。</p>",
-        files: ["src/hooks/useColumns.ts"],
+          "<p><code>useMobileColumns</code> と <code>useDesktopColumns</code> を組み合わせ、<code>handleAddColumn / handleRemoveColumn / recreateColumnWebview / recreateStaleColumns / hideColumnWebviews / loadPresetAndRecreateWebviews / replaceColumnsAndRecreateWebviews</code> などを返す。追加・削除・単一カラムの再作成・一括再構築は内部フック <code>useColumnAddition</code> / <code>useColumnRemoval</code> / <code>useColumnRecreation</code> / <code>useColumnWebviewRebuild</code>、共有する配置の補助関数は <code>columnWebviewPlacement.ts</code>。</p>",
+        files: [
+          "src/hooks/useColumns.ts",
+          "src/hooks/useColumnAddition.ts",
+          "src/hooks/useColumnRemoval.ts",
+          "src/hooks/useColumnRecreation.ts",
+          "src/hooks/useColumnWebviewRebuild.ts",
+          "src/hooks/columnWebviewPlacement.ts",
+        ],
       },
       {
         name: "useDesktopColumns",
@@ -844,8 +910,12 @@ Object.assign(window.MCX_DATA.catalogs, {
         summary: "mobile のアクティブカラム管理・スワイプナビ・起動時復元。",
         area: "カラム",
         detail:
-          '<p><code>setActiveColumn</code> は Cookie 切替 → hide 分 → show 分（アクティブを最後）の順に resize。世代番号で古い呼び出しを打ち切る。アクティブ ID は localStorage に保存しバックグラウンド復帰に備える。指で操作されたカラム（<code>mobile-column-touched</code>）は表示窓を保ったまま選択中にする。画面サイズの変化やダイアログを閉じた後の配置し直しは <code>keepWindow: "sameCount"</code> で、表示列数が変わらない限り表示中の組を保つ。</p>',
-        files: ["src/hooks/useMobileColumns.ts"],
+          '<p><code>setActiveColumn</code> は Cookie 切替 → hide 分 → show 分（アクティブを最後）の順に resize。世代番号で古い呼び出しを打ち切る。アクティブ ID は localStorage に保存しバックグラウンド復帰に備える。指で操作されたカラム（<code>mobile-column-touched</code>）は表示窓を保ったまま選択中にする。画面サイズの変化やダイアログを閉じた後の配置し直しは <code>keepWindow: "sameCount"</code> で、表示列数が変わらない限り表示中の組を保つ。表示切替・起動時復元の補助関数は <code>mobileColumnActivation.ts</code>、ネイティブからの通知の購読は <code>useMobileColumnNativeEvents</code>。</p>',
+        files: [
+          "src/hooks/useMobileColumns.ts",
+          "src/hooks/mobileColumnActivation.ts",
+          "src/hooks/useMobileColumnNativeEvents.ts",
+        ],
       },
       {
         name: "useAndroidBackHandler",
@@ -853,7 +923,7 @@ Object.assign(window.MCX_DATA.catalogs, {
           "Android の端末の戻る操作のハンドラを enabled の間だけ登録する。",
         area: "UI",
         detail:
-          "<p><code>lib/androidBackHandler.ts</code> の登録簿に登録（後から登録したものが優先）。ネイティブ（MainActivity）が <code>window.__mcxHandleBack()</code> で問い合わせ、true を返したものが処理した扱い。<code>ModalDialog</code> はマウント中は常に登録して <code>onEscape</code> を呼ぶ（Esc と同じ動作）。<code>HelpPopover</code> / <code>ApiRateLimitIndicator</code> は開いている間だけ登録して閉じる。アプリ設定は詳細→一覧のときだけ追加で登録する。<code>App.tsx</code> がモバイル起動時に入口を公開する。</p>",
+          "<p><code>lib/androidBackHandler.ts</code> の登録簿に登録（後から登録したものが優先）。ネイティブ（MainActivity）が <code>window.__mcxHandleBack()</code> で問い合わせ、true を返したものが処理した扱い。<code>ModalDialog</code> はマウント中は常に登録して <code>onEscape</code> を呼ぶ（Esc と同じ動作）。<code>HelpPopover</code> / <code>ApiRateLimitIndicator</code>（<code>useRateLimitPopover</code>）は開いている間だけ登録して閉じる。アプリ設定は詳細→一覧のときだけ追加で登録する（<code>useSettingsCategoryNavigation</code>）。<code>useAppStartup</code> がモバイル起動時に入口を公開する。</p>",
         files: [
           "src/hooks/useAndroidBackHandler.ts",
           "src/lib/androidBackHandler.ts",
@@ -889,8 +959,13 @@ Object.assign(window.MCX_DATA.catalogs, {
           "アカウントの追加・削除・再認証のフロー管理（desktop と mobile で経路が違う）。",
         area: "アカウント",
         detail:
-          "<p>desktop: <code>open_add_account_window</code> の後、<code>account-login-complete</code> を listen。mobile: 同コマンドが Activity 終了までブロック。復元中（restoreInProgress）は開始しない。</p>",
-        files: ["src/hooks/useAccounts.ts"],
+          "<p>desktop: <code>open_add_account_window</code> の後、<code>account-login-complete</code> を listen。mobile: 同コマンドが Activity 終了までブロック。復元中（restoreInProgress）は開始しない。追加は <code>useAccountAddition</code>、削除と削除保留フォルダの再実行は <code>useAccountRemoval</code>、ログイン・再認証ウィンドウとのやり取りは補助関数 <code>accountWindowFlows.ts</code>。</p>",
+        files: [
+          "src/hooks/useAccounts.ts",
+          "src/hooks/useAccountAddition.ts",
+          "src/hooks/useAccountRemoval.ts",
+          "src/hooks/accountWindowFlows.ts",
+        ],
       },
       {
         name: "useSettingsApplyHandlers",

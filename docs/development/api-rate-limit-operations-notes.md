@@ -6,6 +6,8 @@ X内部API（GraphQL / v1.1）のレスポンスヘッダから読むレート�
 
 - `src/constants/apiRateLimitLabels.ts` — bucketKey（operationName・v1.1パス）→辞書（`rateLimit` 名前空間の `buckets.<id>`）の識別子の対応表。ラベル・説明文の実体は `src/locales/{ja,en}/rateLimit.json`
 - `src/components/ApiRateLimitIndicator/ApiRateLimitIndicator.tsx` — ツールバーのポップオーバー表示コンポーネント
+- `src/components/ApiRateLimitIndicator/rateLimitIndicatorModel.ts` — 全体の深刻度（カラム関連 bucket のうち最も深刻なもの）の判定と、bucket 一覧の並び（固定順・未観測も行に含める）の純粋関数
+- `src/components/ApiRateLimitIndicator/useRateLimitPopover.ts` — ポップオーバーの開閉（Esc・Android の戻る操作・外側クリック）
 - `src/lib/apiRateLimit.ts` — severity（warning/critical）判定ロジック
 
 ## レート制限ヘッダ3種

@@ -9,7 +9,7 @@ Android 対応（アカウント追加、モバイルタブバー、APK 自己�
 - `src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/MainActivity.kt` / `MainPageBack.kt` — 端末の戻る操作
 - `src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/backup/BackupFileSelector.kt` / `backup/MultiColumnXBackupAgent.kt` — 端末引き継ぎ（Auto Backup）対応
 - `bridge/MediaPopupBridge.kt` / `media/MediaPopupFlagSync.kt` / `media/MediaLayerHost.kt` / `column/ColumnWebViewManager.kt` / `MainActivity.kt`、`src-tauri/src/android_bridge.rs`、`src-tauri/src/commands/webview/popup.rs`、`src/services/mediaPopup.ts`、`src-tauri/src/inject/_src/image_popup.ts` / `video_long_press_menu.ts` — メディアのポップアップ（複数カラム表示時）
-- `column/ColumnTouchResolver.kt` / `column/ColumnWebViewManager.kt` / `AppBridge.kt`、`src-tauri/src/android_bridge.rs`、`src/hooks/useMobileColumns.ts` — 指で操作したカラムを選択中にする
+- `column/ColumnTouchResolver.kt` / `column/ColumnWebViewManager.kt` / `AppBridge.kt`、`src-tauri/src/android_bridge.rs`、`src/hooks/useMobileColumns.ts` / `src/hooks/useMobileColumnNativeEvents.ts`（ネイティブ通知の購読） — 指で操作したカラムを選択中にする
 - `bridge/MediaPreviewBridge.kt` / `media/MediaGestureGate.kt` / `media/MediaLayer*.kt` / `media/MediaMenu.kt` / `media/MediaPreviewLoad.kt` / `media/MediaImageLoader.kt` / `media/MenuDismissDetector.kt` / `media/LayerTapDetector.kt` / `media/ScreenShape.kt` / `media/MediaLayerHost.kt` / `MainActivity.kt` / `AppBridge.kt`、`src-tauri/src/android_bridge.rs`、`src-tauri/src/commands/media_layer.rs` / `preview_media/`、`src-tauri/src/inject/_src/media_preview_touch*.ts` — メディアの拡大表示（長押し）
 
 ## Kotlin のパッケージ構成

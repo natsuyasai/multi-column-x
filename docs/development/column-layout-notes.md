@@ -6,7 +6,7 @@
 
 - `src/lib/gridLayout.ts` — グリッド座標計算（`calculateGridBounds` など純粋関数）
 - `src/services/columnWebview.ts` — カラム WebView への IPC 呼び出し集約
-- `src/App.tsx` — ダイアログ表示時の WebView 退避（`dialogOpen` effect）
+- `src/hooks/useAppColumnEvacuation.ts` / `src/hooks/useColumnWebviewEvacuation.ts` — ダイアログ表示時の WebView 退避（前者が退避条件 `anyDialogOpen` を組み立て、後者の `dialogOpen` effect が退避/復元する）
 - `src/hooks/useMobileSwipeBarSync.ts` — モバイルスワイプバーのネイティブオーバーレイ同期（`syncMobileSwipeBar`）
 - `src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/MainActivity.kt` / `column/ColumnWebViewManager.kt` / `popup/PopupWebViewManager.kt` / `swipe/SwipeBarController.kt` — カラム／ポップアップ／スワイプバーオーバーレイの View 管理、Z順の不変条件（`MainActivity.restoreOverlayOrder()`。各クラスが View を足した直後にコールバックで呼ぶ）
 - `src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/swipe/SwipeBarOverlayView.kt` — スワイプバーのネイティブ描画・タッチ判定
@@ -14,7 +14,7 @@
 ## グリッドレイアウト・カラム WebView の座標計算
 
 - カラムは `gridRow` / `gridCol` でマトリクス配置する。座標計算は `src/lib/gridLayout.ts` の `calculateGridBounds`（純粋関数）が担当し、各カラムの絶対座標を Rust の `create_column_webview` / `resize_column_webview` に渡す。WebView への IPC 呼び出しは `src/services/columnWebview.ts` に集約されている。
-- Tauri v2 の子 WebView は OS ネイティブウィンドウのため、CSS の `z-index` は機能しない。ダイアログ表示中は `hideColumnWebviews()` で全 WebView を画面外に退避し、閉じると `recalculateAllBounds()` で復元する。この挙動は `src/hooks/useColumnWebviewEvacuation.ts` の `dialogOpen` effect（`anyDialogOpen` の変化のみで発火し、他の依存では再実行しない設計。App から呼ぶ位置で effect の実行順が決まるため、呼び出し位置を動かさないこと）で制御している。新しいダイアログ・ポップアップ系 UI を追加する際は、この `anyDialogOpen` の条件（`dialogOpen || updater.available || whatsNew.selection || h264Setup.isDialogOpen || pendingAccountName || pendingRemoval || pendingColumnRemoval || accountNotice || settingsLoadNotice || apiRateLimitPopoverOpen` など。定義は `App.tsx` の `anyDialogOpen`）に追加する必要がある。
+- Tauri v2 の子 WebView は OS ネイティブウィンドウのため、CSS の `z-index` は機能しない。ダイアログ表示中は `hideColumnWebviews()` で全 WebView を画面外に退避し、閉じると `recalculateAllBounds()` で復元する。この挙動は `src/hooks/useColumnWebviewEvacuation.ts` の `dialogOpen` effect（`anyDialogOpen` の変化のみで発火し、他の依存では再実行しない設計。App から `useAppColumnEvacuation` 経由で呼ぶ位置で effect の実行順が決まるため、呼び出し位置を動かさないこと）で制御している。新しいダイアログ・ポップアップ系 UI を追加する際は、`anyDialogOpen` の条件に追加する必要がある。条件は `src/hooks/useAppColumnEvacuation.ts` で `isAnyDialogOpen({ ... })` に渡すオブジェクト（`dialogOpen` / `updateAvailable` / `whatsNewOpen` / `h264DialogOpen` / `accountNameOpen` / `accountRemovalOpen` / `columnRemovalOpen` / `accountNoticeOpen` / `settingsLoadNoticeOpen` / `apiRateLimitPopoverOpen` など。いずれかが true なら退避）で、新しいダイアログはこのオブジェクトにキーを足す。
 
 ## モバイルのカラム切り替え（スワイプバー）
 
