@@ -217,7 +217,8 @@ pub(crate) fn restored_bounds_for_open(app: &AppHandle) -> Option<PopupWindowBou
         .ok()
         .and_then(|store| parse_saved(store.get(STORE_KEY).as_ref()));
     let monitors: Vec<(MonitorRect, f64)> = app
-        .get_webview_window(labels::MAIN)
+        // メインは子 WebView を載せる `Window`。`get_webview_window` では取れず空になるため `get_window` を使う
+        .get_window(labels::MAIN)
         .and_then(|w| w.available_monitors().ok())
         .unwrap_or_default()
         .iter()
@@ -512,6 +513,22 @@ mod tests {
             .filter(|line| !line.trim_start().starts_with("//"))
             .collect::<Vec<_>>()
             .join("\n")
+    }
+
+    #[test]
+    fn 復元のモニター一覧はメインウィンドウをwindowとして引く() {
+        // メインは子 WebView を載せる Window で、get_webview_window では取れず
+        // モニター一覧が空になる（空だと黙って従来の位置で開いてしまう。実機で確認済み）
+        let code = 本番コード();
+        let body = 関数本体(&code, "fn restored_bounds_for_open(");
+        assert!(
+            body.contains("get_window(labels::MAIN)"),
+            "メインウィンドウは get_window で引く"
+        );
+        assert!(
+            !body.contains("get_webview_window(labels::MAIN)"),
+            "get_webview_window ではメインを取れない"
+        );
     }
 
     fn 関数本体<'a>(code: &'a str, signature: &str) -> &'a str {
