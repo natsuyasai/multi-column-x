@@ -139,11 +139,20 @@
 .visuallyHidden {
   @include m.visually-hidden;
 }
+// フォームは縦に「本文（スクロール）＋フッター（固定）」を並べるだけでスクロールさせない。
+// フォーム全体をスクロールさせるとフッターが本文と一緒に流れ、本文の長いタブでは画面外へ押し出される
 .form {
   display: flex;
   flex-direction: column;
-  overflow-y: auto;
   flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .section {

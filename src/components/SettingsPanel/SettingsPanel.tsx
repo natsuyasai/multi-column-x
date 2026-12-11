@@ -97,31 +97,33 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         )}
 
         <form onSubmit={form.handleSubmit} className={styles.form}>
-          {tabs === null ? (
-            <>
-              {columnSection}
-              {customCssSection}
-            </>
-          ) : (
-            <div
-              role="tabpanel"
-              id={panelId}
-              aria-labelledby={tabElementId(activeTab)}
-            >
-              <ColumnSettingsTabContent
-                id={activeTab}
-                column={column}
-                isMobile={isMobile}
-                settings={settings}
-                updateSetting={updateSetting}
-                columnSection={columnSection}
-                customCssSection={customCssSection}
-                lineListTexts={form.lineListTexts}
-                lineListErrors={form.lineListErrors}
-                onLineListTextChange={form.setLineListText}
-              />
-            </div>
-          )}
+          <div className={styles.body}>
+            {tabs === null ? (
+              <>
+                {columnSection}
+                {customCssSection}
+              </>
+            ) : (
+              <div
+                role="tabpanel"
+                id={panelId}
+                aria-labelledby={tabElementId(activeTab)}
+              >
+                <ColumnSettingsTabContent
+                  id={activeTab}
+                  column={column}
+                  isMobile={isMobile}
+                  settings={settings}
+                  updateSetting={updateSetting}
+                  columnSection={columnSection}
+                  customCssSection={customCssSection}
+                  lineListTexts={form.lineListTexts}
+                  lineListErrors={form.lineListErrors}
+                  onLineListTextChange={form.setLineListText}
+                />
+              </div>
+            )}
+          </div>
 
           <SettingsPanelActions
             columnId={column.id}
