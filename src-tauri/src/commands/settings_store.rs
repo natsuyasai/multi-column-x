@@ -184,6 +184,24 @@ pub(crate) fn load_media_preview_while_inactive(app: &AppHandle) -> bool {
     media_preview_while_inactive_from(&load_global_settings(app))
 }
 
+/// 読み込み済みの `globalSettings` JSON から「拡大表示の動画の音を出す」を取り出す。
+/// キーが無い・真偽値以外は true（従来どおり音あり）。
+#[allow(dead_code)] // TODO(次ステップ): 拡大表示への配線で使われたら外す
+fn media_preview_sound_from(global: &serde_json::Value) -> bool {
+    bool_flag(
+        global,
+        "mediaPreviewSound",
+        GlobalSettingsData::default().media_preview_sound,
+    )
+}
+
+/// 「拡大表示の動画の音を出す」を、呼び出しのたびに保存済みの設定から読む。
+/// カラムの起動スクリプトへは埋め込まない（変えてもカラムを作り直さず、次の拡大表示から効かせるため）。
+#[allow(dead_code)] // TODO(次ステップ): 拡大表示への配線で使われたら外す
+pub(crate) fn load_media_preview_sound(app: &AppHandle) -> bool {
+    media_preview_sound_from(&load_global_settings(app))
+}
+
 /// カラム起動スクリプト構築に必要な全体設定値をまとめた構造体。
 /// `build_column_init_script` が `load_global_settings` を1回だけ呼び出し、
 /// ここから全フラグを取り出すために使う。
@@ -314,6 +332,26 @@ mod tests {
         let off = serde_json::json!({ "mediaPreviewWhileInactive": false });
         assert!(media_preview_while_inactive_from(&on));
         assert!(!media_preview_while_inactive_from(&off));
+    }
+
+    #[test]
+    fn 拡大表示の動画の音の設定はキーが無いか真偽値以外ならonになる() {
+        for global in [
+            serde_json::json!({}),
+            serde_json::json!({ "mediaPreviewSound": "x" }),
+            serde_json::json!({ "mediaPreviewSound": 0 }),
+            serde_json::json!({ "mediaPreviewSound": null }),
+        ] {
+            assert!(media_preview_sound_from(&global), "{global}");
+        }
+    }
+
+    #[test]
+    fn 拡大表示の動画の音の設定は保存した真偽値を読む() {
+        let on = serde_json::json!({ "mediaPreviewSound": true });
+        let off = serde_json::json!({ "mediaPreviewSound": false });
+        assert!(media_preview_sound_from(&on));
+        assert!(!media_preview_sound_from(&off));
     }
 
     #[test]

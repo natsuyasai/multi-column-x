@@ -53,6 +53,7 @@ const globalSettings: GlobalSettings = {
   mediaPreviewEnabled: false,
   mediaPreviewMaxSize: "large",
   mediaPreviewWhileInactive: false,
+  mediaPreviewSound: true,
   smallImageEnabled: false,
   smallImageWidth: "50%",
   blurImageEnabled: false,
@@ -729,6 +730,7 @@ export const MediaPreviewMaxSizeDesktop: Story = {
       mediaPreviewEnabled: true,
       mediaPreviewMaxSize: "large",
       mediaPreviewWhileInactive: false,
+      mediaPreviewSound: true,
     },
   },
   play: async ({ canvasElement }) => {

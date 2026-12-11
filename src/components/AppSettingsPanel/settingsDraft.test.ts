@@ -25,6 +25,7 @@ const baseGlobalSettings: GlobalSettings = {
   mediaPreviewEnabled: false,
   mediaPreviewMaxSize: "large",
   mediaPreviewWhileInactive: false,
+  mediaPreviewSound: true,
   smallImageEnabled: false,
   smallImageWidth: "50%",
   blurImageEnabled: false,
