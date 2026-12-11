@@ -22,7 +22,8 @@ use window_events::{window_signal, WindowChange, WindowSignal};
 
 use crate::commands::preview_media::url;
 use crate::commands::settings_store::{
-    load_media_preview_enabled, load_media_preview_max_size, load_media_preview_while_inactive,
+    load_media_preview_enabled, load_media_preview_max_size, load_media_preview_sound,
+    load_media_preview_while_inactive,
 };
 
 pub use crate::commands::preview_media::PreviewKind;
@@ -43,15 +44,17 @@ pub async fn show_media_preview(
     }
     validate_request(&request)?;
     let source = caller.label().to_string();
-    // 最大サイズも呼び出しのたびに読み、この表示の間は固定する（要求や起動スクリプトには含めない）
+    // 最大サイズ・非アクティブ・音の設定も呼び出しのたびに読み、この表示の間は固定する（要求や起動スクリプトには含めない）
     let max_size = load_media_preview_max_size(&app);
     let allow_inactive = load_media_preview_while_inactive(&app);
+    let sound = load_media_preview_sound(&app);
     Ok(handle(&app)?
         .ask(|reply| Message::Show {
             source,
             request: Box::new(request),
             max_size,
             allow_inactive,
+            sound,
             reply,
         })
         .await)

@@ -160,6 +160,7 @@ pub(super) fn render_script(generation: u64, content: &PreviewContent) -> Result
         thumbnail_url: &content.thumbnail_url,
         source_url: content.source_url.as_deref(),
         labels: &content.labels,
+        sound: content.sound,
     })
     .map_err(|e| e.to_string())?;
     Ok(format!(
@@ -177,6 +178,8 @@ struct PagePayload<'a> {
     #[serde(rename = "sourceUrl")]
     source_url: Option<&'a str>,
     labels: &'a PreviewLabels,
+    /// 動画を音ありで再生するか。GIF は値にかかわらずページが無音にする
+    sound: bool,
 }
 
 #[cfg(test)]
@@ -390,6 +393,7 @@ mod tests {
                 load_failed: "</script>",
                 play_failed: "\\",
             },
+            sound: true,
         };
 
         let script = render_script(7, &content).expect("組み立てられる");
@@ -410,8 +414,35 @@ mod tests {
                     "loading": "読み込み中",
                     "loadFailed": "</script>",
                     "playFailed": "\\"
-                }
+                },
+                "sound": true
             })
         );
+    }
+
+    #[test]
+    fn 描画の指示に音の設定が含まれる() {
+        for sound in [true, false] {
+            let content = PreviewContent {
+                kind: PreviewKind::Video,
+                thumbnail_url: "https://pbs.twimg.com/a".to_string(),
+                source_url: Some("https://video.twimg.com/a.mp4".to_string()),
+                labels: PreviewLabels {
+                    loading: "l",
+                    load_failed: "f",
+                    play_failed: "p",
+                },
+                sound,
+            };
+
+            let script = render_script(1, &content).expect("組み立てられる");
+
+            let payload = script
+                .strip_prefix("window.__mcxPreviewPage&&window.__mcxPreviewPage.render(")
+                .and_then(|rest| rest.strip_suffix(");"))
+                .expect("render の呼び出し");
+            let value: serde_json::Value = serde_json::from_str(payload).expect("JSON");
+            assert_eq!(value["sound"], serde_json::json!(sound));
+        }
     }
 }

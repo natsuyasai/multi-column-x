@@ -9,6 +9,8 @@ export interface McxPreviewPagePayload {
   /** photo は高解像度画像、video / gif は mp4。無ければ null */
   sourceUrl: string | null;
   labels: { loading: string; loadFailed: string; playFailed: string };
+  /** 動画を音ありで再生するか（設定「拡大表示の動画の音を出す」）。gif は値にかかわらず常に無音 */
+  sound: boolean;
 }
 
 export interface McxPreviewPageApi {
@@ -146,7 +148,7 @@ export interface McxPreviewPageApi {
       video.autoplay = true;
       video.loop = true;
       video.setAttribute("playsinline", "");
-      video.muted = payload.kind === "gif";
+      video.muted = payload.kind === "gif" || !payload.sound;
       let started = false;
       let failed = false;
       const fail = (): void => {
@@ -170,7 +172,7 @@ export interface McxPreviewPageApi {
       video.addEventListener("error", fail);
       video.src = sourceUrl;
       document.body.append(video);
-      // 音ありの再生が拒否されても、無音で再生し直さない
+      // 再生が拒否されても、ミュートにして再生し直さない
       video.play()?.catch(fail);
     }
 

@@ -26,6 +26,7 @@ function payload(
     thumbnailUrl: THUMBNAIL,
     sourceUrl: LARGE,
     labels: LABELS,
+    sound: true,
     ...overrides,
   };
 }
@@ -234,6 +235,36 @@ describe("inject/media_preview_page", () => {
       expect(video().autoplay).toBe(true);
       expect(video().getAttribute("src")).toBe(MP4);
       expect(playMock).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ["video", true, false],
+      ["video", false, true],
+      ["gif", true, true],
+      ["gif", false, true],
+    ] as const)(
+      "%s は音の設定が %s のとき muted が %s になる",
+      (kind, sound, muted) => {
+        render(videoPayload({ kind, sound }));
+
+        expect(video().muted).toBe(muted);
+        expect(video().loop).toBe(true);
+        expect(video().autoplay).toBe(true);
+      },
+    );
+
+    it("音なしの動画もミュートで再生が始まれば読み込み中の表示を消して再生開始を一度だけ知らせる", () => {
+      render(videoPayload({ sound: false }));
+      expect(spinner()).not.toBeNull();
+
+      startPlaying(video(), 1280, 720);
+      video().dispatchEvent(new Event("playing"));
+
+      expect(spinner()).toBeNull();
+      expect(visibleMedia()).toEqual([video()]);
+      expect(notices().filter((n) => n.startsWith("1:playing"))).toEqual([
+        "1:playing:0:0:1280:720",
+      ]);
     });
 
     it("GIFは無音で繰り返し再生する", () => {
