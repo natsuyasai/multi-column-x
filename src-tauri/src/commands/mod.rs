@@ -22,6 +22,8 @@ pub mod ui_language;
 pub mod update;
 pub mod video_download;
 pub mod webview;
+#[cfg(desktop)]
+pub mod window_geometry;
 
 use crate::ipc_constants::labels;
 
