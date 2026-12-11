@@ -136,6 +136,31 @@ fn get_popup_bounds(app: &AppHandle) -> (LogicalPosition<f64>, LogicalSize<f64>)
     )
 }
 
+/// デスクトップ専用: ポップアップを作る。復元する位置とサイズがあれば非表示で作って物理 px で適用してから表示し、
+/// 無ければ従来どおりメインウィンドウ基準の位置とサイズで作る。
+#[cfg(desktop)]
+fn build_popup_with_bounds(
+    app: &AppHandle,
+    builder: tauri::WebviewWindowBuilder<'_, tauri::Wry, AppHandle>,
+    restored: Option<super::popup_bounds::PopupWindowBounds>,
+) -> Result<(), String> {
+    match restored {
+        None => {
+            let (pos, size) = get_popup_bounds(app);
+            builder
+                .inner_size(size.width, size.height)
+                .position(pos.x, pos.y)
+                .build()
+                .map_err(|e| e.to_string())?;
+        }
+        Some(bounds) => {
+            let window = builder.visible(false).build().map_err(|e| e.to_string())?;
+            super::popup_bounds::apply_restored(&window, bounds);
+        }
+    }
+    Ok(())
+}
+
 /// ポップアップ系ウィンドウ共通の初期化情報。
 pub(super) struct PopupInit {
     pub(super) label: String,
@@ -330,7 +355,7 @@ pub async fn open_popup_window(
         label: popup_label,
         init_script: popup_init,
     } = build_popup_init(&app, labels::POPUP_PREFIX, &current_account_id, &url);
-    let (pos, size) = get_popup_bounds(&app);
+    let restored = super::popup_bounds::restored_bounds_for_open(&app);
 
     let builder = account_webview_window(
         &app,
@@ -342,10 +367,8 @@ pub async fn open_popup_window(
     .title(crate::commands::ui_language::current_ui_text(
         &app,
         crate::commands::ui_language::UiText::WindowTitleMedia,
-    ))
-    .inner_size(size.width, size.height)
-    .position(pos.x, pos.y);
-    builder.build().map_err(|e| e.to_string())?;
+    ));
+    build_popup_with_bounds(&app, builder, restored)?;
 
     Ok(())
 }
@@ -463,7 +486,7 @@ pub async fn open_link_popup_window(
         init_script: popup_init,
     } = build_popup_init(&app, labels::POPUP_PREFIX, &current_account_id, "");
 
-    let (pos, size) = get_popup_bounds(&app);
+    let restored = super::popup_bounds::restored_bounds_for_open(&app);
 
     let builder = account_webview_window(
         &app,
@@ -475,11 +498,8 @@ pub async fn open_link_popup_window(
     .title(crate::commands::ui_language::current_ui_text(
         &app,
         crate::commands::ui_language::UiText::WindowTitleLink,
-    ))
-    .inner_size(size.width, size.height)
-    .position(pos.x, pos.y);
-
-    builder.build().map_err(|e| e.to_string())?;
+    ));
+    build_popup_with_bounds(&app, builder, restored)?;
     track_official_settings_popup_if_matches(&app, &popup_label, &url);
 
     Ok(())

@@ -7,6 +7,8 @@ mod column;
 mod compose;
 pub(crate) mod external_link;
 mod popup;
+#[cfg(desktop)]
+pub(crate) mod popup_bounds;
 
 pub use column::*;
 pub use compose::*;

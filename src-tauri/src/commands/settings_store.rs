@@ -168,16 +168,14 @@ pub(crate) fn load_media_preview_max_size(app: &AppHandle) -> MediaPreviewMaxSiz
 
 /// 読み込み済みの `globalSettings` JSON からポップアップの位置とサイズの決め方を取り出す。
 /// キーが無い・許可外の値（空文字・未知の文字列・数値・null）は「従来どおり」。
-// 読み出し側（ポップアップの記憶と復元）は後続の変更で追加する。それまでの未使用警告を抑える。
-#[allow(dead_code)]
+#[cfg_attr(not(desktop), allow(dead_code))]
 fn popup_window_bounds_mode_from(global: &serde_json::Value) -> PopupWindowBoundsMode {
     PopupWindowBoundsMode::from_value(global.get("popupWindowBoundsMode"))
 }
 
 /// ポップアップの位置とサイズの決め方を、呼び出しのたびに保存済みの設定から読む（PC のみで使う）。
 /// ポップアップを開く時点・閉じる時点の値を使うため、キャッシュしない。
-// 読み出し側（ポップアップの記憶と復元）は後続の変更で追加する。それまでの未使用警告を抑える。
-#[allow(dead_code)]
+#[cfg_attr(not(desktop), allow(dead_code))]
 pub(crate) fn load_popup_window_bounds_mode(app: &AppHandle) -> PopupWindowBoundsMode {
     popup_window_bounds_mode_from(&load_global_settings(app))
 }

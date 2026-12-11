@@ -204,6 +204,8 @@ fn opener_js_links_on_click() -> bool {
 #[cfg(desktop)]
 fn on_main_window_close_requested(window: &tauri::Window) {
     save_window_bounds(window);
+    // ポップアップを閉じる（= 個別の CloseRequested が走る）前に、終了時に記憶する 1 つを記憶して終了中にする。
+    crate::commands::webview::popup_bounds::record_on_main_exit(window.app_handle());
 
     // アプリ終了処理に入る前に、公式設定ポップアップの追跡を止める。
     // 終了時にポップアップが道連れで閉じられても OFFICIAL_SETTINGS_POPUP_CLOSED を
@@ -245,6 +247,18 @@ fn handle_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
     // 拡大表示は、元のウィンドウの移動・終了やフォーカスの変化に追従する
     commands::media_preview::window_event(window.app_handle(), window.label(), event);
 
+    if let tauri::WindowEvent::Focused(true) = event {
+        if window
+            .label()
+            .starts_with(crate::ipc_constants::labels::POPUP_PREFIX)
+        {
+            crate::commands::webview::popup_bounds::note_focused(
+                window.app_handle(),
+                window.label(),
+            );
+        }
+    }
+
     if let tauri::WindowEvent::CloseRequested { .. } = event {
         if window.label() == crate::ipc_constants::labels::MAIN {
             on_main_window_close_requested(window);
@@ -252,6 +266,8 @@ fn handle_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
             .label()
             .starts_with(crate::ipc_constants::labels::POPUP_PREFIX)
         {
+            // 位置とサイズの記憶は、閉じる処理（追跡の解除・通知）より先に行う。
+            crate::commands::webview::popup_bounds::record(window);
             // 公式設定ポップアップが実際に閉じられた（アカウント切替による内部的な閉じ直しではない）
             // ことを検出し、追跡中のラベルと一致すれば OFFICIAL_SETTINGS_POPUP_CLOSED を emit する。
             crate::commands::webview::handle_popup_closed(window.app_handle(), window.label());
@@ -644,6 +660,60 @@ mod tests {
         assert!(
             untrack < windows_pos,
             "追跡解除が webview_windows より後ろにある"
+        );
+    }
+
+    #[test]
+    fn メイン終了時はポップアップの位置とサイズの記憶をウィンドウ後始末より先に行う() {
+        let code = production_code();
+        let start = code
+            .find("fn on_main_window_close_requested(")
+            .expect("メイン終了時の後始末関数が見つからない");
+        let rest = &code[start..];
+        let end = rest
+            .find("\n}\n")
+            .expect("メイン終了時の後始末関数の終端が見つからない");
+        let body = &rest[..end];
+
+        let record = body
+            .find("popup_bounds::record_on_main_exit(")
+            .expect("終了時のポップアップ記憶が呼ばれていない");
+        let plan_pos = body
+            .find("windows_to_close_on_main_exit(")
+            .expect("後始末対象の選定が見つからない");
+        let close_pos = body.find(".close()").expect("close 呼び出しが見つからない");
+        assert!(
+            record < plan_pos,
+            "記憶がポップアップの後始末より後ろにある"
+        );
+        assert!(
+            record < close_pos,
+            "記憶がポップアップの close より後ろにある"
+        );
+    }
+
+    #[test]
+    fn ポップアップを閉じるときは記憶を閉じる後始末より先に行う() {
+        let code = production_code();
+        let start = code
+            .find("fn handle_window_event(")
+            .expect("ウィンドウイベントハンドラが見つからない");
+        let rest = &code[start..];
+        let end = rest
+            .find("\n}\n")
+            .expect("ウィンドウイベントハンドラの終端が見つからない");
+        let body = &rest[..end];
+
+        let record = body
+            .find("popup_bounds::record(window)")
+            .expect("ポップアップを閉じるときの記憶が呼ばれていない");
+        let closed = body
+            .find("handle_popup_closed(")
+            .expect("ポップアップの閉鎖処理が見つからない");
+        assert!(record < closed, "記憶が閉鎖処理より後ろにある");
+        assert!(
+            body.contains("popup_bounds::note_focused("),
+            "フォーカスしたポップアップを控えていない"
         );
     }
 

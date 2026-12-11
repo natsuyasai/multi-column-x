@@ -436,3 +436,44 @@ fn 検証エラーのjsonは理由コードとフィールドだけで文章を�
     );
     assert!(serialized.to_string().is_ascii());
 }
+
+#[test]
+fn 記憶したポップアップの位置とサイズはバックアップに含まれず復元で変わらない() {
+    use super::format::build_export;
+    use crate::commands::webview::popup_bounds::STORE_KEY;
+
+    // 設定ファイルのストア相当のマップ（appSettings とは別のトップレベルキーに記憶値がある）
+    let remembered = json!({ "x": 300, "y": 200, "width": 1000, "height": 700 });
+    let mut store = serde_json::Map::new();
+    store.insert(
+        "appSettings".to_string(),
+        serde_json::to_value(current_settings()).unwrap(),
+    );
+    store.insert(STORE_KEY.to_string(), remembered.clone());
+
+    // バックアップ（appSettings だけから作る）に記憶値は含まれない
+    let settings: AppSettingsData = serde_json::from_value(store["appSettings"].clone()).unwrap();
+    let exported =
+        serde_json::to_string(&build_export(&settings, "1.0.0", "2026-01-01T00:00:00Z")).unwrap();
+    // 設定項目名 popupWindowBoundsMode と区別するため、引用符付きのキーで確かめる
+    assert!(!exported.contains(&format!("\"{STORE_KEY}\"")));
+
+    // 復元は appSettings だけを置き換え、記憶値のキーはそのまま残る
+    let restored = compute_new_settings(
+        &settings,
+        payload(
+            vec![column("n", "acc-1")],
+            json!({ "popupWindowBoundsMode": "restore" }),
+        ),
+    )
+    .unwrap();
+    store.insert(
+        "appSettings".to_string(),
+        serde_json::to_value(&restored).unwrap(),
+    );
+    assert_eq!(store[STORE_KEY], remembered);
+    assert_eq!(
+        as_json(&restored)["globalSettings"]["popupWindowBoundsMode"],
+        "restore"
+    );
+}
