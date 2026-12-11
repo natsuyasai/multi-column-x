@@ -80,3 +80,12 @@
 - `defaultAccountId`（投稿ボタン＝TopBar の「ツイート」ボタン、`handleComposeTweet`。解決は `src/hooks/usePopupWindowHandlers.ts` の `resolveAccount`）が指すアカウントが削除済み・未設定の場合は、先頭のアカウント（`accounts[0]`）にフォールバックする設計。同じフォールバックは `src/App.tsx` の `linkPopupDefaultAccountId`でも使われている。「デフォルト◯◯」系の設定を追加する際の定番のエッジケース処理として参考になる。
 
 TopBar のカラム並び替え（dnd-kit によるドラッグ）の詳細は [topbar-column-reorder-notes.md](topbar-column-reorder-notes.md) を参照。
+
+## ポップアップの位置とサイズの復元（設定 `popupWindowBoundsMode`）
+
+- 設定は `fixed`（既定。従来の `get_popup_bounds` の経路を一切変えない）と `restore`。未知値は `fixed` に寄せて読み、`AppSettingsData` 全体の読み込みを失敗させない（`MediaPreviewMaxSize` と同じ寛容な読み込み）。
+- 記憶値は `settings.json` のトップレベルキー `popupWindowBounds`（物理 px。外側左上と内側サイズ）。`appSettings` の外に置く理由: `save_settings` は `appSettings` 全体を型経由で置換するため、`globalSettings` に置くとフロントの保存で消える。Rust だけが読み書きし、バックアップ（`appSettings` 単位）の対象外・復元で不変。
+- 記憶は `CloseRequested`（`close()` 経由のセッション切替・Esc を含む）で、閉じる時点のモードを読んで行う。最小化・最大化・全画面では記憶しない。アプリ終了時は最後にフォーカスしたポップアップ 1 つだけを先に記憶し、終了中フラグで個々の閉鎖での上書きを止める。
+- 復元は `visible(false)` で作成 → `set_position(Physical)` → `set_size(Physical)` → `show()`（builder の論理値だと混在 DPI でずれるため）。画面外判定は `window_geometry::is_on_any_monitor`（メインウィンドウの復元と共通）、下限 400x300 論理 px は記憶位置のモニターの倍率で換算する。
+- 保存の書き手が増えるため、`save_store_atomically` は写しの取得を `SAVE_LOCK` の内側で行う（`settings-file-crash-safety-notes.md`）。
+- 既存の `get_popup_bounds` は物理値を論理値として渡しており、倍率 100% 以外で 50px 内側にならない。本機能では直していない（「従来どおり」の挙動を変えないため）。

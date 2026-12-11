@@ -1097,6 +1097,18 @@ Object.assign(window.MCX_DATA.catalogs, {
         files: ["src-tauri/src/state.rs"],
       },
       {
+        name: "AppState.last_focused_popup_label / popup_bounds_exiting",
+        summary:
+          "ポップアップの位置とサイズの記憶に使う、最後にフォーカスしたポップアップと終了中フラグ",
+        kind: "Mutex<Option<String>> / AtomicBool",
+        detail:
+          "<p>設定 <code>popupWindowBoundsMode</code> が <code>restore</code> のとき、ポップアップの <code>CloseRequested</code> で位置とサイズを settings.json のトップレベルキー <code>popupWindowBounds</code>（<code>appSettings</code> の外。フロントの保存で消えない）へ <code>save_store_atomically</code> で記憶し、次に開くときに復元する。アプリ終了時は最後にフォーカスしたもの 1 つだけ記憶し、終了中フラグで個々の閉鎖での上書きを止める。実装は <code>commands/webview/popup_bounds.rs</code>。</p>",
+        files: [
+          "src-tauri/src/state.rs",
+          "src-tauri/src/commands/webview/popup_bounds.rs",
+        ],
+      },
+      {
         name: "SettingsRecoveryState",
         summary: "起動時の設定ファイル復旧結果（1 度だけ取り出す）",
         kind: "Mutex<Option<SettingsRecovery>>",
