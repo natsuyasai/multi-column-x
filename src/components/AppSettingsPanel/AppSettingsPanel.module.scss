@@ -323,6 +323,16 @@
   margin: 0;
 }
 
+// 親の設定（「メディアの拡大表示を有効にする」）に従う子の設定を、左に縦線を付けて字下げしてまとめる
+.childSettings {
+  display: flex;
+  flex-direction: column;
+  gap: t.$space-2;
+  margin-left: t.$space-1;
+  padding-left: t.$space-3;
+  border-left: 1px solid var(--mcx-border);
+}
+
 // 更新確認の結果をスクロールで見せるとき、下端ぴったりでなく余白を残して止める
 .updateResult {
   scroll-margin-bottom: t.$space-3;

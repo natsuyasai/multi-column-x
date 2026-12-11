@@ -813,6 +813,79 @@ export const MediaPreviewMaxSizeHiddenOnMobile: Story = {
   },
 };
 
+export const MediaPreviewSoundDesktop: Story = {
+  name: "メディア: 拡大表示の動画の音は拡大表示が無効の間は操作できず子設定は字下げグループにまとまる",
+  args: {
+    settings: {
+      ...globalSettings,
+      mediaPreviewEnabled: false,
+      mediaPreviewSound: true,
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await openCategory(canvas, "メディア");
+    const sound = canvas.getByRole("checkbox", {
+      name: "拡大表示の動画の音を出す",
+    });
+    await expect(sound).toBeDisabled();
+    await userEvent.click(
+      canvas.getByRole("checkbox", { name: "メディアの拡大表示を有効にする" }),
+    );
+    await expect(sound).toBeEnabled();
+    await expect(sound).toBeChecked();
+    await userEvent.click(sound);
+    await expect(sound).not.toBeChecked();
+    await userEvent.click(sound);
+    await expect(sound).toBeChecked();
+    const group = canvas.getByRole("group", { name: "拡大表示の詳細設定" });
+    await expect(
+      within(group).getByRole("checkbox", { name: "拡大表示の動画の音を出す" }),
+    ).toBeInTheDocument();
+    await expect(
+      within(group).getByRole("group", { name: "最大サイズ" }),
+    ).toBeInTheDocument();
+    await expect(
+      within(group).getByRole("checkbox", {
+        name: "アプリが非アクティブでも拡大表示する",
+      }),
+    ).toBeInTheDocument();
+  },
+};
+
+export const MediaPreviewSoundMobile: Story = {
+  name: "メディア: Android では字下げグループの中に拡大表示の動画の音だけが出る",
+  args: {
+    settings: { ...globalSettings, mediaPreviewEnabled: true },
+  },
+  decorators: [
+    (Story) => (
+      <MobileRoot>
+        <ThemeRoot theme="light">
+          <Story />
+        </ThemeRoot>
+      </MobileRoot>
+    ),
+  ],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await openCategory(canvas, "メディア");
+    const group = canvas.getByRole("group", { name: "拡大表示の詳細設定" });
+    await expect(within(group).getAllByRole("checkbox")).toHaveLength(1);
+    await expect(
+      within(group).getByRole("checkbox", { name: "拡大表示の動画の音を出す" }),
+    ).toBeChecked();
+    await expect(
+      canvas.queryByRole("group", { name: "最大サイズ" }),
+    ).not.toBeInTheDocument();
+    await expect(
+      canvas.queryByRole("checkbox", {
+        name: "アプリが非アクティブでも拡大表示する",
+      }),
+    ).not.toBeInTheDocument();
+  },
+};
+
 export const MobileGroupsLightTheme: Story = {
   name: "モバイル・ライトテーマ",
   play: async ({ canvasElement }) => {

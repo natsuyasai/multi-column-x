@@ -91,6 +91,8 @@ export const PopupSettingsSection: React.FC<
 
 /**
  * メディアの拡大表示の設定セクション。
+ * 親の「拡大表示を有効にする」に従う子の設定（音・最大サイズ・非アクティブ）は字下げしてまとめる。
+ * 音は PC・Android の両方で出し、拡大表示が無効の間は無効表示にする（値は保持）。
  * 最大サイズは PC のホバーの拡大表示にだけ効くため、PC かつ拡大表示が有効（保存前の下書き）のときだけ出す。
  * 「非アクティブでも拡大表示する」も PC のみで、拡大表示が無効の間は無効表示にする
  */
@@ -107,52 +109,72 @@ export const MediaPreviewSettingsSection: React.FC<
         {t("settings:general.mediaPreview.enable")}
       </DraftCheckbox>
       <p className={styles.hint}>{t("settings:general.mediaPreview.hint")}</p>
-      {!isMobile && draft.mediaPreviewEnabled && (
-        <>
-          <div className={styles.scaleRow}>
-            <span className={styles.scaleLabel}>
-              {t("settings:general.mediaPreview.maxSize.label")}
-            </span>
-            <div
-              className={styles.scaleOptions}
-              role="group"
-              aria-label={t("settings:general.mediaPreview.maxSize.label")}
-            >
-              {MEDIA_PREVIEW_MAX_SIZES.map((value) => (
-                <button
-                  key={value}
-                  type="button"
-                  className={`${styles.scaleBtn} ${draft.mediaPreviewMaxSize === value ? styles.scaleBtnActive : ""}`}
-                  aria-pressed={draft.mediaPreviewMaxSize === value}
-                  onClick={() => set("mediaPreviewMaxSize", value)}
-                >
-                  {t(`settings:general.mediaPreview.maxSize.options.${value}`, {
-                    percent: MEDIA_PREVIEW_MAX_SIZE_PERCENT[value],
-                  })}
-                </button>
-              ))}
+      <div
+        className={styles.childSettings}
+        role="group"
+        aria-label={t("settings:general.mediaPreview.children.label")}
+      >
+        <DraftCheckbox
+          draft={draft}
+          set={set}
+          field="mediaPreviewSound"
+          disabled={!draft.mediaPreviewEnabled}
+        >
+          {t("settings:general.mediaPreview.sound.label")}
+        </DraftCheckbox>
+        <p className={styles.hint}>
+          {t("settings:general.mediaPreview.sound.hint")}
+        </p>
+        {!isMobile && draft.mediaPreviewEnabled && (
+          <>
+            <div className={styles.scaleRow}>
+              <span className={styles.scaleLabel}>
+                {t("settings:general.mediaPreview.maxSize.label")}
+              </span>
+              <div
+                className={styles.scaleOptions}
+                role="group"
+                aria-label={t("settings:general.mediaPreview.maxSize.label")}
+              >
+                {MEDIA_PREVIEW_MAX_SIZES.map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    className={`${styles.scaleBtn} ${draft.mediaPreviewMaxSize === value ? styles.scaleBtnActive : ""}`}
+                    aria-pressed={draft.mediaPreviewMaxSize === value}
+                    onClick={() => set("mediaPreviewMaxSize", value)}
+                  >
+                    {t(
+                      `settings:general.mediaPreview.maxSize.options.${value}`,
+                      {
+                        percent: MEDIA_PREVIEW_MAX_SIZE_PERCENT[value],
+                      },
+                    )}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
-          <p className={styles.hint}>
-            {t("settings:general.mediaPreview.maxSize.hint")}
-          </p>
-        </>
-      )}
-      {!isMobile && (
-        <>
-          <DraftCheckbox
-            draft={draft}
-            set={set}
-            field="mediaPreviewWhileInactive"
-            disabled={!draft.mediaPreviewEnabled}
-          >
-            {t("settings:general.mediaPreview.whileInactive.label")}
-          </DraftCheckbox>
-          <p className={styles.hint}>
-            {t("settings:general.mediaPreview.whileInactive.hint")}
-          </p>
-        </>
-      )}
+            <p className={styles.hint}>
+              {t("settings:general.mediaPreview.maxSize.hint")}
+            </p>
+          </>
+        )}
+        {!isMobile && (
+          <>
+            <DraftCheckbox
+              draft={draft}
+              set={set}
+              field="mediaPreviewWhileInactive"
+              disabled={!draft.mediaPreviewEnabled}
+            >
+              {t("settings:general.mediaPreview.whileInactive.label")}
+            </DraftCheckbox>
+            <p className={styles.hint}>
+              {t("settings:general.mediaPreview.whileInactive.hint")}
+            </p>
+          </>
+        )}
+      </div>
     </section>
   );
 };

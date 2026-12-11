@@ -74,6 +74,7 @@ describe("toGlobalSettingsPatch", () => {
       mediaPreviewEnabled: false,
       mediaPreviewMaxSize: "large",
       mediaPreviewWhileInactive: false,
+      mediaPreviewSound: true,
       smallImageEnabled: false,
       smallImageWidth: "50%",
       blurImageEnabled: false,
@@ -174,6 +175,30 @@ describe("toGlobalSettingsPatch", () => {
         undefined as unknown as GlobalSettings["mediaPreviewWhileInactive"],
     });
     expect(draft.mediaPreviewWhileInactive).toBe(false);
+  });
+
+  it("mediaPreviewSoundが設定からドラフトを経てパッチへ往復する", () => {
+    for (const value of [true, false]) {
+      const draft = createSettingsDraft({
+        ...baseGlobalSettings,
+        mediaPreviewSound: value,
+      });
+      expect(draft.mediaPreviewSound).toBe(value);
+      const patch = toGlobalSettingsPatch(draft, {
+        ngWords: [],
+        repostHiddenUserIds: [],
+      });
+      expect(patch.mediaPreviewSound).toBe(value);
+    }
+  });
+
+  it("古い設定でmediaPreviewSoundが無い場合はdraftでtrueになる", () => {
+    const draft = createSettingsDraft({
+      ...baseGlobalSettings,
+      mediaPreviewSound:
+        undefined as unknown as GlobalSettings["mediaPreviewSound"],
+    });
+    expect(draft.mediaPreviewSound).toBe(true);
   });
 
   it("hardwareVideoDecodeEnabledが設定からドラフトを経てパッチへ往復する", () => {
