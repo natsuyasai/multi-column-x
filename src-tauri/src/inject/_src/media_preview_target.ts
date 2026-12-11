@@ -252,25 +252,47 @@ function mcxPreviewNaturalSize(
   };
 }
 
-/** カーソルの下の要素から、拡大表示の対象メディアを返す。対象でなければ null。 */
-export function mcxPreviewFindTarget(
+/** カーソルの下の要素が、拡大表示しない場所（DM・すでに全画面のメディアなど）にあるか。 */
+function mcxPreviewIsInExcludedArea(
   node: Element,
   context: McxPreviewTargetContext,
-): McxPreviewTarget | null {
-  if (node.closest("[data-mcx-blur-toggle]")) return null;
+): boolean {
+  if (node.closest("[data-mcx-blur-toggle]")) return true;
   if (
     context.pathname.startsWith("/messages") ||
     context.pathname.startsWith("/i/chat") ||
     node.closest('[data-testid="DMDrawer"]')
   ) {
-    return null;
+    return true;
   }
   // 写真や動画を開いた画面に表示中のメディアは、すでに画面いっぱいに出ている
-  if (node.closest('[data-testid="swipe-to-dismiss"]')) return null;
+  if (node.closest('[data-testid="swipe-to-dismiss"]')) return true;
   // Android で動画を開いた全画面の一覧に表示中の動画は、すでに画面いっぱいに出ている
-  if (context.allowPlaying && node.closest('[data-testid="vss-scroll-view"]')) {
-    return null;
-  }
+  return (
+    !!context.allowPlaying && !!node.closest('[data-testid="vss-scroll-view"]')
+  );
+}
+
+/** メディアの枠が、警告・モザイク・再生中などの理由で拡大表示しない状態か。 */
+function mcxPreviewIsSuppressedBox(
+  node: Element,
+  box: Element,
+  context: McxPreviewTargetContext,
+): boolean {
+  if (mcxPreviewIsHiddenByWarning(box)) return true;
+  if (context.blurEnabled && mcxPreviewIsMosaicked(box)) return true;
+  if (context.allowPlaying) return false;
+  return (
+    mcxPreviewIsWatchedWithSound(node, box) || mcxPreviewIsOnVideoControl(node)
+  );
+}
+
+/** カーソルの下の要素から、拡大表示の対象メディアを返す。対象でなければ null。 */
+export function mcxPreviewFindTarget(
+  node: Element,
+  context: McxPreviewTargetContext,
+): McxPreviewTarget | null {
+  if (mcxPreviewIsInExcludedArea(node, context)) return null;
 
   const box = mcxPreviewFindBox(node);
   if (!box) return null;
@@ -282,12 +304,7 @@ export function mcxPreviewFindTarget(
   const classified = mcxPreviewClassifyThumbnail(thumbnailUrl);
   if (!key || !classified) return null;
 
-  if (mcxPreviewIsHiddenByWarning(box)) return null;
-  if (context.blurEnabled && mcxPreviewIsMosaicked(box)) return null;
-  if (!context.allowPlaying) {
-    if (mcxPreviewIsWatchedWithSound(node, box)) return null;
-    if (mcxPreviewIsOnVideoControl(node)) return null;
-  }
+  if (mcxPreviewIsSuppressedBox(node, box, context)) return null;
 
   const hasVideo =
     mcxPreviewSelectIn(box, MCX_PREVIEW_VIDEO_BOX_SELECTOR).length > 0;
