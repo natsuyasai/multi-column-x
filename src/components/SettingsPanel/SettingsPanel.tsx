@@ -322,20 +322,22 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         )}
 
         <form onSubmit={handleSubmit} className={styles.form}>
-          {tabs === null ? (
-            <>
-              {columnSection}
-              {customCssSection}
-            </>
-          ) : (
-            <div
-              role="tabpanel"
-              id={panelId}
-              aria-labelledby={tabElementId(activeTab)}
-            >
-              {renderTab(activeTab)}
-            </div>
-          )}
+          <div className={styles.body}>
+            {tabs === null ? (
+              <>
+                {columnSection}
+                {customCssSection}
+              </>
+            ) : (
+              <div
+                role="tabpanel"
+                id={panelId}
+                aria-labelledby={tabElementId(activeTab)}
+              >
+                {renderTab(activeTab)}
+              </div>
+            )}
+          </div>
 
           <div className={styles.actions}>
             {onReload && (
