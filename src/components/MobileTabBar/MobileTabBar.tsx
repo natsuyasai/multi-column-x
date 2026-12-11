@@ -133,14 +133,109 @@ const TabItem: React.FC<TabItemProps> = ({
   );
 };
 
+type SwipeState = {
+  direction: "left" | "right";
+  phase: "progress" | "switching";
+};
+
+/** スワイプでカラムを切り替える途中の方向表示 */
+const SwipeIndicator: React.FC<{ swipeState: SwipeState }> = ({
+  swipeState,
+}) => (
+  <div
+    aria-hidden="true"
+    className={[
+      styles.swipeIndicator,
+      swipeState.direction === "left"
+        ? styles.swipeIndicatorLeft
+        : styles.swipeIndicatorRight,
+      swipeState.phase === "progress"
+        ? styles.swipeIndicatorProgress
+        : styles.swipeIndicatorSwitching,
+    ].join(" ")}
+  >
+    {swipeState.direction === "left" ? "›" : "‹"}
+  </div>
+);
+
+interface ExpandedMenuActionsProps {
+  accounts: Account[];
+  onAddColumn: () => void;
+  onAccountManager: () => void;
+  onAppSettings: () => void;
+  onOpenLinkPopup: () => void;
+  apiRateLimitMonitorEnabled: boolean;
+  apiRateLimits: Record<string, Record<string, ApiRateLimitBucket>>;
+  onApiRateLimitPopoverOpenChange: (isOpen: boolean) => void;
+}
+
+/** メニューを展開したときに出る操作ボタン群 */
+const ExpandedMenuActions: React.FC<ExpandedMenuActionsProps> = ({
+  accounts,
+  onAddColumn,
+  onAccountManager,
+  onAppSettings,
+  onOpenLinkPopup,
+  apiRateLimitMonitorEnabled,
+  apiRateLimits,
+  onApiRateLimitPopoverOpenChange,
+}) => {
+  const { t } = useTranslation();
+  return (
+    <div className={styles.actions}>
+      <button
+        type="button"
+        className={styles.actionBtn}
+        aria-label={t("mobile:openLinkPopup")}
+        title={t("mobile:openLinkPopup")}
+        onClick={onOpenLinkPopup}
+      >
+        <LinkIcon width={18} height={18} data-testid="icon-link" />
+      </button>
+      <button
+        type="button"
+        className={styles.actionBtn}
+        aria-label={t("mobile:appSettings")}
+        title={t("mobile:appSettings")}
+        onClick={onAppSettings}
+      >
+        <SettingsIcon width={18} height={18} data-testid="icon-settings" />
+      </button>
+      <button
+        type="button"
+        className={styles.actionBtn}
+        aria-label={t("mobile:accountManager")}
+        title={t("mobile:accountManager")}
+        onClick={onAccountManager}
+      >
+        <PersonIcon width={18} height={18} data-testid="icon-person" />
+      </button>
+      <button
+        type="button"
+        className={styles.actionBtn}
+        aria-label={t("mobile:addColumn")}
+        title={t("mobile:addColumn")}
+        onClick={onAddColumn}
+      >
+        <PlusIcon width={18} height={18} data-testid="icon-plus" />
+      </button>
+      {apiRateLimitMonitorEnabled && (
+        <ApiRateLimitIndicator
+          accounts={accounts}
+          apiRateLimits={apiRateLimits}
+          onOpenChange={onApiRateLimitPopoverOpenChange}
+          isMobile
+        />
+      )}
+    </div>
+  );
+};
+
 interface Props {
   columns: Column[];
   accounts: Account[];
   activeColumnId: string | null;
-  swipeState?: {
-    direction: "left" | "right";
-    phase: "progress" | "switching";
-  } | null;
+  swipeState?: SwipeState | null;
   onSelectColumn: (id: string) => void;
   onAddColumn: () => void;
   onAccountManager: () => void;
@@ -181,22 +276,7 @@ export const MobileTabBar: React.FC<Props> = ({
 
   return (
     <nav className={styles.tabBar} aria-label={t("mobile:tabBarLabel")}>
-      {swipeState && (
-        <div
-          aria-hidden="true"
-          className={[
-            styles.swipeIndicator,
-            swipeState.direction === "left"
-              ? styles.swipeIndicatorLeft
-              : styles.swipeIndicatorRight,
-            swipeState.phase === "progress"
-              ? styles.swipeIndicatorProgress
-              : styles.swipeIndicatorSwitching,
-          ].join(" ")}
-        >
-          {swipeState.direction === "left" ? "›" : "‹"}
-        </div>
-      )}
+      {swipeState && <SwipeIndicator swipeState={swipeState} />}
       <div className={styles.tabs}>
         {sorted.map((col) => {
           const account = accounts.find((a) => a.id === col.accountId);
@@ -250,56 +330,16 @@ export const MobileTabBar: React.FC<Props> = ({
             )}
           </button>
           {expanded && (
-            <div className={styles.actions}>
-              <button
-                type="button"
-                className={styles.actionBtn}
-                aria-label={t("mobile:openLinkPopup")}
-                title={t("mobile:openLinkPopup")}
-                onClick={onOpenLinkPopup}
-              >
-                <LinkIcon width={18} height={18} data-testid="icon-link" />
-              </button>
-              <button
-                type="button"
-                className={styles.actionBtn}
-                aria-label={t("mobile:appSettings")}
-                title={t("mobile:appSettings")}
-                onClick={onAppSettings}
-              >
-                <SettingsIcon
-                  width={18}
-                  height={18}
-                  data-testid="icon-settings"
-                />
-              </button>
-              <button
-                type="button"
-                className={styles.actionBtn}
-                aria-label={t("mobile:accountManager")}
-                title={t("mobile:accountManager")}
-                onClick={onAccountManager}
-              >
-                <PersonIcon width={18} height={18} data-testid="icon-person" />
-              </button>
-              <button
-                type="button"
-                className={styles.actionBtn}
-                aria-label={t("mobile:addColumn")}
-                title={t("mobile:addColumn")}
-                onClick={onAddColumn}
-              >
-                <PlusIcon width={18} height={18} data-testid="icon-plus" />
-              </button>
-              {apiRateLimitMonitorEnabled && (
-                <ApiRateLimitIndicator
-                  accounts={accounts}
-                  apiRateLimits={apiRateLimits}
-                  onOpenChange={onApiRateLimitPopoverOpenChange}
-                  isMobile
-                />
-              )}
-            </div>
+            <ExpandedMenuActions
+              accounts={accounts}
+              onAddColumn={onAddColumn}
+              onAccountManager={onAccountManager}
+              onAppSettings={onAppSettings}
+              onOpenLinkPopup={onOpenLinkPopup}
+              apiRateLimitMonitorEnabled={apiRateLimitMonitorEnabled}
+              apiRateLimits={apiRateLimits}
+              onApiRateLimitPopoverOpenChange={onApiRateLimitPopoverOpenChange}
+            />
           )}
         </div>
         {fade.start && (
