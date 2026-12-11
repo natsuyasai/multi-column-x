@@ -30,9 +30,9 @@ const BASE = {
   MaxUserSaves: 3,
   MaxExtSaves: 1,
   MaxBoundsSaves: 1,
+  MaxPopupSaves: 1,
   MaxKills: 2,
   MaxCorrupt: 1,
-  FixSnapshotUnderLock: "FALSE",
   FixBoundsAtomic: "FALSE",
   MutSkipValidCheck: "FALSE",
   MutDirectWrite: "FALSE",
@@ -42,30 +42,39 @@ const BASE = {
 const QUIET = { MaxUserSaves: 2, MaxKills: 0, MaxCorrupt: 0 };
 
 // expect: null = 違反なし。性質名 = その違反が出る（記録済みの指摘、または壊しの検出）
+// finding-stale-ext / finding-stale-bounds は、store.entries() を SAVE_LOCK の内側へ移して直した指摘。
+// 直したことが崩れていないかを見るため、同じ定数のまま残す。
 const SCENARIOS = [
   { name: "crash-safety", inv: [P1, P2], set: {}, expect: null },
   {
     name: "finding-stale-ext",
     inv: [P3],
-    set: { ...QUIET, MaxBoundsSaves: 0 },
-    expect: P3,
+    set: { ...QUIET, MaxBoundsSaves: 0, MaxPopupSaves: 0 },
+    expect: null,
   },
   {
     name: "finding-stale-bounds",
     inv: [P3],
-    set: { ...QUIET, MaxExtSaves: 0 },
-    expect: P3,
+    set: { ...QUIET, MaxExtSaves: 0, MaxPopupSaves: 0 },
+    expect: null,
   },
   {
     name: "finding-bounds-reverts-user",
     inv: [P4],
-    set: { ...QUIET, MaxExtSaves: 0 },
+    set: { ...QUIET, MaxExtSaves: 0, MaxPopupSaves: 0 },
     expect: P4,
+  },
+  {
+    // ポップアップの位置とサイズの記憶（別キーへ書くだけで appSettings を読まない）
+    name: "concurrent-popup",
+    inv: [P3, P4],
+    set: { ...QUIET, MaxExtSaves: 0, MaxBoundsSaves: 0 },
+    expect: null,
   },
   {
     name: "hypothetical-fix",
     inv: [P1, P2, P3, P4],
-    set: { FixSnapshotUnderLock: "TRUE", FixBoundsAtomic: "TRUE" },
+    set: { FixBoundsAtomic: "TRUE" },
     expect: null,
   },
   {
