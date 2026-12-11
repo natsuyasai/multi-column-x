@@ -21,6 +21,7 @@ import {
   postVideo,
   quoted,
   setVideoState,
+  smallVideoLinkCard,
   testid,
   videoViewer,
 } from "./media_preview_test_dom";
@@ -109,6 +110,22 @@ describe("対象メディアは拡大表示できる", () => {
     linkCard(video.player);
 
     expectTarget(video.surface, video.player, "video", CARD_THUMBNAIL);
+  });
+
+  it("小さい動画リンクカードの中央の重ね表示の上でもカードの画像部分を対象にする", () => {
+    const card = smallVideoLinkCard();
+    const overlayIcon = card.overlay.querySelector("svg") as Element;
+
+    expectTarget(card.overlay, card.media, "photo", CARD_THUMBNAIL);
+    expectTarget(overlayIcon, card.media, "photo", CARD_THUMBNAIL);
+    expectTarget(card.image, card.box, "photo", CARD_THUMBNAIL);
+  });
+
+  it("小さい動画リンクカードの文字の部分は対象にしない", () => {
+    const card = smallVideoLinkCard();
+
+    expect(find(card.title)).toBeNull();
+    expect(find(card.detail)).toBeNull();
   });
 
   it("サムネイルの名前から同じメディアを見分けるキーと画像の画素数を返す", () => {
