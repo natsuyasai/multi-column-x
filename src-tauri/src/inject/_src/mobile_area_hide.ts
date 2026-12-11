@@ -41,6 +41,31 @@
   // #layers 配下の div のうち position:absolute の子要素を複数持つものを探し、
   // 子要素ごとに「投稿ボタン（a[href="/compose/post"]を含む）」か「ヘッダー要素（それ以外）」かを
   // 判定し、hideTweetInputEnabled / hideHeaderEnabled に応じて個別に非表示にする。
+  // 要素の表示・非表示を切り替える。値が変わるときだけ style を書き換える。
+  function setHidden(el: HTMLElement, shouldHide: boolean): void {
+    if (shouldHide) {
+      if (el.style.display !== "none") {
+        el.style.setProperty("display", "none", "important");
+      }
+    } else if (el.style.display === "none") {
+      el.style.removeProperty("display");
+    }
+  }
+
+  // position:absolute の子要素を 2 つ以上持つ最初の div の、それらの子要素を返す
+  function findLayerAbsoluteChildren(
+    layers: HTMLElement,
+  ): HTMLElement[] | null {
+    for (const child of Array.from(layers.children)) {
+      if (child.tagName !== "DIV") continue;
+      const absoluteChildren = Array.from(child.children).filter(
+        (c) => getComputedStyle(c as HTMLElement).position === "absolute",
+      ) as HTMLElement[];
+      if (absoluteChildren.length >= 2) return absoluteChildren;
+    }
+    return null;
+  }
+
   function applyLayersHide(): void {
     const layers = document.getElementById("layers");
     if (!layers) return;
@@ -50,28 +75,15 @@
     const hideHeaderEnabled =
       window.__multiColumnXConfig?.hideHeaderEnabled ?? true;
 
-    for (const child of Array.from(layers.children)) {
-      if (child.tagName !== "DIV") continue;
-      const el = child as HTMLElement;
-      const absoluteChildren = Array.from(el.children).filter(
-        (c) => getComputedStyle(c as HTMLElement).position === "absolute",
-      ) as HTMLElement[];
-      if (absoluteChildren.length < 2) continue;
+    const absoluteChildren = findLayerAbsoluteChildren(layers);
+    if (!absoluteChildren) return;
 
-      for (const absChild of absoluteChildren) {
-        const isComposeButton = !!absChild.querySelector(COMPOSE_LINK_SELECTOR);
-        const shouldHide = isComposeButton
-          ? hideTweetInputEnabled
-          : hideHeaderEnabled;
-        if (shouldHide) {
-          if (absChild.style.display !== "none") {
-            absChild.style.setProperty("display", "none", "important");
-          }
-        } else if (absChild.style.display === "none") {
-          absChild.style.removeProperty("display");
-        }
-      }
-      return;
+    for (const absChild of absoluteChildren) {
+      const isComposeButton = !!absChild.querySelector(COMPOSE_LINK_SELECTOR);
+      setHidden(
+        absChild,
+        isComposeButton ? hideTweetInputEnabled : hideHeaderEnabled,
+      );
     }
   }
 

@@ -6,9 +6,12 @@
 
 - `src/components/AppSettingsPanel/settingsCategories.ts` — カテゴリ定義・分類・表示条件・下書きキー割当・未適用判定
 - `src/components/AppSettingsPanel/AppSettingsPanel.tsx` / `SettingsCategoryNav.tsx` / `SettingsCategoryList.tsx` — アプリ設定の画面
-- `src/components/SettingsPanel/columnSettingsTabs.ts` / `SettingsPanel.tsx` — カラム設定のタブ
+- `src/components/AppSettingsPanel/useSettingsCategoryNavigation.ts` — カテゴリ切替の状態（Android の一覧→詳細と、詳細画面からの戻る操作）
+- `src/components/AppSettingsPanel/useAppSettingsDraft.ts` — 共有下書き・未適用判定・適用（入力エラー時のカテゴリ切替）
+- `src/components/SettingsPanel/columnSettingsTabs.ts` — カラム設定のタブ定義（唯一の場所）
+- `src/components/SettingsPanel/SettingsPanel.tsx` / `SettingsPanelParts.tsx` / `useColumnSettingsTabs.ts` — カラム設定のタブ UI（`ColumnSettingsTabList` / `ColumnSettingsTabContent`）と、選択中のタブ・キーボード操作の状態
 - `src/lib/tabListKeyboard.ts` / `src/hooks/useTabListKeyboard.ts` — 矢印 / Home / End のキー移動（サイドナビとカラム設定のタブで共用）
-- `src/lib/androidBackHandler.ts` / `src/hooks/useAndroidBackHandler.ts` / `src/App.tsx` — Android の戻る操作（画面側）
+- `src/lib/androidBackHandler.ts` / `src/hooks/useAndroidBackHandler.ts` / `src/hooks/useAppStartup.ts`（`installAndroidBackBridge` の呼び出し） — Android の戻る操作（画面側）
 - `src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/MainActivity.kt` / `MainPageBack.kt` — Android の戻る操作（ネイティブ側）
 
 ## 背景
@@ -82,11 +85,11 @@ Android では「プリセット」、デスクトップでは「Android専用�
 
 ### 画面側（ブリッジとハンドラ登録）
 
-- `androidBackHandler.ts` がハンドラの登録簿を持ち、後から登録したものを優先して順に呼ぶ（true を返したものが処理した扱い）。`installAndroidBackBridge()` が `window.__mcxHandleBack` に入口を公開する。`App.tsx` が `isMobile` のとき 1 回呼ぶ。
+- `androidBackHandler.ts` がハンドラの登録簿を持ち、後から登録したものを優先して順に呼ぶ（true を返したものが処理した扱い）。`installAndroidBackBridge()` が `window.__mcxHandleBack` に入口を公開する。`useAppStartup`（`src/hooks/useAppStartup.ts`）が `isMobile` のとき 1 回呼ぶ。
 - 各画面は `useAndroidBackHandler(enabled, handler)` で登録する（`enabled` の間だけ登録し、ハンドラは ref 経由で最新を参照するので再レンダーで登録順が変わらない）。
 - **`ModalDialog` はマウント中は常に登録し**、`onEscape` があれば呼んで `true`（Esc と同じ動作）、無ければ `false` を返す。そのため `ModalDialog` で作ったダイアログ（アプリ設定のカテゴリ一覧・カラム設定・確認ダイアログなど）は個別の対応なしで戻る操作で閉じる。未適用の変更の確認は、パネル側の `onEscape={guard.confirmOpen ? noop : guard.requestClose}` がそのまま効く。
-- 重なったダイアログは後からマウントされた最前面だけが処理する（登録簿は後勝ち）。アプリ設定の詳細→一覧のハンドラ（`isMobile && mobileDetail !== null`）は `ModalDialog` より後（詳細を開いた時点）に登録されるので、`ModalDialog` より優先される。
-- ポップオーバー（`HelpPopover` / `ApiRateLimitIndicator`）は開いている間だけ登録し、`closeByEscape` 相当（トリガーへフォーカスを戻す）で閉じて `true` を返す。ダイアログ内で開いたポップオーバーは後から登録されるので、ポップオーバーだけが先に閉じる。
+- 重なったダイアログは後からマウントされた最前面だけが処理する（登録簿は後勝ち）。アプリ設定の詳細→一覧のハンドラ（`useSettingsCategoryNavigation.ts`。`isMobile && mobileDetail !== null`）は `ModalDialog` より後（詳細を開いた時点）に登録されるので、`ModalDialog` より優先される。
+- ポップオーバー（`HelpPopover` / `ApiRateLimitIndicator`。後者の登録は開閉フック `useRateLimitPopover.ts`）は開いている間だけ登録し、`closeByEscape` 相当（トリガーへフォーカスを戻す）で閉じて `true` を返す。ダイアログ内で開いたポップオーバーは後から登録されるので、ポップオーバーだけが先に閉じる。
 - **新しく `ModalDialog` を使うダイアログは何もしなくてよい。ダイアログ以外（ポップオーバー等）で戻る操作を横取りしたいときはこのフックで登録する**（`MainActivity` を触る必要は無い）。
 - ネイティブ側の判定は `MainPageBack.kt` の純粋関数（`isBackConsumedByMainPage`: `"true"` だけが処理済み。`null` / `"null"` / 例外 / 引用付き文字列などは未処理）に切り出して JVM 単体テストしている。JS 側は例外時も `false` を返す。
 

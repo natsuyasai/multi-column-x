@@ -63,7 +63,7 @@ inject の自前 UI 文言（ポップアップで開くメニュー、ヘッダ
 
 ## 自動更新（`auto_reload.ts`）の更新方式と新着判定
 
-対象: `src-tauri/src/inject/_src/auto_reload.ts`（`triggerReload`）と、呼び出し側の `src/`（`useAutoReload` / `App.tsx` の `handleReload` など）。X の DOM は変わりやすく、以下は 2026-09-20 に実 X（Chrome・ログイン済み）で計測した結果と、2026-12-01 に実アプリ（Windows / WebView2）で再計測した結果に基づく。
+対象: `src-tauri/src/inject/_src/auto_reload.ts`（`triggerReload`）と、呼び出し側の `src/`（`useAutoReload` / `src/hooks/useColumnNavigation.ts` の `handleReload` など）。X の DOM は変わりやすく、以下は 2026-09-20 に実 X（Chrome・ログイン済み）で計測した結果と、2026-12-01 に実アプリ（Windows / WebView2）で再計測した結果に基づく。
 
 ### 更新方式（ページ種別ごと）
 

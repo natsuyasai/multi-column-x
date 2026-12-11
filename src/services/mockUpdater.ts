@@ -17,6 +17,8 @@ const KINDS: readonly MockUpdaterKind[] = [
 const MOCK_VERSION = "9.9.9";
 const MOCK_TOTAL_BYTES = 10_000_000;
 const CHECK_DELAY_MS = 300;
+/** 「再起動中」を確認できるよう表示し続ける時間（本物は再起動でアプリごと消える）。 */
+const RESTART_HOLD_MS = 3000;
 
 /** 環境変数の値をモック種別へ変換する。未知の値・空は null。 */
 export function parseMockUpdaterKind(
@@ -63,9 +65,12 @@ export function createMockUpdater(
           throw new Error("mock install failed");
         }
       }
+      // 100% を描画させてからインストール中へ進む
+      await sleep(stepMs);
       onProgress?.({ phase: "installing" });
       await sleep(stepMs);
       onProgress?.({ phase: "restarting" });
+      await sleep(RESTART_HOLD_MS);
     },
   };
 }

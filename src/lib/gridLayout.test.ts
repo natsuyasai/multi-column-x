@@ -155,6 +155,123 @@ describe("calculateGridBounds", () => {
     const result = calculateGridBounds(cols, { ...opts, scrollLeft: 100 });
     expect(result["c1"].x).toBe(-100);
   });
+
+  it("heightMode=fixed でも heightValue が未設定ならautoとして均等割りされる", () => {
+    const cols = [
+      makeCol({ id: "c1", gridCol: 1, gridRow: 1, heightMode: "fixed" }),
+      makeCol({ id: "c2", gridCol: 1, gridRow: 2 }),
+    ];
+    const result = calculateGridBounds(cols, opts);
+    expect(result["c1"].height).toBe(358);
+    expect(result["c2"].height).toBe(358);
+  });
+
+  it("入力順に関わらず gridCol・gridRow の昇順で配置される", () => {
+    const cols = [
+      makeCol({ id: "c3", gridCol: 2, gridRow: 1 }),
+      makeCol({ id: "c2", gridCol: 1, gridRow: 2 }),
+      makeCol({ id: "c1", gridCol: 1, gridRow: 1 }),
+    ];
+    const result = calculateGridBounds(cols, opts);
+    expect(result["c1"]).toEqual({ x: 0, y: 36, width: 350, height: 358 });
+    expect(result["c2"]).toEqual({
+      x: 0,
+      y: 36 + 358 + 36,
+      width: 350,
+      height: 358,
+    });
+    expect(result["c3"]).toEqual({ x: 350, y: 36, width: 350, height: 752 });
+  });
+
+  it("同じ gridCol 内では最大幅だけ次の列の x が進み、各カラムの width は自身の幅になる", () => {
+    const cols = [
+      makeCol({ id: "c1", gridCol: 1, gridRow: 1, width: 300 }),
+      makeCol({ id: "c2", gridCol: 1, gridRow: 2, width: 420 }),
+      makeCol({ id: "c3", gridCol: 2, gridRow: 1 }),
+    ];
+    const result = calculateGridBounds(cols, opts);
+    expect(result["c1"].width).toBe(300);
+    expect(result["c2"].width).toBe(420);
+    expect(result["c3"].x).toBe(420);
+  });
+
+  it("端数の高さは丸め、y は端数を累積した位置を丸めて求める", () => {
+    // available = 800 - 12 - 108 = 680, auto = 680 / 3 = 226.666...
+    const cols = [
+      makeCol({ id: "c1", gridCol: 1, gridRow: 1 }),
+      makeCol({ id: "c2", gridCol: 1, gridRow: 2 }),
+      makeCol({ id: "c3", gridCol: 1, gridRow: 3 }),
+    ];
+    const result = calculateGridBounds(cols, opts);
+    expect(result["c1"]).toMatchObject({ y: 36, height: 227 });
+    expect(result["c2"]).toMatchObject({ y: 299, height: 227 }); // round(262.67)+36
+    expect(result["c3"]).toMatchObject({ y: 561, height: 227 }); // round(525.33)+36
+  });
+
+  it("fixed の合計が可用高さを超えると auto カラムの高さは0になる", () => {
+    const cols = [
+      makeCol({
+        id: "c1",
+        gridCol: 1,
+        gridRow: 1,
+        heightMode: "fixed",
+        heightValue: 1000,
+        heightUnit: "px",
+      }),
+      makeCol({ id: "c2", gridCol: 1, gridRow: 2 }),
+    ];
+    const result = calculateGridBounds(cols, opts);
+    expect(result["c1"].height).toBe(1000);
+    expect(result["c2"]).toMatchObject({ y: 36 + 1000 + 36, height: 0 });
+  });
+
+  it("ヘッダー合計がコンテナ高さを超えると % 指定の高さは0になる", () => {
+    const cols = [
+      makeCol({
+        id: "c1",
+        gridCol: 1,
+        gridRow: 1,
+        heightMode: "fixed",
+        heightValue: 50,
+        heightUnit: "%",
+      }),
+      makeCol({ id: "c2", gridCol: 1, gridRow: 2 }),
+    ];
+    const result = calculateGridBounds(cols, {
+      ...opts,
+      containerHeight: 50,
+    });
+    expect(result["c1"]).toMatchObject({ y: 36, height: 0 });
+    expect(result["c2"]).toMatchObject({ y: 72, height: 0 });
+  });
+
+  it("全カラムが fixed のときは指定値どおりの高さになる", () => {
+    const cols = [
+      makeCol({
+        id: "c1",
+        gridCol: 1,
+        gridRow: 1,
+        heightMode: "fixed",
+        heightValue: 100,
+        heightUnit: "px",
+      }),
+      makeCol({
+        id: "c2",
+        gridCol: 1,
+        gridRow: 2,
+        heightMode: "fixed",
+        heightValue: 25,
+        heightUnit: "%",
+      }),
+    ];
+    const result = calculateGridBounds(cols, opts);
+    expect(result["c1"].height).toBe(100);
+    expect(result["c2"]).toMatchObject({ y: 36 + 100 + 36, height: 179 }); // 716*0.25
+  });
+
+  it("カラムが空なら空のオブジェクトを返す", () => {
+    expect(calculateGridBounds([], opts)).toEqual({});
+  });
 });
 
 describe("レイアウト高さ（rem 定数を px 化する関数）", () => {

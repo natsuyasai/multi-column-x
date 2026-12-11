@@ -6,7 +6,7 @@
 multi-column-x/
 ├── src/                              # React フロントエンド
 │   ├── main.tsx
-│   ├── App.tsx                       # ルートコンポーネント・イベント配線
+│   ├── App.tsx                       # ルートコンポーネント。useApp* フックと App* 表示コンポーネントを組み立てる（フックの呼び出し順に意味がある）
 │   ├── types/index.ts                # 型定義（Column, Account, GlobalSettings 等）
 │   ├── index.css                     # 配色トークン（--mcx-*）・テーマ別 CSS 変数
 │   ├── styles/
@@ -70,13 +70,28 @@ multi-column-x/
 │   │   ├── updater.ts                # 自動アップデート（デスクトップ/Android）の IPC 呼び出し
 │   │   └── mockUpdater.ts            # 更新 UI 試験用のモック（`VITE_UPDATER_MOCK`。詳細: updater-test-notes.md）
 │   ├── hooks/
-│   │   ├── useColumns.ts             # カラム操作の公開 API（mobile/desktop 実装へ委譲）
+│   │   ├── useColumns.ts             # カラム操作の公開 API（mobile/desktop 実装と下記の内部フックへ委譲）
+│   │   ├── useColumnAddition.ts      # useColumns の内部フック: カラム追加（store 追加と WebView 作成）
+│   │   ├── useColumnRemoval.ts       # useColumns の内部フック: カラム削除（WebView 破棄・外部サイトカラムの保存先削除・再配置）
+│   │   ├── useColumnRecreation.ts    # useColumns の内部フック: 単一カラムの WebView 作り直し
+│   │   ├── useColumnWebviewRebuild.ts # useColumns の内部フック: 複数カラムの WebView の一括破棄・作り直し
+│   │   ├── columnWebviewPlacement.ts # useColumns と内部フックで共有する WebView 配置の補助関数（退避 bounds など）
 │   │   ├── useMobileColumns.ts       # モバイル: アクティブカラム・スワイプ・起動時復元
+│   │   ├── mobileColumnActivation.ts # useMobileColumns の補助関数（アクティブカラム切替・起動時復元）
+│   │   ├── useMobileColumnNativeEvents.ts # useMobileColumns の内部フック: ネイティブ（Android）からのカラム操作通知の購読
 │   │   ├── useDesktopColumns.ts      # デスクトップ: グリッド再配置・リサイズ監視
 │   │   ├── useAndroidBackHandler.ts  # Android の戻る操作のハンドラ登録フック（enabled の間だけ登録）
 │   │   ├── useTabListKeyboard.ts     # タブ列・サイドナビの矢印 / Home / End キー移動（`lib/tabListKeyboard.ts` の純粋関数を使う）
 │   │   ├── useWebviewEvents.ts       # WebView 発のイベント listen（スクロール・新着数）
 │   │   ├── useAppBootstrap.ts        # 起動時の初期化（プラットフォーム検出→設定ロード→カラム復元→表示サイズ適用）
+│   │   ├── appControllerTypes.ts     # App が組み立てるフックの戻り値の型（useApp* フック・App* コンポーネントの引数用）
+│   │   ├── useAppStartup.ts          # App の起動時初期化（UI倍率→data-platform→Android 戻るの入口→useAppBootstrap→更新確認・H.264・isLinux 導出）
+│   │   ├── useAppWebviewEvents.ts    # App のカラム WebView 発イベント購読の配線
+│   │   ├── useAppColumnEvacuation.ts # App の退避条件 anyDialogOpen の組み立て（useColumnWebviewEvacuation を呼ぶ。呼び出し位置を動かさない）
+│   │   ├── useAppColumnActions.ts    # App のカラム・アカウント操作ハンドラ（ページ再読み込み・タブ操作・カラム追加・TopBar 開閉など）
+│   │   ├── useAppDialogHandlers.ts   # App のダイアログ開閉ハンドラ
+│   │   ├── useAppSettingsHandlers.ts # App の設定画面まわりの配線（拡張機能の再読込・拡張機能ページのアカウント・設定の適用）
+│   │   ├── useAppKeyboardShortcuts.ts # App のキーボードショートカットの配線
 │   │   ├── useAppLanguage.ts         # 表示言語を i18next と <html lang> へ反映
 │   │   ├── useBackupFlow.ts          # バックアップタブの操作の流れ（書き出し／読み込み→紐づけ→確認→復元）
 │   │   ├── useColumnNavigation.ts    # カラムへのジャンプ・スクロールバー追従・手動更新・フォーカスカラム状態
@@ -90,7 +105,10 @@ multi-column-x/
 │   │   ├── usePlatformAttribute.ts   # <html> に data-platform（android/desktop）を付与
 │   │   ├── usePopupWindowHandlers.ts # リンクポップアップ・公式設定ポップアップ・投稿ウィンドウの起動処理
 │   │   ├── useSettingsApplyHandlers.ts # カラム個別設定・全体設定の「適用」処理
-│   │   ├── useAccounts.ts            # アカウント追加・削除
+│   │   ├── useAccounts.ts            # アカウント追加・削除・再認証の公開 API
+│   │   ├── useAccountAddition.ts     # useAccounts の内部フック: アカウント追加（ログイン → 名前入力 → 登録）
+│   │   ├── useAccountRemoval.ts      # useAccounts の内部フック: アカウント削除と削除保留フォルダの再実行
+│   │   ├── accountWindowFlows.ts     # useAccounts の補助関数: ログイン・再認証ウィンドウとのやり取り（desktop / mobile）
 │   │   ├── useAutoReload.ts          # 自動更新カウントダウン
 │   │   ├── usePendingDataDirectoryCleanup.ts # 起動時に削除予定のデータフォルダを再実行（詳細: external-column-data-cleanup-notes.md）
 │   │   ├── useUnsavedChangesGuard.ts # 未適用の変更があるまま設定画面を閉じるときの確認状態管理
@@ -105,22 +123,32 @@ multi-column-x/
 │   │   └── useKeyboardShortcuts.ts   # キーボードショートカット処理
 │   └── components/
 │       ├── ColumnHeader/             # カラムヘッダー（更新・設定・削除ボタン）
-│       ├── AddColumnDialog/          # カラム追加ダイアログ
-│       ├── AccountManager/           # アカウント管理ダイアログ
+│       ├── AppNavigationBar/         # App のナビゲーション（デスクトップの TopBar / モバイルの MobileTabBar の出し分け）
+│       ├── AppColumnArea/            # App のカラム領域（カラムヘッダー群・WebView 領域・横スクロールバー）
+│       ├── AppPrimaryDialogs/        # App 直下の操作系ダイアログ（リンクのポップアップ・公式設定・カラム追加・アカウント管理）と AppConfirmDialogs
+│       ├── AppConfirmDialogs/        # App 直下の確認・通知系ダイアログ（カラム／アカウント削除の確認・アカウント名入力・通知）
+│       ├── AppSettingsDialogs/       # App 直下の設定系ダイアログ（アプリ設定・カラム設定・モバイルのタブ操作）
+│       ├── AppUpdateDialogs/         # App 直下の更新系ダイアログ（更新・What's New・H.264 取得）
+│       ├── AddColumnDialog/          # カラム追加ダイアログ（buildNewColumn.ts=入力から追加するカラムを作る純粋関数）
+│       ├── AccountManager/           # アカウント管理ダイアログ（useAccountLabelEditing.ts=表示名編集の状態）
 │       ├── AccountNameDialog/        # アカウント名入力ダイアログ
 │       ├── StatusMark/               # 成功・警告・選択中を色だけで伝えないための記号（✓ / ⚠）
-│       ├── ApiRateLimitIndicator/    # API レート制限モニターのツールバー表示
-│       ├── SettingsPanel/            # カラム個別設定パネル（SettingsSections.tsx=セクション部品, columnSettingsTabs.ts=タブ定義（基本 / 表示 / フィルタ / カスタム CSS。外部サイトカラムはタブ無し）, lineListInputs.ts=行リスト入力の parse / 検証）
+│       ├── ApiRateLimitIndicator/    # API レート制限モニターのツールバー表示（rateLimitIndicatorModel.ts=深刻度判定・bucket 並びの純粋関数, useRateLimitPopover.ts=開閉）
+│       ├── SettingsPanel/            # カラム個別設定パネル（SettingsSections.tsx=セクション部品, columnSettingsTabs.ts=タブ定義（基本 / 表示 / フィルタ / カスタム CSS。外部サイトカラムはタブ無し）, lineListInputs.ts=行リスト入力の parse / 検証, SettingsPanelParts.tsx=タブ列・タブ内容・フッター等の部品, useColumnSettingsTabs.ts=タブの選択・キー操作, useColumnSettingsForm.ts=フォームの下書き・未適用の確認）
 │       ├── AppSettingsPanel/         # アプリ全体設定
 │       │   ├── settingsCategories.ts # カテゴリ定義・分類・表示条件・下書きキー割当（DRAFT_KEY_CATEGORY）・未適用判定（純粋関数）
 │       │   ├── SettingsCategoryNav.tsx  # デスクトップ用サイドナビ（分類見出し＋カテゴリボタン、未適用 / エラーの印）
 │       │   ├── SettingsCategoryList.tsx # Android 用カテゴリ一覧（一覧→詳細の 2 階層の一覧側）
+│       │   ├── useSettingsCategoryNavigation.ts # カテゴリ切替の状態（Android の一覧→詳細・詳細からの戻る操作）
+│       │   ├── useAppSettingsDraft.ts # 共有下書き・未適用判定・適用
 │       │   ├── DisplaySettingsSection.tsx / ColumnDefaultsSections.tsx / GeneralSettingsSections.tsx / AppInfoSections.tsx  # 各カテゴリのセクション（AppInfoSections=X公式設定・メンテナンス・このアプリについて）
 │       │   ├── LinuxVideoPlaybackSection.tsx # 動画再生（Linux の H.264 有効化）セクション
 │       │   ├── ColumnLayoutTab.tsx / ColumnLayoutParts.tsx  # グリッドレイアウト設定タブ（Parts=並べ替え部品）
+│       │   ├── useColumnLayoutDraft.ts # ColumnLayoutTab の下書き状態
 │       │   ├── PresetsTab.tsx        # カラムプリセット管理タブ
 │       │   ├── BackupTab.tsx         # バックアップ／リストアタブ
 │       │   ├── ExtensionsTab.tsx     # ブラウザ拡張機能タブ（Windows のみ）
+│       │   ├── useExtensionsTab.ts   # ExtensionsTab の状態と操作
 │       │   ├── settingsDraft.ts      # 設定画面の draft 型と変換（純粋関数）
 │       │   └── columnLayoutDraft.ts  # ColumnLayoutTab の draft 操作（純粋関数）
 │       ├── TopBar/                   # 横方向ツールバー（デスクトップ。SortableColumnGroups.tsx=dnd-kit による並び替え, columnDisplay.tsx=カラム表示名・アイコン）
@@ -306,8 +334,8 @@ docs/
 | アプリ       | メンテナンス       | 全 WebView 再生成・データフォルダ削除再実行（保留があるときのみ）             | 全環境                                                                                                            |
 | アプリ       | このアプリについて | 現在のバージョン・更新確認                                                    | 全環境                                                                                                            |
 
-- ページ切替はアクティブなカテゴリだけを描画する。下書きは `AppSettingsPanel` の state にあるのでアンマウントしても値は保持される。
+- ページ切替はアクティブなカテゴリだけを描画する。下書きは `AppSettingsPanel` の state（`useAppSettingsDraft`）にあるのでアンマウントしても値は保持される。
 - 表示 / 閲覧・フィルタ / メディア / カラム既定値 / Android専用 は 1 つの下書きを共有し、フッターは「キャンセル / 適用」。それ以外は「閉じる」のみ。
-- `isMobile` は `useAppStore`、`isLinux` は `App.tsx` が `platform()` から導出して props で渡す。
-- Windows / macOS 専用項目は現状無いため `isWindows` / `isMac` 判定は追加していない。追加するときは `App.tsx` の `isLinux` と同様に `platform()` で導出して props に渡す。
+- `isMobile` は `useAppStore`、`isLinux` は `useAppStartup`（`src/hooks/useAppStartup.ts` の `useIsLinuxDesktop`）が `platform()` から導出し、`AppSettingsDialogs` 経由で props で渡す。
+- Windows / macOS 専用項目は現状無いため `isWindows` / `isMac` 判定は追加していない。追加するときは `useAppStartup.ts` の `isLinux` と同様に `platform()` で導出して props に渡す。
 - Storybook の `MobileGroups` 系 Story はストアの `isMobile` を一時的に true にしてモバイル構成を確認できる。

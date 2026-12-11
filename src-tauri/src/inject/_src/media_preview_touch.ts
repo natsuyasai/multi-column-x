@@ -58,6 +58,48 @@ function mcxPreviewTouchPayload(
   };
 }
 
+/** ネイティブへ拡大表示を要求する。 */
+function mcxPreviewTouchPostRequest(
+  requestId: number,
+  target: McxPreviewTarget,
+): void {
+  window.__mcxMediaPreviewBridge?.postMessage(
+    JSON.stringify({
+      type: "openMediaPreview",
+      payload: JSON.stringify(mcxPreviewTouchPayload(requestId, target)),
+    }),
+  );
+}
+
+function mcxPreviewTouchFindTarget(
+  node: EventTarget | null,
+): McxPreviewTarget | null {
+  // 届ける手段が無い場合は何も横取りしない。登録の順序に依存しないよう毎回確かめる
+  if (!window.__mcxMediaPreviewBridge || !(node instanceof Element)) {
+    return null;
+  }
+  // 拡大表示は元の URL を読むため、ぼかし中のメディアも対象にする
+  return mcxPreviewFindTarget(node, {
+    pathname: window.location.pathname,
+    blurEnabled: false,
+    allowPlaying: true,
+  });
+}
+
+/** 応答待ちの期限のタイマーを止める。 */
+function mcxPreviewTouchForget(entry: McxPreviewTouchRequest): void {
+  if (entry.timer !== null) clearTimeout(entry.timer);
+  entry.timer = null;
+}
+
+/** 応答待ちの要求をすべて期限切れにする。 */
+function mcxPreviewTouchExpireAll(pending: McxPreviewTouchRequest[]): void {
+  for (const entry of pending) {
+    mcxPreviewTouchForget(entry);
+    entry.expired = true;
+  }
+}
+
 export function mcxPreviewStartTouch(): void {
   let touch = MCX_PREVIEW_INITIAL_TOUCH_STATE;
   let pressed: EventTarget | null = null;
@@ -72,28 +114,10 @@ export function mcxPreviewStartTouch(): void {
     return result;
   }
 
-  function findTarget(node: EventTarget | null): McxPreviewTarget | null {
-    // 届ける手段が無い場合は何も横取りしない。登録の順序に依存しないよう毎回確かめる
-    if (!window.__mcxMediaPreviewBridge || !(node instanceof Element)) {
-      return null;
-    }
-    // 拡大表示は元の URL を読むため、ぼかし中のメディアも対象にする
-    return mcxPreviewFindTarget(node, {
-      pathname: window.location.pathname,
-      blurEnabled: false,
-      allowPlaying: true,
-    });
-  }
-
   /** 自動更新の持ち越しは、表示中か、期限内の応答待ちがある間だけ続ける。 */
   function updateHold(): void {
     window.__mcxMediaPreviewHold =
       shown !== null || pending.some((entry) => !entry.expired);
-  }
-
-  function forget(entry: McxPreviewTouchRequest): void {
-    if (entry.timer !== null) clearTimeout(entry.timer);
-    entry.timer = null;
   }
 
   function request(target: McxPreviewTarget): void {
@@ -115,15 +139,10 @@ export function mcxPreviewStartTouch(): void {
     pending.push(entry);
     while (pending.length > MCX_PREVIEW_TOUCH_MAX_PENDING) {
       const dropped = pending.shift();
-      if (dropped) forget(dropped);
+      if (dropped) mcxPreviewTouchForget(dropped);
     }
     updateHold();
-    window.__mcxMediaPreviewBridge?.postMessage(
-      JSON.stringify({
-        type: "openMediaPreview",
-        payload: JSON.stringify(mcxPreviewTouchPayload(requestId, target)),
-      }),
-    );
+    mcxPreviewTouchPostRequest(requestId, target);
   }
 
   /** 指を置いた要素。X の再描画で外れていた場合は、同じ位置の要素を使う。 */
@@ -139,10 +158,7 @@ export function mcxPreviewStartTouch(): void {
       // 表示の通知が来ないまま指が置かれたなら、要求は捨てられている。表示中はページに指が
       // 届かないため、表示中でないときだけ予備として応答待ちを終える
       if (!shown) {
-        for (const entry of pending) {
-          forget(entry);
-          entry.expired = true;
-        }
+        mcxPreviewTouchExpireAll(pending);
         updateHold();
       }
     }
@@ -152,7 +168,7 @@ export function mcxPreviewStartTouch(): void {
       x: first.clientX,
       y: first.clientY,
       now: Date.now(),
-      onTarget: findTarget(event.target) !== null,
+      onTarget: mcxPreviewTouchFindTarget(event.target) !== null,
     });
   }
 
@@ -182,7 +198,7 @@ export function mcxPreviewStartTouch(): void {
     // 既存の動画の長押しメニューを出さない
     event.stopImmediatePropagation();
     if (!result.open) return;
-    const target = findTarget(pressedElement());
+    const target = mcxPreviewTouchFindTarget(pressedElement());
     if (target) request(target);
   }
 
@@ -222,7 +238,7 @@ export function mcxPreviewStartTouch(): void {
       const index = pending.findIndex((entry) => entry.requestId === requestId);
       if (index < 0) return;
       const [entry] = pending.splice(index, 1);
-      forget(entry);
+      mcxPreviewTouchForget(entry);
       // 前の表示の通知が届いていなかった場合は、前に止めた動画を再開する
       if (shown) shown.resume?.();
       shown = entry;
@@ -252,7 +268,7 @@ export function mcxPreviewStartTouch(): void {
       for (const [type, listener, options] of listeners) {
         window.removeEventListener(type, listener, options);
       }
-      for (const entry of pending) forget(entry);
+      for (const entry of pending) mcxPreviewTouchForget(entry);
       pending = [];
       finish();
     },

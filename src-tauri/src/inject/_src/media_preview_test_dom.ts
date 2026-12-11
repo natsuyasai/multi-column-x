@@ -218,6 +218,43 @@ export function linkCard(media: Node) {
   return { card, title };
 }
 
+/**
+ * 小さい動画のリンクカード（youtube.com 等）。2026-12-12 に実 DOM（Windows の WebView2）で確認した形。
+ * 画像（背景画像の div と img）を持つ枝と、中央に「プレイ」を重ねる枝が兄弟で、
+ * カーソルの下になるのは全面を覆う重ね表示の側。
+ */
+export function smallVideoLinkCard(url = CARD_THUMBNAIL) {
+  const parts = imageParts(url);
+  const overlay = element(
+    "div",
+    {},
+    element("div", { "aria-label": "play" }, element("svg")),
+  );
+  const media = testid(
+    "card.layoutSmall.media",
+    element(
+      "div",
+      {},
+      element(
+        "div",
+        {},
+        element("div", { style: "padding-bottom: 100%;" }),
+        element("div", {}, element("div", {}, parts.box)),
+      ),
+      overlay,
+    ),
+  );
+  const title = element("span", {}, document.createTextNode("title"));
+  const detail = testid("card.layoutSmall.detail", title);
+  const card = testid(
+    "card.wrapper",
+    media,
+    element("div", {}, element("button", { role: "button" }, detail)),
+  );
+  article(card);
+  return { card, media, overlay, detail, title, ...parts };
+}
+
 /** プロフィールのメディアタブの一覧の 1 件（data-testid が無い）。 */
 export function mediaTabItem(url = PHOTO_THUMBNAIL) {
   const parts = imageParts(url);

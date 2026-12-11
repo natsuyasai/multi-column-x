@@ -99,12 +99,12 @@ Linux desktop に限り判定する。非 Linux / mobile は常に「利用可�
 
 ### 取得案内の UI
 
-状態は `useH264Setup`（`src/hooks/useH264Setup.ts`）が持ち、`App.tsx` で 1 インスタンスを生成して案内ダイアログ（`H264SetupDialog`）と設定画面で共有する。
+状態は `useH264Setup`（`src/hooks/useH264Setup.ts`）が持ち、`useAppStartup`（`src/hooks/useAppStartup.ts`）で 1 インスタンスを生成して案内ダイアログ（`H264SetupDialog`）と設定画面で共有する。
 
 - **起動時の案内**: `columnsRestored` が true になってから一度だけ `check_media_codec_support` を呼ぶ。`h264DownloadApplicable && !h264Available && !h264DownloadPromptDismissed` のときだけダイアログを出す（HW デコードが使える環境でも出す）。判定の invoke が失敗したときは fail-open（案内しない）。
 - **拒否は設定に記憶**: 「今はしない」で `h264DownloadPromptDismissed: true` を保存し、次回以降は案内しない。Escape・「後で」・失敗後の「閉じる」は拒否を保存しない閉じる操作（誤操作で案内が拒否扱いにならないようにするため）。ダウンロード失敗も拒否扱いにはせず、エラー表示と「再試行」を出す（次回起動で再び案内される）。
 - **設定画面**（`LinuxVideoPlaybackSection`、Linux のみ）: AppImage では H.264 の「有効化」ボタン（取得済みなら「有効化済み」表示、成功後は再起動案内）。ハードウェアデコードのチェックボックスは AppImage / deb とも表示し、起動時に読んだ値から変更されたら「再起動後に反映されます」を表示する。拒否後でもここから有効化できる。
-- **`anyDialogOpen` への追加が必須**: カラム WebView は OS ネイティブウィンドウで CSS の `z-index` が効かないため、`App.tsx` の `anyDialogOpen` に `h264Setup.isDialogOpen` を含めないとダイアログがカラム WebView の下に隠れる（`docs/development/column-layout-notes.md` 参照）。新しいダイアログを足すときも同様。
+- **`anyDialogOpen` への追加が必須**: カラム WebView は OS ネイティブウィンドウで CSS の `z-index` が効かないため、`anyDialogOpen`（`src/hooks/useAppColumnEvacuation.ts` の `isAnyDialogOpen` に渡すオブジェクト）に `h264DialogOpen: startup.h264Setup.isDialogOpen` を含めないとダイアログがカラム WebView の下に隠れる（`docs/development/column-layout-notes.md` 参照）。新しいダイアログを足すときも同様。
 - ダウンロード成功後に `download_and_enable_h264` が GStreamer のレジストリキャッシュを削除する。反映にはアプリの再起動が必要で、ダイアログ・設定画面の「今すぐ再起動」が `relaunch_app` を呼ぶ。
 - アプリ内にはインストールコマンドを表示しない。そのため `scripts/install.sh` の `print_codec_hint()` との文字列一致を保つ必要は無い（`print_codec_hint()` はアプリ内ダイアログでの取得を案内したうえで、手動インストールコマンドをフォールバックとして表示する）。
 

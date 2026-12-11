@@ -1,207 +1,50 @@
 // src/App.tsx
-import { platform } from "@tauri-apps/plugin-os";
-import React, { useEffect, useCallback, useMemo, useState } from "react";
+import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { columnDisplayName } from "@/components/TopBar/columnDisplay";
-import { findColumnById } from "@/lib/findColumnById";
-import { logError } from "@/lib/log";
-import { isExternalColumn } from "@/services/externalColumn";
-import { openReleasePage } from "@/services/releasePage";
-import { getColumnLabel } from "@/types";
-import type { Column } from "@/types";
+import { AppColumnArea } from "@/components/AppColumnArea/AppColumnArea";
+import { AppNavigationBar } from "@/components/AppNavigationBar/AppNavigationBar";
+import { AppPrimaryDialogs } from "@/components/AppPrimaryDialogs/AppPrimaryDialogs";
+import { AppSettingsDialogs } from "@/components/AppSettingsDialogs/AppSettingsDialogs";
+import { useAppColumnActions } from "@/hooks/useAppColumnActions";
+import { useAppColumnEvacuation } from "@/hooks/useAppColumnEvacuation";
+import { useAppDialogHandlers } from "@/hooks/useAppDialogHandlers";
+import { useAppKeyboardShortcuts } from "@/hooks/useAppKeyboardShortcuts";
+import { useAppSettingsHandlers } from "@/hooks/useAppSettingsHandlers";
+import { useAppStartup } from "@/hooks/useAppStartup";
+import { useAppWebviewEvents } from "@/hooks/useAppWebviewEvents";
 import styles from "./App.module.scss";
-import { AccountManager } from "./components/AccountManager/AccountManager";
-import { AddColumnDialog } from "./components/AddColumnDialog/AddColumnDialog";
-import { AppConfirmDialogs } from "./components/AppConfirmDialogs/AppConfirmDialogs";
-import { AppSettingsPanel } from "./components/AppSettingsPanel/AppSettingsPanel";
 import { AppUpdateDialogs } from "./components/AppUpdateDialogs/AppUpdateDialogs";
-import { ColumnHeader } from "./components/ColumnHeader/ColumnHeader";
-import { LinkPopupDialog } from "./components/LinkPopupDialog/LinkPopupDialog";
-import { MobileTabBar } from "./components/MobileTabBar/MobileTabBar";
-import { NoAccountsPrompt } from "./components/NoAccountsPrompt/NoAccountsPrompt";
-import { SettingsPanel } from "./components/SettingsPanel/SettingsPanel";
 import { ShortcutHelpDialog } from "./components/ShortcutHelpDialog/ShortcutHelpDialog";
-import { TabActionDialog } from "./components/TabActionDialog/TabActionDialog";
-import { TopBar } from "./components/TopBar/TopBar";
-import { WEBVIEW_SCRIPTS } from "./constants/ipc";
 import { useAccounts } from "./hooks/useAccounts";
-import { useAppBootstrap } from "./hooks/useAppBootstrap";
 import { useAppLanguage } from "./hooks/useAppLanguage";
-import { useAppUpdater } from "./hooks/useAppUpdater";
 import { useColumnNavigation } from "./hooks/useColumnNavigation";
 import { useColumns } from "./hooks/useColumns";
-import { useColumnWebviewEvacuation } from "./hooks/useColumnWebviewEvacuation";
 import { useDialogState } from "./hooks/useDialogState";
-import { useExtensionPageAccountId } from "./hooks/useExtensionPageAccountId";
-import { useExtensionsReload } from "./hooks/useExtensionsReload";
-import { useH264Setup } from "./hooks/useH264Setup";
-import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import { usePendingColumnRemoval } from "./hooks/usePendingColumnRemoval";
-import { usePendingDataDirectoryCleanup } from "./hooks/usePendingDataDirectoryCleanup";
-import { usePlatformAttribute } from "./hooks/usePlatformAttribute";
 import { usePopupWindowHandlers } from "./hooks/usePopupWindowHandlers";
-import { useSettingsApplyHandlers } from "./hooks/useSettingsApplyHandlers";
-import { useStartupHardwareVideoDecode } from "./hooks/useStartupHardwareVideoDecode";
 import { useTheme } from "./hooks/useTheme";
-import { useUiScale } from "./hooks/useUiScale";
-import {
-  useApiRateLimitReports,
-  useColumnCrashRecovery,
-  useColumnFocusClearsUnread,
-  useNewPostsNotification,
-  useOfficialSettingsBroadcast,
-  useOfficialSettingsPopupReload,
-  useWebviewScrollRelay,
-} from "./hooks/useWebviewEvents";
-import { useWhatsNew } from "./hooks/useWhatsNew";
-import { installAndroidBackBridge } from "./lib/androidBackHandler";
-import { getHeaderHeight, getTopBarHeight } from "./lib/gridLayout";
-import { reloadColumnOrRecreate } from "./services/columnReload";
+import { getTopBarHeight } from "./lib/gridLayout";
 import { useAppStore } from "./store/useAppStore";
 
-/** カラム WebView を退避させるべきダイアログ・ポップオーバーが 1 つでも開いているか */
-function isAnyDialogOpen(open: Record<string, boolean>): boolean {
-  return Object.values(open).some(Boolean);
-}
-
+// フック（effect）の呼び出し順は意味を持つ（effect は宣言順に実行される）。並べ替えないこと。
 const App: React.FC = () => {
-  const {
-    loadSettings,
-    isLoaded,
-    accounts,
-    globalSettings,
-    updateGlobalSettings,
-    updateAccount,
-    topBarExpanded,
-    setTopBarExpanded,
-    replaceColumns,
-    isMobile,
-    setIsMobile,
-    setProfileApiSupported,
-    unreadCounts,
-    setUnreadCount,
-    clearUnreadCount,
-    setApiRateLimit,
-    apiRateLimits,
-    settingsLoadNotice,
-    dismissSettingsLoadNotice,
-  } = useAppStore();
-  const {
-    columns,
-    columnBounds,
-    containerRef,
-    scrollbarRef,
-    restoreColumns,
-    handleAddColumn,
-    handleRemoveColumn,
-    handleMoveColumnGroup,
-    handleUpdateColumn,
-    recalculateAllBounds,
-    hideColumnWebviews,
-    handleScrollbarScroll,
-    activeColumnId,
-    swipeState,
-    selectColumn,
-    setDialogOpen,
-    recreateAllWebviews,
-    recreateColumnWebview,
-    recreateStaleColumns,
-    loadPresetAndRecreateWebviews,
-    replaceColumnsAndRecreateWebviews,
-  } = useColumns();
-  const {
-    startAddAccount,
-    removeAccount,
-    pendingAccountName,
-    submitAccountName,
-    cancelAccountName,
-    pendingRemoval,
-    confirmRemoval,
-    cancelRemoval,
-    startReauth,
-    accountNotice,
-    dismissAccountNotice,
-    retryPendingDataDirectoryDeletions,
-  } = useAccounts(recreateAllWebviews);
-  const {
-    showAddColumn,
-    setShowAddColumn,
-    showAccountManager,
-    setShowAccountManager,
-    showAppSettings,
-    setShowAppSettings,
-    settingsColumnId,
-    setSettingsColumnId,
-    showLinkPopupDialog,
-    setShowLinkPopupDialog,
-    showOfficialSettingsDialog,
-    setShowOfficialSettingsDialog,
-    tabActionColumnId,
-    setTabActionColumnId,
-    showShortcutHelp,
-    setShowShortcutHelp,
-    dialogOpen,
-  } = useDialogState();
+  const store = useAppStore();
+  const { isMobile, accounts, globalSettings, topBarExpanded } = store;
+  const columnsApi = useColumns();
+  const { columns, columnBounds, scrollbarRef, recreateColumnWebview } =
+    columnsApi;
+  const accountsApi = useAccounts(columnsApi.recreateAllWebviews);
+  const dialogs = useDialogState();
+  const dialogHandlers = useAppDialogHandlers(dialogs);
 
   const topBarHeight = getTopBarHeight(topBarExpanded);
-
-  const scrollbarWidth = useMemo(() => {
-    const scrollLeft = scrollbarRef.current?.scrollLeft ?? 0;
-    return Object.values(columnBounds).reduce(
-      (max, b) => Math.max(max, b.x + b.width + scrollLeft),
-      0,
-    );
-  }, [columnBounds, scrollbarRef]);
-
-  // 起動時初期化（プラットフォーム検出→設定ロード→バージョン取得→カラム復元→
-  // 表示サイズ適用）をまとめたフック。columnsRestored は起動時の更新チェックを
-  // 復元完了後にゲートするために使う（UpdateDialog がカラムの裏に隠れるのを防ぐ）。
-  // アプリUI倍率（<html> の font-size と rootFontPx）を適用する。effect は宣言順に実行されるため、
-  // useAppBootstrap の復元 effect より前に置き、復元時点で rootFontPx が確定済みであるようにする。
-  // isMobile は初回 effect で確定済みの state を受け取り、変わったら再評価される。
-  const uiScaleFactor = useUiScale(globalSettings.uiScale ?? "auto", isMobile);
-  // CSS のプラットフォーム別スタイル用に <html> へ data-platform を付与する。
-  usePlatformAttribute(isMobile);
-  // Android の戻る操作をネイティブ（MainActivity）から問い合わせられるよう入口を公開する。
-  useEffect(() => {
-    if (isMobile) installAndroidBackBridge();
-  }, [isMobile]);
-
-  const { columnsRestored, appVersion } = useAppBootstrap({
-    setIsMobile,
-    setProfileApiSupported,
-    loadSettings,
-    isLoaded,
-    // topBarHeight は描画時に計算されるため、倍率適用前の値になり得る。復元時に取り直す。
-    restoreColumns: () => restoreColumns(getTopBarHeight(topBarExpanded)),
+  // 起動時初期化（表示倍率 → プラットフォーム属性 → 設定ロード・カラム復元 → 更新確認など）
+  const startup = useAppStartup({
+    store,
+    columnsApi,
+    accountsApi,
     topBarHeight,
-    columns,
-    columnScale: globalSettings.columnScale,
   });
-  // 起動時（カラム復元後）に、削除できずに残っているデータフォルダを削除する
-  usePendingDataDirectoryCleanup(
-    columnsRestored,
-    retryPendingDataDirectoryDeletions,
-  );
-  const updater = useAppUpdater(isMobile, columnsRestored);
-  const whatsNew = useWhatsNew(columnsRestored);
-  const handleOpenReleasePage = useCallback(() => {
-    openReleasePage().catch(logError("App:openReleasePage"));
-  }, []);
-  const h264Setup = useH264Setup(columnsRestored);
-  // 設定画面の Linux 向け動画再生セクションの表示条件
-  const isLinux = useMemo(() => {
-    try {
-      return !isMobile && platform() === "linux";
-    } catch {
-      return false;
-    }
-  }, [isMobile]);
-  // 起動時に読み込んだハードウェアデコード設定。設定変更後も再起動までは「再起動後に反映」を出すため保持する
-  const startupHardwareVideoDecodeEnabled = useStartupHardwareVideoDecode(
-    isLoaded,
-    globalSettings.hardwareVideoDecodeEnabled,
-  );
   // APIレート制限ポップオーバーの開閉状態（カラムWebView退避判定の anyDialogOpen に含めるため）
   const [apiRateLimitPopoverOpen, setApiRateLimitPopoverOpen] = useState(false);
 
@@ -211,261 +54,68 @@ const App: React.FC = () => {
   useAppLanguage(globalSettings.language);
   const { t } = useTranslation();
 
-  // WebView 内の横ホイール → スクロールバー追従、新着カウント → バッジ・デスクトップ通知
-  useApiRateLimitReports(setApiRateLimit);
-  useColumnCrashRecovery(recreateColumnWebview);
-  useColumnFocusClearsUnread(clearUnreadCount);
-  useNewPostsNotification(setUnreadCount);
-  useOfficialSettingsBroadcast();
-  useOfficialSettingsPopupReload(recreateAllWebviews);
-  useWebviewScrollRelay(scrollbarRef);
+  useAppWebviewEvents(store, columnsApi);
 
   // カラム削除の確認ダイアログ。id のみ保持し、対象カラムは都度 columns から導出する
-  const {
-    pendingColumnRemoval,
-    requestColumnRemoval,
-    cancelColumnRemoval,
-    confirmColumnRemoval,
-  } = usePendingColumnRemoval(columns, handleRemoveColumn);
-
-  const handleOpenLinkPopup = useCallback(() => {
-    setShowLinkPopupDialog(true);
-  }, [setShowLinkPopupDialog]);
+  const columnRemoval = usePendingColumnRemoval(
+    columns,
+    columnsApi.handleRemoveColumn,
+  );
 
   // リンクポップアップ・公式設定ポップアップ・投稿ウィンドウの起動処理をまとめたフック。
-  const {
-    handleSubmitLinkPopup,
-    handleOpenOfficialSettings,
-    handleSubmitOfficialSettings,
-    handleComposeTweet,
-  } = usePopupWindowHandlers({
+  const popup = usePopupWindowHandlers({
     accounts,
     defaultAccountId: globalSettings.defaultAccountId,
-    setShowLinkPopupDialog,
-    setShowAppSettings,
-    setShowOfficialSettingsDialog,
+    setShowLinkPopupDialog: dialogs.setShowLinkPopupDialog,
+    setShowAppSettings: dialogs.setShowAppSettings,
+    setShowOfficialSettingsDialog: dialogs.setShowOfficialSettingsDialog,
   });
 
-  // ダイアログ表示中は列WebViewをオフスクリーンへ退避（native WebViewはz-indexを無視するため）
-  // 更新ポップアップ・アカウント名入力ダイアログも同様に退避対象に含める。
-  const anyDialogOpen = isAnyDialogOpen({
-    dialogOpen,
-    updateAvailable: !!updater.available,
-    whatsNewOpen: !!whatsNew.selection,
-    h264DialogOpen: h264Setup.isDialogOpen,
-    accountNameOpen: !!pendingAccountName,
-    accountRemovalOpen: !!pendingRemoval,
-    columnRemovalOpen: !!pendingColumnRemoval,
-    accountNoticeOpen: !!accountNotice,
-    settingsLoadNoticeOpen: !!settingsLoadNotice,
+  // ダイアログ表示中のカラム WebView 退避/復元とモバイルスワイプバーの同期（呼び出し位置を動かさないこと）
+  useAppColumnEvacuation({
+    store,
+    columnsApi,
+    accountsApi,
+    startup,
+    dialogOpen: dialogs.dialogOpen,
+    columnRemovalOpen: !!columnRemoval.pendingColumnRemoval,
     apiRateLimitPopoverOpen,
-  });
-
-  // ダイアログ表示・TopBar 開閉・アプリUI倍率の変化に応じたカラム WebView の退避/復元と、
-  // モバイルスワイプバーの同期。
-  useColumnWebviewEvacuation({
-    anyDialogOpen,
-    topBarExpanded,
-    uiScaleFactor,
-    columnsRestored,
-    isMobile,
-    globalSettings,
     resolvedTheme,
-    setDialogOpen,
-    hideColumnWebviews,
-    recalculateAllBounds,
   });
-
-  const handleToggleTopBar = useCallback(() => {
-    setTopBarExpanded(!topBarExpanded);
-  }, [topBarExpanded, setTopBarExpanded]);
 
   // カラムへのジャンプ・手動更新（先頭スクロール＋リロード）をまとめたフック。
-  const {
-    handleJumpToColumn,
-    jumpToColumnWhenReady,
-    handleJumpToColumnByIndex,
-    handleReload,
-    handleReloadFocusedColumn,
-    handleReloadAll,
-    handleDoubleTapColumn,
-  } = useColumnNavigation({
+  const navigation = useColumnNavigation({
     columns,
     columnBounds,
     scrollbarRef,
-    dialogOpen,
+    dialogOpen: dialogs.dialogOpen,
     recreateColumnWebview,
   });
 
-  const handleOpenAddColumnDialog = useCallback(() => {
-    setShowAddColumn(true);
-  }, [setShowAddColumn]);
-
-  const handleOpenAccountManager = useCallback(() => {
-    setShowAccountManager(true);
-  }, [setShowAccountManager]);
-
-  const handleOpenAppSettings = useCallback(() => {
-    setShowAppSettings(true);
-  }, [setShowAppSettings]);
-
-  const handleToggleShortcutHelp = useCallback(() => {
-    setShowShortcutHelp(true);
-  }, [setShowShortcutHelp]);
-
-  const handleReloadPage = useCallback(
-    async (columnId: string) => {
-      // デスクトップ（特に Linux）では WebProcess クラッシュで location.reload が
-      // 効かない白画面に陥るため、WebView 自体を作り直して復旧する。
-      // モバイル（Android ネイティブ WebView）は通常ページ再読み込みで十分だが、
-      // location.reload は構築時の init script を再実行するため、埋め込み設定が
-      // 変わっている（stale）場合と、描画プロセスの異常終了で WebView を失った
-      // カラム（eval の宛先が無い）は WebView を再構築する。
-      if (useAppStore.getState().isMobile) {
-        await reloadColumnOrRecreate(
-          columnId,
-          WEBVIEW_SCRIPTS.RELOAD_PAGE,
-          recreateColumnWebview,
-        );
-      } else {
-        await recreateColumnWebview(columnId);
-      }
-    },
-    [recreateColumnWebview],
-  );
-
-  // 拡張機能の追加・削除・有効無効の変更後に全カラムを再読込する。
-  const handleExtensionsChangedVoid = useExtensionsReload();
-
-  // 拡張機能のポップアップ / オプションを開くアカウント（アクティブカラム → 先頭カラム）
-  const extensionPageAccountId = useExtensionPageAccountId(
-    accounts,
-    columns,
-    activeColumnId,
-  );
-
-  // カラム個別設定・全体設定の「適用」処理をまとめたフック。
-  const { handleApplySettings, handleApplyGlobalSettings } =
-    useSettingsApplyHandlers({
-      handleUpdateColumn,
-      setSettingsColumnId,
-      updateGlobalSettings,
-      recreateColumnWebview,
-      recreateStaleColumns,
-    });
-
-  const linkPopupDefaultAccountId =
-    globalSettings.defaultAccountId ?? accounts[0]?.id ?? "";
-
-  const handleTabAction = useCallback(
-    async (columnId: string) => {
-      await hideColumnWebviews();
-      setTabActionColumnId(columnId);
-    },
-    [hideColumnWebviews, setTabActionColumnId],
-  );
-
-  useKeyboardShortcuts({
-    onComposeTweet: handleComposeTweet,
-    onOpenLinkPopup: handleOpenLinkPopup,
-    onAddColumn: handleOpenAddColumnDialog,
-    onAccountManager: handleOpenAccountManager,
-    onAppSettings: handleOpenAppSettings,
-    onToggleTopBar: handleToggleTopBar,
-    onJumpToColumn: handleJumpToColumnByIndex,
-    onReloadColumn: handleReloadFocusedColumn,
-    onToggleHelp: handleToggleShortcutHelp,
-    disabled: dialogOpen,
+  // カラム・アカウント操作（ページ再読み込み・タブ操作・カラム追加・配置／既定値の適用など）
+  const actions = useAppColumnActions({
+    store,
+    columnsApi,
+    dialogs,
+    jumpToColumnWhenReady: navigation.jumpToColumnWhenReady,
   });
 
-  const handleSetDefaultAccount = useCallback(
-    (id: string) => {
-      updateGlobalSettings({ defaultAccountId: id });
-    },
-    [updateGlobalSettings],
-  );
+  // 拡張機能の変更後の再読込・拡張機能ページを開くアカウント・設定の「適用」
+  const settingsHandlers = useAppSettingsHandlers({
+    store,
+    columnsApi,
+    setSettingsColumnId: dialogs.setSettingsColumnId,
+  });
 
-  const handleCloseLinkPopup = useCallback(() => {
-    setShowLinkPopupDialog(false);
-  }, [setShowLinkPopupDialog]);
+  useAppKeyboardShortcuts({
+    popup,
+    dialogHandlers,
+    actions,
+    navigation,
+    disabled: dialogs.dialogOpen,
+  });
 
-  const handleCloseOfficialSettings = useCallback(() => {
-    setShowOfficialSettingsDialog(false);
-  }, [setShowOfficialSettingsDialog]);
-
-  const handleCancelAddColumn = useCallback(() => {
-    setShowAddColumn(false);
-  }, [setShowAddColumn]);
-
-  const handleCloseAccountManager = useCallback(() => {
-    setShowAccountManager(false);
-  }, [setShowAccountManager]);
-
-  const handleCloseAppSettings = useCallback(() => {
-    setShowAppSettings(false);
-  }, [setShowAppSettings]);
-
-  const handleCloseShortcutHelp = useCallback(() => {
-    setShowShortcutHelp(false);
-  }, [setShowShortcutHelp]);
-
-  const handleCloseColumnSettings = useCallback(() => {
-    setSettingsColumnId(null);
-  }, [setSettingsColumnId]);
-
-  const handleCloseTabAction = useCallback(() => {
-    setTabActionColumnId(null);
-  }, [setTabActionColumnId]);
-
-  const handleAddColumnConfirmed = useCallback(
-    (column: Column) => {
-      const added = handleAddColumn(column);
-      setShowAddColumn(false);
-      // デスクトップでは追加成功後に新カラムへ横スクロールする（mobile は追加時にアクティブ化済み）
-      void added.then((ok) => {
-        if (ok && !useAppStore.getState().isMobile) {
-          jumpToColumnWhenReady(column.id);
-        }
-      });
-    },
-    [handleAddColumn, setShowAddColumn, jumpToColumnWhenReady],
-  );
-
-  const handleOpenAccountManagerFromNoAccounts = useCallback(() => {
-    setShowAddColumn(false);
-    setShowAccountManager(true);
-  }, [setShowAddColumn, setShowAccountManager]);
-
-  const handleApplyLayout = useCallback(
-    (updatedColumns: Column[]) => {
-      replaceColumns(updatedColumns);
-      recalculateAllBounds();
-    },
-    [replaceColumns, recalculateAllBounds],
-  );
-
-  const handleApplyColumnDefaults = useCallback(
-    (patch: Partial<Column["settings"]>) => {
-      replaceColumns(
-        columns.map((col) => ({
-          ...col,
-          settings: { ...col.settings, ...patch },
-        })),
-      );
-      void recreateStaleColumns();
-    },
-    [columns, replaceColumns, recreateStaleColumns],
-  );
-
-  const settingsColumn = findColumnById(columns, settingsColumnId);
-  const tabActionColumn = findColumnById(columns, tabActionColumnId);
-
-  const removeColumnLabel = (target: Column) =>
-    isMobile
-      ? getColumnLabel(target, t)
-      : columnDisplayName(target, accounts, t);
-
-  if (!isLoaded) {
+  if (!store.isLoaded) {
     return (
       <div className={styles.loading} role="status">
         <span>{t("messages:app.loading")}</span>
@@ -475,234 +125,70 @@ const App: React.FC = () => {
 
   return (
     <div className={styles.app}>
-      {!isMobile && (
-        <TopBar
-          columns={columns}
-          accounts={accounts}
-          expanded={topBarExpanded}
-          onToggleExpand={handleToggleTopBar}
-          onAddColumn={handleOpenAddColumnDialog}
-          onAccountManager={handleOpenAccountManager}
-          onAppSettings={handleOpenAppSettings}
-          onReloadAll={handleReloadAll}
-          onComposeTweet={handleComposeTweet}
-          onOpenLinkPopup={handleOpenLinkPopup}
-          onJumpToColumn={handleJumpToColumn}
-          onClose={requestColumnRemoval}
-          onReorderColumnGroup={handleMoveColumnGroup}
-          apiRateLimitMonitorEnabled={globalSettings.apiRateLimitMonitorEnabled}
-          apiRateLimits={apiRateLimits}
-          onApiRateLimitPopoverOpenChange={setApiRateLimitPopoverOpen}
-        />
-      )}
-      {isMobile && (
-        <MobileTabBar
-          columns={columns}
-          accounts={accounts}
-          activeColumnId={activeColumnId}
-          onSelectColumn={selectColumn}
-          onAddColumn={handleOpenAddColumnDialog}
-          onAccountManager={handleOpenAccountManager}
-          onAppSettings={handleOpenAppSettings}
-          onOpenLinkPopup={handleOpenLinkPopup}
-          onComposeTweet={handleComposeTweet}
-          onTabAction={handleTabAction}
-          onDoubleTapColumn={handleDoubleTapColumn}
-          swipeState={swipeState}
-          apiRateLimitMonitorEnabled={globalSettings.apiRateLimitMonitorEnabled}
-          apiRateLimits={apiRateLimits}
-          onApiRateLimitPopoverOpenChange={setApiRateLimitPopoverOpen}
-        />
-      )}
-      <div className={styles.appContent} ref={containerRef}>
-        {columns.map((column) => {
-          if (isMobile) return null;
-          const account = accounts.find((a) => a.id === column.accountId);
-          const bounds = columnBounds[column.id];
-          if (!bounds) return null;
-          if (!isExternalColumn(column) && !account) return null;
-          return (
-            <div
-              key={column.id}
-              className={styles.columnHeaderWrapper}
-              style={{
-                left: bounds.x,
-                top: bounds.y - getHeaderHeight() - topBarHeight,
-                width: bounds.width,
-              }}
-            >
-              <ColumnHeader
-                column={column}
-                account={account}
-                onReload={handleReload}
-                onReloadPage={handleReloadPage}
-                onScrollTop={handleDoubleTapColumn}
-                onSettings={setSettingsColumnId}
-                onClose={requestColumnRemoval}
-                unreadCount={unreadCounts[column.id] ?? 0}
-                onClearUnread={clearUnreadCount}
-              />
-            </div>
-          );
-        })}
-
-        <div className={styles.webviewArea} />
-
-        <div
-          className={styles.bottomScrollbar}
-          ref={scrollbarRef}
-          onScroll={handleScrollbarScroll}
-        >
-          <div
-            className={styles.bottomScrollbarInner}
-            style={{ width: scrollbarWidth }}
-          />
-        </div>
-      </div>
-
-      {showLinkPopupDialog && (
-        <LinkPopupDialog
-          accounts={accounts}
-          defaultAccountId={linkPopupDefaultAccountId}
-          onSubmit={handleSubmitLinkPopup}
-          onClose={handleCloseLinkPopup}
-        />
-      )}
-
-      {showOfficialSettingsDialog && (
-        <LinkPopupDialog
-          accounts={accounts}
-          defaultAccountId={linkPopupDefaultAccountId}
-          fixedUrl="https://x.com/settings"
-          title={t("messages:app.officialSettingsTitle")}
-          onSubmit={handleSubmitOfficialSettings}
-          onClose={handleCloseOfficialSettings}
-        />
-      )}
-
-      {showAddColumn && accounts.length > 0 && (
-        <AddColumnDialog
-          accounts={accounts}
-          globalSettings={globalSettings}
-          existingColumns={columns}
-          onAdd={handleAddColumnConfirmed}
-          onCancel={handleCancelAddColumn}
-        />
-      )}
-
-      {showAddColumn && accounts.length === 0 && (
-        <NoAccountsPrompt
-          onOpenAccountManager={handleOpenAccountManagerFromNoAccounts}
-        />
-      )}
-
-      {showAccountManager && (
-        <AccountManager
-          accounts={accounts}
-          defaultAccountId={globalSettings.defaultAccountId}
-          onAddAccount={startAddAccount}
-          onRemoveAccount={removeAccount}
-          onSetDefault={handleSetDefaultAccount}
-          onUpdateAccount={updateAccount}
-          onClose={handleCloseAccountManager}
-          onReauthAccount={startReauth}
-        />
-      )}
-
-      <AppConfirmDialogs
-        pendingAccountName={pendingAccountName}
-        onSubmitAccountName={submitAccountName}
-        onCancelAccountName={cancelAccountName}
-        pendingRemoval={pendingRemoval}
-        onConfirmRemoval={confirmRemoval}
-        onCancelRemoval={cancelRemoval}
-        pendingColumnRemoval={pendingColumnRemoval}
-        getColumnRemovalLabel={removeColumnLabel}
-        onConfirmColumnRemoval={confirmColumnRemoval}
-        onCancelColumnRemoval={cancelColumnRemoval}
-        accountNotice={accountNotice}
-        onDismissAccountNotice={dismissAccountNotice}
-        settingsLoadNotice={settingsLoadNotice}
-        onDismissSettingsLoadNotice={dismissSettingsLoadNotice}
+      <AppNavigationBar
+        store={store}
+        columnsApi={columnsApi}
+        dialogHandlers={dialogHandlers}
+        actions={actions}
+        navigation={navigation}
+        onComposeTweet={popup.handleComposeTweet}
+        onRequestColumnRemoval={columnRemoval.requestColumnRemoval}
+        onApiRateLimitPopoverOpenChange={setApiRateLimitPopoverOpen}
+      />
+      <AppColumnArea
+        isMobile={isMobile}
+        containerRef={columnsApi.containerRef}
+        scrollbarRef={scrollbarRef}
+        onScrollbarScroll={columnsApi.handleScrollbarScroll}
+        columns={columns}
+        accounts={accounts}
+        columnBounds={columnBounds}
+        topBarHeight={topBarHeight}
+        unreadCounts={store.unreadCounts}
+        onReload={navigation.handleReload}
+        onReloadPage={actions.handleReloadPage}
+        onScrollTop={navigation.handleDoubleTapColumn}
+        onSettings={dialogs.setSettingsColumnId}
+        onClose={columnRemoval.requestColumnRemoval}
+        onClearUnread={store.clearUnreadCount}
       />
 
-      {showAppSettings && (
-        <AppSettingsPanel
-          settings={globalSettings}
-          columns={columns}
-          accounts={accounts}
-          onApply={handleApplyGlobalSettings}
-          onApplyLayout={handleApplyLayout}
-          onApplyColumnDefaults={handleApplyColumnDefaults}
-          onReloadAllWebviews={recreateAllWebviews}
-          onLoadPreset={loadPresetAndRecreateWebviews}
-          onReplaceColumnsAndRecreate={replaceColumnsAndRecreateWebviews}
-          onExtensionsChanged={handleExtensionsChangedVoid}
-          extensionPageAccountId={extensionPageAccountId}
-          appVersion={appVersion}
-          updateChecking={updater.checking}
-          updateManualResult={updater.manualResult}
-          onCheckUpdate={updater.checkManually}
-          onOpenOfficialSettings={handleOpenOfficialSettings}
-          onClose={handleCloseAppSettings}
-          pendingDataDirectoryDeletionCount={
-            globalSettings.pendingDataDirectoryDeletions.length
-          }
-          onRetryDataDirectoryDeletion={retryPendingDataDirectoryDeletions}
-          isLinux={isLinux}
-          startupHardwareVideoDecodeEnabled={
-            startupHardwareVideoDecodeEnabled ?? undefined
-          }
-          h264Setup={{
-            downloadApplicable: h264Setup.downloadApplicable,
-            h264Available: h264Setup.h264Available,
-            downloadState: h264Setup.downloadState,
-            downloadError: h264Setup.downloadError,
-            relaunchError: h264Setup.relaunchError,
-            onEnable: h264Setup.openFromSettings,
-            onRelaunch: h264Setup.relaunchApp,
-          }}
-        />
-      )}
+      <AppPrimaryDialogs
+        store={store}
+        columns={columns}
+        dialogs={dialogs}
+        dialogHandlers={dialogHandlers}
+        popup={popup}
+        accountsApi={accountsApi}
+        columnRemoval={columnRemoval}
+        actions={actions}
+      />
 
-      {settingsColumn && (
-        <SettingsPanel
-          column={settingsColumn}
-          onApply={handleApplySettings}
-          onClose={handleCloseColumnSettings}
-          onReload={handleReload}
-          isMobile={isMobile}
-        />
-      )}
-
-      {tabActionColumn && (
-        <TabActionDialog
-          columnLabel={getColumnLabel(tabActionColumn, t)}
-          onReload={() => {
-            setTabActionColumnId(null);
-            handleReloadPage(tabActionColumn.id);
-          }}
-          onSettings={() => {
-            setTabActionColumnId(null);
-            setSettingsColumnId(tabActionColumn.id);
-          }}
-          onRemove={() => {
-            setTabActionColumnId(null);
-            requestColumnRemoval(tabActionColumn.id);
-          }}
-          onClose={handleCloseTabAction}
-        />
-      )}
+      <AppSettingsDialogs
+        store={store}
+        columnsApi={columnsApi}
+        accountsApi={accountsApi}
+        startup={startup}
+        dialogs={dialogs}
+        settingsHandlers={settingsHandlers}
+        actions={actions}
+        onCloseAppSettings={dialogHandlers.handleCloseAppSettings}
+        onCloseColumnSettings={dialogHandlers.handleCloseColumnSettings}
+        onCloseTabAction={dialogHandlers.handleCloseTabAction}
+        onOpenOfficialSettings={popup.handleOpenOfficialSettings}
+        onReloadColumn={navigation.handleReload}
+        onRequestColumnRemoval={columnRemoval.requestColumnRemoval}
+      />
 
       <AppUpdateDialogs
-        updater={updater}
-        whatsNew={whatsNew}
-        h264Setup={h264Setup}
-        onOpenReleasePage={handleOpenReleasePage}
+        updater={startup.updater}
+        whatsNew={startup.whatsNew}
+        h264Setup={startup.h264Setup}
+        onOpenReleasePage={startup.handleOpenReleasePage}
       />
 
-      {showShortcutHelp && (
-        <ShortcutHelpDialog onClose={handleCloseShortcutHelp} />
+      {dialogs.showShortcutHelp && (
+        <ShortcutHelpDialog onClose={dialogHandlers.handleCloseShortcutHelp} />
       )}
     </div>
   );

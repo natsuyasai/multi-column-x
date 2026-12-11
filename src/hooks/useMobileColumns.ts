@@ -1,8 +1,7 @@
 // src/hooks/useMobileColumns.ts
 // モバイル（Android）のアクティブカラム管理・スワイプナビゲーション・起動時復元
-import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { IPC_EVENTS, STORAGE_KEYS, WEBVIEW_SCRIPTS } from "../constants/ipc";
+import { STORAGE_KEYS, WEBVIEW_SCRIPTS } from "../constants/ipc";
 import { sortByOrder } from "../lib/columnOrder";
 import {
   isMultiColumnLayout,
@@ -13,15 +12,20 @@ import {
 import { logError } from "../lib/log";
 import { reloadColumnOrRecreate } from "../services/columnReload";
 import {
-  createColumnWebview,
   flashMobileSwipeBar,
   resizeColumnWebview,
   setColumnCookies,
 } from "../services/columnWebview";
-import { resolveColumnDataDirectory } from "../services/externalColumn";
 import { syncMobileMediaPopupActive } from "../services/mediaPopup";
 import { useAppStore } from "../store/useAppStore";
 import type { Column } from "../types";
+import {
+  createAllMobileColumnWebviews,
+  resizeForActiveColumn,
+  resolveRestoreTarget,
+  splitByVisibility,
+} from "./mobileColumnActivation";
+import { useMobileColumnNativeEvents } from "./useMobileColumnNativeEvents";
 
 export interface SwipeState {
   direction: "left" | "right";
@@ -73,19 +77,107 @@ function loadActiveColumnId(): string | null {
   }
 }
 
-/**
- * アクティブカラムを末尾に並べ替えた配列を返す（他の相対順は保つ）。
- * Kotlin 側 activeColumnWebViewId は最後の showColumnWebView で決まるため、
- * アクティブカラムを必ず最後に送るために使う。
- */
-function orderActiveLast(columns: Column[], activeId: string): Column[] {
-  const sortKey = (column: Column) => (column.id === activeId ? 1 : 0);
-  return [...columns].sort((a, b) => sortKey(a) - sortKey(b));
-}
-
 /** レイアウト結果のうち画面内に表示されるカラム数 */
 function countShown(layout: Record<string, ColumnBounds>): number {
   return Object.values(layout).filter((b) => b.x >= 0).length;
+}
+
+/** useMobileColumns が保持する、非同期処理の途中で最新値を読むための ref 群 */
+interface MobileColumnRefs {
+  generationRef: React.RefObject<number>;
+  windowStartIdRef: React.RefObject<string | null>;
+  shownCountRef: React.RefObject<number>;
+  activeColumnIdRef: React.RefObject<string | null>;
+}
+
+/** 起動時の全カラム WebView の作成と、アクティブカラムの復元（useMobileColumns の内部フック） */
+function useMobileColumnRestore(
+  {
+    generationRef,
+    windowStartIdRef,
+    shownCountRef,
+    activeColumnIdRef,
+  }: MobileColumnRefs,
+  setActiveColumnIdState: (id: string | null) => void,
+  setActiveColumn: (
+    id: string,
+    options?: { keepWindow?: boolean | "sameCount" },
+  ) => Promise<void>,
+) {
+  return useCallback(
+    async (
+      currentColumns: Column[],
+      currentAccounts: ReturnType<typeof useAppStore.getState>["accounts"],
+    ) => {
+      const sortedByOrder = sortByOrder(currentColumns);
+      // バックグラウンド復帰後の React リロード時に以前のアクティブカラムを復元する
+      const targetColumn = resolveRestoreTarget(
+        sortedByOrder,
+        loadActiveColumnId(),
+      );
+      const layout = mobileLayoutForViewport(
+        sortedByOrder,
+        targetColumn?.id ?? null,
+      );
+      windowStartIdRef.current = mobileWindowStartId(layout);
+      shownCountRef.current = countShown(layout);
+      // 復元中に届く指の操作の通知を受けられるよう、作成前に選択中カラムを確定させる。
+      activeColumnIdRef.current = targetColumn?.id ?? null;
+      const generation = generationRef.current;
+      // 復元中に選択が切り替わっていたら、その選択で配置し直して復元を打ち切る。
+      const handOverIfSwitched = async () => {
+        if (generationRef.current === generation) return false;
+        const switchedId = activeColumnIdRef.current;
+        if (switchedId) {
+          await setActiveColumn(switchedId, { keepWindow: true });
+        }
+        return true;
+      };
+      // カラム作成前にネイティブの複数カラム表示フラグを確定させる
+      // （新規カラムが正しい初期値を受け取れるようにする）。
+      void syncMobileMediaPopupActive(isMultiColumnLayout(layout)).catch(
+        logError("restoreMobileColumns:syncMobileMediaPopupActive"),
+      );
+      // 全カラムを並列作成して loadUrl を一斉に開始する。
+      await createAllMobileColumnWebviews(
+        sortedByOrder,
+        currentAccounts,
+        layout,
+      );
+      if (await handOverIfSwitched()) return;
+      if (targetColumn) {
+        // activeColumnId を保存（バックグラウンド復帰後の復元用）
+        setActiveColumnIdState(targetColumn.id);
+        saveActiveColumnId(targetColumn.id);
+        // Cookie 設定（認証に必要）
+        await setColumnCookies(targetColumn.accountId).catch(
+          logError("restoreMobileColumns:setColumnCookies"),
+        );
+        // 表示ペアのみ resize する（アクティブを最後に送る。理由は setActiveColumn と同じ）。
+        // 非表示カラムには従来どおり resize を送らず、onPause() を呼ばせないことで
+        // バックグラウンド読み込みを継続させる。
+        const { shown } = splitByVisibility(
+          sortedByOrder,
+          layout,
+          targetColumn.id,
+        );
+        for (const col of shown) {
+          if (await handOverIfSwitched()) return;
+          await resizeColumnWebview(col.id, layout[col.id]).catch(
+            logError("restoreMobileColumns:resizeColumnWebview"),
+          );
+        }
+      }
+    },
+    [
+      generationRef,
+      windowStartIdRef,
+      shownCountRef,
+      activeColumnIdRef,
+      setActiveColumnIdState,
+      setActiveColumn,
+    ],
+  );
 }
 
 export function useMobileColumns(
@@ -162,107 +254,16 @@ export function useMobileColumns(
       // 非表示（hide）分は並列でよい。表示（show）分は Kotlin 側
       // activeColumnWebViewId（戻るボタン/ダブルタップ対象）が最後の
       // showColumnWebView で決まるため、アクティブカラムを必ず最後に送る。
-      const hidden = currentColumns.filter((c) => layout[c.id].x < 0);
-      const shown = orderActiveLast(
-        currentColumns.filter((c) => layout[c.id].x >= 0),
-        id,
-      );
-      await Promise.all(
-        hidden.map((col) =>
-          resizeColumnWebview(col.id, layout[col.id]).catch(
-            logError("setActiveColumn:resizeColumnWebview"),
-          ),
-        ),
-      );
-      if (isStale()) return;
-      for (const col of shown) {
-        if (isStale()) return;
-        await resizeColumnWebview(col.id, layout[col.id]).catch(
-          logError("setActiveColumn:resizeColumnWebview"),
-        );
-      }
+      await resizeForActiveColumn(currentColumns, layout, id, isStale);
     },
     [],
   );
 
   // 全カラムのWebViewを作成（起動時に呼ぶ）
-  const restoreMobileColumns = useCallback(
-    async (
-      currentColumns: Column[],
-      currentAccounts: ReturnType<typeof useAppStore.getState>["accounts"],
-    ) => {
-      const sortedByOrder = sortByOrder(currentColumns);
-      const firstColumn = sortedByOrder[0];
-      // バックグラウンド復帰後の React リロード時に以前のアクティブカラムを復元する
-      const savedId = loadActiveColumnId();
-      const targetColumn =
-        (savedId ? sortedByOrder.find((c) => c.id === savedId) : null) ??
-        firstColumn;
-      const layout = mobileLayoutForViewport(
-        sortedByOrder,
-        targetColumn?.id ?? null,
-      );
-      windowStartIdRef.current = mobileWindowStartId(layout);
-      shownCountRef.current = countShown(layout);
-      // 復元中に届く指の操作の通知を受けられるよう、作成前に選択中カラムを確定させる。
-      activeColumnIdRef.current = targetColumn?.id ?? null;
-      const generation = generationRef.current;
-      // 復元中に選択が切り替わっていたら、その選択で配置し直して復元を打ち切る。
-      const handOverIfSwitched = async () => {
-        if (generationRef.current === generation) return false;
-        const switchedId = activeColumnIdRef.current;
-        if (switchedId) {
-          await setActiveColumn(switchedId, { keepWindow: true });
-        }
-        return true;
-      };
-      // カラム作成前にネイティブの複数カラム表示フラグを確定させる
-      // （新規カラムが正しい初期値を受け取れるようにする）。
-      void syncMobileMediaPopupActive(isMultiColumnLayout(layout)).catch(
-        logError("restoreMobileColumns:syncMobileMediaPopupActive"),
-      );
-      // 全カラムを並列作成して loadUrl を一斉に開始する。mobile の
-      // create_column_webview は visible = args.x >= 0.0 で可視判定するため、
-      // 表示ペア（1〜2枚）が visible で作成される。
-      await Promise.all(
-        sortedByOrder.map(async (column) => {
-          const dataDirectory = await resolveColumnDataDirectory(
-            column,
-            currentAccounts,
-          );
-          if (dataDirectory === undefined) return;
-          await createColumnWebview(
-            column,
-            dataDirectory,
-            layout[column.id],
-          ).catch(logError("restoreMobileColumns:createColumnWebview"));
-        }),
-      );
-      if (await handOverIfSwitched()) return;
-      if (targetColumn) {
-        // activeColumnId を保存（バックグラウンド復帰後の復元用）
-        setActiveColumnIdState(targetColumn.id);
-        saveActiveColumnId(targetColumn.id);
-        // Cookie 設定（認証に必要）
-        await setColumnCookies(targetColumn.accountId).catch(
-          logError("restoreMobileColumns:setColumnCookies"),
-        );
-        // 表示ペアのみ resize する（アクティブを最後に送る。理由は setActiveColumn と同じ）。
-        // 非表示カラムには従来どおり resize を送らず、onPause() を呼ばせないことで
-        // バックグラウンド読み込みを継続させる。
-        const shown = orderActiveLast(
-          sortedByOrder.filter((col) => layout[col.id].x >= 0),
-          targetColumn.id,
-        );
-        for (const col of shown) {
-          if (await handOverIfSwitched()) return;
-          await resizeColumnWebview(col.id, layout[col.id]).catch(
-            logError("restoreMobileColumns:resizeColumnWebview"),
-          );
-        }
-      }
-    },
-    [setActiveColumn],
+  const restoreMobileColumns = useMobileColumnRestore(
+    { generationRef, windowStartIdRef, shownCountRef, activeColumnIdRef },
+    setActiveColumnIdState,
+    setActiveColumn,
   );
 
   // 前後カラムへの切替（ネイティブジェスチャー経路・タブバーフリック経路の両方から呼ぶ）
@@ -346,49 +347,13 @@ export function useMobileColumns(
     [dialogOpenRef, setActiveColumn],
   );
 
-  useEffect(() => {
-    if (!isMobile) return;
-    const unlistenTouched = listen<string>(
-      IPC_EVENTS.MOBILE_COLUMN_TOUCHED,
-      (e) => {
-        handleColumnTouched(e.payload);
-      },
-    );
-    return () => {
-      unlistenTouched.then((fn) => fn());
-    };
-  }, [isMobile, handleColumnTouched]);
-
-  // ネイティブオーバーレイ（Android スワイプバー）からのジェスチャー通知を受信する。
-  // desktop では Rust 側がこれらのイベントを emit しないため、isMobile のときのみ購読する。
-  // mobile-swipe-progress の payload は "left" | "right" | ""（"" = 進捗なし）。
-  useEffect(() => {
-    if (!isMobile) return;
-    const unlistenNavigate = listen<string>(
-      IPC_EVENTS.MOBILE_SWIPE_NAVIGATE,
-      (e) => {
-        const direction = e.payload;
-        if (direction === "left" || direction === "right") {
-          navigateColumn(direction);
-        }
-      },
-    );
-    const unlistenProgress = listen<string>(
-      IPC_EVENTS.MOBILE_SWIPE_PROGRESS,
-      (e) => {
-        const payload = e.payload;
-        setSwipeProgress(payload === "" ? null : (payload as "left" | "right"));
-      },
-    );
-    const unlistenDoubleTap = listen(IPC_EVENTS.MOBILE_SWIPE_DOUBLE_TAP, () => {
-      handleSwipeAreaDoubleTap();
-    });
-    return () => {
-      unlistenNavigate.then((fn) => fn());
-      unlistenProgress.then((fn) => fn());
-      unlistenDoubleTap.then((fn) => fn());
-    };
-  }, [isMobile, navigateColumn, setSwipeProgress, handleSwipeAreaDoubleTap]);
+  useMobileColumnNativeEvents({
+    isMobile,
+    handleColumnTouched,
+    navigateColumn,
+    setSwipeProgress,
+    handleSwipeAreaDoubleTap,
+  });
 
   // 非同期処理の途中で、その時点の選択中カラムを読むためのゲッター
   const getActiveColumnId = useCallback(() => activeColumnIdRef.current, []);

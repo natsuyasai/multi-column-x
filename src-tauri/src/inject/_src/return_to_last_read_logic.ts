@@ -364,6 +364,84 @@ async function waitForListGrowth(
   return "notGrew";
 }
 
+/** 探索中に見つけた単独一致の記録と、最初に見つけたステップ。 */
+interface SinglesTracker {
+  seen: Map<string, SingleSeen>;
+  firstStep: number | null;
+}
+
+/** このステップで見えた単独一致を記録し、最初に見つけたステップを覚える。 */
+function trackStepSingles(
+  singles: SinglesTracker,
+  stepSingles: string[],
+  step: number,
+  deps: SearchDeps,
+): void {
+  if (stepSingles.length === 0) return;
+  recordSingles(singles.seen, stepSingles, deps.getScrollTop());
+  if (singles.firstStep === null) singles.firstStep = step;
+}
+
+/** 最初の単独一致から、追加で探すステップ数を使い切ったか。 */
+export function hasExhaustedStepsAfterSingle(
+  singles: SinglesTracker,
+  step: number,
+  opts: SearchOptions,
+): boolean {
+  return (
+    singles.firstStep !== null &&
+    step - singles.firstStep >= opts.extraStepsAfterSingle
+  );
+}
+
+/**
+ * 1 回の走査結果から、その場で確定できる戻り先を返す。
+ * run 一致、または基準が 1 件だけで単独一致したときに確定する。確定しなければ null。
+ */
+export function pickImmediateReturnTarget(
+  scan: TargetScan,
+  anchorIds: string[],
+): string | null {
+  if (scan.kind === "run") return scan.id;
+  if (anchorIds.length === 1 && scan.singles.length > 0) {
+    return scan.singles[0];
+  }
+  return null;
+}
+
+/**
+ * 1 画面ぶん下へスクロールする。末尾で進まなければ追加読み込みを待つ。
+ * 続けてよければ "continue"、末尾で増えなければ "end"、中断されたら "interrupted"。
+ */
+async function scrollSearchStep(
+  deps: SearchDeps,
+  opts: SearchOptions,
+): Promise<"continue" | "end" | "interrupted"> {
+  const prev = deps.getScrollTop();
+  deps.setScrollTop(prev + deps.getViewportHeight() * opts.stepRatio);
+  await deps.wait(opts.stepWaitMs);
+
+  if (deps.getScrollTop() !== prev) return "continue";
+  const growth = await waitForListGrowth(deps, opts);
+  if (growth === "interrupted") return "interrupted";
+  return growth === "notGrew" ? "end" : "continue";
+}
+
+/** 記録済みの単独一致のうち最も下のものへ戻る。記録が無ければ null。 */
+async function returnToBottomSingle(
+  singlesSeen: Map<string, SingleSeen>,
+  deps: SearchDeps,
+  opts: SearchOptions,
+): Promise<SearchResult | null> {
+  if (singlesSeen.size === 0) return null;
+  const picked = pickBottomSingle(singlesSeen);
+  if (picked === null) return null;
+  deps.setScrollTop(picked.seen.scrollTop);
+  await deps.wait(opts.stepWaitMs);
+  deps.scrollIdToTop(picked.id);
+  return { kind: "found", id: picked.id, fallback: true };
+}
+
 /**
  * 基準（anchorIds）の戻り先を、先頭からスクロールしながら探す。
  * アルゴリズムは plan §4-1 のとおり（run 一致 → 単独基準の即時一致 →
@@ -381,8 +459,7 @@ export async function searchReturnTarget(
   await deps.wait(opts.stepWaitMs);
 
   // 同じ ID を後のステップで再び見た場合は新しい位置で上書きする。
-  const singlesSeen = new Map<string, SingleSeen>();
-  let firstSingleSeenStep: number | null = null;
+  const singles: SinglesTracker = { seen: new Map(), firstStep: null };
 
   for (let step = 0; step < opts.maxSteps; step++) {
     if (deps.isInterrupted()) {
@@ -391,54 +468,25 @@ export async function searchReturnTarget(
 
     const scan = scanReturnTarget(deps.readIds(), anchorIds);
 
-    if (scan.kind === "run") {
-      deps.scrollIdToTop(scan.id);
-      return { kind: "found", id: scan.id, fallback: false };
+    const immediateId = pickImmediateReturnTarget(scan, anchorIds);
+    if (immediateId !== null) {
+      deps.scrollIdToTop(immediateId);
+      return { kind: "found", id: immediateId, fallback: false };
     }
 
-    if (anchorIds.length === 1 && scan.singles.length > 0) {
-      const id = scan.singles[0];
-      deps.scrollIdToTop(id);
-      return { kind: "found", id, fallback: false };
+    if (scan.kind === "none") {
+      trackStepSingles(singles, scan.singles, step, deps);
     }
 
-    if (scan.singles.length > 0) {
-      const currentScrollTop = deps.getScrollTop();
-      recordSingles(singlesSeen, scan.singles, currentScrollTop);
-      if (firstSingleSeenStep === null) {
-        firstSingleSeenStep = step;
-      }
-    }
+    if (hasExhaustedStepsAfterSingle(singles, step, opts)) break;
 
-    if (
-      firstSingleSeenStep !== null &&
-      step - firstSingleSeenStep >= opts.extraStepsAfterSingle
-    ) {
-      break;
-    }
-
-    const prev = deps.getScrollTop();
-    deps.setScrollTop(prev + deps.getViewportHeight() * opts.stepRatio);
-    await deps.wait(opts.stepWaitMs);
-
-    if (deps.getScrollTop() === prev) {
-      const growth = await waitForListGrowth(deps, opts);
-      if (growth === "interrupted") {
-        return { kind: "interrupted" };
-      }
-      if (growth === "notGrew") break;
-    }
+    const stepResult = await scrollSearchStep(deps, opts);
+    if (stepResult === "interrupted") return { kind: "interrupted" };
+    if (stepResult === "end") break;
   }
 
-  if (singlesSeen.size > 0) {
-    const picked = pickBottomSingle(singlesSeen);
-    if (picked !== null) {
-      deps.setScrollTop(picked.seen.scrollTop);
-      await deps.wait(opts.stepWaitMs);
-      deps.scrollIdToTop(picked.id);
-      return { kind: "found", id: picked.id, fallback: true };
-    }
-  }
+  const fallback = await returnToBottomSingle(singles.seen, deps, opts);
+  if (fallback !== null) return fallback;
 
   deps.setScrollTop(start);
   return { kind: "notFound" };
