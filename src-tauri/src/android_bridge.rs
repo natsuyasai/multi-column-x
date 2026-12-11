@@ -945,6 +945,7 @@ pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onMediaPrevi
             &label,
             &payload,
             crate::commands::settings_store::load_media_preview_enabled(&app),
+            crate::commands::settings_store::load_media_preview_sound(&app),
             crate::commands::ui_language::current_ui_lang(&app),
         );
         let result = match spec {

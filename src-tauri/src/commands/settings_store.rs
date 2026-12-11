@@ -186,8 +186,6 @@ pub(crate) fn load_media_preview_while_inactive(app: &AppHandle) -> bool {
 
 /// 読み込み済みの `globalSettings` JSON から「拡大表示の動画の音を出す」を取り出す。
 /// キーが無い・真偽値以外は true（従来どおり音あり）。
-// TODO(Android 配線): Android の重ね表示が使うようになったら cfg_attr を外す
-#[cfg_attr(target_os = "android", allow(dead_code))]
 fn media_preview_sound_from(global: &serde_json::Value) -> bool {
     bool_flag(
         global,
@@ -198,7 +196,6 @@ fn media_preview_sound_from(global: &serde_json::Value) -> bool {
 
 /// 「拡大表示の動画の音を出す」を、呼び出しのたびに保存済みの設定から読む。
 /// カラムの起動スクリプトへは埋め込まない（変えてもカラムを作り直さず、次の拡大表示から効かせるため）。
-#[cfg_attr(target_os = "android", allow(dead_code))]
 pub(crate) fn load_media_preview_sound(app: &AppHandle) -> bool {
     media_preview_sound_from(&load_global_settings(app))
 }

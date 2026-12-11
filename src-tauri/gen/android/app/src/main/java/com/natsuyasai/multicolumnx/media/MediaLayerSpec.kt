@@ -28,6 +28,8 @@ data class MediaLayerSpec(
   val sourceUrl: String?,
   val downloadPayload: String?,
   val popupUrl: String?,
+  /** 動画を音ありで再生するか（設定「拡大表示の動画の音を出す」）。GIF は値にかかわらず無音 */
+  val sound: Boolean,
   val labels: MediaLayerLabels,
 )
 
@@ -62,6 +64,8 @@ private fun readMediaLayerSpec(json: JSONObject): MediaLayerSpec? {
     sourceUrl = json.nullableString("sourceUrl"),
     downloadPayload = json.nullableString("downloadPayload"),
     popupUrl = json.nullableString("popupUrl"),
+    // 古い内容や欠落は音あり（従来どおり）。Rust は常に真偽値を渡す
+    sound = json.optBoolean("sound", true),
     labels =
       MediaLayerLabels(
         enlarge = labels.getString("enlarge"),
@@ -88,3 +92,6 @@ private fun MediaLayerSpec.isShowable(): Boolean {
       mode == MediaLayerMode.MENU && (sourceUrl == null || isAllowedMediaVideoUrl(sourceUrl))
   }
 }
+
+/** 拡大表示の動画を無音で再生するか。GIF は常に無音で、動画は「拡大表示の動画の音を出す」が OFF のとき無音にする。 */
+fun MediaLayerSpec.playsSilently(): Boolean = kind == MediaKind.GIF || !sound

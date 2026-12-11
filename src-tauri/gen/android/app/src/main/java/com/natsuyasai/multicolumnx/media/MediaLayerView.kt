@@ -222,7 +222,7 @@ class MediaPreviewLayerView(
     source.setImageBitmap(bitmap)
   }
 
-  /** 先頭から繰り返し再生する。silent（GIF）は無音で、ほかのアプリの音も止めない。 */
+  /** 先頭から繰り返し再生する。silent（GIF と、音を出さない設定の動画）は無音で、ほかのアプリの音も止めない（API 26 以上）。 */
   fun play(
     url: String,
     silent: Boolean,

@@ -58,13 +58,17 @@ struct LayerSpec {
     #[serde(flatten)]
     request: LayerRequest,
     labels: LayerLabels,
+    /// 設定「拡大表示の動画の音を出す」。長押しメニューを出す時点の値で固定する（ページからは受け取らない）
+    sound: bool,
 }
 
 /// 要求を検証して重ね表示の内容（JSON）を作る。Ok(None) は「設定が OFF なので何もしない」。
+/// `sound` は保存済みの設定から読んだ値で、動画を音ありで再生するか（GIF は値にかかわらず Kotlin 側が無音にする）。
 pub(crate) fn build_layer_spec(
     source_label: &str,
     payload: &str,
     enabled: bool,
+    sound: bool,
     lang: UiLang,
 ) -> Result<Option<String>, String> {
     let from_column = source_label.starts_with(labels::COLUMN_PREFIX);
@@ -85,6 +89,7 @@ pub(crate) fn build_layer_spec(
     serde_json::to_string(&LayerSpec {
         request,
         labels: layer_labels(lang),
+        sound,
     })
     .map(Some)
     .map_err(|e| format!("failed to serialize media preview spec: {e}"))
@@ -188,7 +193,7 @@ mod tests {
     }
 
     fn build(label: &str, request: &Value) -> Result<Option<String>, String> {
-        build_layer_spec(label, &request.to_string(), true, UiLang::Ja)
+        build_layer_spec(label, &request.to_string(), true, true, UiLang::Ja)
     }
 
     fn spec(label: &str, request: &Value) -> Value {
@@ -198,10 +203,37 @@ mod tests {
         serde_json::from_str(&spec).expect("内容は json")
     }
 
+    fn gif_request() -> Value {
+        with(video_request(), "kind", json!("gif"))
+    }
+
+    fn build_with_sound(request: &Value, sound: bool) -> Value {
+        let spec = build_layer_spec(COLUMN, &request.to_string(), true, sound, UiLang::Ja)
+            .expect("要求は受け付けられる")
+            .expect("内容が作られる");
+        serde_json::from_str(&spec).expect("内容は json")
+    }
+
+    #[test]
+    fn 重ね表示の内容に音の設定がそのまま含まれる() {
+        for request in [photo_request(), video_request(), gif_request()] {
+            for sound in [true, false] {
+                assert_eq!(build_with_sound(&request, sound)["sound"], json!(sound));
+            }
+        }
+    }
+
+    #[test]
+    fn ページが申告した音の値は使われない() {
+        let request = with(video_request(), "sound", json!(false));
+
+        assert_eq!(build_with_sound(&request, true)["sound"], json!(true));
+    }
+
     #[test]
     fn 拡大表示がoffのときは長押ししても拡大表示と追加の項目が出ない() {
         for request in [photo_request(), video_request()] {
-            let result = build_layer_spec(COLUMN, &request.to_string(), false, UiLang::Ja);
+            let result = build_layer_spec(COLUMN, &request.to_string(), false, true, UiLang::Ja);
 
             assert_eq!(result, Ok(None));
         }
@@ -217,12 +249,14 @@ mod tests {
     }
 
     #[test]
-    fn 画像の要求は同じ内容に文言を足して返す() {
+    fn 画像の要求は同じ内容に文言と音の設定を足して返す() {
         let mut result = spec(COLUMN, &photo_request());
 
         let labels = result.as_object_mut().and_then(|o| o.remove("labels"));
+        let sound = result.as_object_mut().and_then(|o| o.remove("sound"));
 
         assert!(labels.is_some());
+        assert!(sound.is_some());
         assert_eq!(result, photo_request());
     }
 
@@ -282,7 +316,7 @@ mod tests {
     #[test]
     fn 読めない要求は拒否する() {
         for payload in ["", "{", "{}", "[]"] {
-            let result = build_layer_spec(COLUMN, payload, true, UiLang::Ja);
+            let result = build_layer_spec(COLUMN, payload, true, true, UiLang::Ja);
 
             assert!(result.is_err(), "{payload}");
         }
@@ -302,7 +336,7 @@ mod tests {
             assert!(!error.contains(marker), "{error}");
         }
         let broken = format!("{{\"{marker}\": ");
-        let error = build_layer_spec(COLUMN, &broken, true, UiLang::Ja)
+        let error = build_layer_spec(COLUMN, &broken, true, true, UiLang::Ja)
             .expect_err("壊れた要求は拒否される");
         assert!(!error.contains(marker), "{error}");
     }
@@ -312,8 +346,8 @@ mod tests {
         let payload = photo_request().to_string();
         let longest = format!("{payload}{}", " ".repeat(65_536 - payload.len()));
 
-        assert!(build_layer_spec(COLUMN, &longest, true, UiLang::Ja).is_ok());
-        assert!(build_layer_spec(COLUMN, &format!("{longest} "), true, UiLang::Ja).is_err());
+        assert!(build_layer_spec(COLUMN, &longest, true, true, UiLang::Ja).is_ok());
+        assert!(build_layer_spec(COLUMN, &format!("{longest} "), true, true, UiLang::Ja).is_err());
     }
 
     #[test]
@@ -390,7 +424,7 @@ mod tests {
     }
 
     fn labels_in(lang: UiLang) -> Value {
-        let spec = build_layer_spec(COLUMN, &video_request().to_string(), true, lang)
+        let spec = build_layer_spec(COLUMN, &video_request().to_string(), true, true, lang)
             .expect("要求は受け付けられる")
             .expect("内容が作られる");
         serde_json::from_str::<Value>(&spec).expect("内容は json")["labels"].clone()

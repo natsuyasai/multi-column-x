@@ -11,6 +11,7 @@ class MediaLayerControllerTest {
     val calls = mutableListOf<String>()
     var token = 0
     var load: MediaPreviewLoad? = null
+    var previewSpec: MediaLayerSpec? = null
 
     override fun showMenu(
       items: List<MediaMenuItem>,
@@ -25,6 +26,7 @@ class MediaLayerControllerTest {
       token: Int,
     ) {
       this.token = token
+      previewSpec = spec
       calls.add("preview ${spec.kind}")
     }
 
@@ -82,6 +84,26 @@ class MediaLayerControllerTest {
     name: String,
     source: String = "column-1",
   ) = "eval $source ${mediaPreviewCallbackScript(name, 7)}"
+
+  @Test
+  fun `メニューを出した時点の音の設定のまま拡大表示が出る`() {
+    show(testVideoSpec(sound = false))
+
+    controller.select(MediaMenuItem.ENLARGE)
+
+    assertEquals(false, port.previewSpec?.sound)
+    assertEquals(true, port.previewSpec?.playsSilently())
+  }
+
+  @Test
+  fun `音なしの動画でも再生を始めるとカラムの同じ動画が一時停止し閉じると再開する`() {
+    enlargeVideo(testVideoSpec(sound = false))
+
+    controller.sourceResult(port.token, true)
+    controller.close()
+
+    assertEquals(listOf(callback("onPlaying"), callback("onClosed")), port.evaluated())
+  }
 
   @Test
   fun `ページへの通知は受け口がある場合だけ要求の番号を渡す`() {
