@@ -246,6 +246,44 @@ describe("ぼかしがかかっているメディア", () => {
 
     expect(find(image, { ...HOME, blurEnabled: true })).toBeNull();
   });
+
+  it("ぼかされた再生部品は拡大表示の対象外になる", () => {
+    const { surface, player } = postPlayingVideo(VIDEO_THUMBNAIL, {
+      paused: true,
+    });
+    player.style.filter = "blur(10px)";
+
+    expect(find(surface, { ...HOME, blurEnabled: true })).toBeNull();
+  });
+
+  it("画像ぼかしが無効なら再生部品のぼかしは見ない", () => {
+    const { surface, player } = postPlayingVideo(VIDEO_THUMBNAIL, {
+      paused: true,
+    });
+    player.style.filter = "blur(10px)";
+
+    expect(find(surface, { ...HOME, blurEnabled: false })).not.toBeNull();
+  });
+
+  it("解除した再生部品は拡大表示の対象になる", () => {
+    const { surface, player } = postPlayingVideo(VIDEO_THUMBNAIL, {
+      paused: true,
+    });
+    player.style.filter = "blur(10px)";
+    player.style.filter = "";
+
+    expect(find(surface, { ...HOME, blurEnabled: true })).not.toBeNull();
+  });
+
+  it("再生部品が箱そのものでもぼかされていれば対象外になる", () => {
+    const { surface, player } = postPlayingVideo(VIDEO_THUMBNAIL, {
+      paused: true,
+    });
+    player.parentElement?.replaceWith(player);
+    player.style.filter = "blur(10px)";
+
+    expect(find(surface, { ...HOME, blurEnabled: true })).toBeNull();
+  });
 });
 
 describe("視聴を邪魔する場面では拡大表示を出さない", () => {

@@ -41,14 +41,31 @@
     return true;
   }
 
-  // ぼかし対象は、背景画像を持ち、兄弟に IMG がある div
-  function isBlurTarget(el: Element): el is HTMLElement {
+  const VIDEO_PLAYER_SELECTOR = "div[data-testid='videoPlayer']";
+  // 走査の起点（長押し操作を付ける要素）。再生部品はここに含めない
+  const ROOT_SELECTOR =
+    "div[data-testid='tweetPhoto'], div[data-testid='card.wrapper'], div[data-testid='previewInterstitial']";
+
+  function isVideoPlayer(el: Element): boolean {
+    return el instanceof HTMLDivElement && el.matches(VIDEO_PLAYER_SELECTOR);
+  }
+
+  // 再生前のサムネイル: 背景画像を持ち、兄弟に IMG がある div
+  function isThumbnail(el: Element): boolean {
     if (!(el instanceof HTMLDivElement)) return false;
     if (!el.style.backgroundImage.includes("url(")) return false;
     const siblings = el.parentElement
       ? Array.from(el.parentElement.children)
       : [];
     return siblings.some((sibling) => sibling.tagName === "IMG");
+  }
+
+  // ぼかし対象は、再生前のサムネイルと、再生部品（videoPlayer）。
+  // 再生部品の内側のサムネイル（overlay）は、外側の再生部品がぼかされるので対象にしない
+  // （二重にぼけるのと、切替ボタンが再生部品の内側と親側に重複するのを避ける）
+  function isBlurTarget(el: Element): el is HTMLElement {
+    if (isVideoPlayer(el)) return true;
+    return isThumbnail(el) && !el.closest(VIDEO_PLAYER_SELECTOR);
   }
 
   function getBlurTargets(root: HTMLElement): HTMLElement[] {
@@ -60,8 +77,46 @@
     return Array.from(host.children).filter(isBlurTarget);
   }
 
+  // media_preview_target.ts の mcxPreviewMediaKey の複製（inject は別エントリのため import できない）。
+  // サムネイル URL の pathname から拡張子を除いたもの。サイズ指定の違いを吸収する。
+  function mediaKey(url: string): string | null {
+    try {
+      return new URL(url).pathname.replace(/\.[A-Za-z0-9]+$/, "");
+    } catch {
+      return null;
+    }
+  }
+
+  // 要素ごとの識別子。poster が無い・URL が解釈できない再生部品を、他と混ぜずに扱う
+  const elementIds = new WeakMap<Element, string>();
+  let nextElementId = 0;
+  function elementKey(el: Element): string {
+    let id = elementIds.get(el);
+    if (id === undefined) {
+      id = `element:${nextElementId++}`;
+      elementIds.set(el, id);
+    }
+    return id;
+  }
+
+  function getThumbnailKey(target: HTMLElement): string {
+    const background = target.style.backgroundImage;
+    const url = background.match(/url\(["']?(.*?)["']?\)/)?.[1];
+    return (url && mediaKey(url)) ?? background;
+  }
+
+  function getPlayerKey(player: HTMLElement): string {
+    const poster = player
+      .querySelector("video[poster]")
+      ?.getAttribute("poster");
+    return (poster && mediaKey(poster)) ?? elementKey(player);
+  }
+
+  // 解除状態のキー。サムネイルと再生部品の poster は同じ画像を指すため、同じキーになる
   function getTargetKey(target: HTMLElement): string {
-    return target.style.backgroundImage;
+    return isVideoPlayer(target)
+      ? getPlayerKey(target)
+      : getThumbnailKey(target);
   }
 
   function isUnblurred(target: HTMLElement): boolean {
@@ -276,8 +331,11 @@
     disarmClickSuppression = disarm;
   }
 
+  // 起点の外の再生部品は、自身がぼかし対象になる
   function hasBlurredTarget(root: HTMLElement): boolean {
-    return getBlurTargets(root).some((target) => !isUnblurred(target));
+    const targets = getBlurTargets(root);
+    if (isBlurTarget(root)) targets.push(root);
+    return targets.some((target) => !isUnblurred(target));
   }
 
   // 長押しではぼかしを切り替えない。ぼかしたまま離したときにメディアが開かないようにする
@@ -370,11 +428,15 @@
 
   function attachInteraction(root: HTMLElement): void {
     suppressDragAndContextMenu(root);
+    attachLongPress(root);
+  }
+
+  function attachLongPress(root: HTMLElement): void {
     attachMouseLongPress(root);
     attachTouchLongPress(root);
   }
 
-  // 動画の再生開始などでぼかし対象が無くなった host のボタンを取り除く
+  // 動画の再生ボタンを押して再生部品に作り替えられたときなど、ぼかし対象が無くなった host のボタンを取り除く
   function removeOrphanToggles(): void {
     document.body.querySelectorAll(TOGGLE_SELECTOR).forEach((button) => {
       const host = button.parentElement;
@@ -382,13 +444,10 @@
     });
   }
 
-  function setBlurImage(): void {
-    const images = document.body.querySelectorAll(
-      "div[data-testid='tweetPhoto'], div[data-testid='card.wrapper'], div[data-testid='previewInterstitial']",
-    );
-    // 入れ子の root は同じ host を指すため、host 単位にまとめる
-    const hosts = new Set<HTMLElement>();
-    images.forEach((image) => {
+  // 走査の起点（tweetPhoto など）の内側の対象を同期し、親要素（host）を集める。
+  // 入れ子の起点は同じ host を指すため、host 単位にまとめる
+  function syncRoots(hosts: Set<HTMLElement>): void {
+    document.body.querySelectorAll(ROOT_SELECTOR).forEach((image) => {
       const targets = getBlurTargets(image as HTMLElement);
       if (targets.length === 0) return;
       if (!processed.has(image)) {
@@ -400,6 +459,26 @@
         if (target.parentElement) hosts.add(target.parentElement);
       });
     });
+  }
+
+  // 起点の外にある再生部品も拾う。起点にはしない（attachInteraction が contextmenu / dragstart を
+  // 打ち消し、context_menu.ts / video_long_press_menu.ts と干渉するため）。
+  // 起点の内側の再生部品は、その起点の長押しが効くので何もしない
+  function syncPlayers(hosts: Set<HTMLElement>): void {
+    document.body.querySelectorAll(VIDEO_PLAYER_SELECTOR).forEach((player) => {
+      const target = player as HTMLElement;
+      syncBlur(target);
+      if (target.parentElement) hosts.add(target.parentElement);
+      if (processed.has(target) || target.closest(ROOT_SELECTOR)) return;
+      processed.add(target);
+      attachLongPress(target);
+    });
+  }
+
+  function setBlurImage(): void {
+    const hosts = new Set<HTMLElement>();
+    syncRoots(hosts);
+    syncPlayers(hosts);
     hosts.forEach(syncToggle);
     removeOrphanToggles();
   }
@@ -415,12 +494,12 @@
       });
     }
 
-    // 要素の追加・削除（動画の再生開始ではぼかし対象だけが消える）と style の変化で再走査する
+    // 要素の追加・削除（動画の再生開始ではサムネイルが再生部品に置き換わる）と、style・poster の変化で再走査する
     new MutationObserver(scheduleSetBlurImage).observe(document.body, {
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ["style"],
+      attributeFilter: ["style", "poster"],
     });
   }
 

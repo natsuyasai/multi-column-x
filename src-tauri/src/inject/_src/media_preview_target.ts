@@ -166,12 +166,25 @@ function mcxPreviewIsHiddenByWarning(box: Element): boolean {
   return false;
 }
 
-/** ぼかしがかかっているか（解除すると inline の filter は空になる）。 */
+/** inline の filter にぼかしが掛かっているか（解除すると inline の filter は空になる）。 */
+function mcxPreviewHasInlineBlur(element: Element): boolean {
+  return (element as HTMLElement).style.filter.includes("blur(");
+}
+
+/**
+ * 画像ぼかし（blur_image）がかかっているか。再生前のサムネイル（背景画像の div）と、
+ * 再生が始まって作り替えられた再生部品（videoPlayer）のどちらも対象。
+ */
 function mcxPreviewIsMosaicked(box: Element): boolean {
-  return mcxPreviewSelectIn(box, "div").some(
+  const thumbnailBlurred = mcxPreviewSelectIn(box, "div").some(
     (element) =>
-      mcxPreviewIsBackgroundImage(element) &&
-      (element as HTMLElement).style.filter.includes("blur("),
+      mcxPreviewIsBackgroundImage(element) && mcxPreviewHasInlineBlur(element),
+  );
+  return (
+    thumbnailBlurred ||
+    mcxPreviewSelectIn(box, '[data-testid="videoPlayer"]').some(
+      mcxPreviewHasInlineBlur,
+    )
   );
 }
 
