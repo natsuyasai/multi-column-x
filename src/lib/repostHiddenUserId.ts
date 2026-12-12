@@ -3,7 +3,7 @@
 
 import type { AppTFunction } from "@/i18n/types";
 
-const USER_ID_PATTERN = /^[A-Za-z0-9_]{1,15}$/;
+const USER_ID_PATTERN = /^\w{1,15}$/;
 
 /**
  * textarea の入力（1行1ID）をID配列に変換する。

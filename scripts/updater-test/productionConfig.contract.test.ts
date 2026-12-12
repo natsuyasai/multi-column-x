@@ -41,6 +41,11 @@ describe("本番の更新設定は試験の仕組みによって変更されな�
     ).toBe(false);
   });
 
+  it("本番ビルドは更新用の成果物（署名）を生成する設定のままである", () => {
+    const conf = JSON.parse(readRepoFile("src-tauri", "tauri.conf.json"));
+    expect(conf.bundle.createUpdaterArtifacts).toBe(true);
+  });
+
   it("更新試験機能は既定で無効である", () => {
     const cargo = readRepoFile("src-tauri", "Cargo.toml");
     expect(parseDefaultFeatures(cargo)).not.toContain("updater-test");
@@ -56,6 +61,8 @@ describe("本番の更新設定は試験の仕組みによって変更されな�
       "VITE_UPDATER_RELEASE_API_BASE",
       "updater-test",
       "tauri.updater-test.conf",
+      "fetch-draft",
+      "draft-staging",
     ]) {
       expect(release).not.toContain(forbidden);
     }

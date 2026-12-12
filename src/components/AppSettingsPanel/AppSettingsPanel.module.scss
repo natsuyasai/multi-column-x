@@ -140,6 +140,11 @@
   &:has(input:focus-visible) {
     @include m.focus-ring;
   }
+
+  &:has(input:disabled) {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
 }
 
 .fieldLabel {
@@ -316,6 +321,16 @@
   font-size: t.$font-size-xs;
   color: var(--mcx-text-muted);
   margin: 0;
+}
+
+// 親の設定（「メディアの拡大表示を有効にする」）に従う子の設定を、左に縦線を付けて字下げしてまとめる
+.childSettings {
+  display: flex;
+  flex-direction: column;
+  gap: t.$space-2;
+  margin-left: t.$space-1;
+  padding-left: t.$space-3;
+  border-left: 1px solid var(--mcx-border);
 }
 
 // 更新確認の結果をスクロールで見せるとき、下端ぴったりでなく余白を残して止める

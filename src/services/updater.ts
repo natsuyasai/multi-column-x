@@ -4,6 +4,7 @@ import { check } from "@tauri-apps/plugin-updater";
 import type { Update } from "@tauri-apps/plugin-updater";
 import { IPC_COMMANDS } from "@/constants/ipc";
 import { fetchLatestRelease } from "../lib/githubRelease";
+import { InstallError, isInstallErrorCode } from "../lib/installError";
 import { isNewerVersion } from "../lib/version";
 import { createMockUpdater, parseMockUpdaterKind } from "./mockUpdater";
 import { requestAppRelaunch } from "./relaunch";
@@ -84,12 +85,21 @@ function createMobileUpdater(): Updater {
       onProgress?.({ phase: "downloading", downloaded: 0, total: null });
       // fail-closed: APIのdigestから得た期待ハッシュが無ければインストールしない（改ざん・欠落を fail-closed に倒す）
       if (!apkSha256) throw new Error("update rejected: apk digest not found");
-      await invoke(IPC_COMMANDS.INSTALL_APK_UPDATE, {
-        url: apkUrl,
-        expectedSha256: apkSha256,
-      });
-      // invoke はバックグラウンド Thread を起動して即 return する fire-and-forget。
-      // OS がダウンロードを引き継いだことを UI に伝え、ボタン再押下を防ぐ。
+      try {
+        await invoke(IPC_COMMANDS.INSTALL_APK_UPDATE, {
+          url: apkUrl,
+          expectedSha256: apkSha256,
+        });
+      } catch (e) {
+        // 許可なし・ダウンロード失敗・ハッシュ不一致・インストーラ起動失敗は、
+        // 呼び出し側が原因に応じた案内を出して再試行できるよう専用のエラーにする。
+        if (isInstallErrorCode(e)) {
+          throw new InstallError(e);
+        }
+        throw e;
+      }
+      // invoke はダウンロード・検証・インストーラ起動までが終わってから返る。
+      // OS のインストーラに引き継いだことを UI に伝え、ボタン再押下を防ぐ。
       onProgress?.({ phase: "awaitingInstall" });
     },
   };

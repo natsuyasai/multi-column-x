@@ -58,6 +58,8 @@ declare global {
     __mobileTopInset?: number;
     /** モバイル: ナビゲーションバー高さ (dp) */
     __mobileBottomInset?: number;
+    /** Android メイン UI: 端末の文字サイズ（Configuration.fontScale）。document-start スクリプトで渡される */
+    __mcxDeviceFontScale?: unknown;
   }
 }
 

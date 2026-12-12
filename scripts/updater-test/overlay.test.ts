@@ -19,6 +19,15 @@ const overlay = buildTestOverlay({
   origins: ORIGINS,
 });
 
+const productionPubkey: string = baseConf.plugins.updater.pubkey;
+const draftOverlay = buildTestOverlay({
+  baseConf,
+  pubkey: productionPubkey,
+  version: "0.9.2",
+  origins: ORIGINS,
+  createUpdaterArtifacts: false,
+});
+
 /** CSP をディレクティブ名 → 値の配列に分解する。 */
 function parseCsp(csp: string): Map<string, string[]> {
   return new Map(
@@ -71,5 +80,48 @@ describe("試験用の重ね設定は取得先をローカル配信サーバー�
       if (name === "connect-src") continue;
       expect(patched.get(name)).toEqual(values);
     }
+  });
+});
+
+describe("下書き試験用の旧版の重ね設定", () => {
+  it("更新の公開鍵は本番の公開鍵と同じである", () => {
+    expect(draftOverlay.plugins.updater.pubkey).toBe(productionPubkey);
+  });
+
+  it("更新の取得先はローカル配信サーバーの更新応答だけである", () => {
+    expect(draftOverlay.plugins.updater.endpoints).toEqual([
+      "http://localhost:8787/latest.json",
+    ]);
+  });
+
+  it("ローカル配信サーバーへの接続が許可される", () => {
+    expect(
+      draftOverlay.plugins.updater.dangerousInsecureTransportProtocol,
+    ).toBe(true);
+    const base = parseCsp(baseConf.app.security.csp).get("connect-src")!;
+    const connect = parseCsp(draftOverlay.app.security.csp).get("connect-src")!;
+    expect(connect).toEqual([...base, ...ORIGINS]);
+    expect(connect).toContain("http://localhost:8787");
+  });
+
+  it("更新用の成果物の署名生成は無効になっている", () => {
+    expect(draftOverlay).toHaveProperty("bundle.createUpdaterArtifacts", false);
+  });
+
+  it("下書き試験用の旧版を指定しないビルドは従来の設定のままである", () => {
+    expect(overlay).not.toHaveProperty("bundle");
+    expect(overlay.plugins.updater.pubkey).toBe("TEST-PUBKEY");
+    expect(overlay.plugins.updater.pubkey).not.toBe(productionPubkey);
+  });
+
+  it("createUpdaterArtifacts が true のときも bundle は重ねない", () => {
+    const explicitTrue = buildTestOverlay({
+      baseConf,
+      pubkey: "K",
+      version: "1.0.0",
+      origins: ORIGINS,
+      createUpdaterArtifacts: true,
+    });
+    expect(explicitTrue).not.toHaveProperty("bundle");
   });
 });

@@ -31,7 +31,7 @@ CLAUDE.mdの「セキュリティルールに従うこと」を、本プロジ�
   - `default-src 'self'` を起点に、各ディレクティブが必要最小限に絞られているか確認
 - [ ] `withGlobalTauri: true` の影響範囲を確認（`window.__TAURI__` が WebView に露出する）。x.com を表示する column WebView から呼べるコマンドが、capability の `remote.urls` と許可リストで必要最小限に絞られているか（Tauri v2 では v1 の `dangerousRemoteDomainIpcAccess` ではなく capability の `remote` で制御する）
 - [ ] 外部 URL を WebView にロードする際、信頼ドメイン・URL スキームの検証があるか（ポップアップの URL 検証を含む）
-- [ ] カラム / ポップアップ / コンポーズの WebView builder に `.on_new_window(external_link::new_window_handler(app.clone()))` が付いており、http/https/mailto/tel 以外を既定ブラウザへ渡していないか（`src-tauri/src/commands/webview/external_link.rs`）
+- [ ] カラム / ポップアップ / コンポーズの WebView builder（`src-tauri/src/commands/webview/builder.rs` のヘルパー）に `.on_new_window(external_link::new_window_handler(app.clone()))` が付いており、http/https/mailto/tel 以外を既定ブラウザへ渡していないか（`src-tauri/src/commands/webview/external_link.rs`）
 
 ### 3. inject スクリプト（`src-tauri/src/inject/_src/`）
 
@@ -43,7 +43,7 @@ x.com のページに JS を注入するため、DOM操作・スクリプト生�
     grep -rnE "innerHTML|insertAdjacentHTML|document\.write|eval\(|new Function" src-tauri/src/inject/_src/
     ```
 - [ ] `custom_css.ts` / `ng_word.ts` 等、ユーザー設定値を扱うスクリプトで注入値の検証があるか
-- [ ] 変更後は `npm run build:inject` でビルドし、生成 `.js` を直接編集していないか
+- [ ] 変更後は `pnpm build:inject` でビルドし、生成 `.js` を直接編集していないか
 
 ### 4. IPC コマンド（`src-tauri/src/commands/`, `lib.rs`）
 
@@ -62,7 +62,7 @@ x.com のページに JS を注入するため、DOM操作・スクリプト生�
 ### 6. 依存関係の脆弱性
 
 ```bash
-npm audit
+pnpm audit
 cargo audit --manifest-path src-tauri/Cargo.toml   # 未導入なら: cargo install cargo-audit
 ```
 
@@ -95,5 +95,5 @@ cargo audit --manifest-path src-tauri/Cargo.toml   # 未導入なら: cargo inst
 
 - [x] capabilities: 最小権限
 - [x] 署名鍵: gitignore済み
-- [x] npm audit / cargo audit: high以上なし
+- [x] pnpm audit / cargo audit: high以上なし
 ```

@@ -115,6 +115,10 @@ const embeddedMutations: Array<[string, Mutation]> = [
     "global.hideGrokButtonEnabled",
     (c, g) => [c, { ...g, hideGrokButtonEnabled: !g.hideGrokButtonEnabled }],
   ],
+  [
+    "global.mediaPreviewEnabled",
+    (c, g) => [c, { ...g, mediaPreviewEnabled: !g.mediaPreviewEnabled }],
+  ],
   ["global.ngWords", (c, g) => [c, { ...g, ngWords: [...g.ngWords, "x"] }]],
   [
     "global.language",
@@ -149,7 +153,7 @@ describe("columnBuildSignature プロパティ", () => {
     );
   });
 
-  it("幅・並び順・グリッド位置・ラベル・自動更新間隔・テーマ・表示サイズを変えても署名は変わらない", () => {
+  it("幅・並び順・グリッド位置・ラベル・自動更新間隔・テーマ・表示サイズ・拡大表示の最大サイズ・拡大表示の動画の音を変えても署名は変わらない", () => {
     fc.assert(
       fc.property(
         columnArb,
@@ -163,14 +167,29 @@ describe("columnBuildSignature プロパティ", () => {
           autoReloadInterval: fc.integer({ min: 1, max: 3600 }),
           theme: fc.constantFrom("dark", "light", "system"),
           uiScale: fc.constantFrom("auto", "small", "large"),
+          mediaPreviewMaxSize: fc.constantFrom("small", "medium", "large"),
+          mediaPreviewSound: fc.boolean(),
         }),
         (c, g, o) => {
-          const { autoReloadInterval, theme, uiScale, ...colOverrides } = o;
+          const {
+            autoReloadInterval,
+            theme,
+            uiScale,
+            mediaPreviewMaxSize,
+            mediaPreviewSound,
+            ...colOverrides
+          } = o;
           const c2 = withSettings(
             { ...c, ...colOverrides },
             { autoReloadInterval },
           );
-          const g2 = { ...g, theme, uiScale } as GlobalSettings;
+          const g2 = {
+            ...g,
+            theme,
+            uiScale,
+            mediaPreviewMaxSize,
+            mediaPreviewSound,
+          } as GlobalSettings;
           expect(columnBuildSignature(c2, g2)).toBe(columnBuildSignature(c, g));
         },
       ),

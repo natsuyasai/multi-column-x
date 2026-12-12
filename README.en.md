@@ -98,36 +98,37 @@ The [User Guide](https://natsuyasai.github.io/multi-column-x/en/) covers how to 
 ### Prerequisites
 
 - [Node.js](https://nodejs.org/) 22 or later
+- [pnpm](https://pnpm.io/installation) 12.26.0 (match `packageManager` in `package.json`; install with `corepack enable` or the official steps)
 - [Rust](https://rustup.rs/) / Cargo
 - [Tauri prerequisites](https://tauri.app/start/prerequisites/) (WebView2, etc.)
 
-If Cargo is not found on Windows, add `%USERPROFILE%\.cargo\bin` to your PATH.
+If Cargo is not found on Windows, add `%USERPROFILE%\.cargo\bin` (or the `bin` folder under `CARGO_HOME` if you set it) to your PATH. To build the Android app on Windows, keep the project and `CARGO_HOME` on the same drive ([reason and migration steps, in Japanese](docs/development/android-notes.md#プロジェクトと-cargo_home-は同じドライブに置く)).
 
 ### Setup and launch
 
 ```bash
-npm install
-npm run tauri:dev
+pnpm install
+pnpm tauri:dev
 ```
 
 ### Build
 
 ```bash
-npm run tauri:build          # Release build
-npm run tauri:build:debug    # Debug build
-npm run tauri:android:build  # Android build
+pnpm tauri:build             # Release build
+pnpm tauri:build:debug       # Debug build
+pnpm tauri:android:build     # Android build
 ```
 
 ### Tests and quality checks
 
 ```bash
-npm test                     # Vitest unit tests
-npm run test:property        # fast-check property tests
-npm run test:story           # Storybook play function (chromium)
-npm run lint                 # ESLint
-npm run typecheck            # tsc --noEmit
-npm run lint:rust            # cargo clippy (-D warnings)
-npm run build:inject && cargo test --manifest-path src-tauri/Cargo.toml   # Rust unit tests (needs the inject build output)
+pnpm test                    # Vitest unit tests
+pnpm test:property           # fast-check property tests
+pnpm test:story              # Storybook play function (chromium)
+pnpm lint                    # ESLint
+pnpm typecheck               # tsc --noEmit
+pnpm lint:rust               # cargo clippy (-D warnings)
+pnpm build:inject && cargo test --manifest-path src-tauri/Cargo.toml   # Rust unit tests (needs the inject build output)
 ```
 
 ## Documentation
@@ -138,8 +139,6 @@ The development documents are written in Japanese.
 | ------------------------------------------------------------------ | ------------------------------------------------------------------------ |
 | [User Guide](https://natsuyasai.github.io/multi-column-x/en/)      | How to use the app (for users)                                           |
 | [Development notes index](docs/development/README.md)              | Design decisions, pitfalls, and the background of specs (for developers) |
-| [Project structure](docs/development/project-structure.md)         | File layout of `src/`, `src-tauri/`, and the Android Kotlin layer        |
-| [Tauri command list](docs/development/tauri-commands.md)           | App-specific commands and the ACL update rules                           |
-| [Architecture notes](docs/development/architecture-overview.md)    | WebView, remote capability, update security, and conditional compilation |
+| [Architecture notes](docs/development/architecture-overview.md)    | Decisions on remote capability and update security                       |
 | [Linux column WebView spec](docs/development/linux-column-spec.md) | Placement, clipping, crash handling, and GStreamer bundling              |
 | [CLAUDE.md](CLAUDE.md)                                             | Development guidelines and architectural constraints                     |

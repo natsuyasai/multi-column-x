@@ -75,6 +75,17 @@ Only while multiple columns are shown at once, tapping an image or video in the 
 - With a single column (phones, portrait, split screen, etc.), media opens inside the column as before. When the number of columns changes, for example by rotating the device, the behavior switches accordingly.
 - You can turn the image and video popups on or off separately in App settings → the "Media" category.
 
+## Long-pressing images and videos (media preview)
+
+Turn on **"Enable media preview"** in the "Media" category of the app settings (it is off by default) to long-press media in the timeline and see it larger.
+
+- **Images** — Long-press to see the image full screen.
+- **Videos and GIFs** — Long-press to open a menu. Choose **"Enlarge"** to play it full screen. You can also download it or show it in a popup when those are available.
+- **Sound** — Videos play with sound by default. Turn off **"Play sound in video previews"** in the "Media" category of the app settings to play them silently (GIFs are always silent).
+- **Closing** — Close the preview with a tap or the back gesture. The menu closes when you tap outside it, scroll, or use the back gesture.
+
+See [Media preview](./settings#media-preview) for details.
+
 ## Composing posts
 
 If you enable "Launch the X app with the post button" under **"Posting (Android)"** in the app settings, the ✏️ button opens the X app on your device so you can post from there (when disabled, the in-app compose screen is used).

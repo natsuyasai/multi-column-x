@@ -332,20 +332,16 @@ mod tests {
             let addr = listener.local_addr().unwrap();
 
             tokio::spawn(async move {
-                let (mut socket, _) = match listener.accept().await {
-                    Ok(pair) => pair,
-                    Err(_) => return,
+                let Ok((mut socket, _)) = listener.accept().await else {
+                    return;
                 };
 
                 let mut buf = [0u8; 1024];
                 loop {
                     match socket.read(&mut buf).await {
                         Ok(0) | Err(_) => return,
-                        Ok(n) => {
-                            if buf[..n].windows(4).any(|w| w == b"\r\n\r\n") {
-                                break;
-                            }
-                        }
+                        Ok(n) if buf[..n].windows(4).any(|w| w == b"\r\n\r\n") => break,
+                        Ok(_) => {}
                     }
                 }
 

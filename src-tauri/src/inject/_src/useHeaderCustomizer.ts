@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback, useRef } from "react";
+import type { Dispatch, RefObject, SetStateAction } from "react";
 import type { NavLink } from "./headerCustomizerTypes";
 import {
   NAV_VISIBLE_KEY,
@@ -16,9 +17,7 @@ import {
 // requestAnimationFrameで1フレームにまとめて配る。ハブが無い環境（単体テストや、
 // 注入順序が変わった場合等）では、フォールバックとして従来と同じdocument.bodyの
 // childList+subtree監視をこのファイル単独で行う。
-function subscribeDomChanges(
-  callback: (mutations: MutationRecord[]) => void,
-): () => void {
+function subscribeDomChanges(callback: () => void): () => void {
   if (window.__mcxDomObserver) {
     return window.__mcxDomObserver.subscribe(callback);
   }
@@ -32,102 +31,139 @@ function tr(key: string): string {
   return window.__mcxI18n?.t(key) ?? key;
 }
 
-export function useHeaderCustomizer() {
-  // visibleLinks は window.__multiColumnXConfig から取得（空配列 = 全リンク表示）
-  const visibleLinks: string[] =
-    window.__multiColumnXConfig?.visibleLinks ?? [];
+const TWEET_INPUT_HIDE_CSS = `div:has(> [role="progressbar"] + * div[data-testid*="tweetTextarea"]) { display: none !important; }`;
 
-  const [navLinks, setNavLinks] = useState<NavLink[]>([]);
-  const [isNavVisible, setIsNavVisible] = useState<boolean>(() => {
-    const stored = localStorage.getItem(NAV_VISIBLE_KEY);
-    return stored === null ? false : stored === "true";
+/** 投稿欄を隠す style を head に追加する。 */
+function appendTweetInputHideStyle(): void {
+  const style = document.createElement("style");
+  style.id = TWEET_INPUT_HIDE_STYLE_ID;
+  style.textContent = TWEET_INPUT_HIDE_CSS;
+  document.head.appendChild(style);
+}
+
+/** 下部固定ヘッダー表示でなければヘッダーを隠し、そうであれば隠すのをやめる。 */
+function applyHeaderVisibility(): void {
+  const hasBottomBarNavigation =
+    document.querySelector(BOTTOM_BAR_NAVIGATION_SELECTOR) !== null;
+  const existingStyle = document.getElementById(HEADER_HIDE_STYLE_ID);
+  if (hasBottomBarNavigation) {
+    existingStyle?.remove();
+    return;
+  }
+  if (!existingStyle) {
+    const style = document.createElement("style");
+    style.id = HEADER_HIDE_STYLE_ID;
+    style.textContent = `header[role="banner"] { display: none !important; }`;
+    document.head.appendChild(style);
+  }
+}
+
+/** ヘッダーのリンクのうち表示対象のものを返す（visibleLinks が空なら X 以外すべて）。 */
+function collectHeaderLinks(
+  header: HTMLElement,
+  visibleLinks: string[],
+): NavLink[] {
+  const anchorElements =
+    header.querySelectorAll<HTMLAnchorElement>('a[role="link"]');
+  const links: NavLink[] = [];
+  anchorElements.forEach((anchor) => {
+    const href = anchor.getAttribute("href");
+    const ariaLabel = anchor.getAttribute("aria-label");
+    const svg = anchor.querySelector("svg");
+    if (ariaLabel === "X") return;
+    if (href && svg && ariaLabel) {
+      if (visibleLinks.length === 0 || visibleLinks.includes(ariaLabel)) {
+        links.push({
+          href,
+          ariaLabel,
+          svgContent: svg.outerHTML,
+          label: ariaLabel,
+        });
+      }
+    }
   });
-  const [isTweetInputVisible, setIsTweetInputVisible] =
-    useState<boolean>(false);
-  const composeButtonRef = useRef<HTMLAnchorElement | null>(null);
+  return links;
+}
 
-  // ヘッダーを非表示にする（下部固定ヘッダー表示のレイアウトでは header[role="banner"] が
-  // タイムライン全体を内包するランドマーク要素になっており、非表示にすると表示が重なるため
-  // 対象外とする。data-testid="BottomBar" 要素はレイアウトに関わらず常に1つ存在するため、
-  // 下部固定ヘッダー表示時のみ追加される「role="navigation" の nav を含む BottomBar 要素」の
-  // 有無で判定する）
+/** ヘッダーから抽出できなかったときに使う既定のリンク。 */
+export function fallbackNavLinks(visibleLinks: string[]): NavLink[] {
+  return visibleLinks.length === 0
+    ? Object.values(DEFAULT_NAV_LINKS)
+    : visibleLinks.map((label) => DEFAULT_NAV_LINKS[label]).filter(Boolean);
+}
+
+/** 投稿ボタンのアイコンと aria-label を差し替える。 */
+function updateComposeButton(
+  button: HTMLAnchorElement | null,
+  iconPath: string,
+  labelKey: string,
+): void {
+  if (!button) return;
+  const svg = button.querySelector("svg");
+  if (svg) {
+    svg.innerHTML = `<path d="${iconPath}"></path>`;
+    button.setAttribute("aria-label", tr(labelKey));
+  }
+}
+
+// ヘッダーを非表示にする（下部固定ヘッダー表示のレイアウトでは header[role="banner"] が
+// タイムライン全体を内包するランドマーク要素になっており、非表示にすると表示が重なるため
+// 対象外とする。data-testid="BottomBar" 要素はレイアウトに関わらず常に1つ存在するため、
+// 下部固定ヘッダー表示時のみ追加される「role="navigation" の nav を含む BottomBar 要素」の
+// 有無で判定する）
+function useHeaderHide(): void {
   useEffect(() => {
     const hideHeaderEnabled =
       window.__multiColumnXConfig?.hideHeaderEnabled ?? true;
     if (!hideHeaderEnabled) return;
 
-    const applyHeaderVisibility = () => {
-      const hasBottomBarNavigation =
-        document.querySelector(BOTTOM_BAR_NAVIGATION_SELECTOR) !== null;
-      const existingStyle = document.getElementById(HEADER_HIDE_STYLE_ID);
-      if (hasBottomBarNavigation) {
-        existingStyle?.remove();
-        return;
-      }
-      if (!existingStyle) {
-        const style = document.createElement("style");
-        style.id = HEADER_HIDE_STYLE_ID;
-        style.textContent = `header[role="banner"] { display: none !important; }`;
-        document.head.appendChild(style);
-      }
-    };
+    // マウントごとに別の関数にして、購読・解除をこのマウントだけに閉じる
+    const apply = () => applyHeaderVisibility();
+    apply();
 
-    applyHeaderVisibility();
-
-    const unsubscribe = subscribeDomChanges(applyHeaderVisibility);
-    window.addEventListener("resize", applyHeaderVisibility);
+    const unsubscribe = subscribeDomChanges(apply);
+    window.addEventListener("resize", apply);
 
     return () => {
       unsubscribe();
-      window.removeEventListener("resize", applyHeaderVisibility);
+      window.removeEventListener("resize", apply);
       document.getElementById(HEADER_HIDE_STYLE_ID)?.remove();
     };
   }, []);
+}
 
-  // ツイート入力エリアを非表示にする
+// ツイート入力エリアを非表示にする
+function useTweetInputHide(
+  setIsTweetInputVisible: Dispatch<SetStateAction<boolean>>,
+): void {
   useEffect(() => {
     const hideTweetInputEnabled =
       window.__multiColumnXConfig?.hideTweetInputEnabled ?? true;
     if (!hideTweetInputEnabled) return;
     const existingStyle = document.getElementById(TWEET_INPUT_HIDE_STYLE_ID);
     if (!existingStyle) {
-      const style = document.createElement("style");
-      style.id = TWEET_INPUT_HIDE_STYLE_ID;
-      style.textContent = `div:has(> [role="progressbar"] + * div[data-testid*="tweetTextarea"]) { display: none !important; }`;
-      document.head.appendChild(style);
+      appendTweetInputHideStyle();
       setIsTweetInputVisible(false);
     }
     return () => {
       document.getElementById(TWEET_INPUT_HIDE_STYLE_ID)?.remove();
     };
   }, []);
+}
 
-  // ヘッダーからリンクを抽出する
+// ヘッダーからリンクを抽出する。navLinks は初回描画時の値（空配列）を参照する
+function useNavLinkExtraction(
+  visibleLinks: string[],
+  navLinks: NavLink[],
+  setNavLinks: Dispatch<SetStateAction<NavLink[]>>,
+): void {
   useEffect(() => {
     const extractLinks = () => {
       const header = document.querySelector<HTMLElement>(
         "header[role='banner']",
       );
       if (!header) return false;
-      const anchorElements =
-        header.querySelectorAll<HTMLAnchorElement>('a[role="link"]');
-      const links: NavLink[] = [];
-      anchorElements.forEach((anchor) => {
-        const href = anchor.getAttribute("href");
-        const ariaLabel = anchor.getAttribute("aria-label");
-        const svg = anchor.querySelector("svg");
-        if (ariaLabel === "X") return;
-        if (href && svg && ariaLabel) {
-          if (visibleLinks.length === 0 || visibleLinks.includes(ariaLabel)) {
-            links.push({
-              href,
-              ariaLabel,
-              svgContent: svg.outerHTML,
-              label: ariaLabel,
-            });
-          }
-        }
-      });
+      const links = collectHeaderLinks(header, visibleLinks);
       if (links.length > 0) {
         setNavLinks(links);
         return true;
@@ -136,12 +172,7 @@ export function useHeaderCustomizer() {
     };
 
     const applyFallbackLinks = () => {
-      const links: NavLink[] =
-        visibleLinks.length === 0
-          ? Object.values(DEFAULT_NAV_LINKS)
-          : visibleLinks
-              .map((label) => DEFAULT_NAV_LINKS[label])
-              .filter(Boolean);
+      const links = fallbackNavLinks(visibleLinks);
       if (links.length > 0) setNavLinks(links);
     };
 
@@ -190,6 +221,53 @@ export function useHeaderCustomizer() {
       unsubscribe?.();
     };
   }, []); // visibleLinks は初期化時に一度だけ読む
+}
+
+/** 投稿欄の表示切り替え。非表示にするときは投稿ボタンを「ポストする」に戻す。 */
+function useTweetInputToggle(
+  isTweetInputVisible: boolean,
+  setIsTweetInputVisible: Dispatch<SetStateAction<boolean>>,
+  composeButtonRef: RefObject<HTMLAnchorElement | null>,
+): () => void {
+  return useCallback(() => {
+    const existingStyle = document.getElementById(TWEET_INPUT_HIDE_STYLE_ID);
+    if (isTweetInputVisible) {
+      if (!existingStyle) appendTweetInputHideStyle();
+      setIsTweetInputVisible(false);
+      updateComposeButton(
+        composeButtonRef.current,
+        COMPOSE_ICON_PATH,
+        "header.compose",
+      );
+    } else {
+      existingStyle?.remove();
+      setIsTweetInputVisible(true);
+      updateComposeButton(
+        composeButtonRef.current,
+        CLOSE_ICON_PATH,
+        "header.close",
+      );
+    }
+  }, [isTweetInputVisible]);
+}
+
+export function useHeaderCustomizer() {
+  // visibleLinks は window.__multiColumnXConfig から取得（空配列 = 全リンク表示）
+  const visibleLinks: string[] =
+    window.__multiColumnXConfig?.visibleLinks ?? [];
+
+  const [navLinks, setNavLinks] = useState<NavLink[]>([]);
+  const [isNavVisible, setIsNavVisible] = useState<boolean>(() => {
+    const stored = localStorage.getItem(NAV_VISIBLE_KEY);
+    return stored === null ? false : stored === "true";
+  });
+  const [isTweetInputVisible, setIsTweetInputVisible] =
+    useState<boolean>(false);
+  const composeButtonRef = useRef<HTMLAnchorElement | null>(null);
+
+  useHeaderHide();
+  useTweetInputHide(setIsTweetInputVisible);
+  useNavLinkExtraction(visibleLinks, navLinks, setNavLinks);
 
   const toggleNavVisibility = useCallback(() => {
     const newVisibility = !isNavVisible;
@@ -197,41 +275,11 @@ export function useHeaderCustomizer() {
     localStorage.setItem(NAV_VISIBLE_KEY, newVisibility.toString());
   }, [isNavVisible]);
 
-  const toggleTweetInputArea = useCallback(() => {
-    const existingStyle = document.getElementById(TWEET_INPUT_HIDE_STYLE_ID);
-    if (isTweetInputVisible) {
-      if (!existingStyle) {
-        const style = document.createElement("style");
-        style.id = TWEET_INPUT_HIDE_STYLE_ID;
-        style.textContent = `div:has(> [role="progressbar"] + * div[data-testid*="tweetTextarea"]) { display: none !important; }`;
-        document.head.appendChild(style);
-      }
-      setIsTweetInputVisible(false);
-      if (composeButtonRef.current) {
-        const svg = composeButtonRef.current.querySelector("svg");
-        if (svg) {
-          svg.innerHTML = `<path d="${COMPOSE_ICON_PATH}"></path>`;
-          composeButtonRef.current.setAttribute(
-            "aria-label",
-            tr("header.compose"),
-          );
-        }
-      }
-    } else {
-      existingStyle?.remove();
-      setIsTweetInputVisible(true);
-      if (composeButtonRef.current) {
-        const svg = composeButtonRef.current.querySelector("svg");
-        if (svg) {
-          svg.innerHTML = `<path d="${CLOSE_ICON_PATH}"></path>`;
-          composeButtonRef.current.setAttribute(
-            "aria-label",
-            tr("header.close"),
-          );
-        }
-      }
-    }
-  }, [isTweetInputVisible]);
+  const toggleTweetInputArea = useTweetInputToggle(
+    isTweetInputVisible,
+    setIsTweetInputVisible,
+    composeButtonRef,
+  );
 
   return {
     navLinks,

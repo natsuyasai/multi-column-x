@@ -1,5 +1,7 @@
 package com.natsuyasai.multicolumnx
 
+import com.natsuyasai.multicolumnx.util.isInternalUrl
+import com.natsuyasai.multicolumnx.util.runSyncOnThread
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

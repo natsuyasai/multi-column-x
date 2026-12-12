@@ -1,6 +1,4 @@
 //! WebView2 の拡張機能 Add 失敗時の HRESULT を種別コード（`AppError`）に変換する（OS 非依存）。
-// Windows 専用の `webview2` からのみ使うため、Windows 以外ではデッドコードになる。
-#![allow(dead_code)]
 
 use crate::commands::app_error::{codes, AppError};
 
@@ -11,6 +9,7 @@ pub fn hresult_hex(hr: i32) -> String {
 
 /// Add 失敗時の HRESULT を種別コードにする。既知の HRESULT は専用コード、
 /// それ以外は汎用コード＋ `detail` に 16 進のエラーコードを添える。
+#[cfg_attr(not(windows), allow(dead_code))] // Windows 専用の webview2 からのみ使う
 pub fn describe_add_error(hr: i32) -> AppError {
     match hr as u32 {
         0x8007_0002 => AppError::new(codes::EXTENSION_MANIFEST_MISSING),

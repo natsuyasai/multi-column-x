@@ -37,3 +37,43 @@ export function parseAndValidateUserIdLines(
     null;
   return error ? { kind: "invalid", error } : { kind: "valid", values };
 }
+
+export type DraftListsValidation =
+  | { kind: "valid"; ngWords: string[]; repostHiddenUserIds: string[] }
+  | {
+      kind: "invalid";
+      /** 最初に不正だった入力欄（NGワード → リポスト非表示ユーザーの順に検証する） */
+      field: "ngWords" | "repostHiddenUserIds";
+      error: string;
+    };
+
+/**
+ * アプリ設定の NGワード・リポスト非表示ユーザーID入力を順に検証する。
+ * NGワードが不正なら、リポスト非表示ユーザーは検証せずに NGワードのエラーを返す。
+ */
+export function validateDraftLists(
+  ngWordsText: string,
+  repostHiddenUserIdsText: string,
+  t: AppTFunction,
+): DraftListsValidation {
+  const ngWords = parseAndValidateWordLines(ngWordsText, t);
+  if (ngWords.kind === "invalid") {
+    return { kind: "invalid", field: "ngWords", error: ngWords.error };
+  }
+  const repostHiddenUserIds = parseAndValidateUserIdLines(
+    repostHiddenUserIdsText,
+    t,
+  );
+  if (repostHiddenUserIds.kind === "invalid") {
+    return {
+      kind: "invalid",
+      field: "repostHiddenUserIds",
+      error: repostHiddenUserIds.error,
+    };
+  }
+  return {
+    kind: "valid",
+    ngWords: ngWords.values,
+    repostHiddenUserIds: repostHiddenUserIds.values,
+  };
+}

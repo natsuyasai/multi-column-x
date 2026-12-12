@@ -16,7 +16,7 @@ export function resolveDeviceUiScale(
   return isMobile ? clampUiScale(measured) : 1;
 }
 
-export const UI_SCALE_PRESETS: Record<Exclude<UiScale, "auto">, number> = {
+const UI_SCALE_PRESETS: Record<Exclude<UiScale, "auto">, number> = {
   small: 0.875,
   standard: 1,
   large: 1.125,
@@ -53,4 +53,21 @@ export function measureDeviceFontScale(doc: Document = document): number {
   } finally {
     probe.remove();
   }
+}
+
+/**
+ * 端末の文字サイズ倍率を返す。Android のメイン UI は WebView の textZoom を 100% に固定し、
+ * 代わりに Configuration.fontScale を document-start スクリプトで `window.__mcxDeviceFontScale` に渡す。
+ * 有限の正の数が渡されていればそれを使い、無ければ（または不正なら）プローブで測る。
+ */
+export function readDeviceFontScale(doc: Document = document): number {
+  const injected = window.__mcxDeviceFontScale;
+  if (
+    typeof injected === "number" &&
+    Number.isFinite(injected) &&
+    injected > 0
+  ) {
+    return injected;
+  }
+  return measureDeviceFontScale(doc);
 }

@@ -74,49 +74,15 @@
 
 用語集にない語を訳したら、ここに追記して統一する。
 
-## 新規文言を追加する手順
+## 新規文言の追加規約
 
-1. `src/locales/ja/<ns>.json` にキーを追加する（日本語）。
-2. `src/locales/en/<ns>.json` に同じキー・同じ補間変数で英訳を追加する。
-3. 画面コードで `t("ns:key")` を使う。
-4. 契約テストを通す: `npx vitest run --project unit src/i18n`。
-   - `resources.contract.test.ts`: ja と en のキー集合・補間変数の一致
-   - `unusedKeys.contract.test.ts`: 辞書の全キーがソースから参照されている（未使用キーは失敗）
+- 文言は `src/locales/ja/<ns>.json` に追加し、`src/locales/en/<ns>.json` に同じキー・同じ補間変数で英訳を足す。ja と en のキー集合・補間変数の一致（`resources.contract.test.ts`）と、辞書の全キーがソースから参照されていること（未使用キーは失敗。`unusedKeys.contract.test.ts`）が契約テストで検査される。
 
 動的キーは ``t(`common:language.${value}`)`` のように**接頭辞が名前空間付きで先頭に書かれた**テンプレートリテラルにする（接頭辞に前方一致するキーは使用済みとみなされる）。キー全体を変数に入れて渡す書き方は検出できないので避ける。
 
-## i18next の使い方
-
-```tsx
-// コンポーネント内
-const { t } = useTranslation();
-<label>{t("settings:language.label")}</label>;
-
-// 要素を含む文
-<Trans i18nKey="dialogs:update.body" components={{ strong: <strong /> }} />;
-
-// React 外（呼び出し時に評価する）
-import i18n from "@/i18n";
-const message = () => i18n.t("messages:settingsLoadFailed");
-
-// 純粋関数は t を引数で受ける
-import type { AppTFunction } from "@/i18n/types";
-export function getLabel(type: PageType, t: AppTFunction): string {
-  return t(`columns:pageType.${type}`);
-}
-```
-
 ## テスト補助
 
-`src/test-utils/japanese.ts` の `expectNoJapanese(root)` は、描画結果のテキストノードと `title` / `aria-label` / `placeholder` / `alt` 属性、button/input の `value` 属性から日本語を探し、見つかった文言を列挙して失敗する。英語表示のテストで使う。
-
-```tsx
-await act(() => i18n.changeLanguage("en"));
-const { container } = render(<Component />);
-expectNoJapanese(container);
-```
-
-テスト後は `i18n.changeLanguage("ja")` で言語を戻すこと。
+`src/test-utils/japanese.ts` の `expectNoJapanese(root)` は、描画結果のテキストノード・`title` / `aria-label` / `placeholder` / `alt` 属性・button/input の `value` 属性から日本語を探して失敗する。英語表示のテストで使い、テスト後は `i18n.changeLanguage("ja")` で言語を戻すこと。
 
 ## inject の文言
 
@@ -142,8 +108,8 @@ Rust は**日本語・英語の文章を返さない**。ユーザーに見え�
 
 ### 2. Rust が直接使う文言: `ui_text`
 
-- ネイティブウィンドウのタイトルやファイルダイアログのフィルタ名は `src-tauri/src/commands/ui_language.rs` の `UiText` ＋ `ui_text(key, lang)`（ja／en の表。`match` で網羅）。
-- 表示言語は Rust 側で `resolve_ui_lang(設定 language, OS ロケール)`（TS の `resolveLanguage` と同じ規則）。`current_ui_text(app, key)` を使う。**ウィンドウを開くときに解決する**ため、既に開いているウィンドウのタイトルは言語切替では変わらない。
+- ネイティブウィンドウのタイトル、ファイルダイアログのフィルタ名、メディアの拡大表示のページの文言は `src-tauri/src/commands/ui_language.rs` の `UiText` ＋ `ui_text(key, lang)`（ja／en の表。`match` で網羅）。
+- 表示言語は Rust 側で `resolve_ui_lang(設定 language, OS ロケール)`（TS の `resolveLanguage` と同じ規則）。`current_ui_text(app, key)` を使う。**ウィンドウを開くときに解決する**ため、既に開いているウィンドウのタイトルは言語切替では変わらない。拡大表示の文言は表示のたびに解決するため、次の表示から切り替わる。
 - 新しい文言を足す: `UiText` にバリアントと ja／en を追加 → 既存のテスト（全バリアント×両言語）が検査する。
 
 ### 3. 開発者向けログ

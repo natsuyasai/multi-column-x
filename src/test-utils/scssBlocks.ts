@@ -10,7 +10,7 @@ const { readFileSync, readdirSync } = (await import(
   ) => { name: string; isDirectory: () => boolean }[];
 };
 
-export interface ScssDeclaration {
+interface ScssDeclaration {
   prop: string;
   value: string;
 }

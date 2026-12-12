@@ -46,7 +46,7 @@
     public void setAccountCookies(java.lang.String);
     public boolean isWebViewProfileSupported();
     public void launchComposeTweet();
-    public void downloadAndInstallApk(java.lang.String, java.lang.String);
+    public java.lang.String downloadAndInstallApk(java.lang.String, java.lang.String);
     public void saveDownloadedVideo(java.lang.String, java.lang.String, java.lang.String);
     public void startBackupExport(java.lang.String, java.lang.String);
     public void startBackupImport(java.lang.String, long);
@@ -58,6 +58,7 @@
     public void setSwipeBarOverlay(boolean, int, int, int, boolean);
     public void setSwipeBarFlash(java.lang.String);
     public void setMediaPopupActive(boolean);
+    public void showMediaLayer(java.lang.String, java.lang.String);
 }
 
 # wry (main_pipe.rs) が env.call_method() で呼び出す RustWebView のカスタムメソッド。
@@ -68,5 +69,5 @@
 }
 
 # 端末引き継ぎ用バックアップエージェント（OSがリフレクションでクラス名指定して呼び出すため必須）
--keep class com.natsuyasai.multicolumnx.MultiColumnXBackupAgent { *; }
--keep class com.natsuyasai.multicolumnx.BackupFileSelector { *; }
+-keep class com.natsuyasai.multicolumnx.backup.MultiColumnXBackupAgent { *; }
+-keep class com.natsuyasai.multicolumnx.backup.BackupFileSelector { *; }

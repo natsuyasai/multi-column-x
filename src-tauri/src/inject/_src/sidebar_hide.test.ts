@@ -19,7 +19,6 @@ class TrackingMutationObserver extends OriginalMutationObserver {
 vi.stubGlobal("MutationObserver", TrackingMutationObserver);
 
 const SIDEBAR_SELECTOR = 'div[data-testid="sidebarColumn"]';
-const PRIMARY_SELECTOR = 'div[data-testid="primaryColumn"]';
 
 function addSidebar(): HTMLElement {
   const sidebar = document.createElement("div");

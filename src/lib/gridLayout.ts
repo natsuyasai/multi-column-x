@@ -2,6 +2,7 @@
 // カラムのグリッド配置に関する純粋な座標計算（Tauri 非依存）
 import { OFFSCREEN } from "../constants/ipc";
 import type { Column } from "../types";
+import { sortByOrder } from "./columnOrder";
 import { remToPx } from "./uiScale";
 
 // レイアウト高さは rem 値で持つ（SCSS 側の同名寸法と同じ rem 値に保つこと）。
@@ -59,14 +60,7 @@ export function calculateGridBounds(
   } = opts;
   // 縦に積まれたカラムはそれぞれヘッダーを持つため、列ごとに可用高さが異なる
   const totalHeight = containerHeight - scrollbarHeight;
-
-  // gridCol でグループ化
-  const byCol = new Map<number, Column[]>();
-  for (const col of columns) {
-    if (!byCol.has(col.gridCol)) byCol.set(col.gridCol, []);
-    byCol.get(col.gridCol)!.push(col);
-  }
-
+  const byCol = groupByGridCol(columns);
   // gridCol を昇順にソート
   const sortedCols = [...byCol.keys()].sort((a, b) => a - b);
 
@@ -79,49 +73,12 @@ export function calculateGridBounds(
       .slice()
       .sort((a, b) => a.gridRow - b.gridRow);
 
-    // 各カラムにヘッダー分を引いた残りの高さがWebView領域
-    const headersTotal = colGroup.length * headerHeight;
-    const availableHeight = Math.max(0, totalHeight - headersTotal);
-
-    // fixed WebView 高さの合計を計算
-    let fixedTotal = 0;
-    let autoCount = 0;
-    for (const col of colGroup) {
-      if (col.heightMode === "fixed" && col.heightValue != null) {
-        if (col.heightUnit === "%") {
-          fixedTotal += (availableHeight * col.heightValue) / 100;
-        } else {
-          fixedTotal += col.heightValue;
-        }
-      } else {
-        autoCount++;
-      }
-    }
-    const autoHeight =
-      autoCount > 0 ? Math.max(0, availableHeight - fixedTotal) / autoCount : 0;
-
-    // yOffset はヘッダー上端の絶対y座標（0始まり）
-    let yOffset = 0;
-    for (const col of colGroup) {
-      let webviewHeight: number;
-      if (col.heightMode === "fixed" && col.heightValue != null) {
-        webviewHeight =
-          col.heightUnit === "%"
-            ? (availableHeight * col.heightValue) / 100
-            : col.heightValue;
-      } else {
-        webviewHeight = autoHeight;
-      }
-      const webviewHeightRounded = Math.round(webviewHeight);
-      // y = ヘッダー上端、bounds.height = WebView高さのみ（ヘッダー除く）
-      result[col.id] = {
-        x: xOffset - scrollLeft,
-        y: topBarHeight + Math.round(yOffset) + headerHeight,
-        width: col.width,
-        height: webviewHeightRounded,
-      };
-      yOffset += headerHeight + webviewHeight;
-    }
+    layoutGridColumn(colGroup, result, {
+      x: xOffset - scrollLeft,
+      totalHeight,
+      headerHeight,
+      topBarHeight,
+    });
 
     // 同じ gridCol 内の最大 width を使って x を進める
     const colWidth = Math.max(...colGroup.map((c) => c.width));
@@ -129,6 +86,83 @@ export function calculateGridBounds(
   }
 
   return result;
+}
+
+/** カラムを gridCol ごとにまとめる（各グループ内は入力順を保つ）。 */
+function groupByGridCol(columns: Column[]): Map<number, Column[]> {
+  const byCol = new Map<number, Column[]>();
+  for (const col of columns) {
+    if (!byCol.has(col.gridCol)) byCol.set(col.gridCol, []);
+    byCol.get(col.gridCol)!.push(col);
+  }
+  return byCol;
+}
+
+/** fixed 指定のカラムの WebView 高さを返す。fixed でない（または値が無い）なら null。 */
+function fixedWebviewHeight(
+  col: Column,
+  availableHeight: number,
+): number | null {
+  if (col.heightMode !== "fixed" || col.heightValue == null) return null;
+  return col.heightUnit === "%"
+    ? (availableHeight * col.heightValue) / 100
+    : col.heightValue;
+}
+
+/** fixed を差し引いた残りを auto カラムで均等に割った高さ（auto が無ければ 0）。 */
+function autoWebviewHeight(
+  colGroup: Column[],
+  availableHeight: number,
+): number {
+  let fixedTotal = 0;
+  let autoCount = 0;
+  for (const col of colGroup) {
+    const fixed = fixedWebviewHeight(col, availableHeight);
+    if (fixed === null) {
+      autoCount++;
+    } else {
+      fixedTotal += fixed;
+    }
+  }
+  return autoCount > 0
+    ? Math.max(0, availableHeight - fixedTotal) / autoCount
+    : 0;
+}
+
+interface GridColumnLayoutContext {
+  /** この gridCol の x 座標（scrollLeft 反映済み） */
+  x: number;
+  totalHeight: number;
+  headerHeight: number;
+  topBarHeight: number;
+}
+
+/** gridRow 昇順に並んだ 1 列分のカラムを縦に積み、bounds を result に書き込む。 */
+function layoutGridColumn(
+  colGroup: Column[],
+  result: Record<string, ColumnBounds>,
+  ctx: GridColumnLayoutContext,
+): void {
+  const { x, totalHeight, headerHeight, topBarHeight } = ctx;
+  // 各カラムにヘッダー分を引いた残りの高さがWebView領域
+  const headersTotal = colGroup.length * headerHeight;
+  const availableHeight = Math.max(0, totalHeight - headersTotal);
+  const autoHeight = autoWebviewHeight(colGroup, availableHeight);
+
+  // yOffset はヘッダー上端の絶対y座標（0始まり）
+  let yOffset = 0;
+  for (const col of colGroup) {
+    const webviewHeight =
+      fixedWebviewHeight(col, availableHeight) ?? autoHeight;
+    // y = ヘッダー上端、bounds.height = WebView高さのみ（ヘッダー除く）
+    result[col.id] = {
+      x,
+      y: topBarHeight + Math.round(yOffset) + headerHeight,
+      width: col.width,
+      height: Math.round(webviewHeight),
+    };
+    yOffset += headerHeight + webviewHeight;
+  }
 }
 
 interface SwipeAreaSettings {
@@ -145,7 +179,7 @@ export function resolveSwipeAreaHeight(s: SwipeAreaSettings): number {
 export const MOBILE_TWO_COLUMN_MIN_WIDTH = 600;
 
 /** 複数カラム表示時の 1 列あたりの最小幅（dp）。これを下回る列数は自動で減らす */
-export const MOBILE_MIN_COLUMN_WIDTH = 300;
+const MOBILE_MIN_COLUMN_WIDTH = 300;
 export const MOBILE_COLUMN_COUNT_MIN = 2;
 export const MOBILE_COLUMN_COUNT_MAX = 6;
 
@@ -208,7 +242,7 @@ export function mobileColumnLayout(
     return result;
   }
 
-  const sorted = [...columns].sort((a, b) => a.order - b.order);
+  const sorted = sortByOrder(columns);
   const activeIdx = sorted.findIndex((c) => c.id === activeColumnId);
   if (activeIdx === -1) {
     // フォールバックせず安全側（全カラム非表示のまま）

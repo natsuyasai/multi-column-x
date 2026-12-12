@@ -2,12 +2,6 @@
 
 X内部API（GraphQL / v1.1）のレスポンスヘッダから読むレート制限情報を、ツールバーのポップオーバーに出す機能の記録。仕様の背景をここにまとめる。
 
-## 対象ファイル
-
-- `src/constants/apiRateLimitLabels.ts` — bucketKey（operationName・v1.1パス）→辞書（`rateLimit` 名前空間の `buckets.<id>`）の識別子の対応表。ラベル・説明文の実体は `src/locales/{ja,en}/rateLimit.json`
-- `src/components/ApiRateLimitIndicator/ApiRateLimitIndicator.tsx` — ツールバーのポップオーバー表示コンポーネント
-- `src/lib/apiRateLimit.ts` — severity（warning/critical）判定ロジック
-
 ## レート制限ヘッダ3種
 
 出典: X公式 https://docs.x.com/x-api/fundamentals/rate-limits
@@ -34,25 +28,7 @@ X内部APIのレスポンスヘッダ、以下3種を見る:
 
 出典: 非公式リバースエンジニアリングドキュメント apidance.pro（https://doc.apidance.pro/）、trevorhobenshield/twitter-api-client（https://github.com/trevorhobenshield/twitter-api-client）。X公式の完全な仕様書は無く、コミュニティ調査ベースの情報である点、留意すること。
 
-説明文の実体は `src/locales/{ja,en}/rateLimit.json` の `buckets.<id>.description`。ここには対応表だけ置く（`API_RATE_LIMIT_BUCKET_IDS`）。
-
-| bucketKey                          | 辞書ID（`buckets.<id>`） | ラベル（ja）               |
-| ---------------------------------- | ------------------------ | -------------------------- |
-| `UserTweets`                       | `userTweets`             | ユーザーのツイート取得     |
-| `UserByScreenName`                 | `userByScreenName`       | ユーザー情報取得           |
-| `ProfileSpotlightsQuery`           | `profileSpotlightsQuery` | プロフィールスポットライト |
-| `isEligibleForVoButtonUpsellQuery` | `voButtonEligibility`    | VoButton表示判定           |
-| `flow/viewer.json`                 | `flowViewer`             | ログインフロー             |
-| `graphql/viewer_context.json`      | `viewerContext`          | ビューワーコンテキスト     |
-| `HomeTimeline`                     | `homeTimeline`           | ホームタイムライン         |
-| `HomeLatestTimeline`               | `homeLatestTimeline`     | ホームタイムライン（最新） |
-| `SearchTimeline`                   | `searchTimeline`         | 検索                       |
-| `Followers`                        | `followers`              | フォロワー一覧             |
-| `Following`                        | `following`              | フォロー中一覧             |
-| `Likes`                            | `likes`                  | いいね一覧                 |
-| `CreateTweet`                      | `createTweet`            | ツイート投稿               |
-| `DeleteTweet`                      | `deleteTweet`            | ツイート削除               |
-| `NotificationsTimeline`            | `notificationsTimeline`  | 通知                       |
+個別の説明文の実体は `src/locales/{ja,en}/rateLimit.json` の `buckets.<id>.description`、bucketKey と辞書 ID の対応表は `src/constants/apiRateLimitLabels.ts`（`API_RATE_LIMIT_BUCKET_IDS`）。コードが正なのでここには一覧を置かない。
 
 ## 非公開・未確認のoperationName
 
@@ -66,7 +42,7 @@ X内部APIのレスポンスヘッダ、以下3種を見る:
 
 カラム WebView（`column-`）だけでなく常駐コンポーズウィンドウ（`compose-`）の `CreateTweet` も記録するため、label から accountId への解決はフロントではなく Rust 側で行う（フロントで `columns.find` する方式だと、カラムでない `compose-` が解決できず記録が消える）。
 
-- `report_api_rate_limit`（`src-tauri/src/commands/webview/mod.rs`、desktop の Tauri コマンド）と `report_api_rate_limit_from_android`（Android の JNI ブリッジ経由）は、どちらも `emit_api_rate_limit_resolving_account` を呼ぶ。
+- `report_api_rate_limit`（desktop）と `report_api_rate_limit_from_android`（Android の JNI ブリッジ経由）は、どちらも `emit_api_rate_limit_resolving_account` で解決する。解決は純粋関数 `resolve_account_id`（`AppState.registry` → 無ければ `AppState.compose` → 無ければ `None`）。
 - 解決は純粋関数 `resolve_account_id`。まず `AppState.registry`（`WebviewRegistry`。カラム・ポップアップ系の label→account_id 台帳）、無ければ `AppState.compose`（常駐コンポーズの `ComposeSession`）、どちらにも無ければ `None`。
 - `registry` → `compose` の順に同じブロック内で両方ロックして渡す。**この順序でしか 2 つの Mutex を取らない**（逆順で取る箇所を作るとデッドロックする）。
-- emit する `webview-api-rate-limit` イベントの payload に `accountId`（解決できなければ `null`）が乗る。フロント（`useApiRateLimitReports`、`src/hooks/useWebviewEvents.ts`）は payload の `accountId` をそのまま使い、`null` なら記録しない。
+- emit する `webview-api-rate-limit` イベントの payload に `accountId`（解決できなければ `null`）が乗り、フロントは `null` なら記録しない。

@@ -1,15 +1,10 @@
-import React, { useCallback, useId, useMemo, useState } from "react";
+import React, { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { ModalDialog } from "@/components/ModalDialog/ModalDialog";
 import {
   currentPlatformName,
   isExtensionsSupported,
 } from "@/lib/extensionsSupport";
-import {
-  parseAndValidateUserIdLines,
-  parseAndValidateWordLines,
-} from "@/lib/lineListValidation";
-import { nextDraftOnSmallImageChange } from "@/lib/scrollRestoreSetting";
 import type { ReplaceColumnsAndRecreate } from "@/services/backup";
 import {
   addChromeExtension,
@@ -21,9 +16,7 @@ import {
   removeExtension,
   setExtensionEnabled,
 } from "@/services/extensions";
-import { useAndroidBackHandler } from "../../hooks/useAndroidBackHandler";
 import { useBackupFlow } from "../../hooks/useBackupFlow";
-import { useUnsavedChangesGuard } from "../../hooks/useUnsavedChangesGuard";
 import { useAppStore } from "../../store/useAppStore";
 import type {
   GlobalSettings,
@@ -47,6 +40,7 @@ import {
   AndroidSettingsSections,
   ApiRateLimitSettingsSection,
   FilterSettingsSections,
+  MediaPreviewSettingsSection,
   PopupSettingsSection,
   VideoSettingsSection,
 } from "./GeneralSettingsSections";
@@ -56,20 +50,20 @@ import {
 } from "./LinuxVideoPlaybackSection";
 import { PresetsTab } from "./PresetsTab";
 import {
-  INITIAL_CATEGORY,
-  VALIDATION_ERROR_CATEGORY,
-  dirtyCategories,
   visibleCategories,
+  type SettingsCategoryDef,
   type SettingsCategoryId,
 } from "./settingsCategories";
 import { SettingsCategoryList } from "./SettingsCategoryList";
 import { SettingsCategoryNav } from "./SettingsCategoryNav";
 import {
-  createSettingsDraft,
   toColumnDefaults,
-  toGlobalSettingsPatch,
+  type SetSettingsDraft,
   type SettingsDraft,
 } from "./settingsDraft";
+import { useAppSettingsDraft } from "./useAppSettingsDraft";
+import { useDataDirectoryDeletionRetry } from "./useDataDirectoryDeletionRetry";
+import { useSettingsCategoryNavigation } from "./useSettingsCategoryNavigation";
 
 interface AppSettingsPanelProps {
   settings: GlobalSettings;
@@ -112,30 +106,325 @@ interface AppSettingsPanelProps {
   h264Setup?: H264SettingsInfo;
 }
 
-export const AppSettingsPanel: React.FC<AppSettingsPanelProps> = ({
-  settings,
-  columns,
-  accounts,
-  onApply,
-  onApplyLayout,
-  onApplyColumnDefaults,
-  onReloadAllWebviews,
-  onLoadPreset,
-  onReplaceColumnsAndRecreate,
-  onExtensionsChanged,
-  extensionPageAccountId,
-  appVersion,
-  updateChecking,
-  updateManualResult,
-  onCheckUpdate,
-  onOpenOfficialSettings,
-  onClose,
-  pendingDataDirectoryDeletionCount,
-  onRetryDataDirectoryDeletion,
-  isLinux = false,
-  startupHardwareVideoDecodeEnabled,
-  h264Setup,
+/** カテゴリの描画に必要な値（パネルの props と、パネル内の下書き・状態） */
+interface CategoryRenderContext extends AppSettingsPanelProps {
+  isLinux: boolean;
+  isMobile: boolean;
+  draft: SettingsDraft;
+  set: SetSettingsDraft;
+  ngWordsError: string | null;
+  repostHiddenUserIdsError: string | null;
+  onApplyDefaultsToAllColumns: () => void;
+  savePreset: (name: string) => void;
+  deletePreset: (id: string) => void;
+  backup: ReturnType<typeof useBackupFlow>;
+  dataDirectoryDeletionRetry: ReturnType<typeof useDataDirectoryDeletionRetry>;
+}
+
+function renderDisplayCategory(ctx: CategoryRenderContext): React.ReactNode {
+  return (
+    <>
+      <DisplaySettingsSection draft={ctx.draft} set={ctx.set} />
+      <ApiRateLimitSettingsSection draft={ctx.draft} set={ctx.set} />
+    </>
+  );
+}
+
+function renderFilterCategory(ctx: CategoryRenderContext): React.ReactNode {
+  return (
+    <>
+      <OfficialSettingsSection
+        onOpenOfficialSettings={ctx.onOpenOfficialSettings}
+      />
+      <FilterSettingsSections
+        draft={ctx.draft}
+        set={ctx.set}
+        ngWordsError={ctx.ngWordsError}
+        repostHiddenUserIdsError={ctx.repostHiddenUserIdsError}
+      />
+    </>
+  );
+}
+
+function renderMediaCategory(ctx: CategoryRenderContext): React.ReactNode {
+  return (
+    <>
+      <VideoSettingsSection draft={ctx.draft} set={ctx.set} />
+      <PopupSettingsSection
+        draft={ctx.draft}
+        set={ctx.set}
+        isMobile={ctx.isMobile}
+      />
+      <MediaPreviewSettingsSection
+        draft={ctx.draft}
+        set={ctx.set}
+        isMobile={ctx.isMobile}
+      />
+      <LinuxVideoPlaybackSection
+        draft={ctx.draft}
+        set={ctx.set}
+        isLinux={ctx.isLinux && !ctx.isMobile}
+        startupHardwareVideoDecodeEnabled={
+          ctx.startupHardwareVideoDecodeEnabled ??
+          ctx.settings.hardwareVideoDecodeEnabled
+        }
+        h264={ctx.h264Setup}
+      />
+    </>
+  );
+}
+
+function renderLayoutCategory(ctx: CategoryRenderContext): React.ReactNode {
+  return (
+    <ColumnLayoutTab
+      columns={ctx.columns}
+      accounts={ctx.accounts}
+      onApply={(updatedColumns) => {
+        ctx.onApplyLayout(updatedColumns);
+        ctx.onClose();
+      }}
+      onCancel={ctx.onClose}
+      isMobile={ctx.isMobile}
+    />
+  );
+}
+
+function renderPresetsCategory(ctx: CategoryRenderContext): React.ReactNode {
+  return (
+    <PresetsTab
+      presets={ctx.settings.presets ?? []}
+      onSave={(name) => ctx.savePreset(name)}
+      onLoad={(presetId) => {
+        // WebView の作り直し完了を待ってから閉じる。dialogOpenRef が
+        // 開いている間に作り直させることで、退避状態を維持したまま
+        // プリセットのカラムを構築し、ダイアログを閉じた瞬間に
+        // App 側の anyDialogOpen effect が通常座標へ再表示する。
+        void ctx.onLoadPreset(presetId).then(() => ctx.onClose());
+      }}
+      onDelete={(presetId) => ctx.deletePreset(presetId)}
+    />
+  );
+}
+
+function renderExtensionsCategory(ctx: CategoryRenderContext): React.ReactNode {
+  return (
+    <ExtensionsTab
+      accountId={ctx.extensionPageAccountId}
+      onExtensionsChanged={ctx.onExtensionsChanged}
+      listExtensions={listExtensions}
+      detectChromeExtensions={detectChromeExtensions}
+      pickFolder={pickExtensionFolder}
+      addFromFolder={addExtensionFromFolder}
+      addChrome={addChromeExtension}
+      setEnabled={setExtensionEnabled}
+      remove={removeExtension}
+      openPage={openExtensionPage}
+    />
+  );
+}
+
+function renderBackupCategory({
+  backup,
+}: CategoryRenderContext): React.ReactNode {
+  return (
+    <BackupTab
+      accounts={backup.accounts}
+      step={backup.step}
+      content={backup.content}
+      mapping={backup.mapping}
+      busy={backup.busy}
+      saveBlocked={backup.saveBlocked}
+      message={backup.message}
+      onExport={() => void backup.exportToFile()}
+      onPickFile={() => void backup.pickFile()}
+      onChangeMapping={backup.changeMapping}
+      onCancel={backup.cancel}
+      onProceedToConfirm={backup.proceedToConfirm}
+      onBackToMapping={backup.backToMapping}
+      onExecute={() => void backup.execute()}
+    />
+  );
+}
+
+function renderMaintenanceCategory(
+  ctx: CategoryRenderContext,
+): React.ReactNode {
+  const retry = ctx.dataDirectoryDeletionRetry;
+  return (
+    <MaintenanceSections
+      onReloadAllWebviews={() => {
+        ctx.onReloadAllWebviews();
+        ctx.onClose();
+      }}
+      pendingDataDirectoryDeletionCount={ctx.pendingDataDirectoryDeletionCount}
+      retryingDataDirectoryDeletion={retry.retrying}
+      dataDirectoryDeletionRetryResult={retry.result}
+      dataDirectoryDeletionRemainingCount={retry.remainingCount}
+      onRetryDataDirectoryDeletion={retry.retry}
+    />
+  );
+}
+
+function renderCategory(
+  id: SettingsCategoryId,
+  ctx: CategoryRenderContext,
+): React.ReactNode {
+  switch (id) {
+    case "display":
+      return renderDisplayCategory(ctx);
+    case "filter":
+      return renderFilterCategory(ctx);
+    case "media":
+      return renderMediaCategory(ctx);
+    case "columnDefaults":
+      return (
+        <ColumnDefaultsSections
+          draft={ctx.draft}
+          set={ctx.set}
+          onApplyToAllColumns={ctx.onApplyDefaultsToAllColumns}
+        />
+      );
+    case "android":
+      return <AndroidSettingsSections draft={ctx.draft} set={ctx.set} />;
+    case "layout":
+      return renderLayoutCategory(ctx);
+    case "presets":
+      return renderPresetsCategory(ctx);
+    case "extensions":
+      return renderExtensionsCategory(ctx);
+    case "backup":
+      return renderBackupCategory(ctx);
+    case "maintenance":
+      return renderMaintenanceCategory(ctx);
+    case "about":
+      return (
+        <AboutAppSection
+          appVersion={ctx.appVersion}
+          updateChecking={ctx.updateChecking}
+          updateManualResult={ctx.updateManualResult}
+          onCheckUpdate={ctx.onCheckUpdate}
+        />
+      );
+  }
+}
+
+/** カテゴリのページ本体。下書き対象のカテゴリは Enter で適用できるよう form で包む */
+function renderCategoryPage(
+  def: SettingsCategoryDef | undefined,
+  ctx: CategoryRenderContext,
+  onSubmitApply: () => void,
+): React.ReactNode {
+  if (!def) return null;
+  const body = renderCategory(def.id, ctx);
+  return def.mode === "draft" ? (
+    <form
+      className={styles.form}
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSubmitApply();
+      }}
+    >
+      {body}
+    </form>
+  ) : (
+    body
+  );
+}
+
+interface PanelHeaderProps {
+  titleId: string;
+  title: string;
+  /** Android の詳細画面表示中なら戻るボタンを出す */
+  showBack: boolean;
+  onBack: () => void;
+  onRequestClose: () => void;
+}
+
+const PanelHeader: React.FC<PanelHeaderProps> = ({
+  titleId,
+  title,
+  showBack,
+  onBack,
+  onRequestClose,
 }) => {
+  const { t } = useTranslation();
+  return (
+    <div className={styles.header}>
+      <div className={styles.headerMain}>
+        {showBack && (
+          <button
+            type="button"
+            className={styles.backBtn}
+            onClick={onBack}
+            aria-label={t("settings:panel.actions.back")}
+          >
+            ‹
+          </button>
+        )}
+        <h2 id={titleId} className={styles.title}>
+          {title}
+        </h2>
+      </div>
+      <button
+        type="button"
+        className={styles.closeBtn}
+        onClick={onRequestClose}
+        aria-label={t("settings:panel.close")}
+      >
+        ✕
+      </button>
+    </div>
+  );
+};
+
+interface PanelFooterProps {
+  showApplyFooter: boolean;
+  onCancel: () => void;
+  onApply: () => void;
+  onRequestClose: () => void;
+}
+
+const PanelFooter: React.FC<PanelFooterProps> = ({
+  showApplyFooter,
+  onCancel,
+  onApply,
+  onRequestClose,
+}) => {
+  const { t } = useTranslation();
+  return (
+    <div className={styles.actions}>
+      {showApplyFooter ? (
+        <>
+          <button type="button" className={styles.cancelBtn} onClick={onCancel}>
+            {t("settings:panel.actions.cancel")}
+          </button>
+          <button type="button" className={styles.applyBtn} onClick={onApply}>
+            {t("settings:panel.actions.apply")}
+          </button>
+        </>
+      ) : (
+        <button
+          type="button"
+          className={styles.cancelBtn}
+          onClick={onRequestClose}
+        >
+          {t("settings:panel.actions.close")}
+        </button>
+      )}
+    </div>
+  );
+};
+
+export const AppSettingsPanel: React.FC<AppSettingsPanelProps> = (props) => {
+  const {
+    settings,
+    onApply,
+    onApplyColumnDefaults,
+    onReplaceColumnsAndRecreate,
+    onClose,
+    onRetryDataDirectoryDeletion,
+    isLinux = false,
+  } = props;
   const { t } = useTranslation();
   const isMobile = useAppStore((s) => s.isMobile);
   const { savePreset, deletePreset } = useAppStore();
@@ -148,104 +437,35 @@ export const AppSettingsPanel: React.FC<AppSettingsPanelProps> = ({
   const backup = useBackupFlow(onReplaceColumnsAndRecreate, onClose);
 
   const categories = visibleCategories({ isMobile, extensionsSupported });
-  const [activeCategory, setActiveCategory] =
-    useState<SettingsCategoryId>(INITIAL_CATEGORY);
-  /** Android の詳細表示中のカテゴリ。null ならカテゴリ一覧 */
-  const [mobileDetail, setMobileDetail] = useState<SettingsCategoryId | null>(
-    null,
-  );
-  // Android の戻る操作: 詳細画面ならカテゴリ一覧に戻す（一覧ではネイティブ側の既定動作に委ねる）
-  useAndroidBackHandler(isMobile && mobileDetail !== null, () => {
-    setMobileDetail(null);
-    return true;
+  const {
+    activeCategory,
+    setActiveCategory,
+    mobileDetail,
+    setMobileDetail,
+    showValidationErrorCategory,
+  } = useSettingsCategoryNavigation(isMobile);
+  const {
+    draft,
+    set,
+    dirty,
+    guard,
+    noop,
+    ngWordsError,
+    repostHiddenUserIdsError,
+    hasValidationError,
+    errorCategory,
+    handleApply,
+  } = useAppSettingsDraft({
+    settings,
+    onApply,
+    onClose,
+    t,
+    onValidationError: showValidationErrorCategory,
   });
-  const [initialDraft] = useState<SettingsDraft>(() =>
-    createSettingsDraft(settings),
+
+  const dataDirectoryDeletionRetry = useDataDirectoryDeletionRetry(
+    onRetryDataDirectoryDeletion,
   );
-  const [draft, setDraft] = useState<SettingsDraft>(initialDraft);
-  const dirty = useMemo(
-    () => dirtyCategories(initialDraft, draft),
-    [initialDraft, draft],
-  );
-  const guard = useUnsavedChangesGuard(dirty.size > 0, onClose);
-  // 確認メッセージ自身が Esc を処理するため、表示中はパネル側の Esc を無効にする
-  const noop = useCallback(() => {}, []);
-  const [ngWordsError, setNgWordsError] = useState<string | null>(null);
-  const [repostHiddenUserIdsError, setRepostHiddenUserIdsError] = useState<
-    string | null
-  >(null);
-
-  const [retryingDataDirectoryDeletion, setRetryingDataDirectoryDeletion] =
-    useState(false);
-  const [
-    dataDirectoryDeletionRetryResult,
-    setDataDirectoryDeletionRetryResult,
-  ] = useState<"idle" | "success" | "remaining">("idle");
-  const [
-    dataDirectoryDeletionRemainingCount,
-    setDataDirectoryDeletionRemainingCount,
-  ] = useState(0);
-
-  const handleRetryDataDirectoryDeletion = async () => {
-    setRetryingDataDirectoryDeletion(true);
-    try {
-      const { remaining } = await onRetryDataDirectoryDeletion();
-      setDataDirectoryDeletionRemainingCount(remaining);
-      setDataDirectoryDeletionRetryResult(
-        remaining === 0 ? "success" : "remaining",
-      );
-    } finally {
-      setRetryingDataDirectoryDeletion(false);
-    }
-  };
-
-  const set = <K extends keyof SettingsDraft>(
-    key: K,
-    value: SettingsDraft[K],
-  ) => {
-    setDraft((prev) =>
-      key === "smallImageEnabled"
-        ? nextDraftOnSmallImageChange(prev, value as boolean)
-        : { ...prev, [key]: value },
-    );
-  };
-
-  const hasValidationError =
-    ngWordsError !== null || repostHiddenUserIdsError !== null;
-  const errorCategory = hasValidationError ? VALIDATION_ERROR_CATEGORY : null;
-
-  /** 入力エラーがあるときはエラーのあるカテゴリへ切り替える */
-  const showValidationErrorCategory = () => {
-    setActiveCategory(VALIDATION_ERROR_CATEGORY);
-    if (isMobile) setMobileDetail(VALIDATION_ERROR_CATEGORY);
-  };
-
-  const handleApply = () => {
-    const ngWords = parseAndValidateWordLines(draft.globalNgWordsText, t);
-    if (ngWords.kind === "invalid") {
-      setNgWordsError(ngWords.error);
-      showValidationErrorCategory();
-      return;
-    }
-    setNgWordsError(null);
-    const repostHiddenUserIds = parseAndValidateUserIdLines(
-      draft.globalRepostHiddenUserIdsText,
-      t,
-    );
-    if (repostHiddenUserIds.kind === "invalid") {
-      setRepostHiddenUserIdsError(repostHiddenUserIds.error);
-      showValidationErrorCategory();
-      return;
-    }
-    setRepostHiddenUserIdsError(null);
-    onApply(
-      toGlobalSettingsPatch(draft, {
-        ngWords: ngWords.values,
-        repostHiddenUserIds: repostHiddenUserIds.values,
-      }),
-    );
-    onClose();
-  };
 
   const handleApplyColumnDefaults = () => {
     onApplyColumnDefaults(toColumnDefaults(draft));
@@ -258,165 +478,23 @@ export const AppSettingsPanel: React.FC<AppSettingsPanelProps> = ({
   const shownCategory = isMobile ? mobileDetail : activeCategory;
   const shownDef = categories.find((c) => c.id === shownCategory);
 
-  const renderCategory = (id: SettingsCategoryId): React.ReactNode => {
-    switch (id) {
-      case "display":
-        return (
-          <>
-            <DisplaySettingsSection draft={draft} set={set} />
-            <ApiRateLimitSettingsSection draft={draft} set={set} />
-          </>
-        );
-      case "filter":
-        return (
-          <>
-            <OfficialSettingsSection
-              onOpenOfficialSettings={onOpenOfficialSettings}
-            />
-            <FilterSettingsSections
-              draft={draft}
-              set={set}
-              ngWordsError={ngWordsError}
-              repostHiddenUserIdsError={repostHiddenUserIdsError}
-            />
-          </>
-        );
-      case "media":
-        return (
-          <>
-            <VideoSettingsSection draft={draft} set={set} />
-            <PopupSettingsSection draft={draft} set={set} isMobile={isMobile} />
-            <LinuxVideoPlaybackSection
-              draft={draft}
-              set={set}
-              isLinux={isLinux && !isMobile}
-              startupHardwareVideoDecodeEnabled={
-                startupHardwareVideoDecodeEnabled ??
-                settings.hardwareVideoDecodeEnabled
-              }
-              h264={h264Setup}
-            />
-          </>
-        );
-      case "columnDefaults":
-        return (
-          <ColumnDefaultsSections
-            draft={draft}
-            set={set}
-            onApplyToAllColumns={handleApplyColumnDefaults}
-          />
-        );
-      case "android":
-        return <AndroidSettingsSections draft={draft} set={set} />;
-      case "layout":
-        return (
-          <ColumnLayoutTab
-            columns={columns}
-            accounts={accounts}
-            onApply={(updatedColumns) => {
-              onApplyLayout(updatedColumns);
-              onClose();
-            }}
-            onCancel={onClose}
-            isMobile={isMobile}
-          />
-        );
-      case "presets":
-        return (
-          <PresetsTab
-            presets={settings.presets ?? []}
-            onSave={(name) => savePreset(name)}
-            onLoad={(presetId) => {
-              // WebView の作り直し完了を待ってから閉じる。dialogOpenRef が
-              // 開いている間に作り直させることで、退避状態を維持したまま
-              // プリセットのカラムを構築し、ダイアログを閉じた瞬間に
-              // App 側の anyDialogOpen effect が通常座標へ再表示する。
-              void onLoadPreset(presetId).then(() => onClose());
-            }}
-            onDelete={(presetId) => deletePreset(presetId)}
-          />
-        );
-      case "extensions":
-        return (
-          <ExtensionsTab
-            accountId={extensionPageAccountId}
-            onExtensionsChanged={onExtensionsChanged}
-            listExtensions={listExtensions}
-            detectChromeExtensions={detectChromeExtensions}
-            pickFolder={pickExtensionFolder}
-            addFromFolder={addExtensionFromFolder}
-            addChrome={addChromeExtension}
-            setEnabled={setExtensionEnabled}
-            remove={removeExtension}
-            openPage={openExtensionPage}
-          />
-        );
-      case "backup":
-        return (
-          <BackupTab
-            accounts={backup.accounts}
-            step={backup.step}
-            content={backup.content}
-            mapping={backup.mapping}
-            busy={backup.busy}
-            saveBlocked={backup.saveBlocked}
-            message={backup.message}
-            onExport={() => void backup.exportToFile()}
-            onPickFile={() => void backup.pickFile()}
-            onChangeMapping={backup.changeMapping}
-            onCancel={backup.cancel}
-            onProceedToConfirm={backup.proceedToConfirm}
-            onBackToMapping={backup.backToMapping}
-            onExecute={() => void backup.execute()}
-          />
-        );
-      case "maintenance":
-        return (
-          <MaintenanceSections
-            onReloadAllWebviews={() => {
-              onReloadAllWebviews();
-              onClose();
-            }}
-            pendingDataDirectoryDeletionCount={
-              pendingDataDirectoryDeletionCount
-            }
-            retryingDataDirectoryDeletion={retryingDataDirectoryDeletion}
-            dataDirectoryDeletionRetryResult={dataDirectoryDeletionRetryResult}
-            dataDirectoryDeletionRemainingCount={
-              dataDirectoryDeletionRemainingCount
-            }
-            onRetryDataDirectoryDeletion={handleRetryDataDirectoryDeletion}
-          />
-        );
-      case "about":
-        return (
-          <AboutAppSection
-            appVersion={appVersion}
-            updateChecking={updateChecking}
-            updateManualResult={updateManualResult}
-            onCheckUpdate={onCheckUpdate}
-          />
-        );
-    }
+  const renderContext: CategoryRenderContext = {
+    ...props,
+    isLinux,
+    isMobile,
+    draft,
+    set,
+    ngWordsError,
+    repostHiddenUserIdsError,
+    onApplyDefaultsToAllColumns: handleApplyColumnDefaults,
+    savePreset,
+    deletePreset,
+    backup,
+    dataDirectoryDeletionRetry,
   };
 
-  const renderPage = () => {
-    if (!shownDef) return null;
-    const body = renderCategory(shownDef.id);
-    return shownDef.mode === "draft" ? (
-      <form
-        className={styles.form}
-        onSubmit={(e) => {
-          e.preventDefault();
-          handleApply();
-        }}
-      >
-        {body}
-      </form>
-    ) : (
-      body
-    );
-  };
+  const renderPage = () =>
+    renderCategoryPage(shownDef, renderContext, handleApply);
 
   // 下書き対象のカテゴリ、または Android の一覧（未適用の変更・エラーがあるとき）だけ「キャンセル / 適用」を出す
   const showApplyFooter = shownDef
@@ -435,31 +513,13 @@ export const AppSettingsPanel: React.FC<AppSettingsPanelProps> = ({
       onEscape={guard.confirmOpen ? noop : guard.requestClose}
     >
       <div className={styles.panel}>
-        <div className={styles.header}>
-          <div className={styles.headerMain}>
-            {mobileDetailDef && (
-              <button
-                type="button"
-                className={styles.backBtn}
-                onClick={() => setMobileDetail(null)}
-                aria-label={t("settings:panel.actions.back")}
-              >
-                ‹
-              </button>
-            )}
-            <h2 id={titleId} className={styles.title}>
-              {headerTitle}
-            </h2>
-          </div>
-          <button
-            type="button"
-            className={styles.closeBtn}
-            onClick={guard.requestClose}
-            aria-label={t("settings:panel.close")}
-          >
-            ✕
-          </button>
-        </div>
+        <PanelHeader
+          titleId={titleId}
+          title={headerTitle}
+          showBack={mobileDetailDef !== undefined}
+          onBack={() => setMobileDetail(null)}
+          onRequestClose={guard.requestClose}
+        />
 
         {isMobile ? (
           <div className={styles.content}>
@@ -500,34 +560,12 @@ export const AppSettingsPanel: React.FC<AppSettingsPanelProps> = ({
           </div>
         )}
 
-        <div className={styles.actions}>
-          {showApplyFooter ? (
-            <>
-              <button
-                type="button"
-                className={styles.cancelBtn}
-                onClick={onClose}
-              >
-                {t("settings:panel.actions.cancel")}
-              </button>
-              <button
-                type="button"
-                className={styles.applyBtn}
-                onClick={handleApply}
-              >
-                {t("settings:panel.actions.apply")}
-              </button>
-            </>
-          ) : (
-            <button
-              type="button"
-              className={styles.cancelBtn}
-              onClick={guard.requestClose}
-            >
-              {t("settings:panel.actions.close")}
-            </button>
-          )}
-        </div>
+        <PanelFooter
+          showApplyFooter={showApplyFooter}
+          onCancel={onClose}
+          onApply={handleApply}
+          onRequestClose={guard.requestClose}
+        />
       </div>
       {guard.confirmOpen && (
         <UnsavedChangesDialog

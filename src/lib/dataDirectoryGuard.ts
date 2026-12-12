@@ -1,3 +1,4 @@
+import { isExternalColumn } from "@/lib/columnKind";
 import type { Account, Column } from "@/types";
 
 /** パス末尾要素（区切りは / と \ の両方を許容） */
@@ -14,7 +15,5 @@ export function isActiveDataDirectory(
 ): boolean {
   if (accounts.some((a) => a.dataDirectory === dir)) return true;
   const name = lastSegment(dir);
-  return columns.some(
-    (c) => c.pageType === "external" && name === `column-${c.id}`,
-  );
+  return columns.some((c) => isExternalColumn(c) && name === `column-${c.id}`);
 }

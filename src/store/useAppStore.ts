@@ -1,7 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
-import { create } from "zustand";
+import { create, type StoreApi } from "zustand";
 import i18n from "@/i18n";
 import { IPC_COMMANDS } from "../constants/ipc";
+import { sortByOrder } from "../lib/columnOrder";
 import { logError } from "../lib/log";
 import type {
   Account,
@@ -13,6 +14,12 @@ import type {
   LoadSettingsResult,
 } from "../types";
 import { DEFAULT_GLOBAL_SETTINGS } from "../types";
+
+/** 設定の読み込み失敗時にユーザーへ見せる通知文（退避先があればそのパスを含める） */
+function loadFailedNotice(backupPath: string | null): string {
+  if (!backupPath) return i18n.t("messages:settings.loadFailed.withoutBackup");
+  return i18n.t("messages:settings.loadFailed.withBackup", { backupPath });
+}
 
 export function migrateColumn(
   col: Partial<Column> &
@@ -97,215 +104,267 @@ interface AppStore {
 // 最後に要求された保存が最後に書き込まれることを保証する。
 let saveChain: Promise<void> = Promise.resolve();
 
-export const useAppStore = create<AppStore>((set, get) => ({
-  accounts: [],
-  columns: [],
-  globalSettings: DEFAULT_GLOBAL_SETTINGS,
-  isLoaded: false,
-  settingsSaveBlocked: false,
-  restoreInProgress: false,
-  beginRestore: () => set({ restoreInProgress: true }),
-  reloadAllSignal: 0,
-  bumpReloadAllSignal: () =>
-    set((s) => ({ reloadAllSignal: s.reloadAllSignal + 1 })),
-  finishRestore: () => set({ restoreInProgress: false }),
-  applyRestoredSettings: (settings) =>
-    set({
-      columns: settings.columns
-        .map(migrateColumn)
-        .sort((a, b) => a.order - b.order),
-      globalSettings: {
-        ...DEFAULT_GLOBAL_SETTINGS,
-        ...settings.globalSettings,
-      },
-    }),
-  flushPendingSaves: () => saveChain,
-  settingsLoadNotice: null,
-  dismissSettingsLoadNotice: () => set({ settingsLoadNotice: null }),
-  topBarExpanded: false,
-  setTopBarExpanded: (v) => set({ topBarExpanded: v }),
-  isMobile: false,
-  setIsMobile: (v) => set({ isMobile: v }),
-  profileApiSupported: false,
-  setProfileApiSupported: (v) => set({ profileApiSupported: v }),
-  unreadCounts: {},
-  setUnreadCount: (columnId, count) =>
-    set((state) => ({
-      unreadCounts: { ...state.unreadCounts, [columnId]: count },
-    })),
-  clearUnreadCount: (columnId) =>
-    set((state) => ({
-      unreadCounts: { ...state.unreadCounts, [columnId]: 0 },
-    })),
-  apiRateLimits: {},
-  setApiRateLimit: (accountId, bucket) =>
-    set((state) => ({
-      apiRateLimits: {
-        ...state.apiRateLimits,
-        [accountId]: {
-          ...state.apiRateLimits[accountId],
-          [bucket.bucketKey]: bucket,
-        },
-      },
-    })),
+type SetState = StoreApi<AppStore>["setState"];
+type GetState = StoreApi<AppStore>["getState"];
 
-  loadSettings: async () => {
-    try {
-      const { settings, loadFailed, backupPath } =
-        await invoke<LoadSettingsResult>(IPC_COMMANDS.LOAD_SETTINGS);
+/** 永続化しない画面状態（トップバー・端末種別・未読数・レート制限など） */
+function createUiSlice(set: SetState) {
+  return {
+    reloadAllSignal: 0,
+    bumpReloadAllSignal: () =>
+      set((s) => ({ reloadAllSignal: s.reloadAllSignal + 1 })),
+    settingsLoadNotice: null,
+    dismissSettingsLoadNotice: () => set({ settingsLoadNotice: null }),
+    topBarExpanded: false,
+    setTopBarExpanded: (v: boolean) => set({ topBarExpanded: v }),
+    isMobile: false,
+    setIsMobile: (v: boolean) => set({ isMobile: v }),
+    profileApiSupported: false,
+    setProfileApiSupported: (v: boolean) => set({ profileApiSupported: v }),
+    unreadCounts: {},
+    setUnreadCount: (columnId: string, count: number) =>
+      set((state) => ({
+        unreadCounts: { ...state.unreadCounts, [columnId]: count },
+      })),
+    clearUnreadCount: (columnId: string) =>
+      set((state) => ({
+        unreadCounts: { ...state.unreadCounts, [columnId]: 0 },
+      })),
+    apiRateLimits: {},
+    setApiRateLimit: (accountId: string, bucket: ApiRateLimitBucket) =>
+      set((state) => ({
+        apiRateLimits: {
+          ...state.apiRateLimits,
+          [accountId]: {
+            ...state.apiRateLimits[accountId],
+            [bucket.bucketKey]: bucket,
+          },
+        },
+      })),
+  } satisfies Partial<AppStore>;
+}
+
+/** バックアップ復元の開始・終了と、復元結果のメモリ反映 */
+function createRestoreSlice(set: SetState) {
+  return {
+    restoreInProgress: false,
+    beginRestore: () => set({ restoreInProgress: true }),
+    finishRestore: () => set({ restoreInProgress: false }),
+    applyRestoredSettings: (settings: AppSettings) =>
       set({
-        accounts: settings.accounts,
-        columns: settings.columns
-          .map(migrateColumn)
-          .sort((a, b) => a.order - b.order),
+        columns: sortByOrder(settings.columns.map(migrateColumn)),
         globalSettings: {
           ...DEFAULT_GLOBAL_SETTINGS,
           ...settings.globalSettings,
         },
-        isLoaded: true,
-        settingsSaveBlocked: false,
-        settingsLoadNotice: loadFailed
-          ? backupPath
-            ? i18n.t("messages:settings.loadFailed.withBackup", { backupPath })
-            : i18n.t("messages:settings.loadFailed.withoutBackup")
-          : null,
-      });
-    } catch {
-      // 既定状態のまま保存すると保存済みの設定を空で上書きしてしまうため、保存を止める。
-      set({
-        isLoaded: true,
-        settingsSaveBlocked: true,
-        settingsLoadNotice: i18n.t("messages:settings.loadFailed.error"),
-      });
-    }
-  },
+      }),
+  } satisfies Partial<AppStore>;
+}
 
-  saveSettings: () => {
-    // 復元中は保存を発行しない（要求時点で判定する）。復元前に積まれた保存は
-    // 復元開始前に flushPendingSaves で完了させ、復元後の内容はディスクが既に持っている。
-    if (get().restoreInProgress) return saveChain;
-    // 前の保存の完了を待ってから実行する。状態は実行時点(get())で読むため、
-    // 連続して呼ばれても最後に書き込まれるのは最新の状態になる。
-    saveChain = saveChain.then(async () => {
-      if (get().settingsSaveBlocked) return;
-      const { accounts, columns, globalSettings } = get();
-      await invoke(IPC_COMMANDS.SAVE_SETTINGS, {
-        settings: { accounts, columns, globalSettings },
-      }).catch(logError("saveSettings"));
-    });
-    return saveChain;
-  },
+/** 設定ファイルの読み込みと、直列化された保存 */
+function createPersistenceSlice(set: SetState, get: GetState) {
+  return {
+    isLoaded: false,
+    settingsSaveBlocked: false,
+    flushPendingSaves: () => saveChain,
 
-  addAccount: (account) => {
-    set((state) => ({ accounts: [...state.accounts, account] }));
-    get().saveSettings();
-  },
-
-  updateAccount: (id, patch) => {
-    set((state) => ({
-      accounts: state.accounts.map((a) =>
-        a.id === id ? { ...a, ...patch } : a,
-      ),
-    }));
-    get().saveSettings();
-  },
-
-  removeAccount: (id) => {
-    set((state) => ({ accounts: state.accounts.filter((a) => a.id !== id) }));
-    get().saveSettings();
-  },
-
-  addColumn: (column) => {
-    set((state) => ({ columns: [...state.columns, column] }));
-    get().saveSettings();
-  },
-
-  removeColumn: (id) => {
-    set((state) => ({ columns: state.columns.filter((c) => c.id !== id) }));
-    get().saveSettings();
-  },
-
-  removeColumnsByAccount: (accountId) => {
-    set((state) => ({
-      columns: state.columns.filter((c) => c.accountId !== accountId),
-    }));
-    get().saveSettings();
-  },
-
-  addPendingDataDirectoryDeletion: (dir) => {
-    set((state) => {
-      if (state.globalSettings.pendingDataDirectoryDeletions.includes(dir)) {
-        return state;
+    loadSettings: async () => {
+      try {
+        const { settings, loadFailed, backupPath } =
+          await invoke<LoadSettingsResult>(IPC_COMMANDS.LOAD_SETTINGS);
+        set({
+          accounts: settings.accounts,
+          columns: sortByOrder(settings.columns.map(migrateColumn)),
+          globalSettings: {
+            ...DEFAULT_GLOBAL_SETTINGS,
+            ...settings.globalSettings,
+          },
+          isLoaded: true,
+          settingsSaveBlocked: false,
+          settingsLoadNotice: loadFailed ? loadFailedNotice(backupPath) : null,
+        });
+      } catch {
+        // 既定状態のまま保存すると保存済みの設定を空で上書きしてしまうため、保存を止める。
+        set({
+          isLoaded: true,
+          settingsSaveBlocked: true,
+          settingsLoadNotice: i18n.t("messages:settings.loadFailed.error"),
+        });
       }
-      return {
+    },
+
+    saveSettings: () => {
+      // 復元中は保存を発行しない（要求時点で判定する）。復元前に積まれた保存は
+      // 復元開始前に flushPendingSaves で完了させ、復元後の内容はディスクが既に持っている。
+      if (get().restoreInProgress) return saveChain;
+      // 前の保存の完了を待ってから実行する。状態は実行時点(get())で読むため、
+      // 連続して呼ばれても最後に書き込まれるのは最新の状態になる。
+      saveChain = saveChain.then(async () => {
+        if (get().settingsSaveBlocked) return;
+        const { accounts, columns, globalSettings } = get();
+        await invoke(IPC_COMMANDS.SAVE_SETTINGS, {
+          settings: { accounts, columns, globalSettings },
+        }).catch(logError("saveSettings"));
+      });
+      return saveChain;
+    },
+  } satisfies Partial<AppStore>;
+}
+
+/** アカウントの追加・更新・削除（変更のたびに保存する） */
+function createAccountActions(set: SetState, get: GetState) {
+  return {
+    accounts: [],
+
+    addAccount: (account: Account) => {
+      set((state) => ({ accounts: [...state.accounts, account] }));
+      get().saveSettings();
+    },
+
+    updateAccount: (
+      id: string,
+      patch: Parameters<AppStore["updateAccount"]>[1],
+    ) => {
+      set((state) => ({
+        accounts: state.accounts.map((a) =>
+          a.id === id ? { ...a, ...patch } : a,
+        ),
+      }));
+      get().saveSettings();
+    },
+
+    removeAccount: (id: string) => {
+      set((state) => ({
+        accounts: state.accounts.filter((a) => a.id !== id),
+      }));
+      get().saveSettings();
+    },
+  } satisfies Partial<AppStore>;
+}
+
+/** カラムの追加・更新・削除・置き換え（変更のたびに保存する） */
+function createColumnActions(set: SetState, get: GetState) {
+  return {
+    columns: [],
+
+    addColumn: (column: Column) => {
+      set((state) => ({ columns: [...state.columns, column] }));
+      get().saveSettings();
+    },
+
+    removeColumn: (id: string) => {
+      set((state) => ({ columns: state.columns.filter((c) => c.id !== id) }));
+      get().saveSettings();
+    },
+
+    removeColumnsByAccount: (accountId: string) => {
+      set((state) => ({
+        columns: state.columns.filter((c) => c.accountId !== accountId),
+      }));
+      get().saveSettings();
+    },
+
+    updateColumn: (id: string, patch: Partial<Column>) => {
+      set((state) => ({
+        columns: state.columns.map((c) =>
+          c.id === id ? { ...c, ...patch } : c,
+        ),
+      }));
+      get().saveSettings();
+    },
+
+    replaceColumns: (columns: Column[]) => {
+      set({ columns });
+      get().saveSettings();
+    },
+  } satisfies Partial<AppStore>;
+}
+
+/** グローバル設定（データフォルダの削除予定を含む）の更新（変更のたびに保存する） */
+function createGlobalSettingsActions(set: SetState, get: GetState) {
+  return {
+    globalSettings: DEFAULT_GLOBAL_SETTINGS,
+
+    addPendingDataDirectoryDeletion: (dir: string) => {
+      set((state) => {
+        if (state.globalSettings.pendingDataDirectoryDeletions.includes(dir)) {
+          return state;
+        }
+        return {
+          globalSettings: {
+            ...state.globalSettings,
+            pendingDataDirectoryDeletions: [
+              ...state.globalSettings.pendingDataDirectoryDeletions,
+              dir,
+            ],
+          },
+        };
+      });
+      get().saveSettings();
+    },
+
+    setPendingDataDirectoryDeletions: (dirs: string[]) => {
+      set((state) => ({
         globalSettings: {
           ...state.globalSettings,
-          pendingDataDirectoryDeletions: [
-            ...state.globalSettings.pendingDataDirectoryDeletions,
-            dir,
-          ],
+          pendingDataDirectoryDeletions: dirs,
         },
+      }));
+      get().saveSettings();
+    },
+
+    updateGlobalSettings: (patch: Partial<GlobalSettings>) => {
+      set((state) => ({
+        globalSettings: { ...state.globalSettings, ...patch },
+      }));
+      get().saveSettings();
+    },
+  } satisfies Partial<AppStore>;
+}
+
+/** カラム構成のプリセットの保存・読み込み・削除（変更のたびに保存する） */
+function createPresetActions(set: SetState, get: GetState) {
+  return {
+    savePreset: (name: string) => {
+      const { columns, globalSettings } = get();
+      const preset: ColumnPreset = {
+        id: crypto.randomUUID(),
+        name,
+        columns: columns.map((c) => ({ ...c })),
       };
-    });
-    get().saveSettings();
-  },
+      const presets = [...globalSettings.presets, preset];
+      set((state) => ({
+        globalSettings: { ...state.globalSettings, presets },
+      }));
+      get().saveSettings();
+    },
 
-  setPendingDataDirectoryDeletions: (dirs) => {
-    set((state) => ({
-      globalSettings: {
-        ...state.globalSettings,
-        pendingDataDirectoryDeletions: dirs,
-      },
-    }));
-    get().saveSettings();
-  },
+    loadPreset: (id: string) => {
+      const { globalSettings } = get();
+      const preset = globalSettings.presets.find((p) => p.id === id);
+      if (!preset) return;
+      set({ columns: preset.columns.map((c) => ({ ...c })) });
+      get().saveSettings();
+    },
 
-  updateColumn: (id, patch) => {
-    set((state) => ({
-      columns: state.columns.map((c) => (c.id === id ? { ...c, ...patch } : c)),
-    }));
-    get().saveSettings();
-  },
+    deletePreset: (id: string) => {
+      set((state) => ({
+        globalSettings: {
+          ...state.globalSettings,
+          presets: state.globalSettings.presets.filter((p) => p.id !== id),
+        },
+      }));
+      get().saveSettings();
+    },
+  } satisfies Partial<AppStore>;
+}
 
-  updateGlobalSettings: (patch) => {
-    set((state) => ({ globalSettings: { ...state.globalSettings, ...patch } }));
-    get().saveSettings();
-  },
-
-  replaceColumns: (columns) => {
-    set({ columns });
-    get().saveSettings();
-  },
-
-  savePreset: (name) => {
-    const { columns, globalSettings } = get();
-    const preset: ColumnPreset = {
-      id: crypto.randomUUID(),
-      name,
-      columns: columns.map((c) => ({ ...c })),
-    };
-    const presets = [...globalSettings.presets, preset];
-    set((state) => ({
-      globalSettings: { ...state.globalSettings, presets },
-    }));
-    get().saveSettings();
-  },
-
-  loadPreset: (id) => {
-    const { globalSettings } = get();
-    const preset = globalSettings.presets.find((p) => p.id === id);
-    if (!preset) return;
-    set({ columns: preset.columns.map((c) => ({ ...c })) });
-    get().saveSettings();
-  },
-
-  deletePreset: (id) => {
-    set((state) => ({
-      globalSettings: {
-        ...state.globalSettings,
-        presets: state.globalSettings.presets.filter((p) => p.id !== id),
-      },
-    }));
-    get().saveSettings();
-  },
+export const useAppStore = create<AppStore>((set, get) => ({
+  ...createAccountActions(set, get),
+  ...createColumnActions(set, get),
+  ...createGlobalSettingsActions(set, get),
+  ...createPersistenceSlice(set, get),
+  ...createRestoreSlice(set),
+  ...createUiSlice(set),
+  ...createPresetActions(set, get),
 }));

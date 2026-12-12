@@ -63,7 +63,9 @@ describe("compareStatusIds プロパティ", () => {
       fc.property(statusIdArb, statusIdArb, (a, b) => {
         const x = BigInt(a);
         const y = BigInt(b);
-        const expected = x > y ? 1 : x < y ? -1 : 0;
+        let expected = 0;
+        if (x > y) expected = 1;
+        else if (x < y) expected = -1;
         expect(compareStatusIds(a, b)).toBe(expected);
       }),
     );

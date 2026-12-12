@@ -62,6 +62,8 @@ pub mod labels {
     /// 拡張機能のポップアップ / オプションページ用ウィンドウのラベルプレフィックス（例: "extension-<uuid8>"）。
     /// capability の `windows` には含めない（リモートコンテンツに IPC を与えない）。
     pub const EXTENSION_PREFIX: &str = "extension-";
+    /// PC のメディア拡大表示ウィンドウ。どの capability にも含めず、TS からは参照しない。
+    pub const MEDIA_PREVIEW: &str = "media-preview";
 }
 
 /// inject スクリプトが参照する window グローバル変数名
@@ -83,6 +85,10 @@ pub mod globals {
     pub const MCX_LANG: &str = "__mcxLang";
     /// inject の文言を切り替える共有ハブ（i18n.ts が公開する）
     pub const MCX_I18N: &str = "__mcxI18n";
+    /// ポップアップ WebView に注入される拡大表示の有効フラグ
+    pub const MCX_MEDIA_PREVIEW_ENABLED: &str = "__mcxMediaPreviewEnabled";
+    /// ポップアップ WebView（Android）に注入される、長押しで拡大表示を動かす目印
+    pub const MCX_MEDIA_PREVIEW_ANDROID: &str = "__mcxMediaPreviewAndroid";
 }
 
 /// TS 側（src/constants/ipc.contract.test.ts）と同じ fixture を参照する契約テスト。
@@ -163,6 +169,14 @@ mod tests {
             ("MCX_ESC_CLOSE_ENABLED", globals::MCX_ESC_CLOSE_ENABLED),
             ("MCX_LANG", globals::MCX_LANG),
             ("MCX_I18N", globals::MCX_I18N),
+            (
+                "MCX_MEDIA_PREVIEW_ENABLED",
+                globals::MCX_MEDIA_PREVIEW_ENABLED,
+            ),
+            (
+                "MCX_MEDIA_PREVIEW_ANDROID",
+                globals::MCX_MEDIA_PREVIEW_ANDROID,
+            ),
         ];
         assert_eq!(expected.as_object().unwrap().len(), actual.len());
         for (key, value) in actual {

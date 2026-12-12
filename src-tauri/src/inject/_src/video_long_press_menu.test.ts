@@ -13,6 +13,7 @@ import {
   chooseLongPressPopupTransport,
   formatLongPressDownloadText,
   shouldAutoDismissLongPressToast,
+  resolveLongPressVideoPageUrl,
 } from "./video_long_press_menu";
 // 画面文言の共有ハブ（window.__mcxI18n）を読み込む（日本語固定の既定言語で従来の文言を検証する）
 import "./i18n";
@@ -309,6 +310,29 @@ describe("inject/video_long_press_menu の純粋関数（ポップアップ用�
       document.body.appendChild(orphan);
 
       expect(findLongPressMediaIndex(orphan)).toBe(1);
+    });
+
+    it("tweetPhotoに包まれないpreviewInterstitialもメディアとして数える", () => {
+      const article = buildArticle("/alice/status/123");
+      addTweetPhoto(article);
+      const interstitial = document.createElement("div");
+      interstitial.dataset.testid = "previewInterstitial";
+      const button = document.createElement("button");
+      interstitial.appendChild(button);
+      article.appendChild(interstitial);
+
+      expect(findLongPressMediaIndex(button)).toBe(2);
+    });
+
+    it("tweetPhotoの内側のpreviewInterstitialは二重に数えない", () => {
+      const article = buildArticle("/alice/status/123");
+      const wrapping = addTweetPhoto(article);
+      const inner = document.createElement("div");
+      inner.dataset.testid = "previewInterstitial";
+      wrapping.appendChild(inner);
+      const videoEl = addTweetPhotoWithVideo(article);
+
+      expect(findLongPressMediaIndex(videoEl)).toBe(2);
     });
   });
 
@@ -1014,5 +1038,225 @@ describe("inject/video_long_press_menu のAndroidでのポップアップメニ�
       url: "https://x.com/carol/status/555/video/1",
     });
     expect(popupBridgeMock).not.toHaveBeenCalled();
+  });
+});
+
+const MENU_WIDTH = 230;
+const MENU_HEIGHT = 40;
+
+/** jsdom はレイアウトしないため、表示域とメニューの大きさをスタブする */
+function stubViewport(width: number, height: number): void {
+  vi.stubGlobal("innerWidth", width);
+  vi.stubGlobal("innerHeight", height);
+  const original = Element.prototype.getBoundingClientRect;
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
+    function (this: Element) {
+      if (this.id !== "tv-video-long-press-menu") return original.call(this);
+      const { style } = this as HTMLElement;
+      return new DOMRect(
+        parseFloat(style.left),
+        parseFloat(style.top),
+        MENU_WIDTH,
+        MENU_HEIGHT,
+      );
+    },
+  );
+}
+
+async function openMenuAt(x: number, y: number): Promise<HTMLElement> {
+  await importLongPressMenu();
+  dispatchContextMenu(createVideoComponent(), { clientX: x, clientY: y });
+  const menu = getMenu();
+  if (!menu) throw new Error("menu not found");
+  return menu;
+}
+
+function expectInside(menu: HTMLElement, width: number, height: number): void {
+  const left = parseFloat(menu.style.left);
+  const top = parseFloat(menu.style.top);
+  expect(left).toBeGreaterThanOrEqual(0);
+  expect(left + MENU_WIDTH).toBeLessThanOrEqual(width);
+  expect(top).toBeGreaterThanOrEqual(0);
+  expect(top + MENU_HEIGHT).toBeLessThanOrEqual(height);
+}
+
+describe("inject/video_long_press_menu の動画の表示ページのURL", () => {
+  beforeEach(() => {
+    document.body.innerHTML = "";
+  });
+
+  it("通常の投稿はパーマリンクと何番目のメディアかから組み立てる", () => {
+    const article = buildArticle("/carol/status/555");
+    addTweetPhoto(article);
+    const videoEl = addTweetPhotoWithVideo(article);
+
+    expect(resolveLongPressVideoPageUrl(videoEl)).toBe(
+      "https://x.com/carol/status/555/video/2",
+    );
+  });
+
+  it("引用投稿内の動画は引用元の投稿のidから組み立てる", () => {
+    const article = buildArticle("/carol/status/555");
+    const quote = document.createElement("div");
+    quote.setAttribute("role", "link");
+    quote.setAttribute("tabindex", "0");
+    article.appendChild(quote);
+    attachFiber(quote, { tweet: { id_str: "999" } });
+    const videoEl = addTweetPhotoWithVideo(quote);
+
+    expect(resolveLongPressVideoPageUrl(videoEl)).toBe(
+      "https://x.com/i/status/999/video/1",
+    );
+  });
+
+  it("引用元の投稿を特定できなければnullを返す", () => {
+    const article = buildArticle("/carol/status/555");
+    const quote = document.createElement("div");
+    quote.setAttribute("role", "link");
+    quote.setAttribute("tabindex", "0");
+    article.appendChild(quote);
+
+    expect(
+      resolveLongPressVideoPageUrl(addTweetPhotoWithVideo(quote)),
+    ).toBeNull();
+  });
+
+  it("投稿を特定できなければnullを返す", () => {
+    const orphan = createVideoComponent();
+
+    expect(resolveLongPressVideoPageUrl(orphan)).toBeNull();
+  });
+});
+
+describe("inject/video_long_press_menu の長押しの拡大表示への受け口", () => {
+  function videoInPost(): Element {
+    return addTweetPhotoWithVideo(buildArticle("/carol/status/555"));
+  }
+
+  async function loadAndroid(
+    multiColumnActive: boolean | undefined,
+    videoPopupEnabled = true,
+  ): Promise<Element> {
+    setConfig({ videoPopupEnabled, mediaPopupRequiresMultiColumn: true });
+    window.__mcxMultiColumnActive = multiColumnActive;
+    await importLongPressMenu();
+    return videoInPost();
+  }
+
+  beforeEach(() => {
+    document.body.innerHTML = "";
+    window.__mcxMediaPopupBridge = { postMessage: vi.fn() };
+  });
+
+  afterEach(() => {
+    delete window.__mcxVideoMenuInfo;
+    delete window.__mcxMediaPopupBridge;
+    delete window.__mcxMultiColumnActive;
+    delete window.__multiColumnXConfig;
+  });
+
+  it("複数列表示でポップアップ設定がONなら表示ページのURLを返す", async () => {
+    const video = await loadAndroid(true);
+
+    expect(window.__mcxVideoMenuInfo?.popupUrl(video)).toBe(
+      "https://x.com/carol/status/555/video/1",
+    );
+  });
+
+  it("1列表示ではnullを返す", async () => {
+    const video = await loadAndroid(false);
+
+    expect(window.__mcxVideoMenuInfo?.popupUrl(video)).toBeNull();
+  });
+
+  it("ポップアップ設定がOFFならnullを返す", async () => {
+    const video = await loadAndroid(true, false);
+
+    expect(window.__mcxVideoMenuInfo?.popupUrl(video)).toBeNull();
+  });
+
+  it("ポップアップのブリッジが無ければnullを返す", async () => {
+    const video = await loadAndroid(true);
+    delete window.__mcxMediaPopupBridge;
+
+    expect(window.__mcxVideoMenuInfo?.popupUrl(video)).toBeNull();
+  });
+});
+
+describe("inject/video_long_press_menu のメニュー位置", () => {
+  beforeEach(() => {
+    document.body.innerHTML = "";
+  });
+
+  afterEach(() => {
+    document
+      .querySelectorAll("#tv-video-long-press-menu")
+      .forEach((el) => el.remove());
+    document.body.innerHTML = "";
+    delete window.__mcxVideoDownloadBridge;
+    delete window.__multiColumnXConfig;
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    Reflect.deleteProperty(document.documentElement, "clientWidth");
+    Reflect.deleteProperty(document.documentElement, "clientHeight");
+  });
+
+  it("動画のメニューは左右どちらにも収まらないときも表示域内に出る", async () => {
+    stubViewport(350, 600);
+
+    const menu = await openMenuAt(175, 100);
+
+    expect(menu.style.left).toBe("120px");
+    expectInside(menu, 350, 600);
+  });
+
+  it("動画のメニューは上下どちらにも収まらないときも表示域内に出る", async () => {
+    stubViewport(350, 60);
+
+    const menu = await openMenuAt(10, 30);
+
+    expect(menu.style.top).toBe("20px");
+    expectInside(menu, 350, 60);
+  });
+
+  it("動画のメニューはスクロールバーを除いた表示域に収まる", async () => {
+    stubViewport(350, 600);
+    Object.defineProperty(document.documentElement, "clientWidth", {
+      configurable: true,
+      get: () => 335,
+    });
+
+    const menu = await openMenuAt(110, 100);
+
+    expect(menu.style.left).toBe("105px");
+  });
+
+  it("動画のメニューは横スクロールバーを除いた表示域に収まる", async () => {
+    stubViewport(350, 600);
+    Object.defineProperty(document.documentElement, "clientHeight", {
+      configurable: true,
+      get: () => 585,
+    });
+
+    const menu = await openMenuAt(10, 550);
+
+    expect(menu.style.top).toBe("510px");
+  });
+
+  it("メニューは表示域より広くならず項目の文言は折り返せる", async () => {
+    setConfig({ videoPopupEnabled: true });
+    window.__mcxVideoDownloadBridge = { postMessage: postMessageMock };
+
+    const menu = await openMenuAt(10, 10);
+
+    expect(menu.style.maxWidth).toBe("100%");
+    expect(menu.style.boxSizing).toBe("border-box");
+    expect(menu.style.width).toBe("max-content");
+    expect(menu.style.minWidth).toBe("min(200px, 100%)");
+    const items = Array.from(menu.children) as HTMLElement[];
+    expect(items).toHaveLength(2);
+    for (const item of items) {
+      expect(item.style.whiteSpace).not.toBe("nowrap");
+    }
   });
 });

@@ -26,6 +26,11 @@ const baseGlobalSettings: GlobalSettings = {
   videoAutoPlayStopEnabled: true,
   imagePopupEnabled: true,
   videoPopupEnabled: true,
+  mediaPreviewEnabled: false,
+  mediaPreviewMaxSize: "large",
+  mediaPreviewWhileInactive: false,
+  mediaPreviewSound: true,
+  popupWindowBoundsMode: "fixed",
   smallImageEnabled: false,
   smallImageWidth: "50%",
   blurImageEnabled: false,
@@ -123,6 +128,16 @@ describe("未適用の変更の判定", () => {
     const dirty = dirtyCategories(initial, changed);
     expect(dirty.has("display")).toBe(true);
     expect(dirty.has("media")).toBe(false);
+  });
+
+  it("拡大表示の動画の音を変えるとメディアカテゴリに未適用の印が付く", () => {
+    const changed = {
+      ...initial,
+      mediaPreviewSound: !initial.mediaPreviewSound,
+    };
+    const dirty = dirtyCategories(initial, changed);
+    expect(dirty.has("media")).toBe(true);
+    expect(dirty.has("display")).toBe(false);
   });
 
   it("値を元に戻すと未適用の印が消える", () => {

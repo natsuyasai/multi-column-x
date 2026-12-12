@@ -23,14 +23,14 @@ argument-hint: "再発しているミスの内容"
 
 - 何を・なぜ・どうするかを具体的に。再現条件と正しい対応をセットで書く。
 - 悪い例: 「import順に注意する」
-- 良い例: 「import順は外部パッケージ → vitest/storybook → `@/` エイリアス（internal）→ 相対パスの順。グループ間の空行は入れない（`newlines-between: "never"`）。`npm run lint:fix` で自動整列できる」
+- 良い例: 「import順は外部パッケージ → vitest/storybook → `@/` エイリアス（internal）→ 相対パスの順。グループ間の空行は入れない（`newlines-between: "never"`）。`pnpm lint:fix` で自動整列できる」
 
 ## このプロジェクトで特に再発しやすい論点
 
 - **desktop / mobile の二重実装**: 同名コマンドでも `#[cfg(desktop)]` / `#[cfg(mobile)]` で実装が異なる。片方だけ直して再発しやすい。
 - **serde のフィールド命名**: JS側 camelCase には `#[serde(rename = "...")]` が必須。
 - **Android ProGuard keep ルール**: `MainActivity.kt` のメソッドシグネチャ変更時の keep ルール同期漏れ（リリースビルドでのみ顕在化）。
-- **inject スクリプト**: `_src` を変更したら `npm run build:inject` が必要。ビルド済み `.js` の直接編集禁止。
+- **inject スクリプト**: `_src` を変更したら `pnpm build:inject` が必要。ビルド済み `.js` の直接編集禁止。
 - **ショートカット追加時の同期漏れ**: `useKeyboardShortcuts.ts` の keydown / listen 側と inject `keyboard_shortcut.ts` の3箇所（`inject-script-dev` 参照）。
 - **Tauri コマンド追加時の ACL 更新漏れ**: build.rs の `AppManifest` と capability。
 - **設定既定値の3箇所同期漏れ**: Rust `impl Default` / TS 既定値 / `contracts/default-settings.json`。

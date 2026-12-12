@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "@/i18n";
+import { InstallError } from "../lib/installError";
 import { createUpdater } from "../services/updater";
 import { useAppUpdater } from "./useAppUpdater";
 
@@ -214,6 +215,52 @@ describe("useAppUpdater", () => {
       "Failed to install the update. Please try again later.",
     );
   });
+
+  it("提供元不明アプリの許可が無いときは許可を促すエラーが設定される", async () => {
+    const install = vi
+      .fn()
+      .mockRejectedValue(new InstallError("install_permission_required"));
+    vi.mocked(createUpdater).mockReturnValue({
+      check: vi.fn().mockResolvedValue({ version: "9.9.9" }),
+      install,
+    });
+    const { result } = renderHook(() => useAppUpdater(false));
+    await waitFor(() => expect(result.current.available).not.toBeNull());
+    await act(async () => await result.current.install());
+    expect(result.current.installError).toBe(
+      "更新するには、端末の設定でこのアプリの「不明なアプリのインストール」を許可してから、もう一度「更新する」を押してください。",
+    );
+    expect(result.current.installing).toBe(false);
+  });
+
+  it.each([
+    [
+      "download_failed",
+      "更新のダウンロードに失敗しました。通信環境を確認して、もう一度「更新する」を押してください。",
+    ],
+    [
+      "hash_mismatch",
+      "ダウンロードしたファイルが壊れていた（または想定と異なっていた）ため、インストールを中止しました。もう一度「更新する」を押してください。",
+    ],
+    [
+      "installer_launch_failed",
+      "インストール画面を開けませんでした。もう一度「更新する」を押してください。",
+    ],
+  ] as const)(
+    "ダウンロード失敗やハッシュ不一致（%s）のときは原因を伝えるエラーが設定されインストール中が解除される",
+    async (code, message) => {
+      const install = vi.fn().mockRejectedValue(new InstallError(code));
+      vi.mocked(createUpdater).mockReturnValue({
+        check: vi.fn().mockResolvedValue({ version: "9.9.9" }),
+        install,
+      });
+      const { result } = renderHook(() => useAppUpdater(false));
+      await waitFor(() => expect(result.current.available).not.toBeNull());
+      await act(async () => await result.current.install());
+      expect(result.current.installError).toBe(message);
+      expect(result.current.installing).toBe(false);
+    },
+  );
 
   it("再度インストールを開始したときは前回のエラーが消える", async () => {
     let resolveInstall!: () => void;

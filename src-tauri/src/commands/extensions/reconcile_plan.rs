@@ -1,7 +1,5 @@
 //! 拡張機能の同期計画（reconcile）の純粋ロジック（OS 非依存・I/O 注入）。
 //! WebView2 の呼び出しは一切含めず、「何を Add / Remove / SetEnabled すべきか」だけを決める。
-// 一部の関数は Windows 限定の経路からだけ呼ばれるため、他 OS では未使用になる。
-#![allow(dead_code)]
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -84,6 +82,38 @@ pub fn resolve_entry(
     }
 }
 
+/// エントリ 1 件分の操作を決める。`current` は「アプリが適用済みで、かつ実際に
+/// インストールされている」拡張（適用情報と現在の有効状態）。
+fn plan_entry(
+    entry: &ExtensionEntry,
+    resolved: Option<&ResolvedEntry>,
+    current: Option<(&AppliedExtension, bool)>,
+) -> Option<Action> {
+    match (resolved?, current) {
+        // 同じパスで適用済み: 有効状態がずれているときだけ切り替える。
+        (ResolvedEntry::Path(path), Some((a, enabled))) if a.applied_path == *path => {
+            (enabled != entry.enabled).then(|| Action::SetEnabled {
+                webview_id: a.webview_id.clone(),
+                enabled: entry.enabled,
+            })
+        }
+        // 未適用またはパスが変わった: 追加する（適用済みなら置き換え）。
+        (ResolvedEntry::Path(path), current) => Some(Action::Add {
+            entry_id: entry.id.clone(),
+            path: path.clone(),
+            replaces: current.map(|(a, _)| a.webview_id.clone()),
+            desired_enabled: entry.enabled,
+        }),
+        // 元のフォルダが無くなった: 有効なままなら無効化する。
+        (ResolvedEntry::Missing, Some((a, true))) => Some(Action::SetEnabled {
+            webview_id: a.webview_id.clone(),
+            enabled: false,
+        }),
+        // Error / 未インストール・無効の Missing は何もしない。
+        _ => None,
+    }
+}
+
 /// プロファイル 1 件分の操作計画を作る。
 ///
 /// アプリが把握していない `installed`（既定の Microsoft 拡張など）には一切触れない。
@@ -100,39 +130,11 @@ pub fn plan_profile(
     let mut actions = Vec::new();
 
     for entry in entries {
-        let applied_entry = applied.get(&entry.id);
-        let applied_installed = applied_entry
+        let current = applied
+            .get(&entry.id)
             .filter(|a| !a.webview_id.is_empty())
             .and_then(|a| installed_map.get(a.webview_id.as_str()).map(|e| (a, *e)));
-
-        match resolved.get(&entry.id) {
-            Some(ResolvedEntry::Path(path)) => match applied_installed {
-                Some((a, current_enabled)) if a.applied_path == *path => {
-                    if current_enabled != entry.enabled {
-                        actions.push(Action::SetEnabled {
-                            webview_id: a.webview_id.clone(),
-                            enabled: entry.enabled,
-                        });
-                    }
-                }
-                other => actions.push(Action::Add {
-                    entry_id: entry.id.clone(),
-                    path: path.clone(),
-                    replaces: other.map(|(a, _)| a.webview_id.clone()),
-                    desired_enabled: entry.enabled,
-                }),
-            },
-            Some(ResolvedEntry::Missing) => {
-                if let Some((a, true)) = applied_installed {
-                    actions.push(Action::SetEnabled {
-                        webview_id: a.webview_id.clone(),
-                        enabled: false,
-                    });
-                }
-            }
-            // Error / 未解決は何もしない。
-            Some(ResolvedEntry::Error(_)) | None => {}
-        }
+        actions.extend(plan_entry(entry, resolved.get(&entry.id), current));
     }
 
     // エントリ一覧から消えたものは削除する（決定的な順序にする）。
@@ -187,19 +189,18 @@ pub fn profile_for_mut<'a>(
     state: &'a mut ExtensionsState,
     data_directory: &str,
 ) -> &'a mut ProfileSync {
-    let index = match state
+    let existing = state
         .profiles
         .iter()
-        .position(|p| p.data_directory == data_directory)
-    {
-        Some(i) => i,
-        None => {
-            state.profiles.push(ProfileSync {
-                data_directory: data_directory.to_string(),
-                ..Default::default()
-            });
-            state.profiles.len() - 1
-        }
+        .position(|p| p.data_directory == data_directory);
+    let index = if let Some(i) = existing {
+        i
+    } else {
+        state.profiles.push(ProfileSync {
+            data_directory: data_directory.to_string(),
+            ..Default::default()
+        });
+        state.profiles.len() - 1
     };
     &mut state.profiles[index]
 }
@@ -915,6 +916,15 @@ mod tests {
         }
 
         /// 適用済み記録: (適用パス, webview_id の種別 0=空 1=`w<index>`)
+        /// kind が 0 ならアプリ未取り込み（webview_id が空）、それ以外は w{i} を取り込み済みとする。
+        fn 適用済みのwebview_id(i: usize, kind: u8) -> String {
+            if kind == 0 {
+                String::new()
+            } else {
+                format!("w{i}")
+            }
+        }
+
         fn 適用済み() -> impl Strategy<Value = Option<(u8, u8)>> {
             prop::option::of((0u8..3, 0u8..2))
         }
@@ -942,15 +952,12 @@ mod tests {
                     let mut applied = HashMap::new();
                     for (i, app) in apps.into_iter().enumerate() {
                         if let Some((path, kind)) = app {
+                            let webview_id = 適用済みのwebview_id(i, kind);
                             applied.insert(
                                 format!("e{i}"),
                                 AppliedExtension {
                                     applied_path: format!("/p{path}"),
-                                    webview_id: if kind == 0 {
-                                        String::new()
-                                    } else {
-                                        format!("w{i}")
-                                    },
+                                    webview_id,
                                 },
                             );
                         }

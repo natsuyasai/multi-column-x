@@ -12,7 +12,7 @@ import {
 import { shouldAutoplay } from "./popup_video_autoplay";
 
 // 現実的な URL 構成要素のジェネレータ（/ や ? # 等の特殊文字を混入させない）
-const userArb = fc.stringMatching(/^[A-Za-z0-9_]+$/);
+const userArb = fc.stringMatching(/^\w+$/);
 const idArb = fc.integer({ min: 1 }).map((n) => String(n));
 const indexArb = fc.integer({ min: 1 });
 

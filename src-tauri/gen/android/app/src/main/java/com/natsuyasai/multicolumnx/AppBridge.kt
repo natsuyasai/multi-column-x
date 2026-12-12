@@ -75,6 +75,17 @@ object AppBridge {
   )
 
   /**
+   * カラム / ポップアップの長押しの拡大表示（media_preview_touch.ts）の要求が、指の記録の確認を
+   * 通ったときに MediaPreviewBridge から呼ぶ。Rust が検証して文言を足し、
+   * MainActivity.showMediaLayer を呼び返す。label は送信元の WebView のラベル。
+   */
+  @JvmStatic
+  external fun onMediaPreviewRequest(
+    label: String,
+    payload: String,
+  )
+
+  /**
    * ポップアップ内の popup_toolbar.ts から、公式設定スナップショットが
    * 届いたときに PopupSessionBridge から呼ぶ。
    */
@@ -86,7 +97,7 @@ object AppBridge {
 
   /**
    * ポップアップ WebView が実際に破棄されたとき（終了ボタン／戻るボタン経由の非常駐破棄）に
-   * MainActivity の removePopupWebView / closeTopPopupWebView から呼ぶ。
+   * PopupWebViewManager の removePopupWebView / closeTopPopupWebView から呼ぶ。
    * アカウント切替による内部的な閉じ直しでも呼ばれるが、Rust 側の追跡ラベルは
    * 破棄前に付け替え済みのため、公式設定ポップアップの実クローズのみが検出される。
    */
@@ -128,8 +139,17 @@ object AppBridge {
   external fun onColumnTouched(label: String)
 
   /**
+   * カラム WebView の描画プロセスが落ち、WebView を破棄したときに [ColumnRendererRecovery] 経由で呼ぶ
+   * （アプリが前面にあるときだけ。背面で落ちた分は前面に戻ってから）。label はカラムのラベル（column-<カラムID>）。
+   * Rust 側はカラム ID を取り出して column-webview-crashed イベントを React へ emit し、作り直しを促す。
+   */
+  @JvmStatic
+  external fun onColumnRendererGone(label: String)
+
+  /**
    * バックアップの SAF 入出力（MainActivity.startBackupExport / startBackupImport）の完了を
-   * Rust 側へ通知する。status は saved / picked / cancelled / tooLarge / error。
+   * Rust 側へ通知する。status は saved / picked / cancelled / tooLarge / interrupted / error。
+   * interrupted は画面の破棄などでファイル選択を開けなかったとき。
    * detail は error のときの原因（それ以外は空文字列）。
    */
   @JvmStatic

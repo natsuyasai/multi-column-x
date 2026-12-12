@@ -5,6 +5,11 @@ import {
   MOBILE_COLUMN_COUNT_MAX,
   MOBILE_COLUMN_COUNT_MIN,
 } from "@/lib/gridLayout";
+import {
+  MEDIA_PREVIEW_MAX_SIZES,
+  MEDIA_PREVIEW_MAX_SIZE_PERCENT,
+} from "@/lib/mediaPreviewMaxSize";
+import { POPUP_WINDOW_BOUNDS_MODES } from "@/lib/popupWindowBoundsMode";
 import { HelpPopover } from "../HelpPopover/HelpPopover";
 import styles from "./AppSettingsPanel.module.scss";
 import {
@@ -23,12 +28,44 @@ interface SectionProps {
   set: SetSettingsDraft;
 }
 
+type BooleanDraftKey = {
+  [K in keyof SettingsDraft]: SettingsDraft[K] extends boolean ? K : never;
+}[keyof SettingsDraft];
+
+interface DraftCheckboxProps extends SectionProps {
+  field: BooleanDraftKey;
+  disabled?: boolean;
+  children: React.ReactNode;
+}
+
+/** ドラフトの真偽値フィールドに紐づく「チェックボックス + ラベル文言」 */
+const DraftCheckbox: React.FC<DraftCheckboxProps> = ({
+  draft,
+  set,
+  field,
+  disabled,
+  children,
+}) => (
+  <label className={styles.checkLabel}>
+    <input
+      type="checkbox"
+      checked={draft[field]}
+      disabled={disabled}
+      onChange={(e) => set(field, e.target.checked)}
+    />
+    {children}
+  </label>
+);
+
 interface FilterSettingsSectionsProps extends SectionProps {
   ngWordsError?: string | null;
   repostHiddenUserIdsError?: string | null;
 }
 
-/** ポップアップウィンドウ設定セクション */
+/**
+ * ポップアップウィンドウ設定セクション。
+ * Esc で閉じる・位置とサイズ（メインウィンドウに合わせる / 前回の位置とサイズを復元）は PC のみ表示する
+ */
 export const PopupSettingsSection: React.FC<
   SectionProps & { isMobile: boolean }
 > = ({ draft, set, isMobile }) => {
@@ -39,34 +76,136 @@ export const PopupSettingsSection: React.FC<
         {t("settings:general.popup.title")}
       </h3>
       {!isMobile && (
-        <label className={styles.checkLabel}>
-          <input
-            type="checkbox"
-            checked={draft.popupEscCloseEnabled}
-            onChange={(e) => set("popupEscCloseEnabled", e.target.checked)}
-          />
-          {t("settings:general.popup.escClose")}
-        </label>
+        <>
+          <DraftCheckbox draft={draft} set={set} field="popupEscCloseEnabled">
+            {t("settings:general.popup.escClose")}
+          </DraftCheckbox>
+          <div className={styles.scaleRow}>
+            <span className={styles.scaleLabel}>
+              {t("settings:general.popup.boundsMode.label")}
+            </span>
+            <div
+              className={styles.scaleOptions}
+              role="group"
+              aria-label={t("settings:general.popup.boundsMode.label")}
+            >
+              {POPUP_WINDOW_BOUNDS_MODES.map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={`${styles.scaleBtn} ${draft.popupWindowBoundsMode === value ? styles.scaleBtnActive : ""}`}
+                  aria-pressed={draft.popupWindowBoundsMode === value}
+                  onClick={() => set("popupWindowBoundsMode", value)}
+                >
+                  {t(`settings:general.popup.boundsMode.options.${value}`)}
+                </button>
+              ))}
+            </div>
+          </div>
+          <p className={styles.hint}>
+            {t("settings:general.popup.boundsMode.hint")}
+          </p>
+        </>
       )}
-      <label className={styles.checkLabel}>
-        <input
-          type="checkbox"
-          checked={draft.imagePopupEnabled}
-          onChange={(e) => set("imagePopupEnabled", e.target.checked)}
-        />
+      <DraftCheckbox draft={draft} set={set} field="imagePopupEnabled">
         {t("settings:general.popup.image")}
-      </label>
-      <label className={styles.checkLabel}>
-        <input
-          type="checkbox"
-          checked={draft.videoPopupEnabled}
-          onChange={(e) => set("videoPopupEnabled", e.target.checked)}
-        />
+      </DraftCheckbox>
+      <DraftCheckbox draft={draft} set={set} field="videoPopupEnabled">
         {t("settings:general.popup.video")}
-      </label>
+      </DraftCheckbox>
       {isMobile && (
         <p className={styles.hint}>{t("settings:general.popup.mobileNote")}</p>
       )}
+    </section>
+  );
+};
+
+/**
+ * メディアの拡大表示の設定セクション。
+ * 親の「拡大表示を有効にする」に従う子の設定（音・最大サイズ・非アクティブ）は字下げしてまとめる。
+ * 音は PC・Android の両方で出し、拡大表示が無効の間は無効表示にする（値は保持）。
+ * 最大サイズは PC のホバーの拡大表示にだけ効くため、PC かつ拡大表示が有効（保存前の下書き）のときだけ出す。
+ * 「非アクティブでも拡大表示する」も PC のみで、拡大表示が無効の間は無効表示にする
+ */
+export const MediaPreviewSettingsSection: React.FC<
+  SectionProps & { isMobile: boolean }
+> = ({ draft, set, isMobile }) => {
+  const { t } = useTranslation();
+  return (
+    <section className={styles.section}>
+      <h3 className={styles.sectionTitle}>
+        {t("settings:general.mediaPreview.title")}
+      </h3>
+      <DraftCheckbox draft={draft} set={set} field="mediaPreviewEnabled">
+        {t("settings:general.mediaPreview.enable")}
+      </DraftCheckbox>
+      <p className={styles.hint}>{t("settings:general.mediaPreview.hint")}</p>
+      <div
+        className={styles.childSettings}
+        role="group"
+        aria-label={t("settings:general.mediaPreview.children.label")}
+      >
+        <DraftCheckbox
+          draft={draft}
+          set={set}
+          field="mediaPreviewSound"
+          disabled={!draft.mediaPreviewEnabled}
+        >
+          {t("settings:general.mediaPreview.sound.label")}
+        </DraftCheckbox>
+        <p className={styles.hint}>
+          {t("settings:general.mediaPreview.sound.hint")}
+        </p>
+        {!isMobile && draft.mediaPreviewEnabled && (
+          <>
+            <div className={styles.scaleRow}>
+              <span className={styles.scaleLabel}>
+                {t("settings:general.mediaPreview.maxSize.label")}
+              </span>
+              <div
+                className={styles.scaleOptions}
+                role="group"
+                aria-label={t("settings:general.mediaPreview.maxSize.label")}
+              >
+                {MEDIA_PREVIEW_MAX_SIZES.map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    className={`${styles.scaleBtn} ${draft.mediaPreviewMaxSize === value ? styles.scaleBtnActive : ""}`}
+                    aria-pressed={draft.mediaPreviewMaxSize === value}
+                    onClick={() => set("mediaPreviewMaxSize", value)}
+                  >
+                    {t(
+                      `settings:general.mediaPreview.maxSize.options.${value}`,
+                      {
+                        percent: MEDIA_PREVIEW_MAX_SIZE_PERCENT[value],
+                      },
+                    )}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <p className={styles.hint}>
+              {t("settings:general.mediaPreview.maxSize.hint")}
+            </p>
+          </>
+        )}
+        {!isMobile && (
+          <>
+            <DraftCheckbox
+              draft={draft}
+              set={set}
+              field="mediaPreviewWhileInactive"
+              disabled={!draft.mediaPreviewEnabled}
+            >
+              {t("settings:general.mediaPreview.whileInactive.label")}
+            </DraftCheckbox>
+            <p className={styles.hint}>
+              {t("settings:general.mediaPreview.whileInactive.hint")}
+            </p>
+          </>
+        )}
+      </div>
     </section>
   );
 };
@@ -82,14 +221,9 @@ export const VideoSettingsSection: React.FC<SectionProps> = ({
       <h3 className={styles.sectionTitle}>
         {t("settings:general.video.title")}
       </h3>
-      <label className={styles.checkLabel}>
-        <input
-          type="checkbox"
-          checked={draft.videoAutoPlayStopEnabled}
-          onChange={(e) => set("videoAutoPlayStopEnabled", e.target.checked)}
-        />
+      <DraftCheckbox draft={draft} set={set} field="videoAutoPlayStopEnabled">
         {t("settings:general.video.autoPlayStop")}
-      </label>
+      </DraftCheckbox>
     </section>
   );
 };
@@ -99,14 +233,9 @@ const AdSettingsSection: React.FC<SectionProps> = ({ draft, set }) => {
   return (
     <section className={styles.section}>
       <h3 className={styles.sectionTitle}>{t("settings:general.ad.title")}</h3>
-      <label className={styles.checkLabel}>
-        <input
-          type="checkbox"
-          checked={draft.hideAdEnabled}
-          onChange={(e) => set("hideAdEnabled", e.target.checked)}
-        />
+      <DraftCheckbox draft={draft} set={set} field="hideAdEnabled">
         {t("settings:general.ad.hide")}
-      </label>
+      </DraftCheckbox>
     </section>
   );
 };
@@ -118,14 +247,9 @@ const GrokSettingsSection: React.FC<SectionProps> = ({ draft, set }) => {
       <h3 className={styles.sectionTitle}>
         {t("settings:general.grok.title")}
       </h3>
-      <label className={styles.checkLabel}>
-        <input
-          type="checkbox"
-          checked={draft.hideGrokButtonEnabled}
-          onChange={(e) => set("hideGrokButtonEnabled", e.target.checked)}
-        />
+      <DraftCheckbox draft={draft} set={set} field="hideGrokButtonEnabled">
         {t("settings:general.grok.hide")}
-      </label>
+      </DraftCheckbox>
     </section>
   );
 };
@@ -140,14 +264,9 @@ export const ApiRateLimitSettingsSection: React.FC<SectionProps> = ({
       <h3 className={styles.sectionTitle}>
         {t("settings:general.apiRateLimit.title")}
       </h3>
-      <label className={styles.checkLabel}>
-        <input
-          type="checkbox"
-          checked={draft.apiRateLimitMonitorEnabled}
-          onChange={(e) => set("apiRateLimitMonitorEnabled", e.target.checked)}
-        />
+      <DraftCheckbox draft={draft} set={set} field="apiRateLimitMonitorEnabled">
         {t("settings:general.apiRateLimit.enable")}
-      </label>
+      </DraftCheckbox>
     </section>
   );
 };
@@ -251,28 +370,18 @@ export const AndroidSettingsSections: React.FC<SectionProps> = ({
         <h3 className={styles.sectionTitle}>
           {t("settings:general.android.tweetTitle")}
         </h3>
-        <label className={styles.checkLabel}>
-          <input
-            type="checkbox"
-            checked={draft.useXAppForCompose}
-            onChange={(e) => set("useXAppForCompose", e.target.checked)}
-          />
+        <DraftCheckbox draft={draft} set={set} field="useXAppForCompose">
           {t("settings:general.android.useXApp")}
-        </label>
+        </DraftCheckbox>
       </section>
 
       <section className={styles.section}>
         <h3 className={styles.sectionTitle}>
           {t("settings:general.android.swipeTitle")}
         </h3>
-        <label className={styles.checkLabel}>
-          <input
-            type="checkbox"
-            checked={draft.mobileSwipeAreaEnabled}
-            onChange={(e) => set("mobileSwipeAreaEnabled", e.target.checked)}
-          />
+        <DraftCheckbox draft={draft} set={set} field="mobileSwipeAreaEnabled">
           {t("settings:general.android.swipeEnable")}
-        </label>
+        </DraftCheckbox>
         <label className={styles.fieldLabel}>
           {t("settings:general.android.swipeHeight")}
           {/* min/max は付けない: ネイティブの範囲検証がフォーム送信を
@@ -307,14 +416,9 @@ export const AndroidSettingsSections: React.FC<SectionProps> = ({
             }
           />
         </label>
-        <label className={styles.checkLabel}>
-          <input
-            type="checkbox"
-            checked={draft.mobileTwoColumnEnabled}
-            onChange={(e) => set("mobileTwoColumnEnabled", e.target.checked)}
-          />
+        <DraftCheckbox draft={draft} set={set} field="mobileTwoColumnEnabled">
           {t("settings:general.android.multiColumn")}
-        </label>
+        </DraftCheckbox>
         {draft.mobileTwoColumnEnabled && (
           <label className={styles.fieldLabel}>
             {t("settings:general.android.columnCount")}

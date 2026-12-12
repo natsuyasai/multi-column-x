@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "column-webview",
   "description": "Capability for column webviews",
-  "windows": ["column-*", "popup-*", "compose-*", "add-account", "main"],
+  "windows": ["column-*", "popup-*", "compose-*", "main"],
   "remote": {
     "urls": [
       "https://x.com/*",
@@ -25,6 +25,9 @@
     "allow-report-official-settings",
     "allow-report-api-rate-limit",
     "allow-report-keyboard-shortcut",
-    "allow-download-video"
+    "allow-download-video",
+    "allow-show-media-preview",
+    "allow-close-media-preview",
+    "allow-keep-media-preview"
   ]
 }

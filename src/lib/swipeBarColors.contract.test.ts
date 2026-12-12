@@ -9,7 +9,7 @@ const { readFileSync } = (await import(/* @vite-ignore */ nodeFs)) as {
 };
 const css = readFileSync("src/index.css", "utf-8");
 const kotlin = readFileSync(
-  "src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/SwipeBarOverlayView.kt",
+  "src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/swipe/SwipeBarOverlayView.kt",
   "utf-8",
 );
 

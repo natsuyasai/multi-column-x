@@ -4,12 +4,10 @@
 
 Windows の WebView2 は WebView 破棄直後もブラウザプロセスがデータフォルダ（`<app_data>/external_columns/column-<id>`、Cookie 等を含む）を掴んでおり、1回の `remove_dir_all` では消せないことがあった。消えないとログイン情報が残る。
 
-## 流れ
+## 方針
 
-1. `handleRemoveColumn`（`src/hooks/useColumns.ts`）が WebView 破棄後に `deleteExternalColumnData` を呼ぶ（外部サイトカラムのみ。それ以外のカラムではアカウントのデータを消さない）。
-2. Rust `delete_external_column_data` が `delete_external_dir_with_retry` で最大5回・200ms 間隔（`DELETE_RETRY_MAX_ATTEMPTS` / `DELETE_RETRY_INTERVAL`、アカウント削除と共通。最大約0.8秒）再試行する。
-3. 消せなければ `Some(path)` を返し、TS が既存の `pendingDataDirectoryDeletions` に登録する。消せれば `None`（元から無い場合も `None`）。
-4. 起動時（カラム復元完了後に1回）`usePendingDataDirectoryCleanup` が `retryPendingDataDirectoryDeletions` を自動実行し、削除できた分を予定から外す。失敗分は予定に残る（次回起動または設定画面の手動再実行で再試行）。
+- 外部サイトカラムのみ対象（それ以外のカラムではアカウントのデータを消さない）。WebView 破棄後に Rust `delete_external_column_data` が最大5回・200ms 間隔（アカウント削除と共通の `DELETE_RETRY_*`）で再試行し、消せなければパスを返して TS が既存の `pendingDataDirectoryDeletions`（削除予定）に登録する。
+- 起動時（カラム復元完了後に1回）`usePendingDataDirectoryCleanup` が自動で再実行し、削除できた分を予定から外す。失敗分は予定に残る（次回起動または設定画面の手動再実行で再試行）。
 
 ## 許可パス（セキュリティ）
 

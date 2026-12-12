@@ -93,6 +93,41 @@ describe("columnBuildSignature", () => {
     expect(after).not.toBe(before);
   });
 
+  it("拡大表示の設定を変えて保存すると署名が変わり表示中のカラムが再構築される", () => {
+    const before = columnBuildSignature(column, {
+      ...DEFAULT_GLOBAL_SETTINGS,
+      mediaPreviewEnabled: true,
+    });
+    const after = columnBuildSignature(column, {
+      ...DEFAULT_GLOBAL_SETTINGS,
+      mediaPreviewEnabled: false,
+    });
+    expect(after).not.toBe(before);
+  });
+
+  it("拡大表示の最大サイズだけを変えても署名は変わらずカラムは再構築されない", () => {
+    const sizes = ["small", "medium", "large"] as const;
+    const signatures = sizes.map((mediaPreviewMaxSize) =>
+      columnBuildSignature(column, {
+        ...DEFAULT_GLOBAL_SETTINGS,
+        mediaPreviewEnabled: true,
+        mediaPreviewMaxSize,
+      }),
+    );
+    expect(new Set(signatures).size).toBe(1);
+  });
+
+  it("拡大表示の動画の音だけを変えても署名は変わらずカラムは再構築されない", () => {
+    const signatures = [true, false].map((mediaPreviewSound) =>
+      columnBuildSignature(column, {
+        ...DEFAULT_GLOBAL_SETTINGS,
+        mediaPreviewEnabled: true,
+        mediaPreviewSound,
+      }),
+    );
+    expect(new Set(signatures).size).toBe(1);
+  });
+
   it("旧データで repostHiddenUserIds が無くても空配列と同じ署名になる", () => {
     const legacy = {
       ...column,

@@ -3,12 +3,18 @@
 use tauri::AppHandle;
 use tauri_plugin_store::StoreExt;
 
-use crate::commands::settings::GlobalSettingsData;
+use crate::commands::settings::{GlobalSettingsData, MediaPreviewMaxSize, PopupWindowBoundsMode};
+use crate::commands::settings_file::{APP_SETTINGS_KEY, SETTINGS_FILE};
+
+/// settings.json の `appSettings` 値をそのまま取得する。ストアが開けない・未保存なら None。
+fn load_app_settings_value(app: &AppHandle) -> Option<serde_json::Value> {
+    app.store(SETTINGS_FILE)
+        .ok()
+        .and_then(|store| store.get(APP_SETTINGS_KEY))
+}
 
 pub(crate) fn load_global_settings(app: &AppHandle) -> serde_json::Value {
-    app.store("settings.json")
-        .ok()
-        .and_then(|store| store.get("appSettings"))
+    load_app_settings_value(app)
         .and_then(|v| v.get("globalSettings").cloned())
         .unwrap_or(serde_json::Value::Null)
 }
@@ -38,12 +44,10 @@ fn string_list(settings: &serde_json::Value, key: &str) -> Vec<String> {
     settings
         .get(key)
         .and_then(|v| v.as_array())
-        .map(|arr| {
-            arr.iter()
-                .filter_map(|v| v.as_str().map(String::from))
-                .collect()
-        })
-        .unwrap_or_default()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_str().map(String::from))
+        .collect()
 }
 
 /// アカウント配列 JSON を、必須フィールド（id/label/color）が
@@ -114,11 +118,7 @@ pub(crate) fn account_data_directories(
 pub(crate) fn load_account_data_directories(
     app: &AppHandle,
 ) -> Option<std::collections::HashSet<String>> {
-    let accounts = app
-        .store("settings.json")
-        .ok()
-        .and_then(|store| store.get("appSettings"))
-        .and_then(|v| v.get("accounts").cloned())?;
+    let accounts = load_app_settings_value(app).and_then(|v| v.get("accounts").cloned())?;
     account_data_directories(&accounts)
 }
 
@@ -128,10 +128,7 @@ pub(crate) fn resolve_account_data_directory(
     app: &AppHandle,
     account_id: &str,
 ) -> Result<String, String> {
-    let accounts = app
-        .store("settings.json")
-        .ok()
-        .and_then(|store| store.get("appSettings"))
+    let accounts = load_app_settings_value(app)
         .and_then(|v| v.get("accounts").cloned())
         .unwrap_or(serde_json::Value::Null);
     find_account_data_directory(&accounts, account_id)
@@ -146,6 +143,77 @@ pub(crate) fn load_popup_esc_close_enabled(app: &AppHandle) -> bool {
     )
 }
 
+/// メディアの拡大表示が有効かを、呼び出しのたびに保存済みの設定から読む。
+pub(crate) fn load_media_preview_enabled(app: &AppHandle) -> bool {
+    bool_flag(
+        &load_global_settings(app),
+        "mediaPreviewEnabled",
+        GlobalSettingsData::default().media_preview_enabled,
+    )
+}
+
+/// 読み込み済みの `globalSettings` JSON からメディアの拡大表示の最大サイズを取り出す。
+/// キーが無い・許可外の値（空文字・未知の文字列・数値・null）は「大」。
+#[cfg_attr(target_os = "android", allow(dead_code))]
+fn media_preview_max_size_from(global: &serde_json::Value) -> MediaPreviewMaxSize {
+    MediaPreviewMaxSize::from_value(global.get("mediaPreviewMaxSize"))
+}
+
+/// メディアの拡大表示の最大サイズを、呼び出しのたびに保存済みの設定から読む。
+/// カラムの起動スクリプトへは埋め込まない（変えてもカラムを作り直さず、次の拡大表示から効かせるため）。
+#[cfg_attr(target_os = "android", allow(dead_code))]
+pub(crate) fn load_media_preview_max_size(app: &AppHandle) -> MediaPreviewMaxSize {
+    media_preview_max_size_from(&load_global_settings(app))
+}
+
+/// 読み込み済みの `globalSettings` JSON からポップアップの位置とサイズの決め方を取り出す。
+/// キーが無い・許可外の値（空文字・未知の文字列・数値・null）は「従来どおり」。
+#[cfg_attr(not(desktop), allow(dead_code))]
+fn popup_window_bounds_mode_from(global: &serde_json::Value) -> PopupWindowBoundsMode {
+    PopupWindowBoundsMode::from_value(global.get("popupWindowBoundsMode"))
+}
+
+/// ポップアップの位置とサイズの決め方を、呼び出しのたびに保存済みの設定から読む（PC のみで使う）。
+/// ポップアップを開く時点・閉じる時点の値を使うため、キャッシュしない。
+#[cfg_attr(not(desktop), allow(dead_code))]
+pub(crate) fn load_popup_window_bounds_mode(app: &AppHandle) -> PopupWindowBoundsMode {
+    popup_window_bounds_mode_from(&load_global_settings(app))
+}
+
+/// 読み込み済みの `globalSettings` JSON から「非アクティブでも拡大表示する」を取り出す。
+/// キーが無い・真偽値以外は false（従来どおりアクティブ時のみ）。
+#[cfg_attr(target_os = "android", allow(dead_code))]
+fn media_preview_while_inactive_from(global: &serde_json::Value) -> bool {
+    bool_flag(
+        global,
+        "mediaPreviewWhileInactive",
+        GlobalSettingsData::default().media_preview_while_inactive,
+    )
+}
+
+/// 「非アクティブでも拡大表示する」を、呼び出しのたびに保存済みの設定から読む。
+/// カラムの起動スクリプトへは埋め込まない（最大サイズと同じく次の拡大表示から効かせるため）。
+#[cfg_attr(target_os = "android", allow(dead_code))]
+pub(crate) fn load_media_preview_while_inactive(app: &AppHandle) -> bool {
+    media_preview_while_inactive_from(&load_global_settings(app))
+}
+
+/// 読み込み済みの `globalSettings` JSON から「拡大表示の動画の音を出す」を取り出す。
+/// キーが無い・真偽値以外は true（従来どおり音あり）。
+fn media_preview_sound_from(global: &serde_json::Value) -> bool {
+    bool_flag(
+        global,
+        "mediaPreviewSound",
+        GlobalSettingsData::default().media_preview_sound,
+    )
+}
+
+/// 「拡大表示の動画の音を出す」を、呼び出しのたびに保存済みの設定から読む。
+/// カラムの起動スクリプトへは埋め込まない（変えてもカラムを作り直さず、次の拡大表示から効かせるため）。
+pub(crate) fn load_media_preview_sound(app: &AppHandle) -> bool {
+    media_preview_sound_from(&load_global_settings(app))
+}
+
 /// カラム起動スクリプト構築に必要な全体設定値をまとめた構造体。
 /// `build_column_init_script` が `load_global_settings` を1回だけ呼び出し、
 /// ここから全フラグを取り出すために使う。
@@ -157,6 +225,7 @@ pub(crate) struct ColumnScriptSettings {
     pub(crate) api_rate_limit_monitor_enabled: bool,
     pub(crate) image_popup_enabled: bool,
     pub(crate) video_popup_enabled: bool,
+    pub(crate) media_preview_enabled: bool,
     pub(crate) global_ng_words: Vec<String>,
     pub(crate) global_repost_hidden_user_ids: Vec<String>,
     pub(crate) mobile_swipe_area_enabled: bool,
@@ -186,6 +255,11 @@ pub(crate) fn column_script_settings_from(global: &serde_json::Value) -> ColumnS
         ),
         image_popup_enabled: bool_flag(global, "imagePopupEnabled", defaults.image_popup_enabled),
         video_popup_enabled: bool_flag(global, "videoPopupEnabled", defaults.video_popup_enabled),
+        media_preview_enabled: bool_flag(
+            global,
+            "mediaPreviewEnabled",
+            defaults.media_preview_enabled,
+        ),
         global_ng_words: string_list(global, "ngWords"),
         global_repost_hidden_user_ids: string_list(global, "repostHiddenUserIds"),
         mobile_swipe_area_enabled: bool_flag(
@@ -211,12 +285,9 @@ pub(crate) fn load_use_x_app_for_compose(app: &AppHandle) -> bool {
 }
 
 pub(crate) fn load_accounts_json(app: &AppHandle) -> String {
-    app.store("settings.json")
-        .ok()
-        .and_then(|store| store.get("appSettings"))
+    load_app_settings_value(app)
         .and_then(|v| v.get("accounts").cloned())
-        .map(|accounts| accounts_to_json(&accounts))
-        .unwrap_or_else(|| "[]".to_string())
+        .map_or_else(|| "[]".to_string(), |accounts| accounts_to_json(&accounts))
 }
 
 #[cfg(test)]
@@ -256,6 +327,46 @@ mod tests {
     }
 
     #[test]
+    fn 非アクティブでも拡大表示する設定はキーが無いか真偽値以外ならoffになる() {
+        for global in [
+            serde_json::json!({}),
+            serde_json::json!({ "mediaPreviewWhileInactive": "true" }),
+            serde_json::json!({ "mediaPreviewWhileInactive": 1 }),
+            serde_json::json!({ "mediaPreviewWhileInactive": null }),
+        ] {
+            assert!(!media_preview_while_inactive_from(&global), "{global}");
+        }
+    }
+
+    #[test]
+    fn 非アクティブでも拡大表示する設定は保存した真偽値を読む() {
+        let on = serde_json::json!({ "mediaPreviewWhileInactive": true });
+        let off = serde_json::json!({ "mediaPreviewWhileInactive": false });
+        assert!(media_preview_while_inactive_from(&on));
+        assert!(!media_preview_while_inactive_from(&off));
+    }
+
+    #[test]
+    fn 拡大表示の動画の音の設定はキーが無いか真偽値以外ならonになる() {
+        for global in [
+            serde_json::json!({}),
+            serde_json::json!({ "mediaPreviewSound": "x" }),
+            serde_json::json!({ "mediaPreviewSound": 0 }),
+            serde_json::json!({ "mediaPreviewSound": null }),
+        ] {
+            assert!(media_preview_sound_from(&global), "{global}");
+        }
+    }
+
+    #[test]
+    fn 拡大表示の動画の音の設定は保存した真偽値を読む() {
+        let on = serde_json::json!({ "mediaPreviewSound": true });
+        let off = serde_json::json!({ "mediaPreviewSound": false });
+        assert!(media_preview_sound_from(&on));
+        assert!(!media_preview_sound_from(&off));
+    }
+
+    #[test]
     fn u32flagは数値が設定されていればその値を返す() {
         let settings = serde_json::json!({ "mobileSwipeAreaHeight": 56 });
         assert_eq!(u32_flag(&settings, "mobileSwipeAreaHeight", 28), 56);
@@ -277,6 +388,74 @@ mod tests {
     fn u32flagはu32範囲外の数値のときはデフォルト値を返す() {
         let settings = serde_json::json!({ "mobileSwipeAreaHeight": u64::from(u32::MAX) + 1 });
         assert_eq!(u32_flag(&settings, "mobileSwipeAreaHeight", 28), 28);
+    }
+
+    #[test]
+    fn 保存済みの設定から拡大表示の最大サイズを読み出す() {
+        for (text, expected) in [
+            ("small", MediaPreviewMaxSize::Small),
+            ("medium", MediaPreviewMaxSize::Medium),
+            ("large", MediaPreviewMaxSize::Large),
+        ] {
+            let global = serde_json::json!({ "mediaPreviewMaxSize": text });
+            assert_eq!(media_preview_max_size_from(&global), expected);
+        }
+    }
+
+    #[test]
+    fn 拡大表示の最大サイズが無いか不正な保存値のときは大を返す() {
+        for global in [
+            serde_json::json!({}),
+            serde_json::Value::Null,
+            serde_json::json!({ "mediaPreviewMaxSize": "" }),
+            serde_json::json!({ "mediaPreviewMaxSize": "huge" }),
+            serde_json::json!({ "mediaPreviewMaxSize": 123 }),
+            serde_json::json!({ "mediaPreviewMaxSize": null }),
+        ] {
+            assert_eq!(
+                media_preview_max_size_from(&global),
+                MediaPreviewMaxSize::Large,
+                "{global}"
+            );
+        }
+    }
+
+    #[test]
+    fn 保存済みの設定からポップアップの位置とサイズの決め方を読み出す() {
+        for (text, expected) in [
+            ("fixed", PopupWindowBoundsMode::Fixed),
+            ("restore", PopupWindowBoundsMode::Restore),
+        ] {
+            let global = serde_json::json!({ "popupWindowBoundsMode": text });
+            assert_eq!(popup_window_bounds_mode_from(&global), expected);
+        }
+    }
+
+    #[test]
+    fn ポップアップの位置とサイズが無いか不正な保存値のときは従来どおりを返す() {
+        for global in [
+            serde_json::json!({}),
+            serde_json::Value::Null,
+            serde_json::json!({ "popupWindowBoundsMode": "" }),
+            serde_json::json!({ "popupWindowBoundsMode": "unknown" }),
+            serde_json::json!({ "popupWindowBoundsMode": 123 }),
+            serde_json::json!({ "popupWindowBoundsMode": null }),
+        ] {
+            assert_eq!(
+                popup_window_bounds_mode_from(&global),
+                PopupWindowBoundsMode::Fixed,
+                "{global}"
+            );
+        }
+    }
+
+    #[test]
+    fn 拡大表示の最大サイズはカラム起動スクリプトの設定に含まれない() {
+        let global = serde_json::json!({ "mediaPreviewMaxSize": "small" });
+        assert_eq!(
+            column_script_settings_from(&global),
+            column_script_settings_from(&serde_json::json!({ "mediaPreviewMaxSize": "large" }))
+        );
     }
 
     #[test]
@@ -331,6 +510,7 @@ mod tests {
             "apiRateLimitMonitorEnabled": false,
             "imagePopupEnabled": false,
             "videoPopupEnabled": false,
+            "mediaPreviewEnabled": true,
             "ngWords": ["spam"],
             "repostHiddenUserIds": ["alice"],
             "mobileSwipeAreaEnabled": false,
@@ -345,6 +525,7 @@ mod tests {
                 api_rate_limit_monitor_enabled: false,
                 image_popup_enabled: false,
                 video_popup_enabled: false,
+                media_preview_enabled: true,
                 global_ng_words: vec!["spam".to_string()],
                 global_repost_hidden_user_ids: vec!["alice".to_string()],
                 mobile_swipe_area_enabled: false,
@@ -365,6 +546,7 @@ mod tests {
                 api_rate_limit_monitor_enabled: true,
                 image_popup_enabled: true,
                 video_popup_enabled: true,
+                media_preview_enabled: false,
                 global_ng_words: vec![],
                 global_repost_hidden_user_ids: vec![],
                 mobile_swipe_area_enabled: true,

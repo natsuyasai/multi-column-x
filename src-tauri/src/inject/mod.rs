@@ -27,6 +27,7 @@ pub struct InitScriptParams<'a> {
     pub api_rate_limit_monitor_enabled: bool,
     pub image_popup_enabled: bool,
     pub video_popup_enabled: bool,
+    pub media_preview_enabled: bool,
     pub custom_css: &'a str,
     pub visible_links: &'a [String],
     pub ng_words: &'a [String],
@@ -83,7 +84,7 @@ fn json_array(values: &[String]) -> String {
 /// キーの順序・区切り・空白は既存の出力と完全に同一にすること。
 fn config_script(params: &InitScriptParams) -> String {
     let effective_show_custom_menu = params.hide_header_enabled && params.show_custom_menu;
-    let entries: [(&str, String); 22] = [
+    let entries: [(&str, String); 23] = [
         ("hideHeaderEnabled", params.hide_header_enabled.to_string()),
         (
             "hideTweetInputEnabled",
@@ -130,6 +131,10 @@ fn config_script(params: &InitScriptParams) -> String {
             "hideGrokButtonEnabled",
             params.hide_grok_button_enabled.to_string(),
         ),
+        (
+            "mediaPreviewEnabled",
+            params.media_preview_enabled.to_string(),
+        ),
     ];
     let mut body = entries
         .iter()
@@ -156,6 +161,16 @@ fn include_if(cond: bool, script: &'static str) -> &'static str {
         script
     } else {
         ""
+    }
+}
+
+/// `cond` が true のとき `"\n"` + `script` を返し、false なら空文字列を返す。
+/// 前後のスクリプトと改行で区切って連結する断片に使う。
+fn newline_prefixed_if(cond: bool, script: &str) -> String {
+    if cond {
+        format!("\n{script}")
+    } else {
+        String::new()
     }
 }
 
@@ -188,30 +203,26 @@ fn script_parts(params: &InitScriptParams) -> Vec<Cow<'static, str>> {
     let notification_header_hide = include_str!("notification_header_hide.js");
     let compose_only = include_if(params.compose_only_enabled, include_str!("compose_only.js"));
     let video_long_press_menu = include_str!("video_long_press_menu.js");
+    // 拡大表示。PC はホバー、Android は長押しで、どちらで動くかはエントリが目印を見て決める
+    let media_preview = include_if(
+        params.media_preview_enabled,
+        include_str!("media_preview.js"),
+    );
     let api_rate_limit_monitor = include_str!("api_rate_limit_monitor.js");
 
-    let header_part = if params.hide_header_enabled || params.hide_tweet_input_enabled {
-        format!("\n{}", header_customizer)
-    } else {
-        String::new()
-    };
-    let auto_reload_part = format!("\n{}", auto_reload);
-    let return_to_last_read_part = if params.return_to_last_read_included {
-        format!("\n{}", include_str!("return_to_last_read.js"))
-    } else {
-        String::new()
-    };
-    let video_control_part = if params.video_auto_play_stop_enabled {
-        format!("\n{}", video_control)
-    } else {
-        String::new()
-    };
-
-    let mediaviewer_autoplay_part = if params.is_mobile {
-        format!("\n{}", include_str!("mediaviewer_autoplay.js"))
-    } else {
-        String::new()
-    };
+    let header_part = newline_prefixed_if(
+        params.hide_header_enabled || params.hide_tweet_input_enabled,
+        header_customizer,
+    );
+    let auto_reload_part = newline_prefixed_if(true, auto_reload);
+    let return_to_last_read_part = newline_prefixed_if(
+        params.return_to_last_read_included,
+        include_str!("return_to_last_read.js"),
+    );
+    let video_control_part =
+        newline_prefixed_if(params.video_auto_play_stop_enabled, video_control);
+    let mediaviewer_autoplay_part =
+        newline_prefixed_if(params.is_mobile, include_str!("mediaviewer_autoplay.js"));
 
     vec![
         Cow::Borrowed(tab_selector),
@@ -235,6 +246,7 @@ fn script_parts(params: &InitScriptParams) -> Vec<Cow<'static, str>> {
         Cow::Borrowed(notification_header_hide),
         Cow::Borrowed(compose_only),
         Cow::Borrowed(video_long_press_menu),
+        Cow::Borrowed(media_preview),
         Cow::Borrowed(api_rate_limit_monitor),
     ]
 }
@@ -297,9 +309,106 @@ pub fn build_popup_init_script(
     )
 }
 
+/// ポップアップの起動スクリプトにだけ足す拡大表示の断片。投稿ウィンドウ（同じ起動スクリプトを使う）には足さない。
+/// ポップアップにはカラム設定が無いため、Android は長押しで動かす目印を明示して足す。
+pub fn popup_media_preview_script(label_prefix: &str, enabled: bool, is_mobile: bool) -> String {
+    if !enabled || label_prefix != crate::ipc_constants::labels::POPUP_PREFIX {
+        return String::new();
+    }
+    let android_marker = if is_mobile {
+        format!("window.{}=true;", globals::MCX_MEDIA_PREVIEW_ANDROID)
+    } else {
+        String::new()
+    };
+    format!(
+        "\n;window.{}=true;{android_marker}\n{}",
+        globals::MCX_MEDIA_PREVIEW_ENABLED,
+        include_str!("media_preview.js")
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn 条件が真なら改行を前置したスクリプトを返す() {
+        assert_eq!(newline_prefixed_if(true, "a();"), "\na();");
+    }
+
+    #[test]
+    fn 条件が偽なら空文字列を返す() {
+        assert_eq!(newline_prefixed_if(false, "a();"), "");
+    }
+
+    /// 拡大表示のスクリプトにだけ現れる目印。
+    const MEDIA_PREVIEW_MARKER: &str = "mcx-media-preview-hover";
+    /// 長押しの拡大表示の目印。
+    const MEDIA_PREVIEW_TOUCH_MARKER: &str = "mcx-media-preview-touch";
+
+    fn column_script(media_preview_enabled: bool, is_mobile: bool) -> String {
+        let mut params = default_params();
+        params.media_preview_enabled = media_preview_enabled;
+        params.is_mobile = is_mobile;
+        build_init_script(&params)
+    }
+
+    #[test]
+    fn 拡大表示がonのデスクトップのカラムの起動スクリプトに拡大表示が含まれる() {
+        assert!(column_script(true, false).contains(MEDIA_PREVIEW_MARKER));
+    }
+
+    #[test]
+    fn 拡大表示がoffのときは起動スクリプトに拡大表示が含まれない() {
+        assert!(!column_script(false, false).contains(MEDIA_PREVIEW_MARKER));
+    }
+
+    #[test]
+    fn モバイルのカラムの起動スクリプトにも拡大表示がonなら含まれる() {
+        let script = column_script(true, true);
+
+        assert!(script.contains(MEDIA_PREVIEW_MARKER));
+        assert!(script.contains(MEDIA_PREVIEW_TOUCH_MARKER));
+    }
+
+    #[test]
+    fn モバイルでも拡大表示がoffなら含まれない() {
+        let script = column_script(false, true);
+
+        assert!(!script.contains(MEDIA_PREVIEW_MARKER));
+        assert!(!script.contains(MEDIA_PREVIEW_TOUCH_MARKER));
+    }
+
+    #[test]
+    fn ポップアップには拡大表示がonのときだけ足し投稿ウィンドウには足さない() {
+        use crate::ipc_constants::labels::{COMPOSE_PREFIX, POPUP_PREFIX};
+        // 拡大表示のスクリプト自体も目印の名前を読むため、代入の形で探す
+        const ANDROID_MARKER: &str = "window.__mcxMediaPreviewAndroid=true;";
+
+        let desktop = popup_media_preview_script(POPUP_PREFIX, true, false);
+        assert!(desktop.contains("window.__mcxMediaPreviewEnabled=true;"));
+        assert!(desktop.contains(MEDIA_PREVIEW_MARKER));
+        assert!(!desktop.contains(ANDROID_MARKER));
+
+        let mobile = popup_media_preview_script(POPUP_PREFIX, true, true);
+        assert!(mobile.contains("window.__mcxMediaPreviewEnabled=true;"));
+        assert!(mobile.contains(ANDROID_MARKER));
+        assert!(mobile.contains(MEDIA_PREVIEW_TOUCH_MARKER));
+
+        for is_mobile in [false, true] {
+            assert_eq!(
+                popup_media_preview_script(POPUP_PREFIX, false, is_mobile),
+                ""
+            );
+            assert_eq!(
+                popup_media_preview_script(COMPOSE_PREFIX, true, is_mobile),
+                ""
+            );
+        }
+        // 拡大表示以外のポップアップの起動スクリプトには含まれない
+        let base = build_popup_init_script("[]", "acc1", "", true, "ja");
+        assert!(!base.contains(MEDIA_PREVIEW_MARKER));
+    }
 
     fn default_params() -> InitScriptParams<'static> {
         InitScriptParams {
@@ -318,6 +427,7 @@ mod tests {
             api_rate_limit_monitor_enabled: true,
             image_popup_enabled: true,
             video_popup_enabled: true,
+            media_preview_enabled: false,
             custom_css: "",
             visible_links: &[],
             ng_words: &[],
@@ -628,6 +738,16 @@ mod tests {
     #[test]
     fn デスクトップのconfigにはmediapopuprequiresmulticolumnが含まれない() {
         assert!(!config_script(&default_params()).contains("mediaPopupRequiresMultiColumn"));
+    }
+
+    #[test]
+    fn 拡大表示の設定がconfigに埋め込まれる() {
+        for enabled in [true, false] {
+            let mut params = default_params();
+            params.media_preview_enabled = enabled;
+            let config = config_script(&params);
+            assert!(config.contains(&format!("mediaPreviewEnabled: {enabled}")));
+        }
     }
 
     #[test]

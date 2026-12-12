@@ -4,18 +4,12 @@
 
 以前はサイドバーだったが、TopBar（`src/components/TopBar/`）に置き換えられている。
 
-## 対象ファイル
-
-- `src-tauri/src/lib.rs` — メインウィンドウの `CloseRequested` ハンドラ
-- `src-tauri/src/inject/_src/popup_toolbar.ts` — ポップアップ／投稿ウィンドウの下部バー
-- `src-tauri/src/inject/_src/popup_toolbar_space.ts` — 下部バーの分だけページ下端を空ける処理
-
 ## Tauri ウィンドウの close() と destroy()（常駐ウィンドウの破棄）
 
 `WebviewWindow::close()` は `CloseRequested` を発火してから閉じるため、`prevent_close()` + `hide()` で閉じる操作を握っている常駐ウィンドウ（例: 常駐コンポーズ `compose-`）には効かず、破棄したつもりが非表示にすり替わる。
 
 - プログラムから確実に破棄する経路（置換・失敗時フォールバック・アプリ終了）は `destroy()` を使うこと。
-- `prevent_close` を使う常駐ウィンドウを新設したら、`src-tauri/src/lib.rs` のメインウィンドウ `CloseRequested` ハンドラに明示 `destroy()` を必ず追加すること。忘れると不可視ウィンドウが残りアプリプロセスが終了しなくなる。
+- `prevent_close` を使う常駐ウィンドウを新設したら、`src-tauri/src/lib.rs` のメインウィンドウ `CloseRequested` ハンドラ（`on_main_window_close_requested`）に明示 `destroy()` を必ず追加すること。忘れると不可視ウィンドウが残りアプリプロセスが終了しなくなる。
 - ポップアップ（`popup-`）は `prevent_close` を使わない独立 `WebviewWindow` のため `close()` で閉じる（`destroy()` は不要）。メイン終了時の後始末は純粋関数 `windows_to_close_on_main_exit`（`src-tauri/src/lib.rs`）で決める。コンポーズは全 OS で destroy、ポップアップは全デスクトップ OS で close、カラムは Linux のみ close（Windows/macOS は子 WebView）。
 - 公式設定ポップアップの閉鎖通知の誤発火を防ぐため、追跡解除（`official_settings_popup_label = None`）はポップアップを閉じる前に行うこと（契約テストあり）。
 
@@ -71,12 +65,21 @@
 
 ## TopBar
 
-- TopBar（`src/App.tsx` の `<TopBar>`）は `position: fixed` ではなく通常の React レイアウト内に描画される要素で、旧サイドバーのように x 座標へ手動でオフセットを加算する必要はない。折りたたみ/展開時の高さ（`getTopBarHeight` / `src/lib/gridLayout.ts` の `TOPBAR_COLLAPSED_HEIGHT_REM` = 2rem・`TOPBAR_EXPANDED_HEIGHT_REM` = 4rem を `remToPx` で px 化）が `calculateGridBounds` の `topBarHeight` オプション経由で各カラムの `bounds.y` に加算され、カラム WebView が TopBar の下に来るよう y 方向にオフセットされる。
-- TopBar の開閉（ボタン・`Ctrl+B` のどちらも `handleToggleTopBar` で `topBarExpanded` を更新する）に対するカラム WebView の再配置は、`src/App.tsx` の `useLayoutEffect`（`topBarExpanded` の変化を検知）で行う。`recalculateAllBounds()` は DOM の `containerRef.clientHeight` を読むため、React が TopBar の高さ変化を DOM に反映した直後・描画前に呼ぶ必要があり、`useLayoutEffect` はこの条件を満たす。以前は旧サイドバーの幅アニメーション（200ms）待ちの名残で `setTimeout(..., 220)` で遅延していたが、TopBar には高さのアニメーションが無く、その間 WebView が古い位置に残って 2 段目が WebView の裏に隠れるため廃止した。
+- TopBar は `position: fixed` ではなく通常の React レイアウト内に描画される要素で、旧サイドバーのように x 座標へ手動でオフセットを加算する必要はない。折りたたみ/展開時の高さは `calculateGridBounds` の `topBarHeight` オプション経由で各カラムの `bounds.y` に加算される。
+- TopBar の開閉に対するカラム WebView の再配置は、`useColumnWebviewEvacuation.ts` の `useLayoutEffect`（`topBarExpanded` の変化を検知）で行う。`recalculateAllBounds()` は DOM の `containerRef.clientHeight` を読むため、React が TopBar の高さ変化を DOM に反映した直後・描画前に呼ぶ必要があり、`useLayoutEffect` はこの条件を満たす。以前は旧サイドバーの幅アニメーション（200ms）待ちの名残で `setTimeout(..., 220)` で遅延していたが、TopBar には高さのアニメーションが無く、その間 WebView が古い位置に残って 2 段目が WebView の裏に隠れるため廃止した。
 - この effect には次の2つのガードがある。
   - **前回値比較（`prevTopBarExpandedRef`）**: 値が変わったときだけ実行する。初回マウント時は起動時の復元（`restoreColumns`）に任せる。`src/main.tsx` は `<React.StrictMode>` を使っており、開発時は effect が二重実行されるため、「初回だけスキップ」のフラグ方式にするとずれる。
-  - **ダイアログ表示中のスキップ（`anyDialogOpen`）**: WebView を画面外に退避している間は再配置しない。閉じたときの復元（`anyDialogOpen` の effect）が、その時点の最新の `topBarExpanded` で正しい位置に戻す。
+  - **ダイアログ表示中のスキップ（`anyDialogOpen`）**: WebView を画面外に退避している間は再配置しない。閉じたときの復元が、その時点の最新の `topBarExpanded` で正しい位置に戻す。
 - 同種のレイアウト変更（DOM の寸法に依存して WebView を再配置するもの）を追加する場合は、固定時間の `setTimeout` ではなく、状態の変化を `useLayoutEffect` で検知する方式を踏襲すること。実際に CSS transition を伴うレイアウト変更を新設する場合に限り、transition の完了（`transitionend` 等）を待ってから `recalculateAllBounds()` を呼ぶこと。
-- `defaultAccountId`（投稿ボタン＝TopBar の「ツイート」ボタン、`handleComposeTweet`。解決は `src/hooks/usePopupWindowHandlers.ts` の `resolveAccount`）が指すアカウントが削除済み・未設定の場合は、先頭のアカウント（`accounts[0]`）にフォールバックする設計。同じフォールバックは `src/App.tsx` の `linkPopupDefaultAccountId`でも使われている。「デフォルト◯◯」系の設定を追加する際の定番のエッジケース処理として参考になる。
+- `defaultAccountId`（投稿ボタン＝TopBar の「ツイート」ボタン）が指すアカウントが削除済み・未設定の場合は、先頭のアカウント（`accounts[0]`）にフォールバックする設計（`usePopupWindowHandlers.ts` の `resolveAccount`、`AppPrimaryDialogs.tsx` の `linkPopupDefaultAccountId` でも同じ）。「デフォルト◯◯」系の設定を追加する際の定番のエッジケース処理として参考になる。
 
 TopBar のカラム並び替え（dnd-kit によるドラッグ）の詳細は [topbar-column-reorder-notes.md](topbar-column-reorder-notes.md) を参照。
+
+## ポップアップの位置とサイズの復元（設定 `popupWindowBoundsMode`）
+
+- 設定は `fixed`（既定。従来の `get_popup_bounds` の経路を一切変えない）と `restore`。未知値は `fixed` に寄せて読み、`AppSettingsData` 全体の読み込みを失敗させない（`MediaPreviewMaxSize` と同じ寛容な読み込み）。
+- 記憶値は `settings.json` のトップレベルキー `popupWindowBounds`（物理 px。外側左上と内側サイズ）。`appSettings` の外に置く理由: `save_settings` は `appSettings` 全体を型経由で置換するため、`globalSettings` に置くとフロントの保存で消える。Rust だけが読み書きし、バックアップ（`appSettings` 単位）の対象外・復元で不変。
+- 記憶は `CloseRequested`（`close()` 経由のセッション切替・Esc を含む）で、閉じる時点のモードを読んで行う。最小化・最大化・全画面では記憶しない。アプリ終了時は最後にフォーカスしたポップアップ 1 つだけを先に記憶し、終了中フラグで個々の閉鎖での上書きを止める。
+- 復元は `visible(false)` で作成 → `set_position(Physical)` → `set_size(Physical)` → `show()`（builder の論理値だと混在 DPI でずれるため）。画面外判定は `window_geometry::is_on_any_monitor`（メインウィンドウの復元と共通）、下限 400x300 論理 px は記憶位置のモニターの倍率で換算する。
+- 保存の書き手が増えるため、`save_store_atomically` は写しの取得を `SAVE_LOCK` の内側で行う（`settings-file-crash-safety-notes.md`）。
+- 既存の `get_popup_bounds` は物理値を論理値として渡しており、倍率 100% 以外で 50px 内側にならない。本機能では直していない（「従来どおり」の挙動を変えないため）。

@@ -51,7 +51,11 @@
     "settingsLoadFailedTitle": "設定の読み込みに失敗しました"
   },
   "update": {
-    "installFailed": "更新のインストールに失敗しました。時間をおいて再度お試しください。"
+    "installFailed": "更新のインストールに失敗しました。時間をおいて再度お試しください。",
+    "installPermissionRequired": "更新するには、端末の設定でこのアプリの「不明なアプリのインストール」を許可してから、もう一度「更新する」を押してください。",
+    "installDownloadFailed": "更新のダウンロードに失敗しました。通信環境を確認して、もう一度「更新する」を押してください。",
+    "installHashMismatch": "ダウンロードしたファイルが壊れていた（または想定と異なっていた）ため、インストールを中止しました。もう一度「更新する」を押してください。",
+    "installLauncherFailed": "インストール画面を開けませんでした。もう一度「更新する」を押してください。"
   },
   "notification": {
     "newPostsTitle": "新着通知",

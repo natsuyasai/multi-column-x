@@ -28,6 +28,9 @@
     "report_new_posts_count",
     "report_keyboard_shortcut",
     "download_video",
+    "show_media_preview",
+    "close_media_preview",
+    "keep_media_preview",
     "list_extensions",
     "detect_chrome_extensions",
     "pick_extension_folder",
@@ -79,6 +82,8 @@
     "MCX_TARGET_HREF": "__mcxTargetHref",
     "MCX_ESC_CLOSE_ENABLED": "__mcxEscCloseEnabled",
     "MCX_LANG": "__mcxLang",
-    "MCX_I18N": "__mcxI18n"
+    "MCX_I18N": "__mcxI18n",
+    "MCX_MEDIA_PREVIEW_ENABLED": "__mcxMediaPreviewEnabled",
+    "MCX_MEDIA_PREVIEW_ANDROID": "__mcxMediaPreviewAndroid"
   }
 }

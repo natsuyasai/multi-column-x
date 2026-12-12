@@ -10,7 +10,7 @@ argument-hint: "プロパティテストの対象"
 
 | 言語                               | ライブラリ                                     | 実行                                                   |
 | ---------------------------------- | ---------------------------------------------- | ------------------------------------------------------ |
-| TypeScript（フロント `src/`）      | `fast-check`                                   | `npm run test:property`                                |
+| TypeScript（フロント `src/`）      | `fast-check`                                   | `pnpm test:property`                                   |
 | Rust（`src-tauri/`）               | `proptest`（dev-dependency）                   | `cargo test`（`--manifest-path src-tauri/Cargo.toml`） |
 | Kotlin（`src-tauri/gen/android/`） | `kotest-property`（JUnit4 から `runBlocking`） | `:app:testUniversalDebugUnitTest`                      |
 
@@ -54,7 +54,7 @@ digraph judge {
 
 - 配置: 対象ソースと同じディレクトリ（コロケーション）
 - 命名: `<name>.property.test.ts`（`test:property` が `property.test` を対象にするため必須）
-- 実行: `npm run test:property`（`vitest run --project unit property.test` のエイリアス。通常の `npm test` でも実行される）
+- 実行: `pnpm test:property`（`vitest run --project unit property.test` のエイリアス。通常の `pnpm test` でも実行される）
 - 実装例: `src/lib/gridLayout.property.test.ts`
 
 ```typescript
@@ -98,7 +98,7 @@ mod properties {
 ### Kotlin（kotest-property）
 
 - 配置: `src-tauri/gen/android/app/src/test/java/.../<Name>PropertyTest.kt`
-- 依存: `app/build.gradle.kts` に `testImplementation("io.kotest:kotest-property:5.9.1")`（kotest 5.x は jvmTarget 1.8 互換。6.x は JVM 11 なので**上げない**）
+- 依存: `app/build.gradle.kts` に `testImplementation("io.kotest:kotest-property:6.2.7")`（app の jvmTarget は 17）
 - 既存テストは JUnit4 のため、kotest ランナーは使わず **JUnit4 の `@Test` から `runBlocking { forAll(...) }`** を呼ぶ
 - 実行: `cd src-tauri/gen/android && ./gradlew.bat :app:testUniversalDebugUnitTest`（universal フレーバーのため `testDebugUnitTest` では実行されない。`docs/development/android-notes.md` 参照）
 - 実装例: `UrlUtilsPropertyTest.kt`

@@ -50,6 +50,11 @@ const globalSettings: GlobalSettings = {
   videoAutoPlayStopEnabled: true,
   imagePopupEnabled: true,
   videoPopupEnabled: true,
+  mediaPreviewEnabled: false,
+  mediaPreviewMaxSize: "large",
+  mediaPreviewWhileInactive: false,
+  mediaPreviewSound: true,
+  popupWindowBoundsMode: "fixed",
   smallImageEnabled: false,
   smallImageWidth: "50%",
   blurImageEnabled: false,
@@ -714,6 +719,194 @@ export const MobileGroups: Story = {
     ).toBeInTheDocument();
     await expect(
       canvas.queryByRole("checkbox", { name: /Esc/ }),
+    ).not.toBeInTheDocument();
+  },
+};
+
+export const MediaPreviewMaxSizeDesktop: Story = {
+  name: "メディア: 拡大表示が有効なら最大サイズ（小・中・大）を選べる",
+  args: {
+    settings: {
+      ...globalSettings,
+      mediaPreviewEnabled: true,
+      mediaPreviewMaxSize: "large",
+      mediaPreviewWhileInactive: false,
+      mediaPreviewSound: true,
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await openCategory(canvas, "メディア");
+    const group = canvas.getByRole("group", { name: "最大サイズ" });
+    const small = within(group).getByRole("button", {
+      name: "小（作業領域の 40%）",
+    });
+    const medium = within(group).getByRole("button", {
+      name: "中（作業領域の 60%）",
+    });
+    const large = within(group).getByRole("button", {
+      name: "大（作業領域の 80%）",
+    });
+    await expect(large).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(small);
+    await expect(small).toHaveAttribute("aria-pressed", "true");
+    await expect(large).toHaveAttribute("aria-pressed", "false");
+    await userEvent.click(medium);
+    await expect(medium).toHaveAttribute("aria-pressed", "true");
+    await expect(small).toHaveAttribute("aria-pressed", "false");
+    await expect(
+      canvas.getByText(/PC のカーソルを乗せたときの拡大表示にだけ効きます/),
+    ).toBeInTheDocument();
+    // チェックを外すと（保存前でも）最大サイズの項目は消える
+    await userEvent.click(
+      canvas.getByRole("checkbox", { name: "メディアの拡大表示を有効にする" }),
+    );
+    await expect(
+      canvas.queryByRole("group", { name: "最大サイズ" }),
+    ).not.toBeInTheDocument();
+  },
+};
+
+export const PopupWindowBoundsModeRestoreDesktop: Story = {
+  name: "メディア: ポップアップの位置とサイズを前回の位置とサイズを復元に切り替えられる",
+  args: {
+    settings: { ...globalSettings, popupWindowBoundsMode: "fixed" },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await openCategory(canvas, "メディア");
+    const group = canvas.getByRole("group", {
+      name: "ポップアップの位置とサイズ",
+    });
+    const fixed = within(group).getByRole("button", {
+      name: "メインウィンドウに合わせる",
+    });
+    const restore = within(group).getByRole("button", {
+      name: "前回の位置とサイズを復元",
+    });
+    await expect(fixed).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(restore);
+    await expect(restore).toHaveAttribute("aria-pressed", "true");
+    await expect(fixed).toHaveAttribute("aria-pressed", "false");
+  },
+};
+
+export const MediaPreviewWhileInactiveDesktop: Story = {
+  name: "メディア: 非アクティブでも拡大表示するトグルは拡大表示が無効の間は操作できない",
+  args: {
+    settings: { ...globalSettings, mediaPreviewEnabled: false },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await openCategory(canvas, "メディア");
+    const toggle = canvas.getByRole("checkbox", {
+      name: "アプリが非アクティブでも拡大表示する",
+    });
+    await expect(toggle).toBeDisabled();
+    await userEvent.click(
+      canvas.getByRole("checkbox", { name: "メディアの拡大表示を有効にする" }),
+    );
+    await expect(toggle).toBeEnabled();
+    await userEvent.click(toggle);
+    await expect(toggle).toBeChecked();
+  },
+};
+
+export const MediaPreviewMaxSizeHiddenOnMobile: Story = {
+  name: "メディア: Android では拡大表示が有効でも最大サイズの項目が出ない",
+  args: {
+    settings: { ...globalSettings, mediaPreviewEnabled: true },
+  },
+  decorators: [
+    (Story) => (
+      <MobileRoot>
+        <ThemeRoot theme="dark">
+          <Story />
+        </ThemeRoot>
+      </MobileRoot>
+    ),
+  ],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await openCategory(canvas, "メディア");
+    await expect(
+      canvas.getByRole("checkbox", { name: "メディアの拡大表示を有効にする" }),
+    ).toBeChecked();
+    await expect(
+      canvas.queryByRole("group", { name: "最大サイズ" }),
+    ).not.toBeInTheDocument();
+  },
+};
+
+export const MediaPreviewSoundDesktop: Story = {
+  name: "メディア: 拡大表示の動画の音は拡大表示が無効の間は操作できず子設定は字下げグループにまとまる",
+  args: {
+    settings: {
+      ...globalSettings,
+      mediaPreviewEnabled: false,
+      mediaPreviewSound: true,
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await openCategory(canvas, "メディア");
+    const sound = canvas.getByRole("checkbox", {
+      name: "拡大表示の動画の音を出す",
+    });
+    await expect(sound).toBeDisabled();
+    await userEvent.click(
+      canvas.getByRole("checkbox", { name: "メディアの拡大表示を有効にする" }),
+    );
+    await expect(sound).toBeEnabled();
+    await expect(sound).toBeChecked();
+    await userEvent.click(sound);
+    await expect(sound).not.toBeChecked();
+    await userEvent.click(sound);
+    await expect(sound).toBeChecked();
+    const group = canvas.getByRole("group", { name: "拡大表示の詳細設定" });
+    await expect(
+      within(group).getByRole("checkbox", { name: "拡大表示の動画の音を出す" }),
+    ).toBeInTheDocument();
+    await expect(
+      within(group).getByRole("group", { name: "最大サイズ" }),
+    ).toBeInTheDocument();
+    await expect(
+      within(group).getByRole("checkbox", {
+        name: "アプリが非アクティブでも拡大表示する",
+      }),
+    ).toBeInTheDocument();
+  },
+};
+
+export const MediaPreviewSoundMobile: Story = {
+  name: "メディア: Android では字下げグループの中に拡大表示の動画の音だけが出る",
+  args: {
+    settings: { ...globalSettings, mediaPreviewEnabled: true },
+  },
+  decorators: [
+    (Story) => (
+      <MobileRoot>
+        <ThemeRoot theme="light">
+          <Story />
+        </ThemeRoot>
+      </MobileRoot>
+    ),
+  ],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await openCategory(canvas, "メディア");
+    const group = canvas.getByRole("group", { name: "拡大表示の詳細設定" });
+    await expect(within(group).getAllByRole("checkbox")).toHaveLength(1);
+    await expect(
+      within(group).getByRole("checkbox", { name: "拡大表示の動画の音を出す" }),
+    ).toBeChecked();
+    await expect(
+      canvas.queryByRole("group", { name: "最大サイズ" }),
+    ).not.toBeInTheDocument();
+    await expect(
+      canvas.queryByRole("checkbox", {
+        name: "アプリが非アクティブでも拡大表示する",
+      }),
     ).not.toBeInTheDocument();
   },
 };

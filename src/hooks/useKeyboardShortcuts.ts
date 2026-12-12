@@ -30,6 +30,59 @@ function isEditableTarget(target: EventTarget | null): boolean {
   );
 }
 
+type ShortcutHandlers = Required<Omit<KeyboardShortcutsOptions, "disabled">>;
+
+/** 修飾キー無しのショートカット（r / ?）。入力中はタイピングと衝突するため無視する。 */
+function handlePlainShortcut(
+  e: KeyboardEvent,
+  handlers: ShortcutHandlers,
+): void {
+  if (isEditableTarget(e.target)) return;
+  if (e.key.toLowerCase() === "r") {
+    handlers.onReloadColumn();
+    return;
+  }
+  if (e.key === "?") {
+    handlers.onToggleHelp();
+  }
+}
+
+/** Ctrl 併用のショートカット。 */
+function handleCtrlShortcut(
+  e: KeyboardEvent,
+  handlers: ShortcutHandlers,
+): void {
+  const key = e.key.toLowerCase();
+  if (key === "t") {
+    handlers.onComposeTweet();
+    return;
+  }
+  if (key === "l") {
+    handlers.onOpenLinkPopup();
+    return;
+  }
+  if (key === "n") {
+    handlers.onAddColumn();
+    return;
+  }
+  if (key === "a" && e.shiftKey) {
+    handlers.onAccountManager();
+    return;
+  }
+  if (key === ",") {
+    handlers.onAppSettings();
+    return;
+  }
+  if (key === "b") {
+    handlers.onToggleTopBar();
+    return;
+  }
+  const digit = parseInt(e.key, 10);
+  if (digit >= 1 && digit <= 9) {
+    handlers.onJumpToColumn(digit - 1);
+  }
+}
+
 export function useKeyboardShortcuts({
   onComposeTweet,
   onOpenLinkPopup = NOOP,
@@ -44,47 +97,22 @@ export function useKeyboardShortcuts({
 }: KeyboardShortcutsOptions): void {
   useEffect(() => {
     if (disabled) return;
+    const handlers: ShortcutHandlers = {
+      onComposeTweet,
+      onOpenLinkPopup,
+      onAddColumn,
+      onAccountManager,
+      onAppSettings,
+      onToggleTopBar,
+      onJumpToColumn,
+      onReloadColumn,
+      onToggleHelp,
+    };
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (!e.ctrlKey) {
-        if (isEditableTarget(e.target)) return;
-        if (e.key.toLowerCase() === "r") {
-          onReloadColumn();
-          return;
-        }
-        if (e.key === "?") {
-          onToggleHelp();
-          return;
-        }
-        return;
-      }
-      const key = e.key.toLowerCase();
-      if (key === "t") {
-        onComposeTweet();
-        return;
-      }
-      if (key === "l") {
-        onOpenLinkPopup();
-        return;
-      }
-      if (key === "n") {
-        onAddColumn();
-        return;
-      }
-      if (key === "a" && e.shiftKey) {
-        onAccountManager();
-        return;
-      }
-      if (key === ",") {
-        onAppSettings();
-        return;
-      }
-      if (key === "b") {
-        onToggleTopBar();
-        return;
-      }
-      const digit = parseInt(e.key, 10);
-      if (digit >= 1 && digit <= 9) {
-        onJumpToColumn(digit - 1);
+      if (e.ctrlKey) {
+        handleCtrlShortcut(e, handlers);
+      } else {
+        handlePlainShortcut(e, handlers);
       }
     };
     window.addEventListener("keydown", handleKeyDown);

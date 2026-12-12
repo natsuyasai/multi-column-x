@@ -236,12 +236,45 @@ function extractVideoIdFromPlayer(startEl?: Element | null): string | null {
   // 必要なため、アカウント切替 UI の表示可否とは分けて判定する。
   if (rawAccounts.length === 0) return;
 
+  // Tauri IPC の invoke（v2 の core.invoke、無ければ旧形式）。無い環境では undefined。
+  function resolveInvoke() {
+    return window.__TAURI__?.core?.invoke ?? window.__TAURI__?.invoke;
+  }
+
+  // このポップアップ自身の WebView ラベル（取得できなければ空文字）。
+  function ownWebviewLabel(): string {
+    return window.__TAURI_INTERNALS__?.metadata?.currentWebview?.label ?? "";
+  }
+
+  // ステータス表示用 span の共通スタイル。
+  const STATUS_SPAN_STYLE =
+    "margin-left: 8px; white-space: nowrap; color: #f4212e;";
+
+  // ダウンロード・設定適用・終了ボタン共通のスタイル。
+  const TOOLBAR_BUTTON_STYLE = [
+    "background: #253341",
+    "color: #e7e9ea",
+    "border: 1px solid #38444d",
+    "border-radius: 4px",
+    "padding: 4px 8px",
+    "font-size: 13px",
+    "cursor: pointer",
+    "margin-left: 8px",
+    "white-space: nowrap",
+  ].join(";");
+
+  // 通知メッセージ（ダウンロード・設定適用）を自動で消すまでの時間（ms）。
+  const FEEDBACK_CLEAR_DELAY_MS = 3000;
+
+  // 対象リンクが現れるのを待つ最大時間（ms）。
+  const AUTO_CLICK_TIMEOUT_MS = 10000;
+
   function tauriInvoke(
     cmd: string,
     args: Record<string, unknown>,
     onSettled?: () => void,
   ): void {
-    const invoke = window.__TAURI__?.core?.invoke ?? window.__TAURI__?.invoke;
+    const invoke = resolveInvoke();
     if (invoke) {
       invoke(cmd, args)
         .catch(function (err: unknown) {
@@ -352,28 +385,16 @@ function extractVideoIdFromPlayer(startEl?: Element | null): string | null {
   downloadButton.type = "button";
   downloadButton.id = "tv-popup-download-button";
   applyText(downloadButton, "popupToolbar.downloadVideo");
-  downloadButton.style.cssText = [
-    "background: #253341",
-    "color: #e7e9ea",
-    "border: 1px solid #38444d",
-    "border-radius: 4px",
-    "padding: 4px 8px",
-    "font-size: 13px",
-    "cursor: pointer",
-    "margin-left: 8px",
-    "white-space: nowrap",
-  ].join(";");
+  downloadButton.style.cssText = TOOLBAR_BUTTON_STYLE;
 
   const downloadStatus = document.createElement("span");
   downloadStatus.id = "tv-popup-download-status";
-  downloadStatus.style.cssText =
-    "margin-left: 8px; white-space: nowrap; color: #f4212e;";
+  downloadStatus.style.cssText = STATUS_SPAN_STYLE;
 
   // 保存要求を届ける手段（Android のネイティブブリッジ / desktop の Tauri IPC）があるか。
   function canRequestVideoDownload(): boolean {
     return (
-      window.__mcxPopupBridge !== undefined ||
-      (window.__TAURI__?.core?.invoke ?? window.__TAURI__?.invoke) !== undefined
+      window.__mcxPopupBridge !== undefined || resolveInvoke() !== undefined
     );
   }
 
@@ -394,13 +415,11 @@ function extractVideoIdFromPlayer(startEl?: Element | null): string | null {
       hasVideo && canRequestVideoDownload() ? "" : "none";
   }
 
-  const DOWNLOAD_FEEDBACK_CLEAR_DELAY_MS = 3000;
-
   /** downloadStatus を一定時間後に空にする（メッセージ自体は呼び出し側で設定済みの前提）。 */
   function clearDownloadFeedbackAfterDelay(): void {
     setTimeout(() => {
       downloadStatus.textContent = "";
-    }, DOWNLOAD_FEEDBACK_CLEAR_DELAY_MS);
+    }, FEEDBACK_CLEAR_DELAY_MS);
   }
 
   function showDownloadFeedback(message: string): void {
@@ -441,14 +460,13 @@ function extractVideoIdFromPlayer(startEl?: Element | null): string | null {
 
   const applySettingsStatus = document.createElement("span");
   applySettingsStatus.id = "tv-popup-apply-settings-status";
-  applySettingsStatus.style.cssText =
-    "margin-left: 8px; white-space: nowrap; color: #f4212e;";
+  applySettingsStatus.style.cssText = STATUS_SPAN_STYLE;
 
   /** applySettingsStatus を一定時間後に空にする。 */
   function clearApplySettingsFeedbackAfterDelay(): void {
     setTimeout(() => {
       applySettingsStatus.textContent = "";
-    }, DOWNLOAD_FEEDBACK_CLEAR_DELAY_MS);
+    }, FEEDBACK_CLEAR_DELAY_MS);
   }
 
   applySettingsButton.addEventListener("click", function () {
@@ -518,7 +536,7 @@ function extractVideoIdFromPlayer(startEl?: Element | null): string | null {
       return;
     }
     tauriInvoke(CLOSE_POPUP_WINDOW, {
-      label: window.__TAURI_INTERNALS__?.metadata?.currentWebview?.label ?? "",
+      label: ownWebviewLabel(),
     });
   });
 
@@ -537,9 +555,7 @@ function extractVideoIdFromPlayer(startEl?: Element | null): string | null {
   // しないコールバックをrequestAnimationFrameで1フレームにまとめて配る。ハブが無い
   // 環境（単体テストや、注入順序が変わった場合等）では、フォールバックとして従来と
   // 同じdocument.bodyのchildList+subtree監視をこのファイル単独で行う。
-  function subscribeDomChanges(
-    callback: (mutations: MutationRecord[]) => void,
-  ): () => void {
+  function subscribeDomChanges(callback: () => void): () => void {
     if (window.__mcxDomObserver) {
       return window.__mcxDomObserver.subscribe(callback);
     }
@@ -580,8 +596,7 @@ function extractVideoIdFromPlayer(startEl?: Element | null): string | null {
   const listen = window.__TAURI__?.event?.listen;
   if (listen) {
     // 既定 target（Any）は他 WebView 宛ての進捗（カラムのダウンロード）も受け取るため、自ラベルに限定する。
-    const ownLabel =
-      window.__TAURI_INTERNALS__?.metadata?.currentWebview?.label;
+    const ownLabel = ownWebviewLabel();
     listen<VideoDownloadProgressPayload>(
       VIDEO_DOWNLOAD_PROGRESS,
       function (e) {
@@ -599,10 +614,7 @@ function extractVideoIdFromPlayer(startEl?: Element | null): string | null {
   if (escCloseEnabled) {
     document.addEventListener("keydown", function (e: KeyboardEvent) {
       if (e.key === "Escape") {
-        tauriInvoke(CLOSE_POPUP_WINDOW, {
-          label:
-            window.__TAURI_INTERNALS__?.metadata?.currentWebview?.label ?? "",
-        });
+        tauriInvoke(CLOSE_POPUP_WINDOW, { label: ownWebviewLabel() });
       }
     });
   }
@@ -638,7 +650,7 @@ function extractVideoIdFromPlayer(startEl?: Element | null): string | null {
         unsubscribe();
       }
     });
-    setTimeout(() => unsubscribe(), 10000);
+    setTimeout(() => unsubscribe(), AUTO_CLICK_TIMEOUT_MS);
   }
 
   if (document.readyState === "loading") {

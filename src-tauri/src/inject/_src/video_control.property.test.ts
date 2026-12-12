@@ -7,7 +7,7 @@ import { isMediaViewerPath } from "./video_control";
 // スラッシュを含まない URL パスセグメント。大文字小文字を区別せず mediaviewer と
 // 一致するものは除く (X は mediaviewer を mediaViewer に書き換えるため同じ扱い)。
 const segment = fc
-  .stringMatching(/^[A-Za-z0-9_]+$/)
+  .stringMatching(/^\w+$/)
   .filter((s) => s.length > 0 && s.toLowerCase() !== "mediaviewer");
 
 // "mediaviewer" の各文字の大文字小文字をランダムに変えた表記

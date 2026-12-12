@@ -1,7 +1,7 @@
 //! Kotlin から Activity 参照を受け取り、AddAccount 起動に使う JNI ブリッジ。
 //! MainActivity.onCreate → AppBridge.initContext(this) → ここの JNI 関数 の順で初期化される。
 
-use jni::objects::{GlobalRef, JClass, JObject, JValue};
+use jni::objects::{GlobalRef, JClass, JObject, JString, JValue};
 use jni::sys::jboolean;
 use jni::{JNIEnv, JavaVM};
 use std::sync::atomic::{AtomicI32, Ordering};
@@ -15,9 +15,24 @@ static TAURI_APP: Mutex<Option<tauri::AppHandle>> = Mutex::new(None);
 /// 現在開いているポップアップウィンドウ数。back ボタン処理の可否判定に使う。
 static POPUP_COUNT: AtomicI32 = AtomicI32::new(0);
 
+/// JNI の Java 文字列を Rust の String にする。取得できなければ None。
+fn jstring_to_string(env: &mut JNIEnv, s: &JString) -> Option<String> {
+    env.get_string(s).ok().map(Into::into)
+}
+
 /// アプリ起動時に AppHandle を保存する。
 pub fn store_app_handle(app: tauri::AppHandle) {
     *TAURI_APP.lock().expect("TAURI_APP mutex poisoned") = Some(app);
+}
+
+/// 保存済みの AppHandle を複製して返す。ロックは複製後すぐ放す（emit や後続処理をロック外で行うため）。
+fn current_app_handle() -> Option<tauri::AppHandle> {
+    TAURI_APP.lock().expect("TAURI_APP mutex poisoned").clone()
+}
+
+/// Java 文字列を生成する。失敗時はエラーを文字列にして返す。
+fn new_jstring<'local>(env: &mut JNIEnv<'local>, s: &str) -> Result<JString<'local>, String> {
+    env.new_string(s).map_err(|e| e.to_string())
 }
 
 /// ポップアップ/コンポーズウィンドウが開かれたときに呼ぶ。
@@ -45,8 +60,7 @@ pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_closeTopPopu
     if POPUP_COUNT.load(Ordering::Relaxed) <= 0 {
         return 0;
     }
-    let guard = TAURI_APP.lock().expect("TAURI_APP mutex poisoned");
-    if let Some(app) = guard.as_ref() {
+    if let Some(app) = current_app_handle() {
         let _ = app.emit(crate::ipc_constants::events::CLOSE_TOPMOST_POPUP, ());
         1
     } else {
@@ -65,21 +79,18 @@ pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_closeTopPopu
 pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onPopupSwitchSession<'local>(
     mut env: JNIEnv<'local>,
     _class: JClass<'local>,
-    popup_id: jni::objects::JString<'local>,
-    account_id: jni::objects::JString<'local>,
-    url: jni::objects::JString<'local>,
+    popup_id: JString<'local>,
+    account_id: JString<'local>,
+    url: JString<'local>,
 ) {
-    fn to_string(env: &mut JNIEnv, s: &jni::objects::JString) -> Option<String> {
-        env.get_string(s).ok().map(|v| v.into())
-    }
     let (Some(popup_id), Some(account_id), Some(url)) = (
-        to_string(&mut env, &popup_id),
-        to_string(&mut env, &account_id),
-        to_string(&mut env, &url),
+        jstring_to_string(&mut env, &popup_id),
+        jstring_to_string(&mut env, &account_id),
+        jstring_to_string(&mut env, &url),
     ) else {
         return;
     };
-    let app = TAURI_APP.lock().expect("TAURI_APP mutex poisoned").clone();
+    let app = current_app_handle();
     let Some(app) = app else {
         eprintln!("[AppBridge.onPopupSwitchSession] app handle not initialized");
         return;
@@ -107,16 +118,16 @@ pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onPopupSwitc
 pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onMediaPopupRequest<'local>(
     mut env: JNIEnv<'local>,
     _class: JClass<'local>,
-    label: jni::objects::JString<'local>,
-    url: jni::objects::JString<'local>,
+    label: JString<'local>,
+    url: JString<'local>,
 ) {
-    fn to_string(env: &mut JNIEnv, s: &jni::objects::JString) -> Option<String> {
-        env.get_string(s).ok().map(|v| v.into())
-    }
-    let (Some(label), Some(url)) = (to_string(&mut env, &label), to_string(&mut env, &url)) else {
+    let (Some(label), Some(url)) = (
+        jstring_to_string(&mut env, &label),
+        jstring_to_string(&mut env, &url),
+    ) else {
         return;
     };
-    let app = TAURI_APP.lock().expect("TAURI_APP mutex poisoned").clone();
+    let app = current_app_handle();
     let Some(app) = app else {
         eprintln!("[AppBridge.onMediaPopupRequest] app handle not initialized");
         return;
@@ -181,8 +192,6 @@ pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_initContext<
     println!("[AppBridge] context initialized");
 }
 
-/// MainActivity.launchAddAccount(accountId) 経由で AddAccount Activity を起動する。
-/// accountId は AddAccount Activity に Intent Extra として渡され、WebView Profile の分離に使われる。
 /// MainActivity.launchComposeTweet() 経由で X アプリのツイート画面を Intent で起動する。
 /// X アプリが未インストールの場合はブラウザの x.com にフォールバックする。
 pub fn launch_compose_tweet_intent() -> Result<(), String> {
@@ -197,7 +206,7 @@ pub fn launch_compose_tweet_intent() -> Result<(), String> {
 /// accountId は AddAccount Activity に Intent Extra として渡され、WebView Profile の分離に使われる。
 pub fn launch_add_account_activity(account_id: &str) -> Result<(), String> {
     call_activity_method(|env, activity| {
-        let j_account_id = env.new_string(account_id).map_err(|e| e.to_string())?;
+        let j_account_id = new_jstring(env, account_id)?;
         env.call_method(
             activity,
             "launchAddAccount",
@@ -216,10 +225,10 @@ pub fn launch_reauth_account_activity(
     expected_user_id: Option<&str>,
 ) -> Result<(), String> {
     call_activity_method(|env, activity| {
-        let j_account_id = env.new_string(account_id).map_err(|e| e.to_string())?;
+        let j_account_id = new_jstring(env, account_id)?;
         // expected_user_id が None のときは Java null を渡す（Kotlin 側 String? = null）
         let j_expected: JObject = match expected_user_id {
-            Some(s) => env.new_string(s).map_err(|e| e.to_string())?.into(),
+            Some(s) => new_jstring(env, s)?.into(),
             None => JObject::null(),
         };
         env.call_method(
@@ -235,18 +244,28 @@ pub fn launch_reauth_account_activity(
 
 /// MainActivity.downloadAndInstallApk(url, expectedSha256) 経由で APK を DL してインストーラを起動する。
 /// アプリ内 APK 自己更新（Android）で使う。expected_sha256 はダウンロード後の検証に使う。
+/// Kotlin 側はダウンロード・ハッシュ検証・インストーラ起動までを同期的に行い、結果コード（文字列）を返す。
+/// 成功（`started`）以外のコード（許可なし・ダウンロード失敗・ハッシュ不一致・インストーラ起動失敗）は
+/// そのままエラーにして JS へ伝える（`install_result_to_result`）。長時間ブロックするため、
+/// 呼び出し元はブロッキングスレッドで実行すること。
 pub fn download_and_install_apk(url: &str, expected_sha256: &str) -> Result<(), String> {
     call_activity_method(|env, activity| {
-        let j_url = env.new_string(url).map_err(|e| e.to_string())?;
-        let j_expected = env.new_string(expected_sha256).map_err(|e| e.to_string())?;
-        env.call_method(
-            activity,
-            "downloadAndInstallApk",
-            "(Ljava/lang/String;Ljava/lang/String;)V",
-            &[JValue::Object(&*j_url), JValue::Object(&*j_expected)],
-        )
-        .map_err(|e| e.to_string())?;
-        Ok(())
+        let j_url = new_jstring(env, url)?;
+        let j_expected = new_jstring(env, expected_sha256)?;
+        let result = env
+            .call_method(
+                activity,
+                "downloadAndInstallApk",
+                "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
+                &[JValue::Object(&*j_url), JValue::Object(&*j_expected)],
+            )
+            .and_then(|v| v.l())
+            .map_err(|e| e.to_string())?;
+        let code: String = env
+            .get_string(&JString::from(result))
+            .map_err(|e| e.to_string())?
+            .into();
+        crate::commands::update::install_result_to_result(&code)
     })
 }
 
@@ -265,10 +284,10 @@ pub fn create_column_webview(
     account_id: &str,
 ) -> Result<(), String> {
     call_activity_method(|env, activity| {
-        let j_id = env.new_string(id).map_err(|e| e.to_string())?;
-        let j_url = env.new_string(url).map_err(|e| e.to_string())?;
-        let j_script = env.new_string(init_script).map_err(|e| e.to_string())?;
-        let j_account_id = env.new_string(account_id).map_err(|e| e.to_string())?;
+        let j_id = new_jstring(env, id)?;
+        let j_url = new_jstring(env, url)?;
+        let j_script = new_jstring(env, init_script)?;
+        let j_account_id = new_jstring(env, account_id)?;
         env.call_method(
             activity,
             "createColumnWebView",
@@ -298,19 +317,16 @@ pub fn create_column_webview(
 pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onApiRateLimitReport<'local>(
     mut env: JNIEnv<'local>,
     _class: JClass<'local>,
-    label: jni::objects::JString<'local>,
-    payload_json: jni::objects::JString<'local>,
+    label: JString<'local>,
+    payload_json: JString<'local>,
 ) {
-    fn to_string(env: &mut JNIEnv, s: &jni::objects::JString) -> Option<String> {
-        env.get_string(s).ok().map(|v| v.into())
-    }
     let (Some(label), Some(payload_json)) = (
-        to_string(&mut env, &label),
-        to_string(&mut env, &payload_json),
+        jstring_to_string(&mut env, &label),
+        jstring_to_string(&mut env, &payload_json),
     ) else {
         return;
     };
-    let app = TAURI_APP.lock().expect("TAURI_APP mutex poisoned").clone();
+    let app = current_app_handle();
     let Some(app) = app else {
         eprintln!("[AppBridge.onApiRateLimitReport] app handle not initialized");
         return;
@@ -334,19 +350,16 @@ pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onOfficialSe
 >(
     mut env: JNIEnv<'local>,
     _class: JClass<'local>,
-    account_id: jni::objects::JString<'local>,
-    snapshot: jni::objects::JString<'local>,
+    account_id: JString<'local>,
+    snapshot: JString<'local>,
 ) {
-    fn to_string(env: &mut JNIEnv, s: &jni::objects::JString) -> Option<String> {
-        env.get_string(s).ok().map(|v| v.into())
-    }
     let (Some(account_id), Some(snapshot)) = (
-        to_string(&mut env, &account_id),
-        to_string(&mut env, &snapshot),
+        jstring_to_string(&mut env, &account_id),
+        jstring_to_string(&mut env, &snapshot),
     ) else {
         return;
     };
-    let app = TAURI_APP.lock().expect("TAURI_APP mutex poisoned").clone();
+    let app = current_app_handle();
     let Some(app) = app else {
         eprintln!("[AppBridge.onOfficialSettingsReport] app handle not initialized");
         return;
@@ -372,15 +385,12 @@ pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onOfficialSe
 pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onPopupClosed<'local>(
     mut env: JNIEnv<'local>,
     _class: JClass<'local>,
-    popup_id: jni::objects::JString<'local>,
+    popup_id: JString<'local>,
 ) {
-    fn to_string(env: &mut JNIEnv, s: &jni::objects::JString) -> Option<String> {
-        env.get_string(s).ok().map(|v| v.into())
-    }
-    let Some(popup_id) = to_string(&mut env, &popup_id) else {
+    let Some(popup_id) = jstring_to_string(&mut env, &popup_id) else {
         return;
     };
-    let app = TAURI_APP.lock().expect("TAURI_APP mutex poisoned").clone();
+    let app = current_app_handle();
     let Some(app) = app else {
         eprintln!("[AppBridge.onPopupClosed] app handle not initialized");
         return;
@@ -391,7 +401,7 @@ pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onPopupClose
 /// MainActivity.removeColumnWebView を呼び出してカラム WebView を削除する。
 pub fn remove_column_webview(id: &str) -> Result<(), String> {
     call_activity_method(|env, activity| {
-        let j_id = env.new_string(id).map_err(|e| e.to_string())?;
+        let j_id = new_jstring(env, id)?;
         env.call_method(
             activity,
             "removeColumnWebView",
@@ -413,7 +423,7 @@ pub fn show_column_webview(
     height_dp: i32,
 ) -> Result<(), String> {
     call_activity_method(|env, activity| {
-        let j_id = env.new_string(id).map_err(|e| e.to_string())?;
+        let j_id = new_jstring(env, id)?;
         env.call_method(
             activity,
             "showColumnWebView",
@@ -434,7 +444,7 @@ pub fn show_column_webview(
 /// MainActivity.hideColumnWebView を呼び出してカラム WebView を非表示にする。
 pub fn hide_column_webview(id: &str) -> Result<(), String> {
     call_activity_method(|env, activity| {
-        let j_id = env.new_string(id).map_err(|e| e.to_string())?;
+        let j_id = new_jstring(env, id)?;
         env.call_method(
             activity,
             "hideColumnWebView",
@@ -449,8 +459,8 @@ pub fn hide_column_webview(id: &str) -> Result<(), String> {
 /// MainActivity.evalInColumnWebView を呼び出してカラム WebView で JS を評価する。
 pub fn eval_in_column_webview(id: &str, script: &str) -> Result<(), String> {
     call_activity_method(|env, activity| {
-        let j_id = env.new_string(id).map_err(|e| e.to_string())?;
-        let j_script = env.new_string(script).map_err(|e| e.to_string())?;
+        let j_id = new_jstring(env, id)?;
+        let j_script = new_jstring(env, script)?;
         env.call_method(
             activity,
             "evalInColumnWebView",
@@ -470,10 +480,10 @@ pub fn create_popup_webview(
     account_id: &str,
 ) -> Result<(), String> {
     call_activity_method(|env, activity| {
-        let j_id = env.new_string(id).map_err(|e| e.to_string())?;
-        let j_url = env.new_string(url).map_err(|e| e.to_string())?;
-        let j_script = env.new_string(init_script).map_err(|e| e.to_string())?;
-        let j_account_id = env.new_string(account_id).map_err(|e| e.to_string())?;
+        let j_id = new_jstring(env, id)?;
+        let j_url = new_jstring(env, url)?;
+        let j_script = new_jstring(env, init_script)?;
+        let j_account_id = new_jstring(env, account_id)?;
         env.call_method(
             activity,
             "createPopupWebView",
@@ -493,7 +503,7 @@ pub fn create_popup_webview(
 /// MainActivity.removePopupWebView を呼び出してポップアップ WebView を削除する。
 pub fn remove_popup_webview(id: &str) -> Result<(), String> {
     call_activity_method(|env, activity| {
-        let j_id = env.new_string(id).map_err(|e| e.to_string())?;
+        let j_id = new_jstring(env, id)?;
         env.call_method(
             activity,
             "removePopupWebView",
@@ -509,7 +519,7 @@ pub fn remove_popup_webview(id: &str) -> Result<(), String> {
 /// アプリ終了以外の「閉じる」操作（戻るボタン / close_popup_window）から呼ばれる。
 pub fn hide_popup_webview(id: &str) -> Result<(), String> {
     call_activity_method(|env, activity| {
-        let j_id = env.new_string(id).map_err(|e| e.to_string())?;
+        let j_id = new_jstring(env, id)?;
         env.call_method(
             activity,
             "hidePopupWebView",
@@ -538,8 +548,8 @@ pub fn reshow_popup_webview(id: &str, url: &str) -> Result<bool, String> {
     if env.exception_check().unwrap_or(false) {
         let _ = env.exception_clear();
     }
-    let j_id = env.new_string(id).map_err(|e| e.to_string())?;
-    let j_url = env.new_string(url).map_err(|e| e.to_string())?;
+    let j_id = new_jstring(&mut env, id)?;
+    let j_url = new_jstring(&mut env, url)?;
     let result = env
         .call_method(
             activity_ref.as_obj(),
@@ -605,7 +615,7 @@ pub fn set_media_popup_active(active: bool) -> Result<(), String> {
 /// 呼ばれる想定（Kotlin側でジェスチャー完了時に自前判定してはいけない。理由は plan.md 参照）。
 pub fn set_swipe_bar_flash(direction: &str) -> Result<(), String> {
     call_activity_method(|env, activity| {
-        let j_direction = env.new_string(direction).map_err(|e| e.to_string())?;
+        let j_direction = new_jstring(env, direction)?;
         env.call_method(
             activity,
             "setSwipeBarFlash",
@@ -624,7 +634,7 @@ pub fn set_swipe_bar_flash(direction: &str) -> Result<(), String> {
 pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onSwipeNavigate<'local>(
     mut env: JNIEnv<'local>,
     _class: JClass<'local>,
-    direction: jni::objects::JString<'local>,
+    direction: JString<'local>,
 ) {
     use tauri::Emitter;
     let direction: String = match env.get_string(&direction) {
@@ -634,8 +644,7 @@ pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onSwipeNavig
             return;
         }
     };
-    let guard = TAURI_APP.lock().expect("TAURI_APP mutex poisoned");
-    if let Some(app) = guard.as_ref() {
+    if let Some(app) = current_app_handle() {
         let _ = app.emit(
             crate::ipc_constants::events::MOBILE_SWIPE_NAVIGATE,
             direction,
@@ -651,7 +660,7 @@ pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onSwipeNavig
 pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onSwipeProgress<'local>(
     mut env: JNIEnv<'local>,
     _class: JClass<'local>,
-    direction: jni::objects::JString<'local>,
+    direction: JString<'local>,
 ) {
     use tauri::Emitter;
     let direction: String = match env.get_string(&direction) {
@@ -661,8 +670,7 @@ pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onSwipeProgr
             return;
         }
     };
-    let guard = TAURI_APP.lock().expect("TAURI_APP mutex poisoned");
-    if let Some(app) = guard.as_ref() {
+    if let Some(app) = current_app_handle() {
         let _ = app.emit(
             crate::ipc_constants::events::MOBILE_SWIPE_PROGRESS,
             direction,
@@ -680,8 +688,7 @@ pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onSwipeDoubl
     _class: JClass<'local>,
 ) {
     use tauri::Emitter;
-    let guard = TAURI_APP.lock().expect("TAURI_APP mutex poisoned");
-    if let Some(app) = guard.as_ref() {
+    if let Some(app) = current_app_handle() {
         let _ = app.emit(crate::ipc_constants::events::MOBILE_SWIPE_DOUBLE_TAP, ());
     }
 }
@@ -693,7 +700,7 @@ pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onSwipeDoubl
 pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onColumnTouched<'local>(
     mut env: JNIEnv<'local>,
     _class: JClass<'local>,
-    label: jni::objects::JString<'local>,
+    label: JString<'local>,
 ) {
     use tauri::Emitter;
     let label: String = match env.get_string(&label) {
@@ -707,10 +714,47 @@ pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onColumnTouc
         eprintln!("[AppBridge.onColumnTouched] not a column label: {label}");
         return;
     };
-    let guard = TAURI_APP.lock().expect("TAURI_APP mutex poisoned");
-    if let Some(app) = guard.as_ref() {
+    if let Some(app) = current_app_handle() {
         let _ = app.emit(
             crate::ipc_constants::events::MOBILE_COLUMN_TOUCHED,
+            column_id.to_string(),
+        );
+    }
+}
+
+/// AppBridge.onColumnRendererGone(label) から呼ばれる JNI エントリポイント。
+/// カラム WebView の描画プロセスが落ちて破棄されたことを、カラム ID を添えて React 側へ伝える
+/// （Linux の WebProcess クラッシュと同じ column-webview-crashed イベントで、作り直しを促す）。
+/// MAIN_ACTIVITY のロックは取らない（Rust がロックを持って UI スレッドを待つ経路と互いに待つため）。
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onColumnRendererGone<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    label: JString<'local>,
+) {
+    let label: String = match env.get_string(&label) {
+        Ok(s) => s.into(),
+        Err(e) => {
+            eprintln!("[AppBridge.onColumnRendererGone] get_string: {e}");
+            return;
+        }
+    };
+    let Some(column_id) = crate::commands::webview::column_id_from_label(&label) else {
+        eprintln!("[AppBridge.onColumnRendererGone] not a column label: {label}");
+        return;
+    };
+    emit_column_webview_crashed(column_id);
+}
+
+/// column-webview-crashed を emit する。TAURI_APP は clone してロックを放してから emit する。
+#[cfg(target_os = "android")]
+fn emit_column_webview_crashed(column_id: &str) {
+    use tauri::Emitter;
+    let app = current_app_handle();
+    if let Some(app) = app {
+        let _ = app.emit(
+            crate::ipc_constants::events::COLUMN_WEBVIEW_CRASHED,
             column_id.to_string(),
         );
     }
@@ -720,7 +764,7 @@ pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onColumnTouc
 /// showColumnWebView とは独立しているため、WebView の表示状態に影響しない。
 pub fn set_account_cookies(account_id: &str) -> Result<(), String> {
     call_activity_method(|env, activity| {
-        let j_id = env.new_string(account_id).map_err(|e| e.to_string())?;
+        let j_id = new_jstring(env, account_id)?;
         env.call_method(
             activity,
             "setAccountCookies",
@@ -773,11 +817,9 @@ pub fn save_downloaded_video(
     mime_type: &str,
 ) -> Result<(), String> {
     call_activity_method(|env, activity| {
-        let j_temp_path = env.new_string(temp_path).map_err(|e| e.to_string())?;
-        let j_suggested = env
-            .new_string(suggested_file_name)
-            .map_err(|e| e.to_string())?;
-        let j_mime = env.new_string(mime_type).map_err(|e| e.to_string())?;
+        let j_temp_path = new_jstring(env, temp_path)?;
+        let j_suggested = new_jstring(env, suggested_file_name)?;
+        let j_mime = new_jstring(env, mime_type)?;
         env.call_method(
             activity,
             "saveDownloadedVideo",
@@ -861,15 +903,12 @@ pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onVideoDownl
 >(
     mut env: JNIEnv<'local>,
     _class: JClass<'local>,
-    payload_json: jni::objects::JString<'local>,
+    payload_json: JString<'local>,
 ) {
-    fn to_string(env: &mut JNIEnv, s: &jni::objects::JString) -> Option<String> {
-        env.get_string(s).ok().map(|v| v.into())
-    }
-    let Some(payload_json) = to_string(&mut env, &payload_json) else {
+    let Some(payload_json) = jstring_to_string(&mut env, &payload_json) else {
         return;
     };
-    let app = TAURI_APP.lock().expect("TAURI_APP mutex poisoned").clone();
+    let app = current_app_handle();
     let Some(app) = app else {
         eprintln!("[AppBridge.onVideoDownloadRequest] app handle not initialized");
         return;
@@ -886,12 +925,73 @@ pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onVideoDownl
     });
 }
 
+/// AppBridge.onMediaPreviewRequest(label, payload) から呼ばれる JNI エントリポイント。
+/// カラム / ポップアップの長押しの拡大表示の要求を検証し、重ね表示の内容を MainActivity へ渡す。
+/// 呼び出し元のスレッドを塞がないよう、別タスクへ逃がしてから即座に返す。
+/// 要求と URL はログに出さない。
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onMediaPreviewRequest<
+    'local,
+>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    label: JString<'local>,
+    payload: JString<'local>,
+) {
+    let (Some(label), Some(payload)) = (
+        jstring_to_string(&mut env, &label),
+        jstring_to_string(&mut env, &payload),
+    ) else {
+        return;
+    };
+    let app = current_app_handle();
+    let Some(app) = app else {
+        eprintln!("[AppBridge.onMediaPreviewRequest] app handle not initialized");
+        return;
+    };
+    tauri::async_runtime::spawn(async move {
+        let spec = crate::commands::media_layer::build_layer_spec(
+            &label,
+            &payload,
+            crate::commands::settings_store::load_media_preview_enabled(&app),
+            crate::commands::settings_store::load_media_preview_sound(&app),
+            crate::commands::ui_language::current_ui_lang(&app),
+        );
+        let result = match spec {
+            Ok(Some(spec)) => show_media_layer(&label, &spec),
+            Ok(None) => Ok(()),
+            Err(e) => Err(e),
+        };
+        if let Err(e) = result {
+            eprintln!("[AppBridge.onMediaPreviewRequest] {e}");
+        }
+    });
+}
+
+/// MainActivity.showMediaLayer を呼び出して拡大表示（または長押しメニュー）の重ね表示を出す。
+#[cfg(target_os = "android")]
+pub fn show_media_layer(source: &str, spec: &str) -> Result<(), String> {
+    call_activity_method(|env, activity| {
+        let j_source = new_jstring(env, source)?;
+        let j_spec = new_jstring(env, spec)?;
+        env.call_method(
+            activity,
+            "showMediaLayer",
+            "(Ljava/lang/String;Ljava/lang/String;)V",
+            &[JValue::Object(&*j_source), JValue::Object(&*j_spec)],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    })
+}
+
 /// MainActivity.detectXUserId(accountId) を呼び出し、そのアカウントのプロファイルの
 /// twid Cookie から X ユーザーIDを取得する。取得できなければ None。
 pub fn detect_x_user_id(account_id: &str) -> Result<Option<String>, String> {
     let mut detected = None;
     call_activity_method(|env, activity| {
-        let j_account_id = env.new_string(account_id).map_err(|e| e.to_string())?;
+        let j_account_id = new_jstring(env, account_id)?;
         let result = env
             .call_method(
                 activity,
@@ -918,10 +1018,8 @@ pub fn detect_x_user_id(account_id: &str) -> Result<Option<String>, String> {
 /// 利用者が選んだ場所へコピーしてもらう。結果は onBackupFileResult で通知される。
 pub fn start_backup_export(temp_path: &str, suggested_file_name: &str) -> Result<(), String> {
     call_activity_method(|env, activity| {
-        let j_temp_path = env.new_string(temp_path).map_err(|e| e.to_string())?;
-        let j_suggested = env
-            .new_string(suggested_file_name)
-            .map_err(|e| e.to_string())?;
+        let j_temp_path = new_jstring(env, temp_path)?;
+        let j_suggested = new_jstring(env, suggested_file_name)?;
         env.call_method(
             activity,
             "startBackupExport",
@@ -938,7 +1036,7 @@ pub fn start_backup_export(temp_path: &str, suggested_file_name: &str) -> Result
 /// 打ち切りながら destPath へコピーしてもらう。結果は onBackupFileResult で通知される。
 pub fn start_backup_import(dest_path: &str, max_bytes: i64) -> Result<(), String> {
     call_activity_method(|env, activity| {
-        let j_dest_path = env.new_string(dest_path).map_err(|e| e.to_string())?;
+        let j_dest_path = new_jstring(env, dest_path)?;
         env.call_method(
             activity,
             "startBackupImport",
@@ -951,20 +1049,17 @@ pub fn start_backup_import(dest_path: &str, max_bytes: i64) -> Result<(), String
 }
 
 /// AppBridge.onBackupFileResult(status, detail) から呼ばれる JNI エントリポイント。
-/// SAF ダイアログの結果（saved / picked / cancelled / tooLarge / error）を、
+/// SAF ダイアログの結果（saved / picked / cancelled / tooLarge / interrupted / error）を、
 /// Rust 側で待っているバックアップコマンドへ渡す。
 #[no_mangle]
 pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onBackupFileResult<'local>(
     mut env: JNIEnv<'local>,
     _class: JClass<'local>,
-    status: jni::objects::JString<'local>,
-    detail: jni::objects::JString<'local>,
+    status: JString<'local>,
+    detail: JString<'local>,
 ) {
-    fn to_string(env: &mut JNIEnv, s: &jni::objects::JString) -> String {
-        env.get_string(s).map(String::from).unwrap_or_default()
-    }
-    let status = to_string(&mut env, &status);
-    let detail = to_string(&mut env, &detail);
+    let status = jstring_to_string(&mut env, &status).unwrap_or_default();
+    let detail = jstring_to_string(&mut env, &detail).unwrap_or_default();
     crate::commands::backup::file_io::deliver_bridge_result(
         crate::commands::backup::file_io::BridgeResult::from_bridge(&status, &detail),
     );

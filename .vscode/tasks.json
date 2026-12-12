@@ -11,13 +11,13 @@
       // https://code.visualstudio.com/docs/editor/tasks#_can-a-background-task-be-used-as-a-prelaunchtask-in-launchjson を参照してください。
       "isBackground": true,
       // この部分をあなたの `beforeDevCommand` に合わせて変更します：
-      "command": "npm run tauri:dev"
+      "command": "pnpm run tauri:dev"
     },
     {
       "label": "ui:build",
       "type": "shell",
       // この部分をあなたの `beforeBuildCommand` に合わせて変更します：
-      "command": "npm run tauri:build"
+      "command": "pnpm run tauri:build"
     }
   ]
 }

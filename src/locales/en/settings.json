@@ -77,9 +77,42 @@
     "popup": {
       "title": "Popup windows",
       "escClose": "Close with the Esc key",
+      "boundsMode": {
+        "label": "Popup position and size",
+        "options": {
+          "fixed": "Fit to main window",
+          "restore": "Restore last position and size"
+        },
+        "hint": "\"Fit to main window\" opens popups inside the main window with a 50px margin on every side each time. \"Restore last position and size\" remembers where a popup was when it closed and uses it the next time one opens. Shared by image, video, and link popups."
+      },
       "image": "Open images in a popup window",
       "video": "Open videos in a popup window",
       "mobileNote": "Applies only while multiple columns are shown. With a single column, media opens inside the column as before."
+    },
+    "mediaPreview": {
+      "title": "Media preview",
+      "enable": "Enable media preview",
+      "hint": "Shows a larger preview when you hover over an image or video (desktop) or long-press it (Android).",
+      "children": {
+        "label": "Media preview options"
+      },
+      "sound": {
+        "label": "Play sound in video previews",
+        "hint": "A change takes effect from the next preview."
+      },
+      "maxSize": {
+        "label": "Maximum size",
+        "options": {
+          "small": "Small ({{percent}}% of the work area)",
+          "medium": "Medium ({{percent}}% of the work area)",
+          "large": "Large ({{percent}}% of the work area)"
+        },
+        "hint": "Applies only to the preview shown when you hover the cursor on desktop. The size of the Android preview and of popup windows opened by clicking does not change. A change takes effect from the next preview."
+      },
+      "whileInactive": {
+        "label": "Show previews even when the app is inactive",
+        "hint": "Desktop only. The preview may appear just by hovering, without clicking, while you are using another app. A change takes effect from the next preview."
+      }
     },
     "video": {
       "title": "Video",

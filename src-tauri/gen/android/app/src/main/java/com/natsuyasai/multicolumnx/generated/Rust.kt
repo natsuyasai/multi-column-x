@@ -9,9 +9,9 @@
 package com.natsuyasai.multicolumnx
 
 import android.content.Intent
-import android.webkit.WebView
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
+import android.webkit.WebView
 
 object Rust {
     init {
@@ -36,6 +36,7 @@ object Rust {
     @JvmStatic external fun ipc(webviewId: String, url: String, message: String)
 
     @JvmStatic external fun assetLoaderDomain(webviewId: String): String?
+    @JvmStatic external fun customProtocolHosts(webviewId: String): Array<String>?
     @JvmStatic external fun handleRequest(webviewId: String, request: WebResourceRequest, isDocumentStartScriptEnabled: Boolean): WebResourceResponse?
     @JvmStatic external fun shouldOverride(webviewId: String, url: String): Boolean
     @JvmStatic external fun onPageLoading(webviewId: String, url: String)

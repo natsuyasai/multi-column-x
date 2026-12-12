@@ -5,6 +5,24 @@
 const ALLOWED_APK_URL_PREFIX: &str =
     "https://github.com/natsuyasai/multi-column-x/releases/download/";
 
+/// Kotlin（`ApkInstaller.downloadAndInstallApk`）が返す結果コードのうち、成功を表すもの。
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+const INSTALL_RESULT_STARTED: &str = "started";
+
+/// Android 側の結果コードを IPC の結果へ変換する（純関数・全プラットフォームでテスト可能）。
+/// 成功（インストーラを起動できた）以外は、コードをそのままエラー文字列として JS へ返す。
+/// コード（`install_permission_required` / `download_failed` / `hash_mismatch` /
+/// `installer_launch_failed`）は、フロント（`src/lib/installError.ts`）と一致させる。
+/// 想定外の値でも成功扱いにはしない（fail-closed）。
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub(crate) fn install_result_to_result(code: &str) -> Result<(), String> {
+    if code == INSTALL_RESULT_STARTED {
+        Ok(())
+    } else {
+        Err(code.to_string())
+    }
+}
+
 /// 許可する APK ダウンロード URL のプレフィックス一覧。
 /// 通常ビルドは GitHub Releases のみ。`updater-test` feature 有効時だけ、
 /// 更新試験用のローカル配信サーバー（ポート 8787）の URL も許可する。
@@ -67,7 +85,13 @@ pub async fn install_apk_update(
     validate_install_request(caller.label(), &url, &expected_sha256)?;
     #[cfg(target_os = "android")]
     {
-        return crate::android_bridge::download_and_install_apk(&url, &expected_sha256);
+        // ダウンロード（数分かかり得る）を含めて Kotlin 側が同期的に処理するため、
+        // 非同期ランタイムのワーカーを塞がないようブロッキングスレッドで実行する。
+        return tauri::async_runtime::spawn_blocking(move || {
+            crate::android_bridge::download_and_install_apk(&url, &expected_sha256)
+        })
+        .await
+        .map_err(|e| e.to_string())?;
     }
     #[cfg(not(target_os = "android"))]
     {
@@ -82,6 +106,32 @@ mod tests {
     const VALID_URL: &str =
         "https://github.com/natsuyasai/multi-column-x/releases/download/v1.0.0/app.apk";
     const VALID_SHA256: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+    #[test]
+    fn インストーラを起動できたときは正常終了する() {
+        assert_eq!(install_result_to_result("started"), Ok(()));
+    }
+
+    #[test]
+    fn 失敗の結果コードはそのままエラーとして返す() {
+        for code in [
+            "install_permission_required",
+            "download_failed",
+            "hash_mismatch",
+            "installer_launch_failed",
+        ] {
+            assert_eq!(install_result_to_result(code), Err(code.to_string()));
+        }
+    }
+
+    #[test]
+    fn 想定外の結果コードは成功扱いにしない() {
+        assert_eq!(install_result_to_result(""), Err(String::new()));
+        assert_eq!(
+            install_result_to_result("unknown"),
+            Err("unknown".to_string())
+        );
+    }
 
     #[test]
     fn mainウィンドウ_許可プレフィックスのapk_64桁hexで正常終了する() {

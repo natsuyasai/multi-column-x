@@ -6,6 +6,7 @@ import {
   RELEASE_JSON_PATH,
   REPO_ROOT,
 } from "./constants.mjs";
+import { isDraftReleaseJson } from "./draft.mjs";
 import { compareVersions } from "./manifest.mjs";
 import { buildTestOverlay, TEST_ORIGINS } from "./overlay.mjs";
 import { createHash } from "node:crypto";
@@ -33,6 +34,7 @@ export function parseBuildArgs(argv) {
       version: { type: "string" },
       notes: { type: "string" },
       emulator: { type: "boolean", default: false },
+      draft: { type: "boolean", default: false },
     },
   });
   if (!TARGETS.includes(String(values.target))) {
@@ -41,13 +43,39 @@ export function parseBuildArgs(argv) {
   if (values.role !== "old" && values.role !== "new") {
     throw new Error("--role must be one of: old, new");
   }
+  if (values.draft && values.role !== "old") {
+    throw new Error("--draft is only supported with --role old");
+  }
   return {
     target: values.target,
     role: values.role,
     version: values.version,
     notes: values.notes,
     emulator: values.emulator ?? false,
+    draft: values.draft ?? false,
   };
+}
+
+/**
+ * 下書き試験用の旧版のバージョンを決める。
+ * 取得済みの下書き（release.json が下書き由来）より小さい版だけを許す。
+ * @param {{ version: string | undefined, existing: Record<string, any> | null }} p
+ */
+export function resolveDraftOldVersion({ version, existing }) {
+  if (!version) {
+    throw new Error(
+      "--version is required with --draft (specify a version smaller than the fetched draft version)",
+    );
+  }
+  if (
+    isDraftReleaseJson(existing) &&
+    compareVersions(version, String(existing?.version)) >= 0
+  ) {
+    throw new Error(
+      `--version (${version}) must be smaller than the fetched draft version (${existing?.version})`,
+    );
+  }
+  return version;
 }
 
 /**
@@ -72,13 +100,14 @@ export function resolveBuildVersion({ role, version, baseVersion }) {
  * @returns {{ command: string, args: string[] }[]}
  */
 export function buildCommands({ target, overlayPath }) {
-  const inject = { command: "npm", args: ["run", "build:inject"] };
+  const inject = { command: "pnpm", args: ["run", "build:inject"] };
   if (target === "android") {
     return [
       inject,
       {
-        command: "npx",
+        command: "pnpm",
         args: [
+          "exec",
           "tauri",
           "android",
           "build",
@@ -96,8 +125,16 @@ export function buildCommands({ target, overlayPath }) {
   return [
     inject,
     {
-      command: "npx",
-      args: ["tauri", "build", "--config", overlayPath, "--bundles", bundle],
+      command: "pnpm",
+      args: [
+        "exec",
+        "tauri",
+        "build",
+        "--config",
+        overlayPath,
+        "--bundles",
+        bundle,
+      ],
     },
   ];
 }
@@ -108,11 +145,12 @@ export function buildCommands({ target, overlayPath }) {
  */
 export function buildEnv({ target, emulator, keyContent, baseEnv }) {
   /** @type {Record<string, string | undefined>} */
-  const env = {
-    ...baseEnv,
-    TAURI_SIGNING_PRIVATE_KEY: keyContent,
-    TAURI_SIGNING_PRIVATE_KEY_PASSWORD: "",
-  };
+  const env = { ...baseEnv };
+  // 署名鍵が空（下書き試験用の旧版）のときは署名関連の環境変数を設定しない
+  if (keyContent !== "") {
+    env.TAURI_SIGNING_PRIVATE_KEY = keyContent;
+    env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD = "";
+  }
   if (target === "android") {
     env.VITE_UPDATER_RELEASE_API_BASE = `http://${emulator ? "10.0.2.2" : "localhost"}:${PORT}`;
   }
@@ -128,7 +166,11 @@ export function mergeReleaseJson(
   existing,
   { version, notes, pubDate, platformKey, entry },
 ) {
-  const kept = existing && existing.version === version ? existing : {};
+  // 下書き由来の配信情報は引き継がず、新版ビルドの成果物だけで作り直す
+  const kept =
+    existing && !isDraftReleaseJson(existing) && existing.version === version
+      ? existing
+      : {};
   return { ...kept, version, notes, pubDate, [platformKey]: entry };
 }
 
@@ -292,15 +334,30 @@ function publishArtifacts({ target, version, notes }) {
   );
 }
 
-/** @param {"windows" | "linux" | "android"} target @param {string} version */
-function printOldBuildGuide(target, version) {
+/**
+ * @param {"windows" | "linux" | "android"} target
+ * @param {string} version
+ * @param {boolean} draft
+ */
+function printOldBuildGuide(target, version, draft) {
   console.log(
     `Built the "old" app (version ${version}). Install it, then run the serve script and check for updates.`,
   );
+  if (draft) {
+    console.log(
+      "  --draft: the old app is the current source with only the version lowered; the update signature is verified with the production public key.",
+    );
+  }
   if (target === "android") {
     console.log(`  APK: ${APK_BUILD_PATH}`);
     console.log(
       "  Install: adb install -r <apk>  (real device: also run adb reverse tcp:8787 tcp:8787)",
+    );
+    console.log(
+      "  If the device already has the same or a newer version, use adb install -r -d <apk> (downgrade) or uninstall first.",
+    );
+    console.log(
+      "  If a release-signed app is installed, the signature differs: uninstall it first.",
     );
   } else {
     console.log(`  Output dir: ${BUNDLE_DIRS[target]}`);
@@ -316,22 +373,34 @@ function main() {
   const args = parseBuildArgs(process.argv.slice(2));
   const target = /** @type {"windows" | "linux" | "android"} */ (args.target);
   const role = /** @type {"old" | "new"} */ (args.role);
-  if (!fs.existsSync(KEY_PATH)) {
-    fail("Test signing key not found. Run: npm run updater-test:setup");
+  const draft = args.draft;
+  if (!draft && !fs.existsSync(KEY_PATH)) {
+    fail("Test signing key not found. Run: pnpm updater-test:setup");
   }
   const baseConf = JSON.parse(fs.readFileSync(TAURI_CONF_PATH, "utf8"));
-  const version = resolveBuildVersion({
-    role,
-    version: args.version,
-    baseVersion: baseConf.version,
-  });
-  const keyContent = fs.readFileSync(KEY_PATH, "utf8").trim();
-  const pubkey = fs.readFileSync(`${KEY_PATH}.pub`, "utf8").trim();
+  const version = draft
+    ? resolveDraftOldVersion({
+        version: args.version,
+        existing: fs.existsSync(RELEASE_JSON_PATH)
+          ? JSON.parse(fs.readFileSync(RELEASE_JSON_PATH, "utf8"))
+          : null,
+      })
+    : resolveBuildVersion({
+        role,
+        version: args.version,
+        baseVersion: baseConf.version,
+      });
+  // 下書き試験: 署名鍵は不要。更新の検証は本番の公開鍵のまま行う
+  const keyContent = draft ? "" : fs.readFileSync(KEY_PATH, "utf8").trim();
+  const pubkey = draft
+    ? baseConf.plugins.updater.pubkey
+    : fs.readFileSync(`${KEY_PATH}.pub`, "utf8").trim();
   const overlay = buildTestOverlay({
     baseConf,
     pubkey,
     version,
     origins: TEST_ORIGINS,
+    createUpdaterArtifacts: draft ? false : undefined,
   });
   fs.mkdirSync(path.dirname(OVERLAY_CONFIG_PATH), { recursive: true });
   fs.writeFileSync(
@@ -373,7 +442,7 @@ function main() {
       notes: args.notes ?? `Local updater test build ${version}`,
     });
   } else {
-    printOldBuildGuide(target, version);
+    printOldBuildGuide(target, version, draft);
   }
 }
 

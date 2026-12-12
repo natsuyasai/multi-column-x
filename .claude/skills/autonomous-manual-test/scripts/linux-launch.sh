@@ -50,7 +50,9 @@ fi
 export WEBKIT_INSPECTOR_HTTP_SERVER="127.0.0.1:${port}"
 if [ "$backend" = x11 ]; then export GDK_BACKEND=x11; else unset GDK_BACKEND; fi
 
-nohup "$target" >"$log_file" 2>&1 &
+# setsid で呼び出し元のセッションから切り離す（WSL では wsl.exe の終了時に nohup の子も消えるため。
+# 非対話シェルのバックグラウンドジョブは setsid が fork せず exec するので、$! はアプリ本体の PID のまま）
+setsid "$target" </dev/null >"$log_file" 2>&1 &
 pid=$!
 [ -n "$pid_file" ] && echo "$pid" >"$pid_file"
 echo "PID=$pid backend=$backend port=$port log=$log_file"

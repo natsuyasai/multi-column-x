@@ -1,5 +1,13 @@
 import { clampMobileColumnCount } from "@/lib/gridLayout";
 import { normalizeLanguageSetting, type LanguageSetting } from "@/lib/language";
+import {
+  normalizeMediaPreviewMaxSize,
+  type MediaPreviewMaxSize,
+} from "@/lib/mediaPreviewMaxSize";
+import {
+  normalizePopupWindowBoundsMode,
+  type PopupWindowBoundsMode,
+} from "@/lib/popupWindowBoundsMode";
 import type {
   ColumnScale,
   ColumnSettings,
@@ -7,8 +15,8 @@ import type {
   UiScale,
 } from "../../types";
 
-export const SWIPE_AREA_MIN_HEIGHT = 16;
-export const SWIPE_AREA_MAX_HEIGHT = 56;
+const SWIPE_AREA_MIN_HEIGHT = 16;
+const SWIPE_AREA_MAX_HEIGHT = 56;
 
 /**
  * AppSettingsPanel の「一般」タブが編集する設定項目のドラフト state。
@@ -32,6 +40,11 @@ export interface SettingsDraft {
   hardwareVideoDecodeEnabled: boolean;
   imagePopupEnabled: boolean;
   videoPopupEnabled: boolean;
+  mediaPreviewEnabled: boolean;
+  mediaPreviewMaxSize: MediaPreviewMaxSize;
+  mediaPreviewWhileInactive: boolean;
+  mediaPreviewSound: boolean;
+  popupWindowBoundsMode: PopupWindowBoundsMode;
   smallImageEnabled: boolean;
   smallImageWidth: string;
   blurImageEnabled: boolean;
@@ -87,6 +100,15 @@ export function createSettingsDraft(settings: GlobalSettings): SettingsDraft {
     hardwareVideoDecodeEnabled: settings.hardwareVideoDecodeEnabled,
     imagePopupEnabled: settings.imagePopupEnabled,
     videoPopupEnabled: settings.videoPopupEnabled,
+    mediaPreviewEnabled: settings.mediaPreviewEnabled ?? false,
+    mediaPreviewMaxSize: normalizeMediaPreviewMaxSize(
+      settings.mediaPreviewMaxSize,
+    ),
+    mediaPreviewWhileInactive: settings.mediaPreviewWhileInactive ?? false,
+    mediaPreviewSound: settings.mediaPreviewSound ?? true,
+    popupWindowBoundsMode: normalizePopupWindowBoundsMode(
+      settings.popupWindowBoundsMode,
+    ),
     smallImageEnabled: settings.smallImageEnabled,
     smallImageWidth: settings.smallImageWidth,
     blurImageEnabled: settings.blurImageEnabled,
@@ -143,6 +165,11 @@ export function toGlobalSettingsPatch(
     hardwareVideoDecodeEnabled: draft.hardwareVideoDecodeEnabled,
     imagePopupEnabled: draft.imagePopupEnabled,
     videoPopupEnabled: draft.videoPopupEnabled,
+    mediaPreviewEnabled: draft.mediaPreviewEnabled,
+    mediaPreviewMaxSize: draft.mediaPreviewMaxSize,
+    mediaPreviewWhileInactive: draft.mediaPreviewWhileInactive,
+    mediaPreviewSound: draft.mediaPreviewSound,
+    popupWindowBoundsMode: draft.popupWindowBoundsMode,
     smallImageEnabled: draft.smallImageEnabled,
     smallImageWidth: draft.smallImageWidth,
     blurImageEnabled: draft.blurImageEnabled,

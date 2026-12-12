@@ -154,16 +154,17 @@ pub async fn list_installed(webview: &tauri::Webview) -> Result<Vec<InstalledExt
                     return Ok(());
                 }
                 // SAFETY: UI スレッド上（完了ハンドラ内）で COM コレクションを読む。
-                let exts = list
-                    .map(|l| unsafe {
+                let exts = match list {
+                    Some(l) => unsafe {
                         let mut count = 0u32;
                         let _ = l.Count(&mut count);
                         (0..count)
                             .filter_map(|i| l.GetValueAtIndex(i).ok())
                             .map(|e| installed_of(&e))
                             .collect()
-                    })
-                    .unwrap_or_default();
+                    },
+                    None => Vec::new(),
+                };
                 reply(&slot_for_handler, Ok(exts));
                 Ok(())
             }));

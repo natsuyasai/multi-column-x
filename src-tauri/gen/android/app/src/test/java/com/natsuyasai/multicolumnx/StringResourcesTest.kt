@@ -40,6 +40,14 @@ class StringResourcesTest {
   }
 
   @Test
+  fun `メイン UI の描画プロセス異常終了の案内が既定と日本語の両方にある`() {
+    val keys = setOf("main_renderer_gone_message", "main_renderer_gone_close")
+    assertTrue(default.keys.containsAll(keys))
+    assertTrue(ja.keys.containsAll(keys))
+    for (key in keys) assertTrue("日本語の文言が空: $key", ja.getValue(key).isNotBlank())
+  }
+
+  @Test
   fun `既定と日本語で書式指定子が一致する`() {
     for ((key, jaText) in ja) {
       assertEquals("書式指定子が不一致: $key", specifiers(default.getValue(key)), specifiers(jaText))
@@ -66,14 +74,14 @@ class StringResourcesTest {
         "video_download_failed_text" to "もう一度お試しください。",
       )
     assertEquals(expected, ja.filterKeys { it in expected.keys })
-    assertEquals(expected.keys, ja.keys)
+    assertTrue(ja.keys.containsAll(expected.keys))
   }
 
   @Test
   fun `通知サービスのコメント以外に日本語の直書きがない`() {
     val names = listOf("VideoDownloadForegroundService.kt", "VideoDownloadNotifications.kt")
     for (name in names) {
-      val file = File("src/main/java/com/natsuyasai/multicolumnx/$name")
+      val file = File("src/main/java/com/natsuyasai/multicolumnx/videodownload/$name")
       assertTrue("${file.path} が見つかりません", file.exists())
       val offending =
         file.readLines().filter { line ->
@@ -81,6 +89,19 @@ class StringResourcesTest {
           japanese.containsMatchIn(code) && !line.trim().startsWith("*") && !line.trim().startsWith("/*")
         }
       assertTrue("日本語の直書き($name): $offending", offending.isEmpty())
+    }
+  }
+
+  @Test
+  fun `案内の文言はMainActivityに直書きせず文字列リソースから読む`() {
+    val source =
+      File("src/main/java/com/natsuyasai/multicolumnx/MainActivity.kt")
+        .readLines()
+        .filterNot { it.trim().startsWith("*") || it.trim().startsWith("/*") }
+        .joinToString("\n") { it.substringBefore("//") }
+    for (key in listOf("main_renderer_gone_message", "main_renderer_gone_close")) {
+      assertTrue("$key を R.string から読む", source.contains("R.string.$key"))
+      assertTrue("$key の日本語を直書きしている", !source.contains(ja.getValue(key)))
     }
   }
 }

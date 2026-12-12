@@ -3,11 +3,12 @@
 // 最後の構築以降に埋め込み設定が変わったカラムだけ WebView を再構築し、
 // 変更が無ければ従来どおり eval による軽量な再読み込みで済ませる。
 import { isColumnBuildStale } from "@/lib/columnBuildRegistry";
+import { isColumnLost } from "@/lib/lostColumnRegistry";
 import { useAppStore } from "@/store/useAppStore";
 import { evalInColumn } from "./columnWebview";
 
 /** 対象カラムの埋め込み設定が構築時から変わっているか（カラムが無ければ false） */
-export function isColumnStaleNow(columnId: string): boolean {
+function isColumnStaleNow(columnId: string): boolean {
   const { columns, globalSettings } = useAppStore.getState();
   const column = columns.find((c) => c.id === columnId);
   if (!column) return false;
@@ -15,7 +16,8 @@ export function isColumnStaleNow(columnId: string): boolean {
 }
 
 /**
- * stale なら WebView を再構築し、そうでなければ reloadScript を eval する。
+ * stale、または WebView を失っている（Android で描画プロセスが落ちて破棄された）なら
+ * WebView を再構築し、そうでなければ reloadScript を eval する。
  * recreateColumnWebview が未提供の場合は常に eval にフォールバックする。
  */
 export async function reloadColumnOrRecreate(
@@ -23,7 +25,10 @@ export async function reloadColumnOrRecreate(
   reloadScript: string,
   recreateColumnWebview?: (columnId: string) => Promise<void>,
 ): Promise<void> {
-  if (recreateColumnWebview && isColumnStaleNow(columnId)) {
+  if (
+    recreateColumnWebview &&
+    (isColumnLost(columnId) || isColumnStaleNow(columnId))
+  ) {
     await recreateColumnWebview(columnId);
     return;
   }

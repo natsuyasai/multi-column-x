@@ -99,47 +99,45 @@
 ### 必要なもの
 
 - [Node.js](https://nodejs.org/) 22 以上
+- [pnpm](https://pnpm.io/ja/installation) 12.26.0（`package.json` の `packageManager` に合わせる。`corepack enable` か公式の手順で導入）
 - [Rust](https://rustup.rs/) / Cargo
 - [Tauri の前提条件](https://tauri.app/start/prerequisites/)（WebView2 など）
 
-Windows で Cargo が見つからない場合は、PATH に `%USERPROFILE%\.cargo\bin` を追加してください。
+Windows で Cargo が見つからない場合は、PATH に `%USERPROFILE%\.cargo\bin`（`CARGO_HOME` を設定している場合はその `bin`）を追加してください。Windows で Android 版をビルドする場合は、プロジェクトと `CARGO_HOME` を同じドライブに置いてください（[理由と移行手順](docs/development/android-notes.md#プロジェクトと-cargo_home-は同じドライブに置く)）。
 
 ### セットアップと起動
 
 ```bash
-npm install
-npm run tauri:dev
+pnpm install
+pnpm tauri:dev
 ```
 
 ### ビルド
 
 ```bash
-npm run tauri:build          # リリースビルド
-npm run tauri:build:debug    # デバッグビルド
-npm run tauri:android:build  # Android ビルド
+pnpm tauri:build             # リリースビルド
+pnpm tauri:build:debug       # デバッグビルド
+pnpm tauri:android:build     # Android ビルド
 ```
 
 ### テスト・品質チェック
 
 ```bash
-npm test                     # Vitest 単体テスト
-npm run test:property        # fast-check プロパティテスト
-npm run test:story           # Storybook play function（chromium）
-npm run lint                 # ESLint
-npm run typecheck            # tsc --noEmit
-npm run lint:rust            # cargo clippy（-D warnings）
-npm run build:inject && cargo test --manifest-path src-tauri/Cargo.toml   # Rust 単体テスト（inject の成果物が必要）
+pnpm test                    # Vitest 単体テスト
+pnpm test:property           # fast-check プロパティテスト
+pnpm test:story              # Storybook play function（chromium）
+pnpm lint                    # ESLint
+pnpm typecheck               # tsc --noEmit
+pnpm lint:rust               # cargo clippy（-D warnings）
+pnpm build:inject && cargo test --manifest-path src-tauri/Cargo.toml   # Rust 単体テスト（inject の成果物が必要）
 ```
 
 ## ドキュメント
 
-| ドキュメント                                                          | 内容                                                                                          |
-| --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| [利用ガイド](https://natsuyasai.github.io/multi-column-x/)            | アプリの使い方（利用者向け）                                                                  |
-| [開発者ガイド](docs/developer-guide/index.html)                       | 全体像・各層の設計・機能追加レシピ（初めての開発者向け。ブラウザで開くインタラクティブ HTML） |
-| [開発ノート一覧](docs/development/README.md)                          | 設計判断・落とし穴・仕様の背景（開発者向け）                                                  |
-| [プロジェクト構成](docs/development/project-structure.md)             | `src/` / `src-tauri/` / Android Kotlin 層のファイル構成                                       |
-| [Tauri コマンド一覧](docs/development/tauri-commands.md)              | アプリ独自コマンドと ACL 更新ルール                                                           |
-| [アーキテクチャ上の注意点](docs/development/architecture-overview.md) | WebView・remote capability・更新セキュリティ・条件コンパイル                                  |
-| [Linux カラム WebView 仕様](docs/development/linux-column-spec.md)    | 配置・クリッピング・クラッシュ対策・GStreamer 同梱                                            |
-| [CLAUDE.md](CLAUDE.md)                                                | 開発ガイドライン・アーキテクチャ上の制約                                                      |
+| ドキュメント                                                          | 内容                                               |
+| --------------------------------------------------------------------- | -------------------------------------------------- |
+| [利用ガイド](https://natsuyasai.github.io/multi-column-x/)            | アプリの使い方（利用者向け）                       |
+| [開発ノート一覧](docs/development/README.md)                          | 設計判断・落とし穴・仕様の背景（開発者向け）       |
+| [アーキテクチャ上の注意点](docs/development/architecture-overview.md) | remote capability・更新セキュリティの判断          |
+| [Linux カラム WebView 仕様](docs/development/linux-column-spec.md)    | 配置・クリッピング・クラッシュ対策・GStreamer 同梱 |
+| [CLAUDE.md](CLAUDE.md)                                                | 開発ガイドライン・アーキテクチャ上の制約           |

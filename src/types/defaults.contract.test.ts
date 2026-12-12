@@ -37,6 +37,31 @@ describe("TS/Rust デフォルト設定の契約", () => {
     expect(DEFAULT_GLOBAL_SETTINGS.videoPopupEnabled).toBe(true);
   });
 
+  it("設定の値がない状態で起動すると拡大表示はOFFになる", () => {
+    expect(DEFAULT_GLOBAL_SETTINGS.mediaPreviewEnabled).toBe(false);
+    expect(fixture.globalSettings.mediaPreviewEnabled).toBe(false);
+  });
+
+  it("設定の値がない状態で起動すると拡大表示の最大サイズは大になる", () => {
+    expect(DEFAULT_GLOBAL_SETTINGS.mediaPreviewMaxSize).toBe("large");
+    expect(fixture.globalSettings.mediaPreviewMaxSize).toBe("large");
+  });
+
+  it("設定の値がない状態で起動すると非アクティブでも拡大表示する設定はOFFになる", () => {
+    expect(DEFAULT_GLOBAL_SETTINGS.mediaPreviewWhileInactive).toBe(false);
+    expect(fixture.globalSettings.mediaPreviewWhileInactive).toBe(false);
+  });
+
+  it("設定の値がない状態で起動すると拡大表示の動画の音はONになる", () => {
+    expect(DEFAULT_GLOBAL_SETTINGS.mediaPreviewSound).toBe(true);
+    expect(fixture.globalSettings.mediaPreviewSound).toBe(true);
+  });
+
+  it("ポップアップの位置とサイズの既定値はどの定義でもメインウィンドウに合わせるである", () => {
+    expect(DEFAULT_GLOBAL_SETTINGS.popupWindowBoundsMode).toBe("fixed");
+    expect(fixture.globalSettings.popupWindowBoundsMode).toBe("fixed");
+  });
+
   it("fixtureのaccounts/columnsは空配列である", () => {
     expect(fixture.accounts).toEqual([]);
     expect(fixture.columns).toEqual([]);

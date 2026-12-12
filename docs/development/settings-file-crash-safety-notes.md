@@ -2,13 +2,6 @@
 
 Android でアプリ起動直後〜ページ読み込み中に kill すると、アカウント・カラム・設定がすべて初期状態に戻る問題への対策（`settings.json` のアトミック書き込み・起動時の検査と復旧）に関する設計判断・不採用案・落とし穴を記録する。
 
-## 対象ファイル
-
-- `src-tauri/src/commands/settings_file.rs` — アトミック書き込み、`recover_settings_file`、`save_store_atomically`
-- `src-tauri/src/commands/settings.rs` — `save_settings` / `load_settings`（`apply_recovery`）
-- `src-tauri/src/lib.rs` — `setup` 冒頭の復旧・ストア登録、`save_window_bounds`
-- `src/store/useAppStore.ts` — `settingsSaveBlocked`（読み込み失敗時の保存ガード）
-
 ## 原因
 
 1. アカウント・カラム・設定は `tauri-plugin-store` の `settings.json` の `appSettings` 1キーに入っている。
@@ -22,7 +15,9 @@ Android でアプリ起動直後〜ページ読み込み中に kill すると、
 
 - `setup` 冒頭で `recover_settings_file` → `SettingsRecoveryState` を manage → `StoreBuilder::...disable_auto_save().build()` の順に実行する。**順序が重要**: ストア生成前に直さないと、壊れたファイルをプラグインが握りつぶして読む。自動保存を無効にしないとアトミック化をすり抜ける。
 - 保存は `write_settings_atomically`: 現在の main が正常な JSON オブジェクトなら `settings.json.prev` へコピー（直前世代）→ `settings.json.tmp` へ書き込み → `sync_all` → `rename`。
-- `save_settings` と desktop の `save_window_bounds` が並行しても一時ファイルが衝突しないよう、`save_store_atomically` が `SAVE_LOCK` を取る。`Store::save` を直接呼ぶ箇所を作らないこと。
+- `save_settings` と desktop の `save_window_bounds`、拡張機能の保存などが並行しても一時ファイルが衝突しないよう、`save_store_atomically` が `SAVE_LOCK` を取る。`Store::save` を直接呼ぶ箇所を作らないこと。
+- **ストアの写し（`store.entries()`）は `SAVE_LOCK` の内側で取る**。外で取ると「A が写しを取る → B が値を入れて写しを取り、書き込む → A があとからロックして古い写しで上書きする」という順序が起こり、B の変更（拡張機能の設定・ウィンドウ位置など、別キーの値）がディスクから消える。TLA+ モデル（`.claude/skills/verify-settings-persistence`）の `finding-stale-ext` / `finding-stale-bounds` で見つかった。ロック内で取れば、後からロックした側は先に書いた側の変更を含む最新の写しを書く。写しの取得はメモリ上の複製だけなのでロック保持時間はほぼ変わらない。`settings_file.rs` の契約テスト（`保存の写しは排他の内側で取る`）がソース順を検査する。
+  - 別スレッドからの `store.set` とロックの関係: 値を入れる操作自体はロックの外でよい（入れた後に必ず `save_store_atomically` を呼ぶので、その保存かそれより後の保存が最新を書く）。
 - 復旧結果は `load_settings` が1回だけ `take()` する。`Unrecoverable` のときだけ既定値＋`loadFailed: true`＋`backupPath` を返し、フロントの既存通知（`useAppStore` の `settingsLoadNotice`。文言は `messages:settings.loadFailed.*`）を流用する。退避ファイル名は既存の `backup_file_name` を再利用する。
 
 ### 復旧ロジック
@@ -51,6 +46,7 @@ Android でアプリ起動直後〜ページ読み込み中に kill すると、
 
 - `StoreBuilder` の登録を `recover_settings_file` より前、または他の `app.store("settings.json")` より後にしない。
 - `store.set` の後は必ず `save_store_atomically` を呼ぶ（自動保存は無効）。
+- `save_store_atomically` の `store.entries()` を `SAVE_LOCK` の前へ戻さない（並行保存で別キーの変更が消える。上記「設計」参照）。
 - Android でも `tauri::Manager` が必要（`lib.rs` で cfg 無しに import している）。
 - Rust のテスト関数名に ASCII 大文字を含めない（clippy `non_snake_case`）。
 - 実機（Android）での kill 耐性は手動確認が必要（起動直後〜ページ読み込み中の強制終了を繰り返し、設定が残ること）。

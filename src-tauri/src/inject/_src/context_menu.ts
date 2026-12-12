@@ -2,6 +2,23 @@
 // コマンド名定数の一覧は constants.ts を参照
 const OPEN_LINK_POPUP_WINDOW = "open_link_popup_window";
 
+/** クリック位置にメニューを置き、はみ出す軸は反転する。反転しても収まらなければ表示域内へ寄せる。 */
+export function computeContextMenuPosition(
+  click: { x: number; y: number },
+  menu: { width: number; height: number },
+  viewport: { width: number; height: number },
+): { left: number; top: number } {
+  const place = (at: number, size: number, limit: number): number => {
+    if (at + size <= limit) return at;
+    if (at - size >= 0) return at - size;
+    return Math.max(0, limit - size);
+  };
+  return {
+    left: place(click.x, menu.width, viewport.width),
+    top: place(click.y, menu.height, viewport.height),
+  };
+}
+
 (function () {
   function resolveAbsolute(href: string): string {
     return href.startsWith("http") ? href : "https://x.com" + href;
@@ -37,7 +54,10 @@ const OPEN_LINK_POPUP_WINDOW = "open_link_popup_window";
       "border: 1px solid #38444d",
       "border-radius: 6px",
       "padding: 4px 0",
-      "min-width: 200px",
+      "box-sizing: border-box",
+      "width: max-content",
+      "max-width: 100%",
+      "min-width: min(200px, 100%)",
       "box-shadow: 0 4px 16px rgba(0,0,0,0.5)",
       "font-family: sans-serif",
       "font-size: 14px",
@@ -50,11 +70,7 @@ const OPEN_LINK_POPUP_WINDOW = "open_link_popup_window";
     } else {
       item.textContent = "contextMenu.openInPopup";
     }
-    item.style.cssText = [
-      "padding: 8px 16px",
-      "cursor: pointer",
-      "white-space: nowrap",
-    ].join(";");
+    item.style.cssText = ["padding: 8px 16px", "cursor: pointer"].join(";");
     item.addEventListener("mouseenter", () => {
       item.style.background = "#1d9bf0";
     });
@@ -78,12 +94,17 @@ const OPEN_LINK_POPUP_WINDOW = "open_link_popup_window";
     contextMenu = menu;
 
     const rect = menu.getBoundingClientRect();
-    if (rect.right > window.innerWidth) {
-      menu.style.left = `${x - rect.width}px`;
-    }
-    if (rect.bottom > window.innerHeight) {
-      menu.style.top = `${y - rect.height}px`;
-    }
+    const { left, top } = computeContextMenuPosition(
+      { x, y },
+      { width: rect.width, height: rect.height },
+      {
+        // スクロールバーの下に隠れないよう clientWidth/Height を使う
+        width: document.documentElement.clientWidth || window.innerWidth,
+        height: document.documentElement.clientHeight || window.innerHeight,
+      },
+    );
+    menu.style.left = `${left}px`;
+    menu.style.top = `${top}px`;
   }
 
   document.addEventListener(

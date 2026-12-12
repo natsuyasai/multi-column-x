@@ -18,7 +18,7 @@ UI/フロントエンド/React開発を、Story を先に書く Story-First ワ�
 2. 必要に応じて新しい Story バリエーションを追加
 3. Story の play function でインタラクションテストを記述
 4. コンポーネントを修正
-5. `npm run test:story` で確認
+5. `pnpm test:story` で確認
 
 ### 新規コンポーネントの作成
 
@@ -83,13 +83,13 @@ play: async ({ canvasElement, args }) => {
 
 ```bash
 # Story のインタラクションテスト（chromium ブラウザ実行）
-npm run test:story
+pnpm test:story
 
 # 単体テスト
-npm test
+pnpm test
 
 # Storybook を開いて目視確認
-npm run storybook
+pnpm storybook
 ```
 
 ## Story の import 規約（`import-x/order`）
@@ -103,7 +103,7 @@ import { Component } from "@/components/Component/Component";
 import type { SomeType } from "@/types";
 ```
 
-`npm run lint:fix` で自動整列できる。
+`pnpm lint:fix` で自動整列できる。
 
 ## デザイン原則
 

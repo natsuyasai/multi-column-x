@@ -124,6 +124,23 @@ function extractLongPressVideoIdFromPlayer(
   return (props.videoId as Record<string, unknown>).id as string;
 }
 
+/** クリック位置にメニューを置き、はみ出す軸は反転する。反転しても収まらなければ表示域内へ寄せる。 */
+export function computeLongPressMenuPosition(
+  click: { x: number; y: number },
+  menu: { width: number; height: number },
+  viewport: { width: number; height: number },
+): { left: number; top: number } {
+  const place = (at: number, size: number, limit: number): number => {
+    if (at + size <= limit) return at;
+    if (at - size >= 0) return at - size;
+    return Math.max(0, limit - size);
+  };
+  return {
+    left: place(click.x, menu.width, viewport.width),
+    top: place(click.y, menu.height, viewport.height),
+  };
+}
+
 // --- 動画ポップアップ表示用の純粋関数（image_popup.ts のロジックを複製） ---
 
 /** href をそのまま絶対URLとして使うか、x.com を補って絶対URL化する。 */
@@ -166,20 +183,28 @@ export function findLongPressStatusPermalink(article: Element): string | null {
 }
 
 /**
- * el を内包する tweetPhoto の、root（既定は article）配下 tweetPhoto 群における
+ * el を内包するメディア項目の、root（既定は article）配下のメディア項目における
  * 1-based インデックスを返す。取得不可時は 1。引用ツイートではコンテナを root に渡す。
+ * メディア項目の数え方は image_popup.ts の findMediaIndex と同じ
+ * （tweetPhoto と、tweetPhoto に包まれない previewInterstitial）。
  */
 export function findLongPressMediaIndex(
   el: Element,
   root?: Element | null,
 ): number {
-  const photo = el.closest('div[data-testid="tweetPhoto"]');
+  const photoSelector = 'div[data-testid="tweetPhoto"]';
+  const interstitialSelector = 'div[data-testid="previewInterstitial"]';
+  const item = el.closest(photoSelector) ?? el.closest(interstitialSelector);
   const container = root ?? el.closest("article");
-  if (!photo || !container) return 1;
-  const photos = Array.from(
-    container.querySelectorAll('div[data-testid="tweetPhoto"]'),
+  if (!item || !container) return 1;
+  const items = Array.from(
+    container.querySelectorAll(`${photoSelector}, ${interstitialSelector}`),
+  ).filter(
+    (node) =>
+      node.getAttribute("data-testid") !== "previewInterstitial" ||
+      !node.closest(photoSelector),
   );
-  const index = photos.indexOf(photo);
+  const index = items.indexOf(item);
   return index >= 0 ? index + 1 : 1;
 }
 
@@ -209,6 +234,25 @@ export function extractLongPressQuotedTweetId(
   });
   if (!props) return null;
   return (props.tweet as Record<string, unknown>).id_str as string;
+}
+
+/** 動画の表示ページの URL。投稿を特定できなければ null。 */
+export function resolveLongPressVideoPageUrl(el: Element): string | null {
+  const quoted = findLongPressQuotedTweetContainer(el);
+  if (quoted) {
+    const quotedId = extractLongPressQuotedTweetId(quoted);
+    return quotedId
+      ? buildLongPressIStatusVideoUrl(
+          quotedId,
+          findLongPressMediaIndex(el, quoted),
+        )
+      : null;
+  }
+  const article = el.closest("article");
+  const permalink = article ? findLongPressStatusPermalink(article) : null;
+  return permalink
+    ? buildLongPressVideoUrl(permalink, findLongPressMediaIndex(el))
+    : null;
 }
 
 export interface LongPressMediaPopupGateConfig {
@@ -329,30 +373,60 @@ export function shouldAutoDismissLongPressToast(
     toastEl = null;
   }
 
+  // Tauri IPC の invoke（v2 の core.invoke、無ければ旧形式）。無い環境では undefined。
+  function resolveInvoke() {
+    return window.__TAURI__?.core?.invoke ?? window.__TAURI__?.invoke;
+  }
+
+  const DOWNLOAD_TOAST_STYLE = [
+    "position: fixed",
+    "bottom: 24px",
+    "left: 50%",
+    "transform: translateX(-50%)",
+    "z-index: 2147483647",
+    "pointer-events: none",
+    "background: #15202b",
+    "color: #e7e9ea",
+    "border: 1px solid #38444d",
+    "border-radius: 8px",
+    "padding: 8px 16px",
+    "font-family: sans-serif",
+    "font-size: 14px",
+    "line-height: 1.4",
+    "max-width: calc(100% - 32px)",
+    "box-shadow: 0 4px 16px rgba(0,0,0,0.5)",
+    "text-align: center",
+  ].join(";");
+
+  const MENU_ITEM_STYLE = ["padding: 8px 16px", "cursor: pointer"].join(";");
+
+  function buildMenuStyle(x: number, y: number): string {
+    return [
+      "position: fixed",
+      `left: ${x}px`,
+      `top: ${y}px`,
+      "z-index: 2147483647",
+      "background: #15202b",
+      "border: 1px solid #38444d",
+      "border-radius: 6px",
+      "padding: 4px 0",
+      "box-sizing: border-box",
+      "width: max-content",
+      "max-width: 100%",
+      "min-width: min(200px, 100%)",
+      "box-shadow: 0 4px 16px rgba(0,0,0,0.5)",
+      "font-family: sans-serif",
+      "font-size: 14px",
+      "color: #e7e9ea",
+    ].join(";");
+  }
+
   function createDownloadToastElement(): HTMLDivElement {
     const el = document.createElement("div");
     el.id = DOWNLOAD_TOAST_ID;
     el.setAttribute("role", "status");
     el.setAttribute("aria-live", "polite");
-    el.style.cssText = [
-      "position: fixed",
-      "bottom: 24px",
-      "left: 50%",
-      "transform: translateX(-50%)",
-      "z-index: 2147483647",
-      "pointer-events: none",
-      "background: #15202b",
-      "color: #e7e9ea",
-      "border: 1px solid #38444d",
-      "border-radius: 8px",
-      "padding: 8px 16px",
-      "font-family: sans-serif",
-      "font-size: 14px",
-      "line-height: 1.4",
-      "max-width: calc(100% - 32px)",
-      "box-shadow: 0 4px 16px rgba(0,0,0,0.5)",
-      "text-align: center",
-    ].join(";");
+    el.style.cssText = DOWNLOAD_TOAST_STYLE;
     return el;
   }
 
@@ -428,7 +502,7 @@ export function shouldAutoDismissLongPressToast(
     const variants = extractLongPressVideoVariantsFromPlayer(videoEl);
     if (!variants) return;
     const suggestedFileName = extractLongPressVideoIdFromPlayer(videoEl) ?? "";
-    const invoke = window.__TAURI__?.core?.invoke ?? window.__TAURI__?.invoke;
+    const invoke = resolveInvoke();
     const transport = chooseLongPressDownloadTransport({
       hasBridge: window.__mcxVideoDownloadBridge !== undefined,
       hasInvoke: invoke !== undefined,
@@ -462,14 +536,14 @@ export function shouldAutoDismissLongPressToast(
   }
 
   function tauriInvoke(cmd: string, args: Record<string, unknown>): void {
-    const invoke = window.__TAURI__?.core?.invoke ?? window.__TAURI__?.invoke;
+    const invoke = resolveInvoke();
     if (invoke) {
       invoke(cmd, args);
     }
   }
 
   function openLongPressPopup(url: string): void {
-    const invoke = window.__TAURI__?.core?.invoke ?? window.__TAURI__?.invoke;
+    const invoke = resolveInvoke();
     const transport = chooseLongPressPopupTransport({
       hasBridge: window.__mcxMediaPopupBridge !== undefined,
       hasInvoke: invoke !== undefined,
@@ -489,55 +563,26 @@ export function shouldAutoDismissLongPressToast(
 
   function requestVideoPopup(videoEl: Element): void {
     videoEl.querySelector("video")?.pause();
-    const quoted = findLongPressQuotedTweetContainer(videoEl);
-    if (quoted) {
-      const quotedId = extractLongPressQuotedTweetId(quoted);
-      if (!quotedId) return;
-      openLongPressPopup(
-        buildLongPressIStatusVideoUrl(
-          quotedId,
-          findLongPressMediaIndex(videoEl, quoted),
-        ),
-      );
-      return;
-    }
-    const article = videoEl.closest("article");
-    if (!article) return;
-    const permalink = findLongPressStatusPermalink(article);
-    if (!permalink) return;
-    openLongPressPopup(
-      buildLongPressVideoUrl(permalink, findLongPressMediaIndex(videoEl)),
-    );
+    const url = resolveLongPressVideoPageUrl(videoEl);
+    if (url) openLongPressPopup(url);
   }
 
-  function createMenu(x: number, y: number, videoEl: Element): void {
-    removeMenu();
+  // 長押しの拡大表示（別の inject エントリ）がメニューの項目を決めるための受け口。
+  // inject のエントリ間は import できないため window に置く
+  window.__mcxVideoMenuInfo = {
+    popupUrl: (element) =>
+      isLongPressVideoPopupEnabled()
+        ? resolveLongPressVideoPageUrl(element)
+        : null,
+  };
 
-    const el = document.createElement("div");
-    el.id = "tv-video-long-press-menu";
-    el.style.cssText = [
-      "position: fixed",
-      `left: ${x}px`,
-      `top: ${y}px`,
-      "z-index: 2147483647",
-      "background: #15202b",
-      "border: 1px solid #38444d",
-      "border-radius: 6px",
-      "padding: 4px 0",
-      "min-width: 200px",
-      "box-shadow: 0 4px 16px rgba(0,0,0,0.5)",
-      "font-family: sans-serif",
-      "font-size: 14px",
-      "color: #e7e9ea",
-    ].join(";");
-
+  function createMenuItem(
+    textKey: string,
+    onSelect: () => void,
+  ): HTMLDivElement {
     const item = document.createElement("div");
-    applyText(item, "videoMenu.download");
-    item.style.cssText = [
-      "padding: 8px 16px",
-      "cursor: pointer",
-      "white-space: nowrap",
-    ].join(";");
+    applyText(item, textKey);
+    item.style.cssText = MENU_ITEM_STYLE;
     item.addEventListener("mouseenter", () => {
       item.style.background = "#1d9bf0";
     });
@@ -548,44 +593,47 @@ export function shouldAutoDismissLongPressToast(
       e.preventDefault();
       e.stopPropagation();
       removeMenu();
-      requestVideoDownload(videoEl);
+      onSelect();
     });
+    return item;
+  }
 
-    el.appendChild(item);
+  function createMenu(x: number, y: number, videoEl: Element): void {
+    removeMenu();
+
+    const el = document.createElement("div");
+    el.id = "tv-video-long-press-menu";
+    el.style.cssText = buildMenuStyle(x, y);
+
+    el.appendChild(
+      createMenuItem("videoMenu.download", () => {
+        requestVideoDownload(videoEl);
+      }),
+    );
 
     if (isLongPressVideoPopupEnabled()) {
-      const popupItem = document.createElement("div");
-      applyText(popupItem, "videoMenu.popup");
-      popupItem.style.cssText = [
-        "padding: 8px 16px",
-        "cursor: pointer",
-        "white-space: nowrap",
-      ].join(";");
-      popupItem.addEventListener("mouseenter", () => {
-        popupItem.style.background = "#1d9bf0";
-      });
-      popupItem.addEventListener("mouseleave", () => {
-        popupItem.style.background = "";
-      });
-      popupItem.addEventListener("mousedown", (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        removeMenu();
-        requestVideoPopup(videoEl);
-      });
-      el.appendChild(popupItem);
+      el.appendChild(
+        createMenuItem("videoMenu.popup", () => {
+          requestVideoPopup(videoEl);
+        }),
+      );
     }
 
     document.documentElement.appendChild(el);
     menu = el;
 
     const rect = el.getBoundingClientRect();
-    if (rect.right > window.innerWidth) {
-      el.style.left = `${x - rect.width}px`;
-    }
-    if (rect.bottom > window.innerHeight) {
-      el.style.top = `${y - rect.height}px`;
-    }
+    const { left, top } = computeLongPressMenuPosition(
+      { x, y },
+      { width: rect.width, height: rect.height },
+      {
+        // スクロールバーの下に隠れないよう clientWidth/Height を使う
+        width: document.documentElement.clientWidth || window.innerWidth,
+        height: document.documentElement.clientHeight || window.innerHeight,
+      },
+    );
+    el.style.left = `${left}px`;
+    el.style.top = `${top}px`;
   }
 
   document.addEventListener(

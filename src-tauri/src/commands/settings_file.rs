@@ -4,6 +4,8 @@ use std::{fs, io, path::Path, sync::Mutex};
 use tauri::Manager;
 
 pub(crate) const SETTINGS_FILE: &str = "settings.json";
+/// settings.json 内でアプリ設定（`AppSettingsData`）を保存するキー。
+pub(crate) const APP_SETTINGS_KEY: &str = "appSettings";
 pub(crate) const PREV_FILE: &str = "settings.json.prev";
 const TMP_FILE: &str = "settings.json.tmp";
 
@@ -74,7 +76,8 @@ pub(crate) fn write_settings_atomically(dir: &Path, bytes: &[u8]) -> io::Result<
     atomic_write(&main, bytes)
 }
 
-/// 並行する保存（save_settings と save_window_bounds）で一時ファイルが衝突しないようにする。
+/// 並行する保存（ユーザー設定・ウィンドウ位置・拡張機能など）の、ストアの写しの取得から
+/// ファイルの書き込みまでを直列化する。一時ファイルの衝突を防ぎ、後から書く側が必ず最新の写しを書く。
 static SAVE_LOCK: Mutex<()> = Mutex::new(());
 
 /// ストアの全エントリをアトミックに settings.json へ保存する（Store::save の代替）。
@@ -83,9 +86,10 @@ pub(crate) fn save_store_atomically(
     store: &tauri_plugin_store::Store<tauri::Wry>,
 ) -> Result<(), String> {
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    // 写しはロックの内側で取る。外で取ると、先に写しを取った側が後から書いて新しい内容を消す。
+    let _guard = SAVE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let map: serde_json::Map<String, serde_json::Value> = store.entries().into_iter().collect();
     let bytes = serde_json::to_vec_pretty(&map).map_err(|e| e.to_string())?;
-    let _guard = SAVE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     write_settings_atomically(&dir, &bytes).map_err(|e| e.to_string())
 }
@@ -112,7 +116,7 @@ pub(crate) fn recover_settings_file(dir: &Path, unix_secs: u64) -> SettingsRecov
         match fs::copy(&prev, &main) {
             Ok(_) => return SettingsRecovery::Restored,
             Err(e) => {
-                log::error!("failed to restore the settings from the previous generation: {e}")
+                log::error!("failed to restore the settings from the previous generation: {e}");
             }
         }
     }
@@ -314,6 +318,40 @@ mod tests {
         write_settings_atomically(dir.path(), b"{\"a\":2}").unwrap();
 
         assert_eq!(fs::read(dir.path().join(PREV_FILE)).unwrap(), b"{\"a\":0}");
+    }
+
+    /// テストモジュールより前の本体（コメント行を除く）。
+    fn production_code() -> String {
+        include_str!("settings_file.rs")
+            .split("#[cfg(test)]")
+            .next()
+            .expect("split は必ず1要素以上を返す")
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("//"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    #[test]
+    fn 保存の写しは排他の内側で取る() {
+        let code = production_code();
+        let body_start = code
+            .find("fn save_store_atomically(")
+            .expect("save_store_atomically が見つからない");
+        let body = &code[body_start..];
+        let body_end = body.find("\n}").expect("関数の終わりが見つからない");
+        let body = &body[..body_end];
+
+        let lock = body
+            .find("SAVE_LOCK.lock()")
+            .expect("SAVE_LOCK を取っていない");
+        let entries = body
+            .find("store.entries()")
+            .expect("store.entries() を呼んでいない");
+        assert!(
+            lock < entries,
+            "store.entries() は SAVE_LOCK を取った後に呼ぶこと（後から書く側が古い写しで上書きしないため）"
+        );
     }
 }
 

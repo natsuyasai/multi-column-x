@@ -96,8 +96,7 @@ impl<'a> ProgressEmitter<'a> {
         let now = std::time::Instant::now();
         let elapsed = self
             .last_emit_at
-            .map(|t| now.duration_since(t))
-            .unwrap_or(std::time::Duration::MAX);
+            .map_or(std::time::Duration::MAX, |t| now.duration_since(t));
 
         if video::should_emit_progress(
             self.is_first_call,
@@ -115,6 +114,14 @@ impl<'a> ProgressEmitter<'a> {
     /// 直近の進捗値（`update`で記録した`last_current`/`last_total`）をそのまま使う。
     fn finish(&self, phase: &str) {
         self.emit(self.last_current, self.last_total, phase);
+    }
+
+    /// ダウンロード結果に応じて最終イベント（完了/失敗）を発行する。
+    fn finish_with(&self, result: &Result<(), String>) {
+        match result {
+            Ok(()) => self.finish("completed"),
+            Err(_) => self.finish("failed"),
+        }
     }
 
     fn emit(&self, current: u64, total: Option<u64>, phase: &str) {
@@ -194,6 +201,87 @@ async fn pick_save_path(
     resolve_saved_path(file_path)
 }
 
+/// mp4 progressive を 1 ファイル（`file_index`=1, `file_count`=1）として `path` へ保存し、
+/// 進捗と完了/失敗を通知する。失敗時は途中のファイルを削除する。
+#[cfg(desktop)]
+async fn download_mp4_track(
+    app: &tauri::AppHandle,
+    target_label: &str,
+    client: &reqwest::Client,
+    url: &str,
+    path: &std::path::Path,
+) -> Result<(), String> {
+    let mut emitter = ProgressEmitter::new(app, target_label.to_string(), 1, 1);
+    let result = video::download_to_file_or_cleanup(path, |mut file| {
+        let emitter = &mut emitter;
+        async move {
+            let mut on_progress = |current: u64, total: Option<u64>| {
+                let is_last = total.is_some_and(|t| current >= t);
+                emitter.update(current, total, is_last);
+            };
+            http::download_to_writer(client, url, &mut file, &mut on_progress).await
+        }
+    })
+    .await;
+    emitter.finish_with(&result);
+    result
+}
+
+/// HLS の 1 トラック（映像または音声のメディアプレイリスト）を `path` へ保存し、
+/// 進捗と完了/失敗を通知する。失敗時は途中のファイルを削除する。
+#[cfg(desktop)]
+async fn download_hls_track(
+    app: &tauri::AppHandle,
+    target_label: &str,
+    client: &reqwest::Client,
+    playlist_url: &str,
+    path: &std::path::Path,
+    file_index: u32,
+    file_count: u32,
+) -> Result<(), String> {
+    let mut emitter = ProgressEmitter::new(app, target_label.to_string(), file_index, file_count);
+    let result = video::download_to_file_or_cleanup(path, |mut file| {
+        let emitter = &mut emitter;
+        async move {
+            let mut on_progress = |current: u32, total: u32| {
+                let is_last = current >= total;
+                emitter.update(current as u64, Some(total as u64), is_last);
+            };
+            hls::download_track_to_writer(client, playlist_url, &mut file, &mut on_progress).await
+        }
+    })
+    .await;
+    emitter.finish_with(&result);
+    result
+}
+
+/// HLS の master playlist を取得して UTF-8 文字列にする。
+#[cfg(any(desktop, target_os = "android"))]
+async fn fetch_master_playlist(
+    client: &reqwest::Client,
+    master_playlist_url: &str,
+) -> Result<String, String> {
+    let mut master_bytes: Vec<u8> = Vec::new();
+    http::download_to_writer(
+        client,
+        master_playlist_url,
+        &mut master_bytes,
+        &mut |_, _| {},
+    )
+    .await?;
+    String::from_utf8(master_bytes).map_err(|e| format!("master playlist is not valid utf-8: {e}"))
+}
+
+/// HLS の保存ファイル数（映像のみなら 1、音声トラックもあれば 2）。
+#[cfg(any(desktop, target_os = "android", test))]
+fn hls_file_count<T: From<u8>>(tracks: &hls::SelectedTracks) -> T {
+    T::from(if tracks.audio_playlist_url.is_some() {
+        2
+    } else {
+        1
+    })
+}
+
 /// 動画をダウンロードして保存ダイアログでユーザーが選択した場所に保存する。
 /// - mp4 progressive があれば1ファイルとして保存する。
 /// - mp4が無くHLSのみの場合は映像・音声を別ファイルとして保存する（音声トラックが無ければ映像のみ）。
@@ -223,26 +311,7 @@ pub async fn download_video(
             };
 
             let client = http::build_client()?;
-
-            let mut emitter = ProgressEmitter::new(&app, target_label.clone(), 1, 1);
-            let result = video::download_to_file_or_cleanup(&path, |mut file| {
-                let client = &client;
-                let url = &url;
-                let emitter = &mut emitter;
-                async move {
-                    let mut on_progress = |current: u64, total: Option<u64>| {
-                        let is_last = total.is_some_and(|t| current >= t);
-                        emitter.update(current, total, is_last);
-                    };
-                    http::download_to_writer(client, url, &mut file, &mut on_progress).await
-                }
-            })
-            .await;
-            match &result {
-                Ok(()) => emitter.finish("completed"),
-                Err(_) => emitter.finish("failed"),
-            }
-            result
+            download_mp4_track(&app, &target_label, &client, &url, &path).await
         }
         DownloadPlan::HlsTracks {
             master_playlist_url,
@@ -250,80 +319,36 @@ pub async fn download_video(
             video::validate_variant_url(&master_playlist_url)?;
             let client = http::build_client()?;
 
-            let mut master_bytes: Vec<u8> = Vec::new();
-            http::download_to_writer(
-                &client,
-                &master_playlist_url,
-                &mut master_bytes,
-                &mut |_, _| {},
-            )
-            .await?;
-            let master_text = String::from_utf8(master_bytes)
-                .map_err(|e| format!("master playlist is not valid utf-8: {e}"))?;
+            let master_text = fetch_master_playlist(&client, &master_playlist_url).await?;
 
             let tracks = hls::select_best_tracks(&master_text, &master_playlist_url)?;
-            let file_count = if tracks.audio_playlist_url.is_some() {
-                2
-            } else {
-                1
-            };
+            let file_count: u32 = hls_file_count(&tracks);
 
             if let Some(path) = pick_save_path(&app, format!("{base_name}_video.mp4")).await? {
-                let mut emitter = ProgressEmitter::new(&app, target_label.clone(), 1, file_count);
-                let result = video::download_to_file_or_cleanup(&path, |mut file| {
-                    let client = &client;
-                    let video_playlist_url = &tracks.video_playlist_url;
-                    let emitter = &mut emitter;
-                    async move {
-                        let mut on_progress = |current: u32, total: u32| {
-                            let is_last = current >= total;
-                            emitter.update(current as u64, Some(total as u64), is_last);
-                        };
-                        hls::download_track_to_writer(
-                            client,
-                            video_playlist_url,
-                            &mut file,
-                            &mut on_progress,
-                        )
-                        .await
-                    }
-                })
-                .await;
-                match &result {
-                    Ok(()) => emitter.finish("completed"),
-                    Err(_) => emitter.finish("failed"),
-                }
-                result?;
+                download_hls_track(
+                    &app,
+                    &target_label,
+                    &client,
+                    &tracks.video_playlist_url,
+                    &path,
+                    1,
+                    file_count,
+                )
+                .await?;
             }
 
             if let Some(audio_url) = tracks.audio_playlist_url {
                 if let Some(path) = pick_save_path(&app, format!("{base_name}_audio.m4a")).await? {
-                    let mut emitter =
-                        ProgressEmitter::new(&app, target_label.clone(), 2, file_count);
-                    let result = video::download_to_file_or_cleanup(&path, |mut file| {
-                        let client = &client;
-                        let audio_url = &audio_url;
-                        let emitter = &mut emitter;
-                        async move {
-                            let mut on_progress = |current: u32, total: u32| {
-                                let is_last = current >= total;
-                                emitter.update(current as u64, Some(total as u64), is_last);
-                            };
-                            hls::download_track_to_writer(
-                                client,
-                                audio_url,
-                                &mut file,
-                                &mut on_progress,
-                            )
-                            .await
-                        }
-                    })
-                    .await;
-                    match &result {
-                        Ok(()) => emitter.finish("completed"),
-                        Err(_) => emitter.finish("failed"),
-                    }
-                    result?;
+                    download_hls_track(
+                        &app,
+                        &target_label,
+                        &client,
+                        &audio_url,
+                        &path,
+                        2,
+                        file_count,
+                    )
+                    .await?;
                 }
             }
 
@@ -341,8 +366,8 @@ pub async fn download_video(
 /// テスト（desktop向けcargo test）でもパース挙動を検証できるよう `cfg(any(target_os = "android", test))` で有効化する。
 #[cfg(any(target_os = "android", test))]
 #[derive(serde::Deserialize)]
-struct AndroidVideoDownloadPayload {
-    variants: Vec<video::VideoVariantInput>,
+pub(crate) struct AndroidVideoDownloadPayload {
+    pub(crate) variants: Vec<video::VideoVariantInput>,
     #[serde(rename = "suggestedFileName")]
     suggested_file_name: String,
 }
@@ -376,8 +401,7 @@ impl AndroidProgressNotifier {
         let now = std::time::Instant::now();
         let elapsed = self
             .last_emit_at
-            .map(|t| now.duration_since(t))
-            .unwrap_or(std::time::Duration::MAX);
+            .map_or(std::time::Duration::MAX, |t| now.duration_since(t));
 
         if video::should_emit_progress(
             self.is_first_call,
@@ -389,12 +413,33 @@ impl AndroidProgressNotifier {
                 self.file_index,
                 self.file_count,
                 current as i64,
-                total.map(|t| t as i64).unwrap_or(0),
+                total.map_or(0, |t| t as i64),
             );
             self.last_emit_at = Some(now);
         }
         self.is_first_call = false;
     }
+}
+
+/// HLS の1トラックを `temp_path` へダウンロードし、進捗を Android に通知する
+/// （失敗時は一時ファイルを削除する）。
+#[cfg(target_os = "android")]
+async fn download_hls_track_with_progress(
+    client: &reqwest::Client,
+    playlist_url: &str,
+    temp_path: &std::path::Path,
+    file_index: i32,
+    file_count: i32,
+) -> Result<(), String> {
+    video::download_to_file_or_cleanup(temp_path, |mut file| async move {
+        let mut notifier = AndroidProgressNotifier::new(file_index, file_count);
+        let mut on_progress = |current: u32, total: u32| {
+            let is_last = current >= total;
+            notifier.update(current as u64, Some(total as u64), is_last);
+        };
+        hls::download_track_to_writer(client, playlist_url, &mut file, &mut on_progress).await
+    })
+    .await
 }
 
 /// Android専用: JNIエントリポイント（android_bridge.rs の
@@ -464,44 +509,20 @@ pub async fn handle_android_video_download_request(
             } => {
                 video::validate_variant_url(&master_playlist_url)?;
 
-                let mut master_bytes: Vec<u8> = Vec::new();
-                http::download_to_writer(
-                    &client,
-                    &master_playlist_url,
-                    &mut master_bytes,
-                    &mut |_, _| {},
-                )
-                .await?;
-                let master_text = String::from_utf8(master_bytes)
-                    .map_err(|e| format!("master playlist is not valid utf-8: {e}"))?;
+                let master_text = fetch_master_playlist(&client, &master_playlist_url).await?;
 
                 let tracks = hls::select_best_tracks(&master_text, &master_playlist_url)?;
-                let file_count = if tracks.audio_playlist_url.is_some() {
-                    2
-                } else {
-                    1
-                };
+                let file_count: i32 = hls_file_count(&tracks);
 
                 let video_file_name = format!("{base_name}_video.mp4");
                 let video_temp_path = cache_dir.join(&video_file_name);
-                video::download_to_file_or_cleanup(&video_temp_path, |mut file| {
-                    let client = &client;
-                    let video_playlist_url = &tracks.video_playlist_url;
-                    async move {
-                        let mut notifier = AndroidProgressNotifier::new(1, file_count);
-                        let mut on_progress = |current: u32, total: u32| {
-                            let is_last = current >= total;
-                            notifier.update(current as u64, Some(total as u64), is_last);
-                        };
-                        hls::download_track_to_writer(
-                            client,
-                            video_playlist_url,
-                            &mut file,
-                            &mut on_progress,
-                        )
-                        .await
-                    }
-                })
+                download_hls_track_with_progress(
+                    &client,
+                    &tracks.video_playlist_url,
+                    &video_temp_path,
+                    1,
+                    file_count,
+                )
                 .await?;
                 crate::android_bridge::save_downloaded_video(
                     &video_temp_path.to_string_lossy(),
@@ -512,23 +533,13 @@ pub async fn handle_android_video_download_request(
                 if let Some(audio_url) = tracks.audio_playlist_url {
                     let audio_file_name = format!("{base_name}_audio.m4a");
                     let audio_temp_path = cache_dir.join(&audio_file_name);
-                    video::download_to_file_or_cleanup(&audio_temp_path, |mut file| {
-                        let client = &client;
-                        async move {
-                            let mut notifier = AndroidProgressNotifier::new(2, file_count);
-                            let mut on_progress = |current: u32, total: u32| {
-                                let is_last = current >= total;
-                                notifier.update(current as u64, Some(total as u64), is_last);
-                            };
-                            hls::download_track_to_writer(
-                                client,
-                                &audio_url,
-                                &mut file,
-                                &mut on_progress,
-                            )
-                            .await
-                        }
-                    })
+                    download_hls_track_with_progress(
+                        &client,
+                        &audio_url,
+                        &audio_temp_path,
+                        2,
+                        file_count,
+                    )
                     .await?;
                     crate::android_bridge::save_downloaded_video(
                         &audio_temp_path.to_string_lossy(),
@@ -762,6 +773,36 @@ mod tests {
             let file_path = tauri_plugin_dialog::FilePath::from(url);
             let result = resolve_saved_path(Some(file_path));
             assert!(result.is_err());
+        }
+    }
+
+    mod hls_file_countのテスト {
+        use super::*;
+
+        fn tracks(audio: Option<&str>) -> hls::SelectedTracks {
+            hls::SelectedTracks {
+                video_playlist_url: "https://video.twimg.com/v.m3u8".to_string(),
+                audio_playlist_url: audio.map(str::to_string),
+            }
+        }
+
+        #[test]
+        fn 音声トラックがあれば2を返す() {
+            let count: u32 = hls_file_count(&tracks(Some("https://video.twimg.com/a.m3u8")));
+            assert_eq!(count, 2);
+        }
+
+        #[test]
+        fn 音声トラックが無ければ1を返す() {
+            let count: u32 = hls_file_count(&tracks(None));
+            assert_eq!(count, 1);
+        }
+
+        #[test]
+        fn i32でも同じ値を返す() {
+            let with_audio: i32 = hls_file_count(&tracks(Some("https://video.twimg.com/a.m3u8")));
+            let without_audio: i32 = hls_file_count(&tracks(None));
+            assert_eq!((with_audio, without_audio), (2, 1));
         }
     }
 

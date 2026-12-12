@@ -12,3 +12,6 @@ docs/guide/public/google*.html
 
 # Claude Code の別セッション用 git worktree（別ブランチの作業ツリーを整形しない）
 .claude/worktrees/
+
+# pnpm のロックファイル（pnpm が生成した形式のまま扱う）
+pnpm-lock.yaml

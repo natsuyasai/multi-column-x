@@ -1,6 +1,6 @@
 //! ツイート作成ウィンドウ。
 #[cfg(not(target_os = "android"))]
-use super::external_link;
+use super::builder::account_webview_window;
 use super::parse_url;
 use super::popup::{build_popup_init, PopupInit};
 #[cfg(target_os = "android")]
@@ -18,8 +18,7 @@ use tauri::WebviewUrl;
 
 // desktop / android 共通のコンポーズ遷移先。
 // 常駐再表示時は表示中 URL がここ以外のときだけ遷移する（表示済みならスキップ）。
-#[cfg(any(desktop, target_os = "android"))]
-const COMPOSE_URL: &str = "https://x.com/compose/post";
+pub(super) const COMPOSE_URL: &str = "https://x.com/compose/post";
 
 /// コンポーズ新規作成ページ（https://x.com/compose/post）を表示中かどうかを判定する。
 /// クエリ・ハッシュの差異は無視し、scheme / host / path の一致のみを見る。
@@ -38,30 +37,26 @@ pub(super) fn create_compose_window(
     account_id: &str,
     data_dir: PathBuf,
 ) -> Result<String, String> {
+    const COMPOSE_WIDTH: f64 = 600.0;
+    const COMPOSE_WINDOW_HEIGHT: f64 = 580.0; // コンテンツ 540px + ツールバー 40px
+
     let PopupInit {
         label: compose_label,
         init_script: popup_init,
     } = build_popup_init(app, labels::COMPOSE_PREFIX, account_id, "");
 
-    const COMPOSE_WIDTH: f64 = 600.0;
-    const COMPOSE_WINDOW_HEIGHT: f64 = 580.0; // コンテンツ 540px + ツールバー 40px
-
-    let builder = tauri::WebviewWindowBuilder::new(
+    let builder = account_webview_window(
         app,
         &compose_label,
         WebviewUrl::External(parse_url(COMPOSE_URL)?),
+        &popup_init,
+        data_dir,
     )
     .title(crate::commands::ui_language::current_ui_text(
         app,
         crate::commands::ui_language::UiText::WindowTitleCompose,
     ))
-    .inner_size(COMPOSE_WIDTH, COMPOSE_WINDOW_HEIGHT)
-    .initialization_script(&popup_init)
-    .on_new_window(external_link::new_window_handler(app.clone()))
-    .disable_drag_drop_handler()
-    .data_directory(data_dir);
-    #[cfg(windows)]
-    let builder = builder.browser_extensions_enabled(true);
+    .inner_size(COMPOSE_WIDTH, COMPOSE_WINDOW_HEIGHT);
     let mut builder = builder;
 
     if let Some(window) = app.get_window(labels::MAIN) {
@@ -120,7 +115,7 @@ pub async fn open_compose_window(
             if let Some(w) = app.get_webview_window(&label) {
                 // 既にコンポーズページを表示中なら遷移せず再表示のみ（下書きもそのまま維持）。
                 // url() 取得失敗時は従来どおり遷移させる。
-                let already_on_compose = w.url().map(|u| is_compose_post_url(&u)).unwrap_or(false);
+                let already_on_compose = w.url().is_ok_and(|u| is_compose_post_url(&u));
                 if already_on_compose {
                     let _ = w.show();
                     let _ = w.set_focus();
@@ -181,15 +176,16 @@ pub async fn open_compose_window(
 
         match action {
             ComposeAction::Reuse { label } => {
-                match crate::android_bridge::reshow_popup_webview(&label, COMPOSE_URL) {
-                    Ok(true) => return Ok(()),
-                    _ => {
-                        // 再表示に失敗（退避が見つからない／JNI エラー等）
-                        // → 常駐状態をクリアして新規作成へフォールスルーする。
-                        let state = app.state::<AppState>();
-                        *state.compose.lock().expect("compose mutex poisoned") = None;
-                    }
+                if matches!(
+                    crate::android_bridge::reshow_popup_webview(&label, COMPOSE_URL),
+                    Ok(true)
+                ) {
+                    return Ok(());
                 }
+                // 再表示に失敗（退避が見つからない／JNI エラー等）
+                // → 常駐状態をクリアして新規作成へフォールスルーする。
+                let state = app.state::<AppState>();
+                *state.compose.lock().expect("compose mutex poisoned") = None;
             }
             ComposeAction::Replace { old_label } => {
                 // 退避中（hide）の旧常駐でも破棄する（Kotlin 側 removePopupWebView の退避分対応）。
@@ -217,18 +213,15 @@ pub async fn open_compose_window(
     #[cfg(not(target_os = "android"))]
     {
         let data_dir = std::path::PathBuf::from(&dataDirectory);
-        let builder = tauri::WebviewWindowBuilder::new(
+        account_webview_window(
             &app,
             &compose_label,
-            WebviewUrl::External(parse_url("https://x.com/compose/post")?),
+            WebviewUrl::External(parse_url(COMPOSE_URL)?),
+            &popup_init,
+            data_dir,
         )
-        .initialization_script(&popup_init)
-        .on_new_window(external_link::new_window_handler(app.clone()))
-        .disable_drag_drop_handler()
-        .data_directory(data_dir);
-        #[cfg(windows)]
-        let builder = builder.browser_extensions_enabled(true);
-        builder.build().map_err(|e| e.to_string())?;
+        .build()
+        .map_err(|e| e.to_string())?;
         Ok(())
     }
 }

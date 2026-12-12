@@ -1,5 +1,7 @@
 import type { AppTFunction } from "@/i18n/types";
 import type { LanguageSetting } from "@/lib/language";
+import type { MediaPreviewMaxSize } from "@/lib/mediaPreviewMaxSize";
+import type { PopupWindowBoundsMode } from "@/lib/popupWindowBoundsMode";
 
 export type PageType =
   | "home"
@@ -83,6 +85,16 @@ export interface GlobalSettings {
   videoAutoPlayStopEnabled: boolean;
   imagePopupEnabled: boolean;
   videoPopupEnabled: boolean;
+  /** カーソル（PC）や長押し（Android）でメディアを拡大表示する */
+  mediaPreviewEnabled: boolean;
+  /** PC のホバーの拡大表示の最大サイズ（作業領域の幅・高さに対する上限）。Android の拡大表示とクリックで開くポップアップウィンドウの大きさには効かない */
+  mediaPreviewMaxSize: MediaPreviewMaxSize;
+  /** PC のホバーの拡大表示を、アプリが非アクティブ（他のアプリが前面）でも出す。既定は OFF。Android には効かない */
+  mediaPreviewWhileInactive: boolean;
+  /** 拡大表示の動画を音ありで再生する（PC・Android）。既定は ON。GIF は常に無音 */
+  mediaPreviewSound: boolean;
+  /** ポップアップ（メディア・リンク）を開くときの位置とサイズの決め方（PC のみ）。既定はメインウィンドウに合わせる（"fixed"） */
+  popupWindowBoundsMode: PopupWindowBoundsMode;
   smallImageEnabled: boolean;
   smallImageWidth: string;
   blurImageEnabled: boolean;
@@ -228,6 +240,11 @@ export const DEFAULT_GLOBAL_SETTINGS: GlobalSettings = {
   videoAutoPlayStopEnabled: true,
   imagePopupEnabled: true,
   videoPopupEnabled: true,
+  mediaPreviewEnabled: false,
+  mediaPreviewMaxSize: "large",
+  mediaPreviewWhileInactive: false,
+  mediaPreviewSound: true,
+  popupWindowBoundsMode: "fixed",
   smallImageEnabled: false,
   smallImageWidth: "50%",
   blurImageEnabled: false,
@@ -305,7 +322,7 @@ export function getColumnLabel(column: Column, t: AppTFunction): string {
 export type ExtensionBrowser = "chrome" | "edge";
 
 /** 拡張機能の取得元（フォルダ指定 / Chrome・Edge から検出） */
-export type ExtensionSource =
+type ExtensionSource =
   | { kind: "folder"; path: string }
   | {
       kind: "chrome";
@@ -328,7 +345,7 @@ export interface ExtensionEntry {
 }
 
 /** Chrome / Edge から検出した拡張機能の候補 */
-export interface DetectedExtension {
+interface DetectedExtension {
   chromeId: string;
   profile: string;
   browser: ExtensionBrowser;

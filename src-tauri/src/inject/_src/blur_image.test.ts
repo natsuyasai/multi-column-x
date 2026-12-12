@@ -162,10 +162,6 @@ describe("inject/blur_image", () => {
 
     // style.filter の setter 呼び出し回数をカウント
     let setterCallCount = 0;
-    const originalStyle = Object.getOwnPropertyDescriptor(
-      HTMLElement.prototype,
-      "style",
-    );
 
     // HTMLElement の style オブジェクトの filter プロパティをスパイ
     const originalBgDivStyle = bgDiv.style;

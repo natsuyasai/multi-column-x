@@ -6,8 +6,7 @@ Multi Column X — TweetDeck スタイルの Twitter/X クライアント（Taur
 React 19 + TypeScript フロントエンドと Rust バックエンドで構成。  
 デスクトップ（Windows/Mac/Linux）と Android に対応。
 
-詳細は `README.md`（概要）と `docs/development/`（技術詳細。構成は `project-structure.md`、コマンドは `tauri-commands.md`、設計上の注意は `architecture-overview.md`）を参照。
-初めての人向けの全体像・各層（React / Rust / Android / inject）の設計・機能追加レシピは `docs/developer-guide/index.html`（ブラウザで直接開くインタラクティブな HTML）にまとめている。コマンド・イベント・設定・ブリッジ・モジュール構成などを変えたら、`.claude/skills/developer-guide-maintenance` に従ってガイドを追従させること（`check-guide.mjs` がずれを検出する）。
+詳細は `README.md`（概要）と `docs/development/`（コードだけでは判断できない設計判断・責務・ルール・落とし穴のノート。索引は `docs/development/README.md`）を参照。ファイル構成・コマンド一覧などコードから分かることはコードを正とし、docs には書かない。
 
 このプロジェクトではCodeGraphを利用しています。
 
@@ -25,7 +24,7 @@ React 19 + TypeScript フロントエンドと Rust バックエンドで構成�
 
 - 必ず日本語で回答してください。
 - テストケース名は日本語で作成してください。
-  - **Rust のテスト関数名には ASCII 大文字を含めないこと**（例: `ngWordsは…` は NG → `ngwordsは…`）。テスト関数名に大文字が入ると `non_snake_case` 警告が発生し、`cargo clippy -- -D warnings`（CI / `npm run lint:rust`）がビルドエラーになる。日本語（非 ASCII）部分は snake_case 判定の対象外なのでそのまま使ってよい。英単語を含める場合はすべて小文字にする。
+  - **Rust のテスト関数名には ASCII 大文字を含めないこと**（例: `ngWordsは…` は NG → `ngwordsは…`）。テスト関数名に大文字が入ると `non_snake_case` 警告が発生し、`cargo clippy -- -D warnings`（CI / `pnpm lint:rust`）がビルドエラーになる。日本語（非 ASCII）部分は snake_case 判定の対象外なのでそのまま使ってよい。英単語を含める場合はすべて小文字にする。
 - Robert C. Martinが提唱する原則に従ってコードを作成してください。
 - TDDおよびテスト駆動開発で実装する際は、すべてt-wadaの推奨する進め方に従ってください（確定したGherkin仕様から導出するテストの例外は「作業手順」のGherkin項を参照）。
 - リファクタリングはMartin Fowlerが推奨する進め方に従ってください。
@@ -115,7 +114,7 @@ Linux ではカラムが独立 `WebviewWindow`（親クリップが効かない�
 
 ### 外部リンクの新規ウィンドウ処理（`on_new_window`）
 
-デスクトップでは新規ウィンドウ要求を `on_new_window`（`src-tauri/src/commands/webview/external_link.rs`）で受け、http/https/mailto/tel だけ既定ブラウザで開いて常に Deny する（opener の自動クリックスクリプトはデスクトップでは無効）。**カラム / ポップアップ / コンポーズの WebView builder を新設・変更したら、必ず `.on_new_window(external_link::new_window_handler(app.clone()))` を付けること**（契約テストが検査する）。理由・実機 CDP 検証手順は `docs/development/external-link-new-window-notes.md` を参照。**WebView builder を新設・変更したら `.disable_drag_drop_handler()` も付けること**（Windows で Tauri 既定のファイルドロップ処理が X ページの HTML5 DnD を横取りするため。契約テストが検査する）。
+デスクトップでは新規ウィンドウ要求を `on_new_window`（`src-tauri/src/commands/webview/external_link.rs`）で受け、http/https/mailto/tel だけ既定ブラウザで開いて常に Deny する（opener の自動クリックスクリプトはデスクトップでは無効）。**カラム / ポップアップ / コンポーズの WebView builder は `src-tauri/src/commands/webview/builder.rs` のヘルパー（`account_webview_window` / `account_child_webview`）経由で生成し、`Builder::new` を直接書かないこと**（ヘルパーが `.on_new_window(external_link::new_window_handler(app.clone()))`・`.disable_drag_drop_handler()`・`data_directory`・Windows の拡張機能フラグをまとめて付ける。例外は Linux のカラム独立ウィンドウだけ。契約テストが検査する）。それ以外のファイルで builder を新設するなら `.on_new_window(external_link::new_window_handler(app.clone()))` を必ず付けること。理由・実機 CDP 検証手順は `docs/development/external-link-new-window-notes.md` を参照。**WebView builder を新設・変更したら `.disable_drag_drop_handler()` も付けること**（Windows で Tauri 既定のファイルドロップ処理が X ページの HTML5 DnD を横取りするため。契約テストが検査する）。
 
 ### Tauri コマンドの追加・削除（ACL）
 
@@ -128,7 +127,11 @@ Linux ではカラムが独立 `WebviewWindow`（親クリップが効かない�
 
 ### Android の単体テスト実行・ProGuard keep ルールの同期
 
-`src-tauri/gen/android/**` を変更する場合の詳細（単体テストコマンド、`MainActivity.kt` とのシグネチャ同期ルール）は `docs/development/android-notes.md` を参照。**`MainActivity.kt` のメソッドシグネチャを変更したら、必ず `proguard-rules.pro` も同時に更新すること**（リリースビルドでしか症状が出ないため注意）。
+`src-tauri/gen/android/**` を変更する場合の詳細（`MainActivity.kt` とのシグネチャ同期ルール）は `docs/development/android-notes.md` を参照。単体テストの実行・新しい worktree での準備・CARGO_HOME の移行は `.claude/skills/android-dev-setup` に従う。**`MainActivity.kt` のメソッドシグネチャを変更したら、必ず `proguard-rules.pro` も同時に更新すること**（リリースビルドでしか症状が出ないため注意）。
+
+### Android の生成コード（`generated/*.kt`）
+
+`src-tauri/gen/android/app/src/main/java/**/generated/*.kt` は wry / Tauri の生成物なので直接編集しない。差し込みが必要なときは wry の class extension（`.cargo/config.toml` の `WRY_RUSTWEBVIEWCLIENT_CLASS_EXTENSION`）で拡張し、変えたら再生成した生成物も一緒にコミットする（CI は cargo を通さない。契約テストが一致を検査する）。詳細は `docs/development/android-notes.md`「メイン UI の描画プロセスの異常終了」を参照。
 
 ### Android のメディアのポップアップ（複数カラム表示時のみ）
 
@@ -160,7 +163,7 @@ X内部APIのレート制限ヘッダをツールバーのポップオーバー�
 
 ### ブラウザ拡張機能（Windows のみ）
 
-Windows の WebView2 に Chrome 拡張を読み込む機能。`src-tauri/src/commands/extensions/`、`src/components/AppSettingsPanel/ExtensionsTab.tsx`、`src/lib/extensionsSupport.ts`、`commands/webview/{column,compose,popup}.rs` を変更する場合は `docs/development/browser-extensions-notes.md` を参照（macOS / Linux を見送った理由もそこ）。**アカウントの data_directory を使う全 WebView builder に `#[cfg(windows)]` で `.browser_extensions_enabled(true)` が必須**（食い違うと `ERROR_INVALID_STATE`。契約テストが検査する）。コマンドの追加・削除は `build.rs` / `default.json` / `lib.rs` の `generate_handler!` の 3 点同時更新（上節の ACL）で、`column-webview.json` には足さない。状態は `settings.json` の `browserExtensions` キー（`appSettings` とは別。バックアップ対象外）に持ち、保存は `save_store_atomically` を使う。
+Windows の WebView2 に Chrome 拡張を読み込む機能。`src-tauri/src/commands/extensions/`、`src/components/AppSettingsPanel/ExtensionsTab.tsx`、`src/lib/extensionsSupport.ts`、`commands/webview/{column,compose,popup}.rs` を変更する場合は `docs/development/browser-extensions-notes.md` を参照（macOS / Linux を見送った理由もそこ）。**アカウントの data_directory を使う全 WebView builder に `#[cfg(windows)]` で `.browser_extensions_enabled(true)` が必須**（食い違うと `ERROR_INVALID_STATE`。カラム / ポップアップ / コンポーズは `commands/webview/builder.rs` のヘルパーが付ける。契約テストが検査する）。コマンドの追加・削除は `build.rs` / `default.json` / `lib.rs` の `generate_handler!` の 3 点同時更新（上節の ACL）で、`column-webview.json` には足さない。状態は `settings.json` の `browserExtensions` キー（`appSettings` とは別。バックアップ対象外）に持ち、保存は `save_store_atomically` を使う。
 
 ### 多言語対応（i18n）
 
@@ -172,32 +175,37 @@ Windows の WebView2 に Chrome 拡張を読み込む機能。`src-tauri/src/com
 
 ### フロントエンドの品質ツール（ESLint / Storybook / プロパティテスト）
 
-- **ESLint**（flat config: `eslint.config.js`）はフロント `src` の TS/TSX のみを対象にする。`import-x/order` で import 順を統一し、`@/` は internal グループ。`npm run lint` / 自動整列は `npm run lint:fix`。
-  - **import順**: 外部パッケージ → vitest/storybook → `@/`（internal）→ 相対パスの順。同グループ内はアルファベット昇順。グループ間の空行は入れない（`newlines-between: "never"`）。`npm run lint:fix` で自動整列できる。
+- **ESLint**（flat config: `eslint.config.js`）はフロント `src` の TS/TSX と inject ソース `src-tauri/src/inject/_src` を対象にする（inject には react 系・i18n 直書き禁止は適用しない）。`import-x/order` で import 順を統一し、`@/` は internal グループ。`pnpm lint` / 自動整列は `pnpm lint:fix`。
+  - **構造系ルール（error）**: `no-nested-ternary`・`max-depth`(4)・`complexity`(20)・`max-params`(5)・`no-else-return`・`no-lonely-if`、`eslint-plugin-sonarjs`（一部 warn/off。理由は `eslint.config.js` のコメント）。`pageType` と `"external"` の直接比較は禁止で `isExternalColumn`（`src/lib/columnKind.ts`）を使う。
+  - **段階解消中（warn）**: `max-lines-per-function`(150行)・`sonarjs/cognitive-complexity`。新規コードでは増やさないこと。
+  - **未使用検出**: `pnpm lint:unused`（knip。`knip.json` に inject のエントリを列挙しているので、inject エントリを追加したら `vite.inject.config.ts` と同期する）。
+- **Rust の clippy**: `src-tauri/Cargo.toml` の `[lints.clippy]` と `src-tauri/clippy.toml`（`too_many_lines`・`cognitive_complexity`・`excessive_nesting` の閾値）で、クリーンコード系の lint を有効化している。閾値は現状を上限とするラチェットなので緩めないこと。CI の clippy は Linux で実行されるため、Linux 限定コードも新ルールに従う。
+  - **import順**: 外部パッケージ → vitest/storybook → `@/`（internal）→ 相対パスの順。同グループ内はアルファベット昇順。グループ間の空行は入れない（`newlines-between: "never"`）。`pnpm lint:fix` で自動整列できる。
   - 既存コード由来の a11y 等は段階解消のため **warn**。新規コードでは警告を残さないこと。
 - **import エイリアス**: `@/*` → `src/*`（tsconfig / vite / vitest に設定）。新規コードは `@/` を使う。
-- **Storybook**（`.storybook/`）はコンポーネントと**同じディレクトリ**に `<Name>.stories.tsx` をコロケーション配置する。バレル（`index.ts`）は作らない。play function は `npm run test:story` で chromium ブラウザ実行される。テーマは `document.documentElement` の `data-theme` で切り替える（`MobileTabBar.stories.tsx` 参照）。
-- **プロパティテスト**: TS=`fast-check`（`<name>.property.test.ts`）/ Rust=`proptest`（`#[cfg(test)]` 内に `mod properties`）/ Kotlin=`kotest-property`。kotest は jvmTarget 1.8 互換の **5.x** を使う（6.x は JVM 11 のため上げない）。配置・書き方は `.claude/skills/property-based-testing` を参照。
+- **Storybook**（`.storybook/`）はコンポーネントと**同じディレクトリ**に `<Name>.stories.tsx` をコロケーション配置する。バレル（`index.ts`）は作らない。play function は `pnpm test:story` で chromium ブラウザ実行される。テーマは `document.documentElement` の `data-theme` で切り替える（`MobileTabBar.stories.tsx` 参照）。
+- **プロパティテスト**: TS=`fast-check`（`<name>.property.test.ts`）/ Rust=`proptest`（`#[cfg(test)]` 内に `mod properties`）/ Kotlin=`kotest-property`（app の jvmTarget は 17）。配置・書き方は `.claude/skills/property-based-testing` を参照。
 - 開発フロー全体は `.claude/skills/feature-development-flow` を参照。
 
 ## ビルドコマンド早見表
 
 ```bash
-npm run build:inject       # inject スクリプトのみビルド
-npm run tauri:dev          # 開発起動（build:inject を前段実行）
-npm run tauri:build        # リリースビルド
-npm run tauri:build:debug  # デバッグビルド
-npm run tauri:android:build # Android ビルド
-npm run format             # フォーマット（TS/Rust/Kotlin。TS のみは format:ts）
-npm run typecheck          # 型チェック（tsc --noEmit）
-npm run lint               # ESLint（src の TS/TSX）/ npm run lint:fix で自動修正
-npm run docs:dev           # ユーザーガイド（VitePress）の開発サーバー
-npm run docs:build         # ユーザーガイド（VitePress）のビルド。リンク切れ検出を兼ねる
-npm run lint:rust          # Rust 静的解析（cargo clippy --all-targets -- -D warnings）
-npm test                   # Vitest 単体テスト（unit プロジェクト）
-npm run test:story         # Storybook play function（chromium ブラウザ実行）
-npm run test:property      # fast-check プロパティテスト
-npm run storybook          # Storybook 起動（目視確認）
+pnpm build:inject          # inject スクリプトのみビルド
+pnpm tauri:dev             # 開発起動（build:inject を前段実行）
+pnpm tauri:build           # リリースビルド
+pnpm tauri:build:debug     # デバッグビルド
+pnpm tauri:android:build   # Android ビルド
+pnpm format                # フォーマット（TS/Rust/Kotlin。TS のみは format:ts）
+pnpm typecheck             # 型チェック（tsc --noEmit）
+pnpm lint                  # ESLint（src と inject の _src）/ pnpm lint:fix で自動修正
+pnpm docs:dev              # ユーザーガイド（VitePress）の開発サーバー
+pnpm docs:build            # ユーザーガイド（VitePress）のビルド。リンク切れ検出を兼ねる
+pnpm lint:unused           # knip（未使用の export / ファイル / 依存の検出。設定は knip.json）
+pnpm lint:rust             # Rust 静的解析（cargo clippy --all-targets -- -D warnings）
+pnpm test                  # Vitest 単体テスト（unit プロジェクト）
+pnpm test:story            # Storybook play function（chromium ブラウザ実行）
+pnpm test:property         # fast-check プロパティテスト
+pnpm storybook             # Storybook 起動（目視確認）
 cargo test --manifest-path src-tauri/Cargo.toml   # Rust テスト（事前に build:inject が必要）
 cd src-tauri/gen/android && ./gradlew.bat :app:testUniversalDebugUnitTest   # Android 単体テスト
 ```

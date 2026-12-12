@@ -2,12 +2,9 @@ import React, { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ModalDialog } from "@/components/ModalDialog/ModalDialog";
 import type { Account, Column, GlobalSettings, PageType } from "../../types";
-import {
-  COLUMN_LABEL_MAX_LENGTH,
-  DEFAULT_COLUMN_SETTINGS,
-  normalizeColumnLabel,
-} from "../../types";
+import { COLUMN_LABEL_MAX_LENGTH } from "../../types";
 import styles from "./AddColumnDialog.module.scss";
+import { buildNewColumn } from "./buildNewColumn";
 
 interface AddColumnDialogProps {
   accounts: Account[];
@@ -16,6 +13,150 @@ interface AddColumnDialogProps {
   onAdd: (column: Column) => void;
   onCancel: () => void;
 }
+
+interface TextFieldState {
+  value: string;
+  onChange: (value: string) => void;
+}
+
+interface PageTypeFieldsProps {
+  pageType: PageType;
+  isExternal: boolean;
+  fieldId: (name: string) => string;
+  homeTabName: TextFieldState;
+  searchQuery: TextFieldState;
+  listId: TextFieldState;
+  customUrl: TextFieldState;
+}
+
+/** ページタイプごとの入力欄（ホームのタブ名・検索クエリ・リストID・URL） */
+const PageTypeFields: React.FC<PageTypeFieldsProps> = ({
+  pageType,
+  isExternal,
+  fieldId,
+  homeTabName,
+  searchQuery,
+  listId,
+  customUrl,
+}) => {
+  const { t } = useTranslation();
+  return (
+    <>
+      {pageType === "home" && (
+        <div className={styles.field}>
+          <label
+            className={styles.label}
+            htmlFor={fieldId("tab-name")}
+            aria-label={t("columns:addDialog.homeTabName")}
+          >
+            {t("columns:addDialog.homeTabName")}
+          </label>
+          <input
+            id={fieldId("tab-name")}
+            aria-label={t("columns:addDialog.homeTabName")}
+            className={styles.input}
+            value={homeTabName.value}
+            onChange={(e) => homeTabName.onChange(e.target.value)}
+            placeholder={t("columns:addDialog.homeTabNamePlaceholder")}
+          />
+        </div>
+      )}
+
+      {pageType === "search" && (
+        <div className={styles.field}>
+          <label className={styles.label} htmlFor={fieldId("search-query")}>
+            {t("columns:addDialog.searchQuery")}
+          </label>
+          <input
+            id={fieldId("search-query")}
+            className={styles.input}
+            value={searchQuery.value}
+            onChange={(e) => searchQuery.onChange(e.target.value)}
+            placeholder={t("columns:addDialog.searchQueryPlaceholder")}
+            required
+          />
+        </div>
+      )}
+
+      {pageType === "list" && (
+        <div className={styles.field}>
+          <label className={styles.label} htmlFor={fieldId("list-id")}>
+            {t("columns:addDialog.listId")}
+          </label>
+          <input
+            id={fieldId("list-id")}
+            className={styles.input}
+            value={listId.value}
+            onChange={(e) => listId.onChange(e.target.value)}
+            placeholder={t("columns:addDialog.listIdPlaceholder")}
+            required
+          />
+        </div>
+      )}
+
+      {(pageType === "custom" || isExternal) && (
+        <div className={styles.field}>
+          <label className={styles.label} htmlFor={fieldId("custom-url")}>
+            {t("columns:addDialog.url")}
+          </label>
+          <input
+            id={fieldId("custom-url")}
+            className={styles.input}
+            value={customUrl.value}
+            onChange={(e) => customUrl.onChange(e.target.value)}
+            placeholder={t("columns:addDialog.urlPlaceholder")}
+            required
+          />
+          {isExternal && (
+            <p className={styles.hint}>{t("columns:addDialog.externalHint")}</p>
+          )}
+        </div>
+      )}
+    </>
+  );
+};
+
+interface PageTypeSelectFieldProps {
+  id: string;
+  value: PageType;
+  onChange: (value: PageType) => void;
+}
+
+/** ページタイプの選択欄 */
+const PageTypeSelectField: React.FC<PageTypeSelectFieldProps> = ({
+  id,
+  value,
+  onChange,
+}) => {
+  const { t } = useTranslation();
+  return (
+    <div className={styles.field}>
+      <label className={styles.label} htmlFor={id}>
+        {t("columns:addDialog.pageType")}
+      </label>
+      <select
+        id={id}
+        className={styles.select}
+        value={value}
+        onChange={(e) => onChange(e.target.value as PageType)}
+      >
+        <option value="home">{t("columns:pageType.home")}</option>
+        <option value="notifications">
+          {t("columns:pageType.notifications")}
+        </option>
+        <option value="search">{t("columns:pageType.search")}</option>
+        <option value="list">{t("columns:pageType.list")}</option>
+        <option value="custom">
+          {t("columns:addDialog.pageTypeOption.custom")}
+        </option>
+        <option value="external">
+          {t("columns:addDialog.pageTypeOption.external")}
+        </option>
+        <option value="compose">{t("columns:pageType.compose")}</option>
+      </select>
+    </div>
+  );
+};
 
 export const AddColumnDialog: React.FC<AddColumnDialogProps> = ({
   accounts,
@@ -36,54 +177,29 @@ export const AddColumnDialog: React.FC<AddColumnDialogProps> = ({
   const [customUrl, setCustomUrl] = useState("");
   const [label, setLabel] = useState("");
 
+  // Column ではなく選択中の pageType 文字列だけを扱うため isExternalColumn は使えない
+  // eslint-disable-next-line no-restricted-syntax -- フォームの選択値（Column 未作成）の判定のため
   const isExternal = pageType === "external";
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const newId = crypto.randomUUID();
-    const occupiedCols = existingColumns
-      .map((c) => c.gridCol)
-      .filter((g) => g >= 1);
-    const nextGridCol =
-      occupiedCols.length > 0 ? Math.max(...occupiedCols) + 1 : 1;
-    const column: Column = {
-      id: newId,
-      accountId: isExternal ? newId : accountId,
-      pageType,
-      homeTabName: pageType === "home" && homeTabName ? homeTabName : undefined,
-      searchQuery: pageType === "search" ? searchQuery : undefined,
-      searchLiveTab: pageType === "search" ? true : undefined,
-      listId: pageType === "list" ? listId : undefined,
-      customUrl: pageType === "custom" || isExternal ? customUrl : undefined,
-      label: normalizeColumnLabel(label),
-      width: 350,
-      order: 9999,
-      gridRow: 1,
-      gridCol: nextGridCol,
-      heightMode: "auto",
-      settings: isExternal
-        ? {
-            ...DEFAULT_COLUMN_SETTINGS,
-            customCSS: globalSettings.defaultColumnCustomCSS,
-          }
-        : {
-            ...DEFAULT_COLUMN_SETTINGS,
-            autoReloadEnabled: globalSettings.defaultAutoReloadEnabled,
-            autoReloadInterval: globalSettings.defaultAutoReloadInterval,
-            showCountdown: globalSettings.defaultShowCountdown,
-            hideHeaderEnabled: globalSettings.defaultHideHeaderEnabled,
-            hideTweetInputEnabled: globalSettings.defaultHideTweetInputEnabled,
-            showCustomMenu: globalSettings.defaultShowCustomMenu,
-            scrollPosRestoreEnabled:
-              globalSettings.defaultScrollPosRestoreEnabled,
-            customCSS: globalSettings.defaultColumnCustomCSS,
-            smallImageEnabled: globalSettings.smallImageEnabled,
-            smallImageWidth: globalSettings.smallImageWidth,
-            blurImageEnabled: globalSettings.blurImageEnabled,
-            blurImageAmount: globalSettings.blurImageAmount,
-          },
-    };
-    onAdd(column);
+    onAdd(
+      buildNewColumn({
+        id: crypto.randomUUID(),
+        form: {
+          accountId,
+          pageType,
+          homeTabName,
+          searchQuery,
+          listId,
+          customUrl,
+          label,
+        },
+        isExternal,
+        globalSettings,
+        existingColumns,
+      }),
+    );
   };
 
   return (
@@ -118,104 +234,21 @@ export const AddColumnDialog: React.FC<AddColumnDialogProps> = ({
           </div>
         )}
 
-        <div className={styles.field}>
-          <label className={styles.label} htmlFor={fieldId("page-type")}>
-            {t("columns:addDialog.pageType")}
-          </label>
-          <select
-            id={fieldId("page-type")}
-            className={styles.select}
-            value={pageType}
-            onChange={(e) => setPageType(e.target.value as PageType)}
-          >
-            <option value="home">{t("columns:pageType.home")}</option>
-            <option value="notifications">
-              {t("columns:pageType.notifications")}
-            </option>
-            <option value="search">{t("columns:pageType.search")}</option>
-            <option value="list">{t("columns:pageType.list")}</option>
-            <option value="custom">
-              {t("columns:addDialog.pageTypeOption.custom")}
-            </option>
-            <option value="external">
-              {t("columns:addDialog.pageTypeOption.external")}
-            </option>
-            <option value="compose">{t("columns:pageType.compose")}</option>
-          </select>
-        </div>
+        <PageTypeSelectField
+          id={fieldId("page-type")}
+          value={pageType}
+          onChange={setPageType}
+        />
 
-        {pageType === "home" && (
-          <div className={styles.field}>
-            <label
-              className={styles.label}
-              htmlFor={fieldId("tab-name")}
-              aria-label={t("columns:addDialog.homeTabName")}
-            >
-              {t("columns:addDialog.homeTabName")}
-            </label>
-            <input
-              id={fieldId("tab-name")}
-              aria-label={t("columns:addDialog.homeTabName")}
-              className={styles.input}
-              value={homeTabName}
-              onChange={(e) => setHomeTabName(e.target.value)}
-              placeholder={t("columns:addDialog.homeTabNamePlaceholder")}
-            />
-          </div>
-        )}
-
-        {pageType === "search" && (
-          <div className={styles.field}>
-            <label className={styles.label} htmlFor={fieldId("search-query")}>
-              {t("columns:addDialog.searchQuery")}
-            </label>
-            <input
-              id={fieldId("search-query")}
-              className={styles.input}
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={t("columns:addDialog.searchQueryPlaceholder")}
-              required
-            />
-          </div>
-        )}
-
-        {pageType === "list" && (
-          <div className={styles.field}>
-            <label className={styles.label} htmlFor={fieldId("list-id")}>
-              {t("columns:addDialog.listId")}
-            </label>
-            <input
-              id={fieldId("list-id")}
-              className={styles.input}
-              value={listId}
-              onChange={(e) => setListId(e.target.value)}
-              placeholder={t("columns:addDialog.listIdPlaceholder")}
-              required
-            />
-          </div>
-        )}
-
-        {(pageType === "custom" || isExternal) && (
-          <div className={styles.field}>
-            <label className={styles.label} htmlFor={fieldId("custom-url")}>
-              {t("columns:addDialog.url")}
-            </label>
-            <input
-              id={fieldId("custom-url")}
-              className={styles.input}
-              value={customUrl}
-              onChange={(e) => setCustomUrl(e.target.value)}
-              placeholder={t("columns:addDialog.urlPlaceholder")}
-              required
-            />
-            {isExternal && (
-              <p className={styles.hint}>
-                {t("columns:addDialog.externalHint")}
-              </p>
-            )}
-          </div>
-        )}
+        <PageTypeFields
+          pageType={pageType}
+          isExternal={isExternal}
+          fieldId={fieldId}
+          homeTabName={{ value: homeTabName, onChange: setHomeTabName }}
+          searchQuery={{ value: searchQuery, onChange: setSearchQuery }}
+          listId={{ value: listId, onChange: setListId }}
+          customUrl={{ value: customUrl, onChange: setCustomUrl }}
+        />
 
         <div className={styles.field}>
           <label className={styles.label} htmlFor={fieldId("column-label")}>
@@ -239,7 +272,7 @@ export const AddColumnDialog: React.FC<AddColumnDialogProps> = ({
           <button
             type="submit"
             className={styles.submitBtn}
-            disabled={pageType !== "external" && accounts.length === 0}
+            disabled={!isExternal && accounts.length === 0}
           >
             {t("columns:addDialog.submit")}
           </button>

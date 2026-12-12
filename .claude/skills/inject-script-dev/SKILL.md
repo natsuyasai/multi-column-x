@@ -11,7 +11,7 @@ column WebView に注入する JS（`src-tauri/src/inject/_src/`）の開発ワ�
 ## 基本ワークフロー
 
 1. `src-tauri/src/inject/_src/` の TypeScript を編集する。テストは同ディレクトリにコロケーション配置（`<name>.test.ts` / `<name>.property.test.ts`、vitest + jsdom）。
-2. `npm run build:inject` でバンドルする。内部的に `vite.inject.config.ts` を**2パス**実行する（通常モード＋ `--mode react`。`header_customizer` のみ React 込み IIFE で個別ビルドされる）。
+2. `pnpm build:inject` でバンドルする。内部的に `vite.inject.config.ts` を**2パス**実行する（通常モード＋ `--mode react`。`header_customizer` のみ React 込み IIFE で個別ビルドされる）。
 3. 生成された `src-tauri/src/inject/*.js` は **gitignore 済みで直接編集禁止**。必ず `_src` を編集して再ビルドする。
 
 ## 実DOM検証の必須確認
@@ -61,9 +61,13 @@ inject スクリプトから新しい Tauri コマンドを `invoke` する場�
 2. `src/hooks/useKeyboardShortcuts.ts` の `IPC_EVENTS.WEBVIEW_KEYBOARD_SHORTCUT` を listen する側の switch（payload 文字列・`jump_column_N` のパース）
 3. `src-tauri/src/inject/_src/keyboard_shortcut.ts`（WebView フォーカス時）
 
+## 文言（`__mcxI18n` の辞書）を追加する場合
+
+手順は `i18n-dictionary.md` を参照。
+
 ## 完了条件
 
-- `npm run build:inject` が成功する
-- `npm test` がグリーン（追加・変更したテストを含む）
-- Rust 側を変更した場合、`npm run build:inject` 後に `cargo test --manifest-path src-tauri/Cargo.toml` と `npm run lint:rust` がグリーン（`include_str!` がビルド済み `.js` を埋め込むため、ビルド前は失敗する）
+- `pnpm build:inject` が成功する
+- `pnpm test` がグリーン（追加・変更したテストを含む）
+- Rust 側を変更した場合、`pnpm build:inject` 後に `cargo test --manifest-path src-tauri/Cargo.toml` と `pnpm lint:rust` がグリーン（`include_str!` がビルド済み `.js` を埋め込むため、ビルド前は失敗する）
 - DOM 依存ロジックを変更した場合、上記「実DOM検証」の扱いを満たしている（実施結果、または未確認の理由がある）

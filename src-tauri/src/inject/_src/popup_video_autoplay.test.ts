@@ -43,6 +43,42 @@ function createPlayButton(): {
   return { button, clickSpy };
 }
 
+/**
+ * X のメディアモーダル（拡大表示）の構造を作り、メディア領域（swipe-to-dismiss）を返す。
+ */
+function createMediaArea(): HTMLElement {
+  const modal = document.createElement("div");
+  modal.setAttribute("aria-modal", "true");
+  const area = document.createElement("div");
+  area.setAttribute("data-testid", "swipe-to-dismiss");
+  modal.appendChild(area);
+  document.body.appendChild(modal);
+  return area;
+}
+
+/**
+ * Android の拡大表示の構造を作り、メディア領域（swipe-to-dismiss）を返す。
+ * モーダルではなく全画面ページ（main）として描画され、aria-modal は付かない。
+ */
+function createFullPageMediaArea(): HTMLElement {
+  const main = document.createElement("main");
+  main.setAttribute("role", "main");
+  const area = document.createElement("div");
+  area.setAttribute("data-testid", "swipe-to-dismiss");
+  main.appendChild(area);
+  document.body.appendChild(main);
+  return area;
+}
+
+/** 拡大表示の裏に描画される投稿詳細ページ（main > article）を作り、article を返す。 */
+function createBackgroundArticle(): HTMLElement {
+  const main = document.createElement("main");
+  const article = document.createElement("article");
+  main.appendChild(article);
+  document.body.appendChild(main);
+  return article;
+}
+
 function removeOwnProperty(name: "documentElement" | "body"): void {
   delete (document as unknown as Record<string, unknown>)[name];
 }
@@ -78,6 +114,7 @@ describe("inject/popup_video_autoplay の shouldAutoplay", () => {
 // 側のsubscribeDomChangesはフォールバック（ローカルのMutationObserver）経路を使う。
 describe("inject/popup_video_autoplay の自動再生挙動(共有ハブ非存在時のフォールバック)", () => {
   let playMock: ReturnType<typeof vi.fn>;
+  let mediaArea: HTMLElement;
 
   async function importAutoplay(): Promise<void> {
     vi.resetModules();
@@ -87,6 +124,7 @@ describe("inject/popup_video_autoplay の自動再生挙動(共有ハブ非存�
   beforeEach(() => {
     delete window.__mcxVideoAutoplayStarted;
     document.body.innerHTML = "";
+    mediaArea = createMediaArea();
     playMock = vi.fn(() => Promise.resolve());
     // jsdom は play を実装しないため必須
     HTMLMediaElement.prototype.play =
@@ -104,7 +142,7 @@ describe("inject/popup_video_autoplay の自動再生挙動(共有ハブ非存�
 
   it("動画の再生準備ができたら自動で再生が始まる", async () => {
     window.__mcxTargetHref = VIDEO_HREF;
-    document.body.appendChild(document.createElement("video"));
+    mediaArea.appendChild(document.createElement("video"));
 
     await importAutoplay();
     await flushMicrotasks();
@@ -129,7 +167,7 @@ describe("inject/popup_video_autoplay の自動再生挙動(共有ハブ非存�
     await importAutoplay();
     expect(playMock).not.toHaveBeenCalled();
 
-    document.body.appendChild(document.createElement("video"));
+    mediaArea.appendChild(document.createElement("video"));
     await flushMicrotasks();
 
     expect(playMock).toHaveBeenCalledTimes(1);
@@ -137,9 +175,9 @@ describe("inject/popup_video_autoplay の自動再生挙動(共有ハブ非存�
 
   it("画像ポップアップでは動画の自動再生は動作しない", async () => {
     window.__mcxTargetHref = "https://x.com/user/status/123/photo/1";
-    document.body.appendChild(document.createElement("video"));
+    mediaArea.appendChild(document.createElement("video"));
     const { button, clickSpy } = createPlayButton();
-    document.body.appendChild(button);
+    mediaArea.appendChild(button);
 
     await importAutoplay();
     await flushMicrotasks();
@@ -158,7 +196,7 @@ describe("inject/popup_video_autoplay の自動再生挙動(共有ハブ非存�
         : Promise.resolve();
     });
     const video = document.createElement("video");
-    document.body.appendChild(video);
+    mediaArea.appendChild(video);
 
     await importAutoplay();
     await flushMicrotasks();
@@ -170,7 +208,7 @@ describe("inject/popup_video_autoplay の自動再生挙動(共有ハブ非存�
   it("音ありの自動再生が許可されたときはミュートしない", async () => {
     window.__mcxTargetHref = VIDEO_HREF;
     const video = document.createElement("video");
-    document.body.appendChild(video);
+    mediaArea.appendChild(video);
 
     await importAutoplay();
     await flushMicrotasks();
@@ -182,13 +220,13 @@ describe("inject/popup_video_autoplay の自動再生挙動(共有ハブ非存�
   it("再生ボタンだけがあるときはクリックし、後から動画が現れたら再生する", async () => {
     window.__mcxTargetHref = VIDEO_HREF;
     const { button, clickSpy } = createPlayButton();
-    document.body.appendChild(button);
+    mediaArea.appendChild(button);
 
     await importAutoplay();
     expect(clickSpy).toHaveBeenCalledTimes(1);
     expect(playMock).not.toHaveBeenCalled();
 
-    document.body.appendChild(document.createElement("video"));
+    mediaArea.appendChild(document.createElement("video"));
     await flushMicrotasks();
 
     expect(playMock).toHaveBeenCalledTimes(1);
@@ -198,7 +236,7 @@ describe("inject/popup_video_autoplay の自動再生挙動(共有ハブ非存�
   it("再生ボタンを押しても動画が現れないときは一定時間後に押し直す", async () => {
     window.__mcxTargetHref = VIDEO_HREF;
     const { button, clickSpy } = createPlayButton();
-    document.body.appendChild(button);
+    mediaArea.appendChild(button);
 
     await importAutoplay();
     expect(clickSpy).toHaveBeenCalledTimes(1);
@@ -210,7 +248,7 @@ describe("inject/popup_video_autoplay の自動再生挙動(共有ハブ非存�
   it("再生ボタンを押し直しても動画が現れない場合は回数に上限を設ける", async () => {
     window.__mcxTargetHref = VIDEO_HREF;
     const { button, clickSpy } = createPlayButton();
-    document.body.appendChild(button);
+    mediaArea.appendChild(button);
 
     await importAutoplay();
     vi.advanceTimersByTime(9000);
@@ -222,7 +260,7 @@ describe("inject/popup_video_autoplay の自動再生挙動(共有ハブ非存�
   it("再生が始まった後に動画が消えて再生ボタンが戻ったときは押し直す", async () => {
     window.__mcxTargetHref = VIDEO_HREF;
     const video = document.createElement("video");
-    document.body.appendChild(video);
+    mediaArea.appendChild(video);
 
     await importAutoplay();
     await flushMicrotasks();
@@ -231,7 +269,7 @@ describe("inject/popup_video_autoplay の自動再生挙動(共有ハブ非存�
     // 画面の再描画で動画が消え、再生ボタンが元に戻った
     video.remove();
     const { button, clickSpy } = createPlayButton();
-    document.body.appendChild(button);
+    mediaArea.appendChild(button);
     vi.advanceTimersByTime(1000);
 
     expect(clickSpy).toHaveBeenCalledTimes(1);
@@ -240,10 +278,10 @@ describe("inject/popup_video_autoplay の自動再生挙動(共有ハブ非存�
   it("動画が現れた後は再生ボタンを押し直さない", async () => {
     window.__mcxTargetHref = VIDEO_HREF;
     const { button, clickSpy } = createPlayButton();
-    document.body.appendChild(button);
+    mediaArea.appendChild(button);
 
     await importAutoplay();
-    document.body.appendChild(document.createElement("video"));
+    mediaArea.appendChild(document.createElement("video"));
     await flushMicrotasks();
     vi.advanceTimersByTime(5000);
 
@@ -254,7 +292,7 @@ describe("inject/popup_video_autoplay の自動再生挙動(共有ハブ非存�
     window.__mcxTargetHref = VIDEO_HREF;
     // 実測した GIF 表示ページの断片 (previewInterstitial 内に「このGIF画像を再生」ボタン)。
     // 最初のクリックは X の画面が操作可能になる前で取りこぼされ、後のクリックで video が現れる。
-    document.body.innerHTML = `
+    mediaArea.innerHTML = `
       <div data-testid="previewInterstitial" aria-label="埋め込み動画">
         <img alt="埋め込み動画" src="https://pbs.twimg.com/tweet_video_thumb/x?format=jpg&name=900x900">
         <span>GIF</span>
@@ -266,7 +304,7 @@ describe("inject/popup_video_autoplay の自動再生挙動(共有ハブ非存�
     let ready = false;
     playButton.addEventListener("click", () => {
       if (!ready) return;
-      document.body.appendChild(document.createElement("video"));
+      mediaArea.appendChild(document.createElement("video"));
     });
 
     await importAutoplay();
@@ -285,8 +323,8 @@ describe("inject/popup_video_autoplay の自動再生挙動(共有ハブ非存�
     // 再生確定前（pending）の状態を保つ
     playMock.mockImplementation(() => new Promise<void>(() => {}));
     const { button, clickSpy } = createPlayButton();
-    document.body.appendChild(button);
-    document.body.appendChild(document.createElement("video"));
+    mediaArea.appendChild(button);
+    mediaArea.appendChild(document.createElement("video"));
 
     await importAutoplay();
     document.body.appendChild(document.createElement("div"));
@@ -302,9 +340,9 @@ describe("inject/popup_video_autoplay の自動再生挙動(共有ハブ非存�
     window.__mcxTargetHref = VIDEO_HREF;
     const video = document.createElement("video");
     setPaused(video, false);
-    document.body.appendChild(video);
+    mediaArea.appendChild(video);
     const { button, clickSpy } = createPlayButton();
-    document.body.appendChild(button);
+    mediaArea.appendChild(button);
 
     await importAutoplay();
     await flushMicrotasks();
@@ -314,7 +352,7 @@ describe("inject/popup_video_autoplay の自動再生挙動(共有ハブ非存�
 
     // 再生中を確認した後は、動画が差し替わっても操作しない
     video.remove();
-    document.body.appendChild(document.createElement("video"));
+    mediaArea.appendChild(document.createElement("video"));
     await flushMicrotasks();
     expect(playMock).not.toHaveBeenCalled();
   });
@@ -322,7 +360,7 @@ describe("inject/popup_video_autoplay の自動再生挙動(共有ハブ非存�
   it("動画が深い階層に後から表示されても自動再生される", async () => {
     window.__mcxTargetHref = VIDEO_HREF;
     const container = document.createElement("div");
-    document.body.appendChild(container);
+    mediaArea.appendChild(container);
 
     await importAutoplay();
     container.appendChild(document.createElement("video"));
@@ -334,7 +372,7 @@ describe("inject/popup_video_autoplay の自動再生挙動(共有ハブ非存�
   it("play が Promise を返さない環境でも例外を投げない", async () => {
     window.__mcxTargetHref = VIDEO_HREF;
     playMock.mockImplementation(() => undefined);
-    document.body.appendChild(document.createElement("video"));
+    mediaArea.appendChild(document.createElement("video"));
 
     await expect(importAutoplay()).resolves.toBeUndefined();
     expect(playMock).toHaveBeenCalledTimes(1);
@@ -343,7 +381,7 @@ describe("inject/popup_video_autoplay の自動再生挙動(共有ハブ非存�
   it("play の戻り値が then を持たない場合も例外を投げない", async () => {
     window.__mcxTargetHref = VIDEO_HREF;
     playMock.mockImplementation(() => ({}));
-    document.body.appendChild(document.createElement("video"));
+    mediaArea.appendChild(document.createElement("video"));
 
     await expect(importAutoplay()).resolves.toBeUndefined();
     expect(playMock).toHaveBeenCalledTimes(1);
@@ -353,7 +391,7 @@ describe("inject/popup_video_autoplay の自動再生挙動(共有ハブ非存�
     window.__mcxTargetHref = VIDEO_HREF;
     playMock.mockImplementation(() => new Promise<void>(() => {}));
     const video = document.createElement("video");
-    document.body.appendChild(video);
+    mediaArea.appendChild(video);
 
     await importAutoplay();
     expect(playMock).toHaveBeenCalledTimes(1);
@@ -363,7 +401,7 @@ describe("inject/popup_video_autoplay の自動再生挙動(共有ハブ非存�
     document.body.appendChild(document.createElement("div"));
     await flushMicrotasks();
     video.remove();
-    document.body.appendChild(document.createElement("video"));
+    mediaArea.appendChild(document.createElement("video"));
     await flushMicrotasks();
 
     expect(playMock).toHaveBeenCalledTimes(1);
@@ -379,7 +417,7 @@ describe("inject/popup_video_autoplay の自動再生挙動(共有ハブ非存�
     expect(playMock).not.toHaveBeenCalled();
 
     vi.advanceTimersByTime(1);
-    document.body.appendChild(document.createElement("video"));
+    mediaArea.appendChild(document.createElement("video"));
     await flushMicrotasks();
 
     expect(playMock).not.toHaveBeenCalled();
@@ -388,7 +426,7 @@ describe("inject/popup_video_autoplay の自動再生挙動(共有ハブ非存�
   it("自動再生は同じ画面で二重に起動しない", async () => {
     window.__mcxTargetHref = VIDEO_HREF;
     playMock.mockImplementation(() => new Promise<void>(() => {}));
-    document.body.appendChild(document.createElement("video"));
+    mediaArea.appendChild(document.createElement("video"));
 
     await importAutoplay();
     await importAutoplay();
@@ -400,7 +438,7 @@ describe("inject/popup_video_autoplay の自動再生挙動(共有ハブ非存�
   it("自動再生後にユーザーが一時停止した動画は再び自動再生されない", async () => {
     window.__mcxTargetHref = VIDEO_HREF;
     const video = document.createElement("video");
-    document.body.appendChild(video);
+    mediaArea.appendChild(video);
 
     await importAutoplay();
     await flushMicrotasks();
@@ -410,7 +448,7 @@ describe("inject/popup_video_autoplay の自動再生挙動(共有ハブ非存�
     setPaused(video, true);
     video.dispatchEvent(new Event("pause"));
     video.remove();
-    document.body.appendChild(document.createElement("video"));
+    mediaArea.appendChild(document.createElement("video"));
     await flushMicrotasks();
 
     expect(playMock).toHaveBeenCalledTimes(1);
@@ -420,20 +458,148 @@ describe("inject/popup_video_autoplay の自動再生挙動(共有ハブ非存�
     window.__mcxTargetHref = VIDEO_HREF;
     playMock.mockImplementation(() => new Promise<void>(() => {}));
     const video = document.createElement("video");
-    document.body.appendChild(video);
+    mediaArea.appendChild(video);
 
     await importAutoplay();
     video.dispatchEvent(new Event("playing"));
     video.remove();
-    document.body.appendChild(document.createElement("video"));
+    mediaArea.appendChild(document.createElement("video"));
     await flushMicrotasks();
 
     expect(playMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("拡大表示の動画が再生前のとき、裏の投稿ページの再生ボタンを押さない", async () => {
+    window.__mcxTargetHref = VIDEO_HREF;
+    const modal = createPlayButton();
+    mediaArea.appendChild(modal.button);
+    const background = createPlayButton();
+    createBackgroundArticle().appendChild(background.button);
+
+    await importAutoplay();
+    expect(modal.clickSpy).toHaveBeenCalledTimes(1);
+
+    // 拡大表示の再生ボタンが動画に置き換わる（再生前の一時停止状態）
+    modal.button.remove();
+    const video = document.createElement("video");
+    setPaused(video, true);
+    mediaArea.appendChild(video);
+    await flushMicrotasks();
+
+    expect(playMock.mock.contexts).toHaveLength(1);
+    expect(playMock.mock.contexts[0]).toBe(video);
+    expect(background.clickSpy).not.toHaveBeenCalled();
+  });
+
+  it("裏の投稿ページが先に描画されても押さず、後から描画された拡大表示の再生ボタンだけを押す", async () => {
+    window.__mcxTargetHref = VIDEO_HREF;
+    const background = createPlayButton();
+    createBackgroundArticle().appendChild(background.button);
+
+    await importAutoplay();
+    expect(background.clickSpy).not.toHaveBeenCalled();
+
+    const modal = createPlayButton();
+    mediaArea.appendChild(modal.button);
+    await flushMicrotasks();
+
+    expect(modal.clickSpy).toHaveBeenCalledTimes(1);
+    expect(background.clickSpy).not.toHaveBeenCalled();
+  });
+
+  it("拡大表示の外にある video は再生しない", async () => {
+    window.__mcxTargetHref = VIDEO_HREF;
+    const backgroundVideo = document.createElement("video");
+    setPaused(backgroundVideo, true);
+    const backgroundArticle = createBackgroundArticle();
+    backgroundArticle.appendChild(backgroundVideo);
+    // 裏の投稿ページを文書順で拡大表示より先に置く
+    document.body.prepend(backgroundArticle.parentElement as HTMLElement);
+    const modalVideo = document.createElement("video");
+    setPaused(modalVideo, true);
+    mediaArea.appendChild(modalVideo);
+
+    await importAutoplay();
+    await flushMicrotasks();
+
+    expect(playMock.mock.contexts).toHaveLength(1);
+    expect(playMock.mock.contexts[0]).toBe(modalVideo);
+  });
+
+  it("拡大表示の返信欄にある再生ボタンは押さない", async () => {
+    window.__mcxTargetHref = VIDEO_HREF;
+    const reply = createPlayButton();
+    const replyArticle = document.createElement("article");
+    replyArticle.appendChild(reply.button);
+    // 拡大表示の中だがメディア領域（swipe-to-dismiss）の外
+    mediaArea.parentElement?.appendChild(replyArticle);
+
+    await importAutoplay();
+    await flushMicrotasks();
+    vi.advanceTimersByTime(1000);
+
+    expect(reply.clickSpy).not.toHaveBeenCalled();
+  });
+
+  it("再試行でも拡大表示の外の再生ボタンは押さない", async () => {
+    window.__mcxTargetHref = VIDEO_HREF;
+    const background = createPlayButton();
+    createBackgroundArticle().appendChild(background.button);
+
+    await importAutoplay();
+    vi.advanceTimersByTime(3000);
+
+    expect(background.clickSpy).not.toHaveBeenCalled();
+  });
+
+  it("拡大表示が現れないまま10秒経つと、裏の投稿ページに触れずに終了する", async () => {
+    window.__mcxTargetHref = VIDEO_HREF;
+    const background = createPlayButton();
+    const backgroundVideo = document.createElement("video");
+    setPaused(backgroundVideo, true);
+    const article = createBackgroundArticle();
+    article.appendChild(background.button);
+    article.appendChild(backgroundVideo);
+
+    await importAutoplay();
+    vi.advanceTimersByTime(10000);
+    await flushMicrotasks();
+
+    expect(background.clickSpy).not.toHaveBeenCalled();
+    expect(playMock).not.toHaveBeenCalled();
+  });
+
+  it("拡大表示の再生ボタンは従来どおり自動で押される", async () => {
+    window.__mcxTargetHref = VIDEO_HREF;
+    const modal = createPlayButton();
+    mediaArea.appendChild(modal.button);
+    const background = createPlayButton();
+    createBackgroundArticle().appendChild(background.button);
+
+    await importAutoplay();
+
+    expect(modal.clickSpy).toHaveBeenCalledTimes(1);
+    expect(background.clickSpy).not.toHaveBeenCalled();
+  });
+  it("aria-modal が無い全画面の拡大表示（Android）でも再生ボタンを押す", async () => {
+    window.__mcxTargetHref = VIDEO_HREF;
+    document.body.innerHTML = "";
+    const fullPageArea = createFullPageMediaArea();
+    const interstitial = document.createElement("div");
+    interstitial.setAttribute("data-testid", "previewInterstitial");
+    const target = createPlayButton();
+    interstitial.appendChild(target.button);
+    fullPageArea.appendChild(interstitial);
+
+    await importAutoplay();
+
+    expect(target.clickSpy).toHaveBeenCalledTimes(1);
   });
 });
 
 describe("inject/popup_video_autoplay の document 生成時の実行", () => {
   let playMock: ReturnType<typeof vi.fn>;
+  let mediaArea: HTMLElement;
 
   async function importAutoplay(): Promise<void> {
     vi.resetModules();
@@ -443,6 +609,7 @@ describe("inject/popup_video_autoplay の document 生成時の実行", () => {
   beforeEach(() => {
     delete window.__mcxVideoAutoplayStarted;
     document.body.innerHTML = "";
+    mediaArea = createMediaArea();
     playMock = vi.fn(() => Promise.resolve());
     HTMLMediaElement.prototype.play =
       playMock as unknown as () => Promise<void>;
@@ -470,7 +637,7 @@ describe("inject/popup_video_autoplay の document 生成時の実行", () => {
 
   it("document.body が null で読み込まれても body が現れてから自動再生が始まる", async () => {
     window.__mcxTargetHref = VIDEO_HREF;
-    document.body.appendChild(document.createElement("video"));
+    mediaArea.appendChild(document.createElement("video"));
     Object.defineProperty(document, "documentElement", {
       get: () => null,
       configurable: true,
@@ -494,6 +661,7 @@ describe("inject/popup_video_autoplay の document 生成時の実行", () => {
 
 describe("inject/popup_video_autoplay の自動再生挙動(共有ハブ経由)", () => {
   let playMock: ReturnType<typeof vi.fn>;
+  let mediaArea: HTMLElement;
 
   async function importDomObserverAndAutoplay(): Promise<void> {
     vi.resetModules();
@@ -506,6 +674,7 @@ describe("inject/popup_video_autoplay の自動再生挙動(共有ハブ経由)"
   beforeEach(() => {
     delete window.__mcxVideoAutoplayStarted;
     document.body.innerHTML = "";
+    mediaArea = createMediaArea();
     playMock = vi.fn(() => Promise.resolve());
     // jsdom は play を実装しないため必須
     HTMLMediaElement.prototype.play =
@@ -540,7 +709,7 @@ describe("inject/popup_video_autoplay の自動再生挙動(共有ハブ経由)"
     expect(createdObservers.size).toBe(0);
     expect(unsubscribe).not.toHaveBeenCalled();
 
-    document.body.appendChild(document.createElement("video"));
+    mediaArea.appendChild(document.createElement("video"));
     notify();
     await flushMicrotasks();
 
@@ -556,7 +725,7 @@ describe("inject/popup_video_autoplay の自動再生挙動(共有ハブ経由)"
     await importDomObserverAndAutoplay();
     expect(playMock).not.toHaveBeenCalled();
 
-    document.body.appendChild(document.createElement("video"));
+    mediaArea.appendChild(document.createElement("video"));
 
     await waitForAnimationFrame();
 

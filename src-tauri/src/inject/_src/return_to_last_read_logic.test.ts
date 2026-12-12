@@ -7,11 +7,13 @@ import { describe, it, expect } from "vitest";
 import {
   ANCHOR_MAX,
   extractArticleStatusId,
+  hasExhaustedStepsAfterSingle,
   isAdArticle,
   isListTopRendered,
   isPullRefreshGesture,
   isRefreshClickTarget,
   isRefreshShortcut,
+  pickImmediateReturnTarget,
   PULL_REFRESH_MIN_DISTANCE_PX,
   readTimelineIds,
   selectAnchorIds,
@@ -1145,6 +1147,13 @@ describe("更新操作のクリック判定 (isRefreshClickTarget)", () => {
     expect(isRefreshClickTarget(section.querySelector("#like"))).toBe(false);
   });
 
+  it("ぼかし切替ボタンのクリックは更新操作と判定されない", () => {
+    const section = buildCell(
+      '<div><button type="button" data-mcx-blur-toggle><span></span></button></div>',
+    );
+    expect(isRefreshClickTarget(section.querySelector("span"))).toBe(false);
+  });
+
   it("UserCell のボタンのクリックは更新操作と判定されない", () => {
     const section = buildCell(
       '<button type="button" data-testid="UserCell">ユーザー</button>',
@@ -1277,5 +1286,57 @@ describe("更新ショートカットの判定 (isRefreshShortcut)", () => {
   it("別のキーは更新と判定されない", () => {
     expect(isRefreshShortcut(key({ key: "j" }))).toBe(false);
     expect(isRefreshShortcut(key({ key: "," }))).toBe(false);
+  });
+});
+
+describe("pickImmediateReturnTarget", () => {
+  it("連続一致ならその ID で確定する", () => {
+    expect(
+      pickImmediateReturnTarget({ kind: "run", id: "b" }, ["a", "b"]),
+    ).toBe("b");
+  });
+
+  it("基準が 1 件だけで単独一致したらその ID で確定する", () => {
+    expect(
+      pickImmediateReturnTarget({ kind: "none", singles: ["a"] }, ["a"]),
+    ).toBe("a");
+  });
+
+  it("基準が複数あるときの単独一致では確定しない", () => {
+    expect(
+      pickImmediateReturnTarget({ kind: "none", singles: ["a"] }, ["a", "b"]),
+    ).toBeNull();
+  });
+
+  it("一致が無ければ確定しない", () => {
+    expect(
+      pickImmediateReturnTarget({ kind: "none", singles: [] }, ["a"]),
+    ).toBeNull();
+  });
+});
+
+describe("hasExhaustedStepsAfterSingle", () => {
+  const opts = {
+    stepRatio: 1,
+    stepWaitMs: 0,
+    endWaitMs: 0,
+    maxSteps: 150,
+    extraStepsAfterSingle: 3,
+  };
+
+  it("単独一致をまだ見ていなければ打ち切らない", () => {
+    expect(
+      hasExhaustedStepsAfterSingle(
+        { seen: new Map(), firstStep: null },
+        99,
+        opts,
+      ),
+    ).toBe(false);
+  });
+
+  it("最初の単独一致から追加ステップ数に達したら打ち切る", () => {
+    const singles = { seen: new Map(), firstStep: 2 };
+    expect(hasExhaustedStepsAfterSingle(singles, 4, opts)).toBe(false);
+    expect(hasExhaustedStepsAfterSingle(singles, 5, opts)).toBe(true);
   });
 });

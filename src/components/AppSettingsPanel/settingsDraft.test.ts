@@ -22,6 +22,11 @@ const baseGlobalSettings: GlobalSettings = {
   videoAutoPlayStopEnabled: true,
   imagePopupEnabled: true,
   videoPopupEnabled: true,
+  mediaPreviewEnabled: false,
+  mediaPreviewMaxSize: "large",
+  mediaPreviewWhileInactive: false,
+  mediaPreviewSound: true,
+  popupWindowBoundsMode: "fixed",
   smallImageEnabled: false,
   smallImageWidth: "50%",
   blurImageEnabled: false,
@@ -67,6 +72,11 @@ describe("toGlobalSettingsPatch", () => {
       hardwareVideoDecodeEnabled: true,
       imagePopupEnabled: true,
       videoPopupEnabled: true,
+      mediaPreviewEnabled: false,
+      mediaPreviewMaxSize: "large",
+      mediaPreviewWhileInactive: false,
+      mediaPreviewSound: true,
+      popupWindowBoundsMode: "fixed",
       smallImageEnabled: false,
       smallImageWidth: "50%",
       blurImageEnabled: false,
@@ -103,6 +113,120 @@ describe("toGlobalSettingsPatch", () => {
       });
       expect(patch.language).toBe(language);
     }
+  });
+
+  it("mediaPreviewMaxSizeが設定からドラフトを経てパッチへ往復する", () => {
+    for (const value of ["small", "medium", "large"] as const) {
+      const draft = createSettingsDraft({
+        ...baseGlobalSettings,
+        mediaPreviewMaxSize: value,
+      });
+      expect(draft.mediaPreviewMaxSize).toBe(value);
+      const patch = toGlobalSettingsPatch(draft, {
+        ngWords: [],
+        repostHiddenUserIds: [],
+      });
+      expect(patch.mediaPreviewMaxSize).toBe(value);
+    }
+  });
+
+  it("未知の最大サイズが保存されていてもdraftでは大に正規化される", () => {
+    for (const value of ["", "huge", 60, null, undefined]) {
+      const draft = createSettingsDraft({
+        ...baseGlobalSettings,
+        mediaPreviewMaxSize:
+          value as unknown as GlobalSettings["mediaPreviewMaxSize"],
+      });
+      expect(draft.mediaPreviewMaxSize).toBe("large");
+    }
+  });
+
+  it("拡大表示がOFFでも最大サイズの値はパッチに含まれて保持される", () => {
+    const draft = createSettingsDraft({
+      ...baseGlobalSettings,
+      mediaPreviewEnabled: false,
+      mediaPreviewMaxSize: "small",
+    });
+    const patch = toGlobalSettingsPatch(draft, {
+      ngWords: [],
+      repostHiddenUserIds: [],
+    });
+    expect(patch.mediaPreviewEnabled).toBe(false);
+    expect(patch.mediaPreviewMaxSize).toBe("small");
+  });
+
+  it("popupWindowBoundsModeが設定からドラフトを経てパッチへ往復する", () => {
+    for (const value of ["fixed", "restore"] as const) {
+      const draft = createSettingsDraft({
+        ...baseGlobalSettings,
+        popupWindowBoundsMode: value,
+      });
+      expect(draft.popupWindowBoundsMode).toBe(value);
+      const patch = toGlobalSettingsPatch(draft, {
+        ngWords: [],
+        repostHiddenUserIds: [],
+      });
+      expect(patch.popupWindowBoundsMode).toBe(value);
+    }
+  });
+
+  it("未知のポップアップの位置とサイズが保存されていてもdraftではメインウィンドウに合わせるに正規化される", () => {
+    for (const value of ["", "unknown", 1, null, undefined]) {
+      const draft = createSettingsDraft({
+        ...baseGlobalSettings,
+        popupWindowBoundsMode:
+          value as unknown as GlobalSettings["popupWindowBoundsMode"],
+      });
+      expect(draft.popupWindowBoundsMode).toBe("fixed");
+    }
+  });
+
+  it("mediaPreviewWhileInactiveが設定からドラフトを経てパッチへ往復する", () => {
+    for (const value of [true, false]) {
+      const draft = createSettingsDraft({
+        ...baseGlobalSettings,
+        mediaPreviewWhileInactive: value,
+      });
+      expect(draft.mediaPreviewWhileInactive).toBe(value);
+      const patch = toGlobalSettingsPatch(draft, {
+        ngWords: [],
+        repostHiddenUserIds: [],
+      });
+      expect(patch.mediaPreviewWhileInactive).toBe(value);
+    }
+  });
+
+  it("古い設定でmediaPreviewWhileInactiveが無い場合はdraftでfalseになる", () => {
+    const draft = createSettingsDraft({
+      ...baseGlobalSettings,
+      mediaPreviewWhileInactive:
+        undefined as unknown as GlobalSettings["mediaPreviewWhileInactive"],
+    });
+    expect(draft.mediaPreviewWhileInactive).toBe(false);
+  });
+
+  it("mediaPreviewSoundが設定からドラフトを経てパッチへ往復する", () => {
+    for (const value of [true, false]) {
+      const draft = createSettingsDraft({
+        ...baseGlobalSettings,
+        mediaPreviewSound: value,
+      });
+      expect(draft.mediaPreviewSound).toBe(value);
+      const patch = toGlobalSettingsPatch(draft, {
+        ngWords: [],
+        repostHiddenUserIds: [],
+      });
+      expect(patch.mediaPreviewSound).toBe(value);
+    }
+  });
+
+  it("古い設定でmediaPreviewSoundが無い場合はdraftでtrueになる", () => {
+    const draft = createSettingsDraft({
+      ...baseGlobalSettings,
+      mediaPreviewSound:
+        undefined as unknown as GlobalSettings["mediaPreviewSound"],
+    });
+    expect(draft.mediaPreviewSound).toBe(true);
   });
 
   it("hardwareVideoDecodeEnabledが設定からドラフトを経てパッチへ往復する", () => {
