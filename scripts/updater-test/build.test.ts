@@ -7,6 +7,7 @@ import {
   mergeReleaseJson,
   parseBuildArgs,
   resolveBuildVersion,
+  resolveDraftOldVersion,
 } from "./build.mjs";
 
 describe("parseBuildArgs", () => {
@@ -17,7 +18,28 @@ describe("parseBuildArgs", () => {
       version: undefined,
       notes: undefined,
       emulator: false,
+      draft: false,
     });
+  });
+
+  it("下書き試験の指定は旧版と併用できる", () => {
+    expect(
+      parseBuildArgs([
+        "--target",
+        "windows",
+        "--role",
+        "old",
+        "--draft",
+        "--version",
+        "0.9.2",
+      ]),
+    ).toMatchObject({ role: "old", draft: true, version: "0.9.2" });
+  });
+
+  it("下書き試験の指定を新版と併用するとエラーになる", () => {
+    expect(() =>
+      parseBuildArgs(["--target", "windows", "--role", "new", "--draft"]),
+    ).toThrow("--draft is only supported with --role old");
   });
 
   it("target が不正なときエラーになる", () => {
@@ -51,6 +73,7 @@ describe("parseBuildArgs", () => {
       version: "0.8.7",
       notes: "hello world",
       emulator: true,
+      draft: false,
     });
   });
 });
@@ -94,6 +117,51 @@ describe("resolveBuildVersion", () => {
       }),
     ).toBe("0.8.7");
   });
+});
+
+describe("resolveDraftOldVersion", () => {
+  const draftRelease = {
+    version: "0.9.3",
+    source: "draft",
+    draftId: 123,
+    windows: { file: "a.exe", sig: "a.exe.sig" },
+  };
+
+  it("下書き試験用の旧版のバージョンを指定しないときビルドを始めず失敗する", () => {
+    expect(() =>
+      resolveDraftOldVersion({ version: undefined, existing: draftRelease }),
+    ).toThrow(/--version is required/);
+  });
+
+  it.each(["0.9.3", "0.9.4"])(
+    "下書きのバージョン以上（%s）を指定したときビルドを始めず失敗する",
+    (version) => {
+      expect(() =>
+        resolveDraftOldVersion({ version, existing: draftRelease }),
+      ).toThrow(/must be smaller than the fetched draft version \(0\.9\.3\)/);
+    },
+  );
+
+  it("下書きより小さいバージョンを指定したとき旧版のビルドを始められる", () => {
+    expect(
+      resolveDraftOldVersion({ version: "0.9.2", existing: draftRelease }),
+    ).toBe("0.9.2");
+  });
+
+  it.each([
+    ["配信情報が無い", null],
+    [
+      "従来の更新試験用の新版ビルドから作った配信情報だけがある",
+      { version: "0.8.7", notes: "n", windows: { file: "a", sig: "a.sig" } },
+    ],
+  ])(
+    "下書き由来の配信情報が無いとき指定したバージョンがそのまま使われる（%s）",
+    (_label, existing) => {
+      expect(resolveDraftOldVersion({ version: "0.0.1", existing })).toBe(
+        "0.0.1",
+      );
+    },
+  );
 });
 
 describe("buildCommands", () => {
@@ -173,6 +241,18 @@ describe("buildEnv", () => {
     });
   });
 
+  it("下書き試験用の旧版は署名鍵が空のとき署名関連の環境変数を作らない", () => {
+    const env = buildEnv({
+      target: "windows",
+      emulator: false,
+      keyContent: "",
+      baseEnv: { PATH: "/bin" },
+    });
+    expect(env).toEqual({ PATH: "/bin" });
+    expect(env).not.toHaveProperty("TAURI_SIGNING_PRIVATE_KEY");
+    expect(env).not.toHaveProperty("TAURI_SIGNING_PRIVATE_KEY_PASSWORD");
+  });
+
   it("android は取得先をローカル配信サーバー（localhost）にする", () => {
     const env = buildEnv({
       target: "android",
@@ -240,6 +320,28 @@ describe("mergeReleaseJson", () => {
       linux: { file: "b.AppImage", sig: "b.AppImage.sig" },
       windows: { file: "a.exe", sig: "a.exe.sig" },
     });
+  });
+
+  it("下書き由来の配信情報があっても従来の新版ビルドは配信情報を作り直す", () => {
+    const existing = {
+      ...meta,
+      source: "draft",
+      draftId: 123,
+      linux: { file: "draft.AppImage", sig: "draft.AppImage.sig" },
+      apk: { file: "draft.apk", sha256: "abc" },
+    };
+    const merged = mergeReleaseJson(existing, {
+      ...meta,
+      platformKey: "windows",
+      entry: { file: "a.exe", sig: "a.exe.sig" },
+    });
+    expect(merged).toEqual({
+      ...meta,
+      windows: { file: "a.exe", sig: "a.exe.sig" },
+    });
+    expect(merged).not.toHaveProperty("source");
+    expect(merged).not.toHaveProperty("draftId");
+    expect(merged).not.toHaveProperty("linux");
   });
 
   it("version が変わったとき他プラットフォームは破棄する", () => {
