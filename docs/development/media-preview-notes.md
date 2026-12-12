@@ -9,38 +9,17 @@ inject（カラム / ポップアップ）                  Rust（commands/medi
 media_preview_desktop.ts ──show / keep / close──▶ mod.rs → request.rs（検証）
   ホバー判定・対象判定・URL 抽出                     → actor.rs（1 本のタスク）→ state.rs（状態機械）──eval render / clear──▶ media_preview_page.ts
                          ◀──eval onClosed / onPlaying──   layout.rs（配置）・window.rs・activity.rs      ◀──document.title（読み込み結果）──
-```
-
-| 層                   | ファイル                             | 役割                                                                                  |
-| -------------------- | ------------------------------------ | ------------------------------------------------------------------------------------- |
-| inject               | `media_preview.ts`                   | エントリ。有効なとき、PC はホバー、Android は長押し（`media_preview_touch.ts`）を起動 |
-| inject               | `media_preview_desktop.ts`           | イベントの購読、待ち時間、コマンドの呼び出し、表示中の監視                            |
-| inject               | `media_preview_hover_logic.ts`       | 出す・閉じる判断の純粋な状態機械                                                      |
-| inject               | `media_preview_target.ts`            | カーソルの下の要素が対象かの判定（DOM は読むだけ）                                    |
-| inject               | `media_preview_source.ts`            | 高解像度画像の URL と、React の fiber からの mp4 の URL の抽出                        |
-| inject               | `media_preview_video_hold.ts`        | 拡大表示で再生している間の、元の画面の動画の一時停止と再開                            |
-| inject（ページ専用） | `media_preview_page.ts`              | 拡大ページの描画。X のページには注入せず、独自プロトコルが返す                        |
-| Rust                 | `mod.rs` / `request.rs`              | コマンド 3 つ、カラム・ウィンドウの出来事の受け口、呼び出し元と値の検証               |
-| Rust（全 OS）        | `commands/preview_media/`            | メディアの種類と URL の検証（`url.rs`。Android と共有）                               |
-| Rust                 | `source_area.rs`                     | 要求元の WebView が画面上で占める範囲の観測と、カーソルの内外の判定                   |
-| Rust                 | `cache.rs`                           | 拡大表示ウィンドウの保存先と、閲覧したメディアのキャッシュを残さないための扱い        |
-| Rust                 | `actor.rs` / `state.rs`              | 操作を直列に処理するタスクと、副作用の無い状態機械（入力 → `Effect`）                 |
-| Rust                 | `layout.rs`                          | 大きさと位置の計算（物理ピクセル）                                                    |
-| Rust                 | `window.rs` / `activity.rs`          | ウィンドウの生成と OS ごとの表示・非表示、アプリがアクティブか・前面・最小化の観測    |
-| Rust                 | `window_events.rs`                   | ウィンドウの出来事のうち拡大表示に関係するものの判定                                  |
-| Rust                 | `page.rs` / `page.html` / `page.css` | 独自プロトコル `mcxpreview` の応答、描画の指示と文言の組み立て、タイトル通知の解析    |
 
 ### 有効化の経路
 
 - カラム: 設定が ON のときだけ `script_parts`（`inject/mod.rs`）が `media_preview.js` を含める（Android も同じ。どちらで動くかはエントリが目印を見て決める）。値は起動スクリプトに埋め込むので `columnBuildSignature` に含め、変更するとカラムを作り直す。
 - ポップアップ: `popup_media_preview_script` が `window.__mcxMediaPreviewEnabled=true` と `media_preview.js` を `popup-` の起動スクリプトにだけ足す（同じ `build_popup_init` を使う投稿ウィンドウには足さない）。Android ではあわせて目印 `window.__mcxMediaPreviewAndroid=true` を足す。
 - OFF は開いているポップアップにもすぐ効く（`show_media_preview` が呼び出しのたびに保存済みの設定を読む）。ON はポップアップを開き直したときから効く。
-- **最大サイズ**（設定 `mediaPreviewMaxSize`: `small` / `medium` / `large`、既定は `large`。アプリ設定の「一般 > メディア」で、PC かつ「メディアの拡大表示」が ON（保存前の下書きで判定）のときだけ選べる）は PC のホバーの拡大表示にだけ効く。OFF の `mediaPreviewEnabled` と同じ経路で、`show_media_preview` が呼び出しのたびに `load_media_preview_max_size`（`settings_store.rs`）で保存済みの設定から読み、`Message::Show` → `NewSession` に載せる。**起動スクリプトには埋め込まず、`columnBuildSignature` にも含めない**（変えてもカラムは作り直さず、開いているポップアップも開き直さずに、次の拡大表示から反映される）。`ShowMediaPreviewRequest`（inject からの要求）にも含めない（ページに申告させない）。保存値が 3 値以外（未知の文字列・数値・null など）でも設定全体の読み込みは失敗させず `large` として扱い、バックアップの復元も拒否せず `large` に丸める。
-- **非アクティブでも拡大表示する**（設定 `mediaPreviewWhileInactive`、既定 `false`。アプリ設定の「一般 > メディア」。PC のみで、「メディアの拡大表示」が OFF の間は無効表示）。ON のときだけ、アプリが非アクティブ（他のアプリが前面）でも表示を受け付け、表示中に非アクティブが続いても閉じない。最大サイズと同じ経路で、`show_media_preview` が呼び出しのたびに `load_media_preview_while_inactive`（`settings_store.rs`）で読み、`Message::Show` → `NewSession.allow_inactive` に載せる（起動スクリプト・`columnBuildSignature`・`ShowMediaPreviewRequest` には含めない。バックアップの対象に含む）。値は受け付け時点で固定し、表示中に設定を変えてもその表示には効かない。
-- **拡大表示の動画の音**（設定 `mediaPreviewSound`、既定 `true`。アプリ設定の「一般 > メディア」。PC・Android の両方で表示し、「メディアの拡大表示」が OFF の間は無効表示で値は保持する）。`show_media_preview` が呼び出しのたびに `load_media_preview_sound`（`settings_store.rs`）で読み、`Message::Show` → `PreviewContent.sound` → `PagePayload.sound` と渡して、拡大ページのスクリプト（`media_preview_page.ts`）が `video.muted = kind === "gif" || !sound` にする。起動スクリプト・`columnBuildSignature`・`ShowMediaPreviewRequest` には含めない（バックアップの対象に含む）。値は受け付け時点で固定し、表示中に設定を変えてもその表示には効かず、次の拡大表示から新しい値になる。欠落・真偽値でない保存値は ON として扱う。GIF は設定にかかわらず常に無音。音なしでも元の画面の動画の一時停止・再開は変わらない（`Playing` 通知は音の有無に依存しない）。ミュート再生はブラウザの自動再生の制限を受けないため、`play()` が拒否されても、ミュートにして再生し直すことはしない。
+- **最大サイズ**（設定 `mediaPreviewMaxSize`: `small` / `medium` / `large`、既定は `large`。PC かつ「メディアの拡大表示」が ON のときだけ選べる）は PC のホバーの拡大表示にだけ効く。`show_media_preview` が呼び出しのたびに保存済みの設定から読み、`NewSession` に載せる。**起動スクリプトには埋め込まず、`columnBuildSignature` にも含めない**（変えてもカラムは作り直さず、開いているポップアップも開き直さずに、次の拡大表示から反映される）。`ShowMediaPreviewRequest`（inject からの要求）にも含めない（ページに申告させない）。保存値が 3 値以外でも設定全体の読み込みは失敗させず `large` として扱い、バックアップの復元も拒否せず `large` に丸める。
+- **非アクティブでも拡大表示する**（設定 `mediaPreviewWhileInactive`、既定 `false`。PC のみで、「メディアの拡大表示」が OFF の間は無効表示）。ON のときだけ、アプリが非アクティブ（他のアプリが前面）でも表示を受け付け、表示中に非アクティブが続いても閉じない。最大サイズと同じく呼び出しのたびに保存済みの設定から読み、起動スクリプト・`columnBuildSignature`・`ShowMediaPreviewRequest` には含めない（バックアップの対象に含む）。値は受け付け時点で固定し、表示中に設定を変えてもその表示には効かない。
+- **拡大表示の動画の音**（設定 `mediaPreviewSound`、既定 `true`。PC・Android の両方で表示し、「メディアの拡大表示」が OFF の間は無効表示で値は保持する）。最大サイズと同じく呼び出しのたびに保存済みの設定から読み、拡大ページ（`media_preview_page.ts`）が `video.muted = kind === "gif" || !sound` にする。起動スクリプト・`columnBuildSignature`・`ShowMediaPreviewRequest` には含めない（バックアップの対象に含む）。値は受け付け時点で固定し、次の拡大表示から新しい値になる。欠落・真偽値でない保存値は ON として扱う。GIF は設定にかかわらず常に無音。音なしでも元の画面の動画の一時停止・再開は変わらない（`Playing` 通知は音の有無に依存しない）。ミュート再生はブラウザの自動再生の制限を受けないため、`play()` が拒否されても、ミュートにして再生し直すことはしない。
   - **`state.rs` の扱い**: `State::show` は `app_active || allow_inactive` を実効値にし、`is_after_activation`（非アクティブ中に数え始めた待ちを弾く）は `allow_inactive` のときスキップする。非アクティブを許す設定なら、非アクティブ中の要求も、復帰直後に非アクティブ中から数えていた待ちの要求も出すのが目的のため（スキップしないと、`Activity` で `was_inactive` になった後は `activated_at` が現在時刻になり、待ち始めがそれ以前の要求が全て弾かれる）。`Input::Tick` は、セッションの `allow_inactive` が true なら `app_active` を true として扱う（`inactive_ticks` の数えと、前面ウィンドウの変化の判定の両方）。最小化・カーソルが対象から離れた 2 回・生存通知の途絶・カラムの移動などの閉じ条件は変えない。
   - 他のアプリが前面のとき `activity::snapshot` は `front = None` を返すため、前面ウィンドウの変化では閉じない。ただしホバーで出るだけで、クリックやキー入力は前面のアプリに届く（拡大ウィンドウはフォーカスを奪わない）。
-  - 手動確認: 他のアプリを前面にしたままカラムの画像にカーソルを置いて 0.5 秒止めると出る（`docs/release/pre-release-checklist.md` の W-54）。
 
 ## Android との共有部分と違い
 
@@ -199,3 +178,4 @@ inject の実装前に、カラムの CDP からコマンドを直接呼んで�
 - `dispatch` の末尾でまとめて判断する。`pendingKey` が null なら消し、`startTimer` が出ていれば現在の `clientX/Y` へ出す／移す。数え直しは cancel → start の順で出るため、アクション単位で出し入れすると一瞬消えてしまう。`show` や `invalidate` で待ちが終わる場合も同じ判断で消える。5px 以内の移動は `startTimer` が出ないので位置も変わらない。
 - 位置は `screenX/Y` ではなく `clientX/Y`（`position: fixed` のため）。要素は 1 つを `document.documentElement` 直下に置いて使い回し、位置は `left` / `top`（px、`position: fixed`）で指定する（他要素のレイアウトに影響しない）。**位置を `transform`（`translate`）で指定してはならない**: 回転に使う個別プロパティ `rotate` は `transform` より外側に合成されるため、平行移動後の要素が元位置（0,0）の中心まわりを公転し、カーソルから離れて動いてしまう。CSS 側にも `transform` / `translate` を入れない（テストが文字列で検査する）。`pointer-events: none`。`prefers-reduced-motion: reduce` では回転しない。`dispose()` で要素とスタイルを除去する。
 - 本体が拡大表示を拒否する場合（直前の表示から 300ms 以内など）は、待ちの間だけスピナーが出て何も起きる。既知の許容で、拒否を先読みしない。
+```

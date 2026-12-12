@@ -2,19 +2,11 @@
 
 TopBar（desktop のみ）のカラムを、列グループ領域ごとのドラッグで並び替える機能に関する設計判断・落とし穴を記録する。
 
-## 対象ファイル
-
-- `src/components/TopBar/SortableColumnGroups.tsx` — dnd-kit による並び替え本体（`SortableGroup` / `DRAG_ACTIVATION_DISTANCE`）
-- `src/components/TopBar/TopBar.module.scss` — `.columnGroup` のカーソル・ドラッグ中スタイル
-- `src/components/TopBar/TopBar.test.tsx` — jsdom での単体・結合テスト（ドロップ通知・Tab 停止位置など）
-- `src/components/TopBar/TopBar.stories.tsx` — 実ポインタを使う Storybook play（chromium）
-- `src/lib/columnOrder.ts` — 列グループの構築・移動先解決（`buildGroups` / `resolveGroupMove`）。並び替えロジックはここに閉じており、UI 変更では触らない
-
 ## 設計判断
 
 - **つまみを置かず、列グループ領域全体をドラッグの取っ手にする。** `useSortable` が返す `listeners` だけをグループの `<div>` にスプレッドし、ジャンプ／閉じるボタン上からも掴める。動かす単位は従来どおり同じ `gridCol` の列グループ全体。
 - **`attributes`（`role="button"` / `tabIndex=0` / `aria-*`）はスプレッドしない。** キーボード並び替え（`KeyboardSensor`）を廃止したため不要で、付けるとグループが Tab 停止位置になり、内側のカラムボタンとの入れ子（ボタンの中にボタン）にもなる。キーボードでの並び替えはアプリ設定の「カラム配置」タブ側で行う。
-- 対象は desktop の TopBar のみ（`!isMobile` でのみ描画）。Rust / inject / Android への影響はない。
+- 対象は desktop の TopBar のみ（`!isMobile` でのみ描画）。Rust / inject / Android への影響はない。並び替えロジックは `src/lib/columnOrder.ts`（`buildGroups` / `resolveGroupMove`）に閉じており、UI 変更では触らない。
 
 ## しきい値とクリックの区別
 

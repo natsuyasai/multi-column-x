@@ -63,7 +63,7 @@ auto mode の分類器が、アプリ内の削除確定などのタップを拒�
    - **退避前に、アプリが起動していないことを確認する**。Windows: `tasklist /FI "IMAGENAME eq multicolumnx.exe"`（起動中なら正常終了させてから退避する）。Linux: `pgrep -x multicolumnx`（`linux-appdata.sh` も起動中は拒否する）
    - 試験前のデータを退避する。Windows: `win-appdata.ps1 backup`（2 分以上かかることがある。タイムアウトを長めに、バックグラウンド実行推奨）。Android: `android-device.sh state-save`。Linux: `linux-appdata.sh backup <スクラッチ>/appdata-backup`（約 700MB）。退避先は**スクラッチ（リポジトリ外の一時ディレクトリ）**
    - **試験対象ブランチのビルド成果物が古くないか確認する**: Windows は exe の更新時刻（`(Get-Item src-tauri/target/release/multicolumnx.exe).LastWriteTime`）、Linux は AppImage の更新時刻（`stat -c %y src-tauri/target/release/bundle/appimage/*.AppImage`）を、HEAD のコミット時刻（`git log -1 --format=%ci`）と比べ、成果物のほうが古ければ再ビルドする
-   - ビルド: Windows は `pnpm tauri:build`（署名鍵が無く NSIS 段階で失敗するが exe は `src-tauri/target/release/multicolumnx.exe` に生成される。exe の更新時刻で確認する）。Linux は `pnpm tauri:build --bundles appimage`（署名鍵が無いと署名段階で失敗しうるが AppImage は生成される。更新時刻で確認する）。AppImage の同梱物（GStreamer・libwayland 等）が対象の項目は CI 相当の Docker（ubuntu:24.04）ビルドが要る（手順は `docs/development/linux-webview-notes.md`「ローカルでのフルビルド」）。Android は `pnpm tauri:android:build --debug --apk --target x86_64` → `android-device.sh install <apk>`（`adb install -r` でログイン状態を維持）
+   - ビルド: Windows は `pnpm tauri:build`（署名鍵が無く NSIS 段階で失敗するが exe は `src-tauri/target/release/multicolumnx.exe` に生成される。exe の更新時刻で確認する）。Linux は `pnpm tauri:build --bundles appimage`（署名鍵が無いと署名段階で失敗しうるが AppImage は生成される。更新時刻で確認する）。AppImage の同梱物（GStreamer・libwayland 等）が対象の項目は CI 相当の Docker（ubuntu:24.04）ビルドが要る（手順は `.claude/skills/linux-wsl-test/appimage-procedures.md`「ローカルでのフルビルド」）。Android は `pnpm tauri:android:build --debug --apk --target x86_64` → `android-device.sh install <apk>`（`adb install -r` でログイン状態を維持）
    - Windows と Android を並行実施する場合、cargo のビルドロックを待つことがある。同時に走らせず順に起動する（ロック待ちは異常ではない）
 2. **起動**: Windows は `win-launch.ps1`（CDP 有効）→ `cdp.cjs pages` で接続確認。Linux は `linux-launch.sh`（インスペクタ有効）→ `wk.cjs targets` で接続確認。Android は `android-device.sh start`
 3. **操作と検証**
@@ -87,6 +87,8 @@ auto mode の分類器が、アプリ内の削除確定などのタップを拒�
    - Android: 端末設定を `state-restore` で戻し、`state-save` し直して記録と一致することを確認する。機内モードにしたなら必ず解除する
    - 一時ファイル（保存した動画、退避データ）はスクラッチ内に限り、リポジトリに混ぜない
 7. **報告**: 実施した項目数・OK/NG/未実施の内訳、NG の詳細、代替手順を使った項目、分類器に拒否された項目、後片付けの確認結果（settings.json の一致、端末設定の復元）を報告する
+
+領域ごとの検証・再現の手順（WebView2 + CDP の実機検証、拡張機能の確認、Android の描画プロセス異常終了・Auto Backup・狭い画面の再現など）は `procedures.md` にまとめている。
 
 ## 3. サブエージェントへの委譲
 

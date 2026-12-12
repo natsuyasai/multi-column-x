@@ -2,13 +2,6 @@
 
 Android でアプリ起動直後〜ページ読み込み中に kill すると、アカウント・カラム・設定がすべて初期状態に戻る問題への対策（`settings.json` のアトミック書き込み・起動時の検査と復旧）に関する設計判断・不採用案・落とし穴を記録する。
 
-## 対象ファイル
-
-- `src-tauri/src/commands/settings_file.rs` — アトミック書き込み、`recover_settings_file`、`save_store_atomically`
-- `src-tauri/src/commands/settings.rs` — `save_settings` / `load_settings`（`apply_recovery`）
-- `src-tauri/src/lib.rs` — `setup` 冒頭の復旧・ストア登録、`save_window_bounds`
-- `src/store/useAppStore.ts` — `settingsSaveBlocked`（読み込み失敗時の保存ガード）
-
 ## 原因
 
 1. アカウント・カラム・設定は `tauri-plugin-store` の `settings.json` の `appSettings` 1キーに入っている。

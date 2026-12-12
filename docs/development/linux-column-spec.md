@@ -1,6 +1,6 @@
 # Linux カラム WebView の配置・クリッピング仕様（正式仕様）
 
-実装ファイル・落とし穴・テスト方針は [linux-webview-notes.md](linux-webview-notes.md) を参照。
+落とし穴・テスト方針・AppImage のメディア対応の詳細は [linux-webview-notes.md](linux-webview-notes.md) を参照。
 
 Windows / macOS ではカラムは `window.add_child()` の子 WebView で、親ウィンドウのクライアント領域によって自動的にクリップされる。一方 **Linux ではカラムが独立した `WebviewWindow`（OS ネイティブウィンドウ）** のため親クリップが効かず、横スクロールで画面端にはみ出すカラムの表示を Rust 側の座標計算で明示的に制御する。このロジックは `resize_column_webview`（`src-tauri/src/commands/webview/column.rs`）の純粋関数 `linux_column_layout` に集約されている。
 

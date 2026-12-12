@@ -6,8 +6,7 @@ Multi Column X — TweetDeck スタイルの Twitter/X クライアント（Taur
 React 19 + TypeScript フロントエンドと Rust バックエンドで構成。  
 デスクトップ（Windows/Mac/Linux）と Android に対応。
 
-詳細は `README.md`（概要）と `docs/development/`（技術詳細。構成は `project-structure.md`、コマンドは `tauri-commands.md`、設計上の注意は `architecture-overview.md`）を参照。
-初めての人向けの全体像・各層（React / Rust / Android / inject）の設計・機能追加レシピは `docs/developer-guide/index.html`（ブラウザで直接開くインタラクティブな HTML）にまとめている。コマンド・イベント・設定・ブリッジ・モジュール構成などを変えたら、`.claude/skills/developer-guide-maintenance` に従ってガイドを追従させること（`check-guide.mjs` がずれを検出する）。
+詳細は `README.md`（概要）と `docs/development/`（コードだけでは判断できない設計判断・責務・ルール・落とし穴のノート。索引は `docs/development/README.md`）を参照。ファイル構成・コマンド一覧などコードから分かることはコードを正とし、docs には書かない。
 
 このプロジェクトではCodeGraphを利用しています。
 
@@ -128,7 +127,7 @@ Linux ではカラムが独立 `WebviewWindow`（親クリップが効かない�
 
 ### Android の単体テスト実行・ProGuard keep ルールの同期
 
-`src-tauri/gen/android/**` を変更する場合の詳細（単体テストコマンド、`MainActivity.kt` とのシグネチャ同期ルール）は `docs/development/android-notes.md` を参照。**`MainActivity.kt` のメソッドシグネチャを変更したら、必ず `proguard-rules.pro` も同時に更新すること**（リリースビルドでしか症状が出ないため注意）。
+`src-tauri/gen/android/**` を変更する場合の詳細（`MainActivity.kt` とのシグネチャ同期ルール）は `docs/development/android-notes.md` を参照。単体テストの実行・新しい worktree での準備・CARGO_HOME の移行は `.claude/skills/android-dev-setup` に従う。**`MainActivity.kt` のメソッドシグネチャを変更したら、必ず `proguard-rules.pro` も同時に更新すること**（リリースビルドでしか症状が出ないため注意）。
 
 ### Android の生成コード（`generated/*.kt`）
 

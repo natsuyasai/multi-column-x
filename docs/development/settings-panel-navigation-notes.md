@@ -2,18 +2,6 @@
 
 アプリ設定（`AppSettingsPanel`）のサイドナビ（Android は一覧→詳細）、カラム設定（`SettingsPanel`）のタブ分割、Android の端末の戻る操作に関する設計判断（ADR）を記録する。
 
-## 対象ファイル
-
-- `src/components/AppSettingsPanel/settingsCategories.ts` — カテゴリ定義・分類・表示条件・下書きキー割当・未適用判定
-- `src/components/AppSettingsPanel/AppSettingsPanel.tsx` / `SettingsCategoryNav.tsx` / `SettingsCategoryList.tsx` — アプリ設定の画面
-- `src/components/AppSettingsPanel/useSettingsCategoryNavigation.ts` — カテゴリ切替の状態（Android の一覧→詳細と、詳細画面からの戻る操作）
-- `src/components/AppSettingsPanel/useAppSettingsDraft.ts` — 共有下書き・未適用判定・適用（入力エラー時のカテゴリ切替）
-- `src/components/SettingsPanel/columnSettingsTabs.ts` — カラム設定のタブ定義（唯一の場所）
-- `src/components/SettingsPanel/SettingsPanel.tsx` / `SettingsPanelParts.tsx` / `useColumnSettingsTabs.ts` — カラム設定のタブ UI（`ColumnSettingsTabList` / `ColumnSettingsTabContent`）と、選択中のタブ・キーボード操作の状態
-- `src/lib/tabListKeyboard.ts` / `src/hooks/useTabListKeyboard.ts` — 矢印 / Home / End のキー移動（サイドナビとカラム設定のタブで共用）
-- `src/lib/androidBackHandler.ts` / `src/hooks/useAndroidBackHandler.ts` / `src/hooks/useAppStartup.ts`（`installAndroidBackBridge` の呼び出し） — Android の戻る操作（画面側）
-- `src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/MainActivity.kt` / `MainPageBack.kt` — Android の戻る操作（ネイティブ側）
-
 ## 背景
 
 設定項目が多く、縦に全部並べると目的の設定までのスクロールが長くなるため、カテゴリ単位のページ切替（アプリ設定）とタブ（カラム設定）に分けている。
@@ -46,6 +34,8 @@ NGワード / リポスト非表示ユーザーの入力エラー（`VALIDATION_
 ### 環境で非表示のカテゴリの値は失われない
 
 Android では「プリセット」、デスクトップでは「Android専用」などが表示されないが、下書きは全キーを持つので、適用しても非表示カテゴリの値は保存値のまま残る（適用時に非表示カテゴリのキーを落とさない）。
+
+出し分けに使う環境判定は、`isMobile` はストア、`isLinux` は `useAppStartup` の `useIsLinuxDesktop` が `platform()` から導出し、`AppSettingsDialogs` 経由で props として渡す。Windows / macOS 専用の項目は現状無いので `isWindows` / `isMac` の判定は置いていない。追加するときは `isLinux` と同じく `platform()` から導出して props で渡す。
 
 ### アクセシビリティ
 

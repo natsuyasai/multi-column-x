@@ -1,6 +1,10 @@
 #!/usr/bin/env node
+// 【作成時専用】開発者ガイド（docs/developer-guide/）は 2026-12 に削除済みで、今は存在しない。
+// ガイドを作り直すとき（.claude/skills/developer-guide-creation/SKILL.md を参照）だけ使う。
+// ガイドが無い状態で実行しても「0 ページ」で通ってしまうので、実行しない。
+//
 // 開発者ガイド（docs/developer-guide/）の整合性チェック。node 標準モジュールのみ使用。
-// 使い方: リポジトリルートで `node .claude/skills/developer-guide-maintenance/scripts/check-guide.mjs [--json]`
+// 使い方: リポジトリルートで `node .claude/skills/developer-guide-creation/scripts/check-guide.mjs [--json]`
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
