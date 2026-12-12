@@ -160,7 +160,7 @@ Kotlin の版を上げるときは、release ビルドのログに上記の lint
 ## APK 自己更新
 
 - Android は Tauri 標準の自動アップデータを使わず、GitHub Releases API を直接叩いて自前で APK をダウンロード・インストーラ起動する独自経路（JNI 経由で MainActivity 側のダウンロード・インストール処理を呼ぶ）。desktop の更新機構とは UI 層のみ共有し、実処理は完全に別。
-- Android 8.0 以降は `packageManager.canRequestPackageInstalls()` が false の場合、ダウンロードせず「不明アプリのインストール許可」設定画面へ誘導して return する分岐がある。初回インストール時に必ず踏む導線。
+- Android 8.0 以降は `packageManager.canRequestPackageInstalls()` が false の場合、ダウンロードせず「不明アプリのインストール許可」設定画面へ誘導する分岐がある。初回インストール時に必ず踏む導線。このとき `MainActivity.downloadAndInstallApk`（`ApkInstaller`）は **false を返し**、Rust の `install_started_to_result` が `install_permission_required` のエラーにして JS（`updater.ts` の `InstallPermissionRequiredError`）へ伝える。更新ダイアログは「更新中…」のままにならず、許可を促すメッセージを出して「更新する」「後で」を再び押せる状態に戻る（許可後はもう一度「更新する」を押す）。以前は戻り値が無く、許可しないまま戻るとダイアログが固まった。ダウンロード失敗・ハッシュ不一致は現状 JS へ通知されない（ログのみ）。
 - 同一署名であることが上書き更新（アンインストール不要）の前提条件。署名が変わると自己更新は失敗し、ユーザーは手動再インストールが必要になる。
 - APK の整合性は GitHub アセットの `digest`（`sha256:<hex>`）を `install_apk_update` の `expected_sha256` として渡し、Kotlin 側 `ApkHashVerifier` で検証してからインストーラを起動する。URL は自リポジトリの Releases ダウンロード URL に限定され、呼び出し元は main ウィンドウのみ（`commands/update.rs` の `validate_install_request`）。
 - GitHub Release の資産名判定（`src/lib/githubRelease.ts`）は `.apk` 拡張子で最初にマッチしたものを使う実装。将来 Release に複数の `.apk`（アーキテクチャ別など）を置くと、意図しない資産を掴むリスクが仕様上ある。

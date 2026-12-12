@@ -51,7 +51,8 @@
     "settingsLoadFailedTitle": "Failed to load settings"
   },
   "update": {
-    "installFailed": "Failed to install the update. Please try again later."
+    "installFailed": "Failed to install the update. Please try again later.",
+    "installPermissionRequired": "To update, allow \"Install unknown apps\" for this app in your device settings, then tap \"Update\" again."
   },
   "notification": {
     "newPostsTitle": "New posts",

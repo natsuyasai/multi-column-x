@@ -5,6 +5,20 @@
 const ALLOWED_APK_URL_PREFIX: &str =
     "https://github.com/natsuyasai/multi-column-x/releases/download/";
 
+/// 端末の「不明なアプリのインストール」が未許可で更新を開始できなかったときに JS へ返すエラーコード。
+/// フロント（`src/lib/installPermissionError.ts` の `INSTALL_PERMISSION_REQUIRED_CODE`）と一致させる。
+pub(crate) const INSTALL_PERMISSION_REQUIRED: &str = "install_permission_required";
+
+/// Android 側の「更新を開始できたか」を IPC の結果へ変換する（純関数・全プラットフォームでテスト可能）。
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub(crate) fn install_started_to_result(started: bool) -> Result<(), String> {
+    if started {
+        Ok(())
+    } else {
+        Err(INSTALL_PERMISSION_REQUIRED.to_string())
+    }
+}
+
 /// 許可する APK ダウンロード URL のプレフィックス一覧。
 /// 通常ビルドは GitHub Releases のみ。`updater-test` feature 有効時だけ、
 /// 更新試験用のローカル配信サーバー（ポート 8787）の URL も許可する。
@@ -82,6 +96,19 @@ mod tests {
     const VALID_URL: &str =
         "https://github.com/natsuyasai/multi-column-x/releases/download/v1.0.0/app.apk";
     const VALID_SHA256: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+    #[test]
+    fn 更新を開始できなかったときは許可要求のエラーコードを返す() {
+        assert_eq!(
+            install_started_to_result(false),
+            Err("install_permission_required".to_string())
+        );
+    }
+
+    #[test]
+    fn 更新を開始できたときは正常終了する() {
+        assert_eq!(install_started_to_result(true), Ok(()));
+    }
 
     #[test]
     fn mainウィンドウ_許可プレフィックスのapk_64桁hexで正常終了する() {

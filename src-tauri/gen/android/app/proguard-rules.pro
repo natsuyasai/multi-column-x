@@ -46,7 +46,7 @@
     public void setAccountCookies(java.lang.String);
     public boolean isWebViewProfileSupported();
     public void launchComposeTweet();
-    public void downloadAndInstallApk(java.lang.String, java.lang.String);
+    public boolean downloadAndInstallApk(java.lang.String, java.lang.String);
     public void saveDownloadedVideo(java.lang.String, java.lang.String, java.lang.String);
     public void startBackupExport(java.lang.String, java.lang.String);
     public void startBackupImport(java.lang.String, long);
@@ -70,4 +70,4 @@
 
 # 端末引き継ぎ用バックアップエージェント（OSがリフレクションでクラス名指定して呼び出すため必須）
 -keep class com.natsuyasai.multicolumnx.backup.MultiColumnXBackupAgent { *; }
--keep class com.natsuyasai.multicolumnx.backup.BackupFileSelector { *; }
+-keep class com.natsuyasai.multicolumnx.backup.BackupFileSelector { *; }

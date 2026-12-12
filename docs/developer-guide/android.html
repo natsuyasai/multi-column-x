@@ -573,7 +573,8 @@
           <p>
             Rust の <code>install_apk_update</code> が URL・呼び出し元を検証して
             JNI で <code>downloadAndInstallApk</code> を呼びます。Kotlin
-            は「不明なアプリのインストール」許可→別スレッドで DL→<code
+            は「不明なアプリのインストール」許可（無ければ設定画面を開いて false
+            を返し、JS は許可を促す表示にする）→別スレッドで DL→<code
               >ApkHashVerifier</code
             >
             で SHA-256 照合→<code>FileProvider</code>

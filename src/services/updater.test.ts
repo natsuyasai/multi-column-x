@@ -4,6 +4,7 @@ import { check } from "@tauri-apps/plugin-updater";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { IPC_COMMANDS } from "@/constants/ipc";
 import { fetchLatestRelease } from "../lib/githubRelease";
+import { InstallPermissionRequiredError } from "../lib/installPermissionError";
 import { createUpdater } from "./updater";
 
 vi.mock("@tauri-apps/plugin-updater", () => ({ check: vi.fn() }));
@@ -164,6 +165,36 @@ describe("mobile updater", () => {
       downloaded: 0,
       total: null,
     });
+  });
+
+  it("installは端末の提供元不明アプリの許可が無いとき許可要求のエラーで失敗しawaitingInstallを通知しない", async () => {
+    vi.mocked(getVersion).mockResolvedValue("1.0.0");
+    vi.mocked(fetchLatestRelease).mockResolvedValue({
+      version: "1.2.0",
+      apkUrl: "https://x/app.apk",
+      apkSha256: DUMMY_SHA256,
+    });
+    vi.mocked(invoke).mockRejectedValueOnce("install_permission_required");
+    const u = createUpdater(true);
+    await u.check();
+    const progress = vi.fn();
+    await expect(u.install(progress)).rejects.toBeInstanceOf(
+      InstallPermissionRequiredError,
+    );
+    expect(progress).not.toHaveBeenCalledWith({ phase: "awaitingInstall" });
+  });
+
+  it("installは許可以外のinvoke失敗をそのまま投げる", async () => {
+    vi.mocked(getVersion).mockResolvedValue("1.0.0");
+    vi.mocked(fetchLatestRelease).mockResolvedValue({
+      version: "1.2.0",
+      apkUrl: "https://x/app.apk",
+      apkSha256: DUMMY_SHA256,
+    });
+    vi.mocked(invoke).mockRejectedValueOnce("boom");
+    const u = createUpdater(true);
+    await u.check();
+    await expect(u.install()).rejects.toBe("boom");
   });
 
   it("installはinvoke完了後にawaitingInstallを通知する", async () => {

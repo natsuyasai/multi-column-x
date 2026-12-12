@@ -19,19 +19,24 @@ import java.net.URL
 class ApkInstaller(
   private val context: Context,
   private val uiThread: UiThread,
+  // 「提供元不明アプリのインストール」が許可済みか。Android 7.0 以前は設定が別（常に許可扱い）。
+  private val canInstallPackages: () -> Boolean = {
+    Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
+      context.packageManager.canRequestPackageInstalls()
+  },
 ) {
-  // 提供元不明アプリのインストール許可が無ければ設定画面へ誘導する。
-  // ダウンロードはバックグラウンドスレッドで行い、完了後に UI スレッドでインストーラを起動する。
+  // 提供元不明アプリのインストール許可が無ければ設定画面へ誘導し、false を返して呼び出し側（JS）へ
+  // 「更新を開始できなかった」ことを伝える（true を返さないと更新ダイアログが「更新中…」のまま残る）。
+  // 許可済みなら true を返し、ダウンロードはバックグラウンドスレッドで行い、完了後に UI スレッドで
+  // インストーラを起動する。
   fun downloadAndInstallApk(
     url: String,
     expectedSha256: String,
-  ) {
+  ): Boolean {
     // Android 8.0+ は「提供元不明アプリのインストール」許可が必要。未許可なら設定へ誘導する。
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-      !context.packageManager.canRequestPackageInstalls()
-    ) {
+    if (!canInstallPackages()) {
       openUnknownAppSourcesSettings()
-      return
+      return false
     }
     Thread {
       try {
@@ -47,6 +52,7 @@ class ApkInstaller(
         Log.e(TAG, "downloadAndInstallApk failed: ${e.message}")
       }
     }.start()
+    return true
   }
 
   // 「提供元不明アプリのインストール」の設定画面を開く。
