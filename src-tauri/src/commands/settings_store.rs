@@ -92,6 +92,28 @@ fn find_account_data_directory(accounts: &serde_json::Value, account_id: &str) -
     })
 }
 
+/// accounts 配列に account_id と一致するアカウントが登録されているかを返す（純粋関数）。
+/// 空文字は未登録扱い。Android は dataDirectory を持たないため、id の有無だけを見る。
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+fn is_registered_account(accounts: &serde_json::Value, account_id: &str) -> bool {
+    if account_id.is_empty() {
+        return false;
+    }
+    accounts.as_array().is_some_and(|list| {
+        list.iter()
+            .any(|a| a.get("id").and_then(|v| v.as_str()) == Some(account_id))
+    })
+}
+
+/// 設定に登録されたアカウントかどうかを返す。
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub(crate) fn account_is_registered(app: &AppHandle, account_id: &str) -> bool {
+    let accounts = load_app_settings_value(app)
+        .and_then(|v| v.get("accounts").cloned())
+        .unwrap_or(serde_json::Value::Null);
+    is_registered_account(&accounts, account_id)
+}
+
 /// accounts 配列から全アカウントの dataDirectory の集合を返す（純粋関数）。
 /// 配列でない（キー無し・型違い）場合、または有効な dataDirectory が 1 つも取れない場合は None。
 /// 呼び出し側は None のとき「掃除しない」側に倒す（誤って全削除しないため）。
@@ -676,6 +698,21 @@ mod tests {
             { "id": "", "label": "acc1", "color": "#fff", "dataDirectory": "/data/1" }
         ]);
         assert_eq!(find_account_data_directory(&accounts, ""), None);
+    }
+
+    #[test]
+    fn 登録済みのアカウントidは登録済みと判定される() {
+        let accounts = serde_json::json!([{ "id": "1" }, { "id": "2", "dataDirectory": "" }]);
+        assert!(is_registered_account(&accounts, "1"));
+        assert!(is_registered_account(&accounts, "2"));
+    }
+
+    #[test]
+    fn 未登録や空のアカウントidは登録済みと判定されない() {
+        let accounts = serde_json::json!([{ "id": "1" }, { "id": "" }]);
+        assert!(!is_registered_account(&accounts, "ghost"));
+        assert!(!is_registered_account(&accounts, ""));
+        assert!(!is_registered_account(&serde_json::Value::Null, "1"));
     }
 
     #[test]
