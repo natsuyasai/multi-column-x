@@ -1,40 +1,18 @@
 # Linux カラム WebView 開発ノート
 
-Linux 環境固有のカラム WebView 配置・クリッピング・WebProcess クラッシュ対策に関する実装知見を記録する。配置・クリッピングの正式仕様は `docs/development/linux-column-spec.md`に明記されているので、変更時は必ずそちらも参照・更新すること。
-
-## 対象ファイル
-
-- `src-tauri/src/commands/webview/column.rs` — `linux_column_layout`（純粋関数）、`resize_column_webview`
-- `src/lib/rafThrottle.ts` — スクロール→再配置のフレーム間引き
-- `src/lib/serializeLatest.ts` — 再配置の直列化（同時 1 件・実行中の要求は完了後に最新状態で 1 回）
-- `src-tauri/Cargo.toml` — webkit2gtk のバージョンピン留め
-- `src-tauri/src/commands/media_codec.rs` — `check_media_codec_support`（H.264/AAC デコーダ欠如検出）
-- `src-tauri/src/commands/openh264_fetch.rs` — `download_and_enable_h264`（Cisco OpenH264 のオンデマンド取得）
-- `src-tauri/src/linux_codec_env.rs` — `ensure_openh264_ld_library_path`（再実行）/ `configure_gstreamer_env`（GStreamer 環境変数）
-- `src/hooks/useH264Setup.ts` / `src/components/H264SetupDialog/` / `src/components/AppSettingsPanel/LinuxVideoPlaybackSection.tsx` — H.264 取得の案内 UI
-- `scripts/build-linux-codec-plugins.sh` / `scripts/verify-appimage-media.sh` — 同梱プラグインのビルドと AppImage 検査
-- `scripts/strip-appimage-wayland-libs.sh`（テスト: `.test.sh`）— AppImage から `libwayland-*` を除く linuxdeploy 出力プラグインのラッパー設置
-- `scripts/install.sh` の `print_codec_hint()` — AppImage インストール時の案内
+Linux 環境固有のカラム WebView 配置・クリッピング・WebProcess クラッシュ対策・AppImage のメディア対応に関する実装知見を記録する。配置・クリッピング・クラッシュ対策・GStreamer 同梱の正式仕様は `docs/development/linux-column-spec.md` に明記されているので、変更時は必ずそちらも参照・更新すること（仕様側を正とし、ここには重複させない）。
 
 ## Linux カラム WebView のクリッピング（デグレ注意）
 
-Linux ではカラムが独立 `WebviewWindow`（親クリップが効かない）ため、横スクロール時のはみ出し表示を `resize_column_webview` の純粋関数 `linux_column_layout`（`src-tauri/src/commands/webview/column.rs`）で制御する。要点:
+仕様は `linux-column-spec.md` を参照。ここには仕様に書かれていない補足だけを残す。
 
-- ウィンドウは**常に論理 X 座標 `>= 0` に配置**する。Linux WM が負座標をクランプするため、「負の `screen_x` でスクリーン左端クリップ」方式は機能しない（左端カラムが全幅のまま居座るデグレードになる）。
-- 左右対称の**幅クリップ**（はみ出し分だけ幅を縮める）。完全に画面外は `hide()`。起動時は `visible(false)` 作成 → 全カラム作成後に `recalculateAllBounds` で配置してから `show()`（誤座標可視化での WebKit 空白カラム対策）。
-- 非表示→表示時は `show()` 後に位置・幅を当て直す（`linux_column_window_ops`）。再配置は `serializeLatest` で直列化し、古い位置指定が新しい位置指定を追い越さないようにする（横スクロール後に 1 カラムだけ古い位置に残る事象の対策）。`is_visible()` はイベントループ処理済みの状態を返すため、直前の `hide()` / `show()` が未処理だとずれうるが、当て直しが 1 回増減するだけで悪化はしない。
-- 位置と幅は `set_position` / `set_size`（tao の move / resize 要求）を別々に使わず、メインスレッドで `gtk_window.resize` → `gtk_window.move_` → `GdkWindow::move_resize` の順に適用する（`linux_column_geometry` で整数化）。別々に送ると GTK3 が move だけ先に送り、旧幅のまま Mutter に画面内へ補正される。調査時は `xwininfo -root -tree` で実ウィンドウ位置を確認でき、Python GTK3（`GDK_BACKEND=x11`）で画面右端へ「移動＋縮小」するだけで再現する。
+- 非表示→表示時の当て直し中、`is_visible()` はイベントループ処理済みの状態を返すため、直前の `hide()` / `show()` が未処理だとずれうる。ただし当て直しが 1 回増減するだけで悪化はしない。
+- 位置と幅は tao の `set_position` / `set_size` を使わず、メインスレッドで `gtk_window.resize` → `gtk_window.move_` → `GdkWindow::move_resize` の順に適用する（`linux_column_geometry` で整数化）。調査時は `xwininfo -root -tree` で実ウィンドウ位置を確認でき、Python GTK3（`GDK_BACKEND=x11`）で画面右端へ「移動＋縮小」するだけで再現する。
+- **この挙動は過去にインライン実装・テスト無しで複数回デグレードしている。** テストは実装をなぞらず仕様をエンコードする（過去、実装に追従してテストが壊れていた案があった）。example・プロパティ（`x_offset>=0`）・左右の「全幅で居座らない」回帰テストで先に仕様を表現すること。
 
-**この挙動は過去にインライン実装・テスト無しで複数回デグレードしている。変更する場合は必ず `linux_column_layout` のテスト（example＋プロパティ `x_offset>=0`＋左右の「全幅で居座らない」回帰テスト）で先に仕様を表現すること。テストは実装をなぞらず仕様をエンコードする（過去、実装に追従してテストが壊れていた案があった）。**
+## Linux WebProcess クラッシュ対策
 
-## Linux WebProcess クラッシュ対策（横スクロール・スリープ復帰）
-
-WebKitGTK の WebProcess は横スクロールでの `resize_column_webview` 連続発火やスリープ復帰でクラッシュ（白画面/フリーズ）し得る。3層で予防・復旧する:
-
-- **予防**: スクロール → 再配置を `src/lib/rafThrottle.ts` で 1 フレーム 1 回に間引く（`useDesktopColumns.handleScrollbarScroll`）。
-- **自動復旧**: カラム作成時に webkit2gtk `connect_web_process_terminated` を接続 → `column-webview-crashed`（payload=columnId）emit → TS `useColumnCrashRecovery` が再生成（同一カラム `CRASH_RECOVERY_COOLDOWN_MS` クールダウン）。
-- **手動復旧**: ヘッダ「⟳」はデスクトップで `recreateColumnWebview`（WebView 再生成）。モバイルは従来の `location.reload`。
-- webkit2gtk は wry と同一 `=3.1.0`/`v2_40`（`gtk` は `=0.19.0`）をピン留め（`PlatformWebview::inner()` の型一致のため）。バージョンを上げる際は wry 側のピンと同時に変更すること。
+仕様（3 層の予防・復旧とガード、webkit2gtk のピン留め）は `linux-column-spec.md` を参照。webkit2gtk のバージョンを上げる際は wry 側のピンと同時に変更すること。
 
 ## AppImage の H.264/AAC コーデック対応
 
@@ -73,7 +51,7 @@ AppImage に同梱された古い `usr/lib/libwayland-{client,cursor,egl,server}
 - **退避先をキャッシュ直下（`*.AppImage.real`）にしてはいけない**: linuxdeploy は直下の `linuxdeploy-plugin-*` を正規表現 `^linuxdeploy-plugin-([^\s\.-]+)(?:-[^\.]+)?(?:\..+)?$` でプラグイン名（`appimage`）に解決するため、`.real` も同名で重複登録され、どちらが呼ばれるかがディレクトリ走査順（ランナーごとに不定）で決まる。実体が呼ばれると libwayland が残り、検査 E が失敗する（直前まで成功していたのに急に落ちた原因）。旧方式（直下の `*.AppImage.real`）のキャッシュは再実行時に自動で移行する。
 - `release.yml` の ubuntu ジョブで、事前検査ビルド・`tauri-action` の**前**にこのスクリプトを実行する（両方のビルドに効く）。
 - `verify-appimage-media.sh` の検査 E が `usr/lib/libwayland-*` の混入を NG にする（事前検査と出荷物の再検査の両方）。
-- ローカルで AppImage をビルドするときも、同じスクリプトを先に実行すれば再現できる（`~/.cache/tauri` を書き換えるため、戻すなら `.real/` 内の実体を、新旧両方の配置の元の名前へ戻す）。ホスト（新しい Ubuntu など）では `build-linux-codec-plugins.sh` が GStreamer の meson subprojects 解決で失敗することがあるため、フルビルドは CI 相当の Docker（ubuntu 24.04）で行う。
+- ローカルで AppImage をビルドするときも、同じスクリプトを先に実行すれば再現できる（`~/.cache/tauri` を書き換える。戻し方は手順ファイル参照）。ホスト（新しい Ubuntu など）では `build-linux-codec-plugins.sh` が GStreamer の meson subprojects 解決で失敗することがあるため、フルビルドは CI 相当の Docker（ubuntu 24.04）で行う（手順: スキル TBD-linux-webview-notes-local-build）。
 
 ### libva はホストのものを使う
 
@@ -81,32 +59,23 @@ AppImage に同梱された古い `usr/lib/libwayland-{client,cursor,egl,server}
 
 ### 起動時の環境構築（`configure_gstreamer_env`）
 
-`run()` 冒頭で `ensure_openh264_ld_library_path()`（`LD_LIBRARY_PATH` を整えて自プロセスを再実行）の**直後**に呼ぶ（再実行後のプロセスで実行する）。WebKit の WebProcess は起動時の環境変数を継承するため、Tauri 構築前の `set_var` で反映される。
+`run()` 冒頭で `ensure_openh264_ld_library_path()`（`LD_LIBRARY_PATH` を整えて自プロセスを再実行）の**直後**に呼ぶ（再実行後のプロセスで実行する）。WebKit の WebProcess は起動時の環境変数を継承するため、Tauri 構築前の `set_var` で反映される。`hardwareVideoDecodeEnabled` が `false` のときだけ `GST_PLUGIN_FEATURE_RANK` に HW デコーダ群を `:NONE` で追加する。読めない・壊れている・キー欠落は有効扱い（既定 `true`）。
 
-- `APPDIR` があれば `GST_PLUGIN_PATH_1_0` に `$APPDIR/usr/share/multicolumnx/gst-optional/plugins` を追加する。
-- `settings.json` の `appSettings.globalSettings.hardwareVideoDecodeEnabled` を読み、`false` なら `GST_PLUGIN_FEATURE_RANK` に HW デコーダ群（`HW_VIDEO_DECODERS`: `vah264dec` / `vaapi*` / `nv*dec` / `v4l2sl*dec` など）を `:NONE` で追加する。読めない・壊れている・キー欠落は有効扱い（既定 `true`）。AppImage / deb 共通で Linux desktop のみ。
-
-**冪等に作ってある理由**: 設定を変えて再起動すると、環境変数が子プロセスへ継承された状態でもう一度この関数が走る。パスは既に含まれていれば追加しない。ランクは継承された `HW_VIDEO_DECODERS` のエントリを毎回取り除いてから付け直す（HW デコードを無効から有効へ戻したとき、前回の `:NONE` が残って効かなくなるのを防ぐ）。ユーザー自身が設定した他のランク指定は保持する。この組立ては純粋関数（`append_plugin_path` / `hw_decode_rank_override` / `read_hw_decode_enabled`）に切り出してテストしている。
+**冪等に作ってある理由**: 設定を変えて再起動すると、環境変数が子プロセスへ継承された状態でもう一度この関数が走る。パスは既に含まれていれば追加しない。ランクは継承された `HW_VIDEO_DECODERS` のエントリを毎回取り除いてから付け直す（HW デコードを無効から有効へ戻したとき、前回の `:NONE` が残って効かなくなるのを防ぐ）。ユーザー自身が設定した他のランク指定は保持する。
 
 ### H.264 可否判定（`check_media_codec_support`）
 
-Linux desktop に限り判定する。非 Linux / mobile は常に「利用可能」を返すダミー実装。戻り値は `h264Available` / `aacAvailable` / `h264DownloadApplicable`（camelCase）。
-
-- **AppImage 起動**（`APPIMAGE` と `APPDIR` の両方が設定されている）: ホストの `gst-inspect-1.0` は同梱環境と一致しないため使わない。`h264Available` = パーサ（`$APPDIR/usr/lib/gstreamer-1.0/libgstvideoparsersbad.so`）が存在 **かつ** デコーダ（`openh264_lib_dir()/libopenh264.so.7`）が存在。AAC は fdkaac 同梱のため常に `true`。`h264DownloadApplicable = true`。
-- **deb など非 AppImage の Linux**: 従来どおり `gst-inspect-1.0` で `avdec_h264`/`openh264dec`（H.264）、`avdec_aac`/`faad`/`fdkaacdec`（AAC）の有無を判定する。`h264DownloadApplicable = false`。
-
-デコーダの判定はダウンロード先のファイル基準。ホストに `libopenh264-7` が入っていればダウンロード前でも再生できるが、案内は出る（許容している）。
+- **AppImage 起動**（`APPIMAGE` と `APPDIR` の両方が設定されている）では、ホストの `gst-inspect-1.0` は同梱環境と一致しないため使わず、パーサ（`libgstvideoparsersbad.so`）とデコーダ（ダウンロード先の `libopenh264.so.7`）のファイルの有無で判定する。AAC は fdkaac 同梱のため常に `true`。
+- deb など非 AppImage の Linux は従来どおり `gst-inspect-1.0` で判定し、取得案内の対象外（`h264DownloadApplicable = false`）。
+- デコーダの判定はダウンロード先のファイル基準。ホストに `libopenh264-7` が入っていればダウンロード前でも再生できるが、案内は出る（許容している）。
 
 ### 取得案内の UI
 
-状態は `useH264Setup`（`src/hooks/useH264Setup.ts`）が持ち、`useAppStartup`（`src/hooks/useAppStartup.ts`）で 1 インスタンスを生成して案内ダイアログ（`H264SetupDialog`）と設定画面で共有する。
-
-- **起動時の案内**: `columnsRestored` が true になってから一度だけ `check_media_codec_support` を呼ぶ。`h264DownloadApplicable && !h264Available && !h264DownloadPromptDismissed` のときだけダイアログを出す（HW デコードが使える環境でも出す）。判定の invoke が失敗したときは fail-open（案内しない）。
-- **拒否は設定に記憶**: 「今はしない」で `h264DownloadPromptDismissed: true` を保存し、次回以降は案内しない。Escape・「後で」・失敗後の「閉じる」は拒否を保存しない閉じる操作（誤操作で案内が拒否扱いにならないようにするため）。ダウンロード失敗も拒否扱いにはせず、エラー表示と「再試行」を出す（次回起動で再び案内される）。
-- **設定画面**（`LinuxVideoPlaybackSection`、Linux のみ）: AppImage では H.264 の「有効化」ボタン（取得済みなら「有効化済み」表示、成功後は再起動案内）。ハードウェアデコードのチェックボックスは AppImage / deb とも表示し、起動時に読んだ値から変更されたら「再起動後に反映されます」を表示する。拒否後でもここから有効化できる。
+- 状態は `useH264Setup` が持ち、`useAppStartup` で 1 インスタンスを生成して案内ダイアログと設定画面で共有する。案内は `h264DownloadApplicable && !h264Available && !h264DownloadPromptDismissed` のときだけ出す（HW デコードが使える環境でも出す）。判定の invoke が失敗したときは fail-open（案内しない）。
+- **拒否は設定に記憶**: 「今はしない」で `h264DownloadPromptDismissed: true` を保存する。Escape・「後で」・失敗後の「閉じる」は拒否を保存しない（誤操作で案内が拒否扱いにならないようにするため）。ダウンロード失敗も拒否扱いにはせず、エラー表示と「再試行」を出す（次回起動で再び案内される）。
 - **`anyDialogOpen` への追加が必須**: カラム WebView は OS ネイティブウィンドウで CSS の `z-index` が効かないため、`anyDialogOpen`（`src/hooks/useAppColumnEvacuation.ts` の `isAnyDialogOpen` に渡すオブジェクト）に `h264DialogOpen: startup.h264Setup.isDialogOpen` を含めないとダイアログがカラム WebView の下に隠れる（`docs/development/column-layout-notes.md` 参照）。新しいダイアログを足すときも同様。
-- ダウンロード成功後に `download_and_enable_h264` が GStreamer のレジストリキャッシュを削除する。反映にはアプリの再起動が必要で、ダイアログ・設定画面の「今すぐ再起動」が `relaunch_app` を呼ぶ。
-- アプリ内にはインストールコマンドを表示しない。そのため `scripts/install.sh` の `print_codec_hint()` との文字列一致を保つ必要は無い（`print_codec_hint()` はアプリ内ダイアログでの取得を案内したうえで、手動インストールコマンドをフォールバックとして表示する）。
+- ダウンロード成功後に `download_and_enable_h264` が GStreamer のレジストリキャッシュを削除する。反映にはアプリの再起動が必要（「今すぐ再起動」は `relaunch_app`）。
+- アプリ内にはインストールコマンドを表示しない。そのため `scripts/install.sh` の `print_codec_hint()` との文字列一致を保つ必要は無い。
 
 ### 設定項目（端末依存・バックアップ対象外）
 
@@ -140,14 +109,9 @@ AAC-LC プロファイルのコア特許は失効済み（Fedora が2017年以�
 
 ### ローカルでのフルビルド
 
-`pnpm tauri:build` などで AppImage のフルビルドを試す場合は、事前に `./scripts/build-linux-codec-plugins.sh` で `src-tauri/gstreamer-plugins/` を生成する（未実行だと `Failed to copy custom files: "gstreamer-plugins/..." does not exist` で失敗する）。`pnpm tauri:dev` はこのディレクトリを参照しない。
+`pnpm tauri:build` などで AppImage のフルビルドを試す場合は、事前に `./scripts/build-linux-codec-plugins.sh` で `src-tauri/gstreamer-plugins/` を生成する（未実行だと `Failed to copy custom files: "gstreamer-plugins/..." does not exist` で失敗する）。`pnpm tauri:dev` はこのディレクトリを参照しない。手順（依存の導入 → プラグインのビルド → AppImage ビルド → `verify-appimage-media.sh`）はスキル TBD-linux-webview-notes-local-build を参照。
 
-1. 依存: `sudo apt install libfdk-aac-dev libopenh264-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-tools meson ninja-build libva-dev libdrm-dev libgudev-1.0-dev patchelf`
-2. `./scripts/build-linux-codec-plugins.sh`
-3. `GSTREAMER_PLUGINS_DIR` を **CI 相当のプラグイン集合に固定**してから `pnpm build:inject && pnpm exec tauri build --bundles appimage -c '{"bundle":{"createUpdaterArtifacts":false}}'`
-4. `./scripts/verify-appimage-media.sh src-tauri/target/release/bundle/appimage/*.AppImage /usr/lib/x86_64-linux-gnu`
-
-手順 3 が必要なのは、linuxdeploy-plugin-gstreamer が**システムのプラグインディレクトリ全部**を同梱するため。開発機には `gst-plugins-bad` / libav / vaapi などが入っていることが多く、そのままビルドすると CI と別物になり、検査 A が無関係な理由（システムの openh264 プラグイン経由の `libopenh264` など）で失敗する。CI 相当のディレクトリ（自作 3 種 `libgstfdkaac.so` / `libgstopenh264.so` / `libgstvideoparsersbad.so` を除いた、現行リリース AppImage と同じ `gstreamer-1.0/*.so` をシステムから複製したもの）を用意し、`GSTREAMER_PLUGINS_DIR` に指定する。ビルドログの `Copying plugin: ...` がそのディレクトリ由来であることも確認する。
+`GSTREAMER_PLUGINS_DIR` を **CI 相当のプラグイン集合に固定**する手順が必要なのは、linuxdeploy-plugin-gstreamer が**システムのプラグインディレクトリ全部**を同梱するため。開発機には `gst-plugins-bad` / libav / vaapi などが入っていることが多く、そのままビルドすると CI と別物になり、検査 A が無関係な理由（システムの openh264 プラグイン経由の `libopenh264` など）で失敗する。CI 相当のディレクトリ（自作 3 種 `libgstfdkaac.so` / `libgstopenh264.so` / `libgstvideoparsersbad.so` を除いた、現行リリース AppImage と同じ `gstreamer-1.0/*.so` をシステムから複製したもの）を用意する。ビルドログの `Copying plugin: ...` がそのディレクトリ由来であることも確認する。
 
 ### 検証時の落とし穴
 
@@ -168,9 +132,9 @@ CPU 使用率の参考値（WebKitWebProcess 合計、5 秒間隔 12 サンプ�
 
 **症状**: 動画を含むツイートを読み込むと、X のローディングスピナーが回り続け、`WebKitWebProcess` の CPU が高止まりする。動画を手動でクリックすると収まる。
 
-**原因**: GStreamer のデコーダではなく、「動画の自動再生停止」（`videoAutoPlayStopEnabled`、既定 `true`、`src-tauri/src/inject/_src/video_control.ts`）が X のプレイヤーと `play()` / `pause()` の無限ループを起こしていた。旧実装は `play` イベントのたびに `pause()` しており、X は pause されると `play()` を呼び直す。2026-10-09 の実測（Linux、動画 2 個、33 秒）で `play` 2614 回 / `pause` 2613 回（約 79 回/秒）。`readyState` は常に 4 でロードは完了、`waiting` / `stalled` は 0 回。設定を OFF にすると収まる。ユーザーがクリックすると `unlockedVideos` に入りループが止まる。
+**原因**: GStreamer のデコーダではなく、「動画の自動再生停止」（`videoAutoPlayStopEnabled`、`src-tauri/src/inject/_src/video_control.ts`）が X のプレイヤーと `play()` / `pause()` の無限ループを起こしていた。旧実装は `play` イベントのたびに `pause()` しており、X は pause されると `play()` を呼び直す。2026-10-09 の実測（Linux、動画 2 個、33 秒）で `play` 2614 回 / `pause` 2613 回（約 79 回/秒）。`readyState` は常に 4 でロードは完了、`waiting` / `stalled` は 0 回。
 
-**対策（全 OS 共通）**: `HTMLMediaElement.prototype.play` を差し替え、未アンロックの `<video>`（mediaviewer 以外）について、(1) 最初の `play()` だけ本物を通す、(2) `playing` 直後に 1 回だけ `pause()` する、(3) 2 回目以降の `play()` は何もせず解決済みの Promise を返す。これで `play` / `pause` イベントが連打されない。`play()` を経ない再生（`autoplay` 属性）には従来どおり `play` イベントでの `pause()` を保険として残し、最初の `play()` 通過中の動画だけ止めない。
+**対策（全 OS 共通）**: `HTMLMediaElement.prototype.play` を差し替え、未アンロックの `<video>`（mediaviewer 以外）について、(1) 最初の `play()` だけ本物を通す、(2) `playing` 直後に 1 回だけ `pause()` する、(3) 2 回目以降の `play()` は何もせず解決済みの Promise を返す。`play()` を経ない再生（`autoplay` 属性）には従来どおり `play` イベントでの `pause()` を保険として残し、最初の `play()` 通過中の動画だけ止めない。
 
 **不採用案**:
 
@@ -182,8 +146,8 @@ CPU 使用率の参考値（WebKitWebProcess 合計、5 秒間隔 12 サンプ�
 
 ### 取得（ダウンロード）の実装詳細
 
-- `src-tauri/src/linux_codec_env.rs`: アプリ起動時、ダウンロード先ディレクトリ（`$XDG_DATA_HOME` または `$HOME/.local/share` 配下の `com.natsuyasai.multicolumnx/gstreamer-openh264`）を `LD_LIBRARY_PATH` に含めた状態で自プロセスを再実行する（動的リンカが `LD_LIBRARY_PATH` を解釈するのはプロセス起動時一度きりのため、後から `set_var` しても反映されない）。
-- `src-tauri/src/commands/openh264_fetch.rs`: `download_and_enable_h264` が Cisco 公式サーバー（`ciscobinary.openh264.org`、バージョン・SHA256 はコード内に固定）から直接ダウンロード・検証・展開し、上記ディレクトリへ配置する。main ウィンドウ以外からの呼び出しは拒否する。ファイル名 `libopenh264.so.7` は `OPENH264_LIB_FILENAME` を `media_codec.rs` と共有している。
+- アプリ起動時、ダウンロード先ディレクトリ（`$XDG_DATA_HOME` または `$HOME/.local/share` 配下の `com.natsuyasai.multicolumnx/gstreamer-openh264`）を `LD_LIBRARY_PATH` に含めた状態で自プロセスを再実行する（動的リンカが `LD_LIBRARY_PATH` を解釈するのはプロセス起動時一度きりのため、後から `set_var` しても反映されない）。
+- `download_and_enable_h264` は main ウィンドウ以外からの呼び出しを拒否する。ファイル名 `libopenh264.so.7` は `OPENH264_LIB_FILENAME` を `media_codec.rs` と共有している。
 
 **変更時の注意点**: Cisco OpenH264 のバージョン・SHA256（`openh264_fetch.rs` の定数）を更新する場合は、`apt-get download libopenh264-cisco7 && dpkg-deb -e` で実際の postinst スクリプトから最新値を取得して反映すること（憶測で埋めない）。
 
@@ -209,11 +173,4 @@ CPU 使用率の参考値（WebKitWebProcess 合計、5 秒間隔 12 サンプ�
 
 **テスト方針**: 環境整理・起動方法の判定・作業ディレクトリ選択・fd 選別は純粋関数に切り出して単体テストとプロパティテスト（proptest）で検証する。`relaunch_app` の登録は ACL の契約テスト（`acl_contract.rs`）が検査する。実プロセスの再起動は自動化できないため手動で確認する。
 
-**検証方法**（再起動後の新プロセスの PID に対して）:
-
-```bash
-tr '\0' '\n' < /proc/<pid>/environ | grep .mount_   # 旧マウントを指す変数が無い
-ls -l /proc/<pid>/fd                                  # 旧マウント配下を開いた fd が無い
-grep .mount_ /proc/<pid>/maps                         # 新マウントのみ
-ps -ef | grep -i appimage                             # 旧 runtime が残っていない
-```
+**検証方法**: 実プロセスの再起動後、新プロセスの PID の環境変数・fd・maps に旧マウント（`/tmp/.mount_*`）が残っていないこと、旧 runtime が残っていないことを確認する（手順: スキル TBD-linux-webview-notes-relaunch-verify）。

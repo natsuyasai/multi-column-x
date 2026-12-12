@@ -2,37 +2,12 @@
 
 Android 対応（アカウント追加、モバイルタブバー、APK 自己更新、Cookie 共有、メディアの拡大表示など）に関する実装時の設計判断・落とし穴を記録する。
 
-## 対象ファイル
+## Kotlin の配置と `MainActivity` に置くもの
 
-- `src-tauri/gen/android/` 配下（app モジュール全体） — 単体テスト実行方法
-- `src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/MainActivity.kt` / `src-tauri/gen/android/app/proguard-rules.pro` — ProGuard keep ルール同期
-- `src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/MainActivity.kt` / `MainPageBack.kt` — 端末の戻る操作
-- `src-tauri/gen/android/app/src/main/java/com/natsuyasai/multicolumnx/backup/BackupFileSelector.kt` / `backup/MultiColumnXBackupAgent.kt` — 端末引き継ぎ（Auto Backup）対応
-- `bridge/MediaPopupBridge.kt` / `media/MediaPopupFlagSync.kt` / `media/MediaLayerHost.kt` / `column/ColumnWebViewManager.kt` / `MainActivity.kt`、`src-tauri/src/android_bridge.rs`、`src-tauri/src/commands/webview/popup.rs`、`src/services/mediaPopup.ts`、`src-tauri/src/inject/_src/image_popup.ts` / `video_long_press_menu.ts` — メディアのポップアップ（複数カラム表示時）
-- `column/ColumnTouchResolver.kt` / `column/ColumnWebViewManager.kt` / `AppBridge.kt`、`src-tauri/src/android_bridge.rs`、`src/hooks/useMobileColumns.ts` / `src/hooks/useMobileColumnNativeEvents.ts`（ネイティブ通知の購読） — 指で操作したカラムを選択中にする
-- `bridge/MediaPreviewBridge.kt` / `media/MediaGestureGate.kt` / `media/MediaLayer*.kt` / `media/MediaMenu.kt` / `media/MediaPreviewLoad.kt` / `media/MediaImageLoader.kt` / `media/MenuDismissDetector.kt` / `media/LayerTapDetector.kt` / `media/ScreenShape.kt` / `media/MediaLayerHost.kt` / `MainActivity.kt` / `AppBridge.kt`、`src-tauri/src/android_bridge.rs`、`src-tauri/src/commands/media_layer.rs` / `preview_media/`、`src-tauri/src/inject/_src/media_preview_touch*.ts` — メディアの拡大表示（長押し）
-
-## Kotlin のパッケージ構成
-
-- Kotlin は機能単位のサブパッケージ（`account` / `backup` / `bridge` / `column` / `media` / `popup` / `swipe` / `update` / `util` / `videodownload` / `web`）に置く。構成は `project-structure.md` を参照。新規ファイルは該当機能のパッケージへ。
+- Kotlin は機能単位のサブパッケージに置く。新規ファイルは該当機能のパッケージへ。
 - `MainActivity` / `AppBridge` はルートパッケージ固定。マニフェスト（`.MainActivity`）・ProGuard の keep・adb の起動手順・Rust の JNI 関数名（`Java_com_natsuyasai_multicolumnx_AppBridge_*`）に結び付いているため動かさない。`generated/` も package はルートのまま。
-- マニフェストのクラス参照（`.account.AddAccount` / `.videodownload.VideoDownloadForegroundService` / `.backup.MultiColumnXBackupAgent`）と ProGuard の keep ルールのクラス名はパッケージ付きで書く。keep 対象が実在しなくても R8 はエラーにせず難読化してしまうため、`ProguardRulesContractTest` が `proguard-rules.pro` の keep 対象クラスの実在を検査する。
-
-## MainActivity の役割と機能別クラス
-
-`MainActivity` は **ライフサイクル（`onCreate` / `onPause` / `onResume` / `onDestroy` / `onConfigurationChanged`）・端末の戻る操作・メイン画面の描画プロセス復旧・Rust から呼ばれる窓口** に絞っている。機能ごとの処理は次のクラスに切り出し、`MainActivity` のプロパティ初期化子で生成して委譲する。
-
-| 機能                                                                                 | クラス（パッケージ）                                                                                            |
-| ------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
-| カラム WebView の作成・表示・破棄・指の観測・描画プロセス異常終了の復旧              | `ColumnWebViewManager`（`column`）                                                                              |
-| ポップアップのスタック・常駐コンポーズの退避と再表示                                 | `PopupWebViewManager`（`popup`）                                                                                |
-| 拡大表示の重ね表示・指の記録・複数カラム表示フラグ                                   | `MediaLayerHost`（`media`）                                                                                     |
-| WebView の生成・URL ロード・Cookie 設定・外部リンク / 新しいウィンドウ・ファイル選択 | `WebViewFactory` / `ExternalLinkWebViewClient` / `ExternalLinkWebChromeClient` / `FileChooserLauncher`（`web`） |
-| スワイプバーのオーバーレイ                                                           | `SwipeBarController`（`swipe`）                                                                                 |
-| バックアップの SAF ダイアログ・X ユーザー ID の検出                                  | `BackupLaunchers`（`backup`） / `XUserIdDetector`（`account`）                                                  |
-| 動画ダウンロードの SAF 保存・Foreground Service・失敗通知                            | `VideoDownloadController`（`videodownload`）                                                                    |
-| APK の自己更新                                                                       | `ApkInstaller`（`update`）                                                                                      |
-
+- マニフェストのクラス参照と ProGuard の keep ルールのクラス名はパッケージ付きで書く。keep 対象が実在しなくても R8 はエラーにせず難読化してしまうため、`ProguardRulesContractTest` が `proguard-rules.pro` の keep 対象クラスの実在を検査する。
+- `MainActivity` は **ライフサイクル・端末の戻る操作・メイン画面の描画プロセス復旧・Rust から呼ばれる窓口** に絞り、機能ごとの処理は別クラスに切り出して `MainActivity` のプロパティ初期化子で生成・委譲する。
 - **Rust から名前指定で呼ばれるメソッドは、`MainActivity` に同じシグネチャで残し、本体を各クラスへ委譲する**（ProGuard の keep が `MainActivity` のメンバーを名前で指定しているため。「Android ProGuard keep ルールの同期」参照）。メソッドの本体を移すときも、`MainActivity` 側の名前・引数・戻り値・`public` は変えない。
 - 新クラスは Activity 丸ごとではなく、必要な依存（`Context` / `() -> FrameLayout` / `UiThread` / 他クラス / コールバック）をコンストラクタで受け取る。`contentRoot` や `contentResolver` は Activity の初期化前（プロパティ初期化子の時点）には使えないため、ラムダか呼び出し時に参照する。
 - `registerForActivityResult` は Activity の生成完了前に呼ぶ必要があるため、ランチャーを持つクラス（`VideoDownloadController` / `FileChooserLauncher` / `BackupLaunchers`）は `MainActivity` のプロパティ初期化子で生成する（登録順はこの順で固定）。
@@ -41,75 +16,14 @@ Android 対応（アカウント追加、モバイルタブバー、APK 自己�
 
 ## Android の単体テスト実行
 
-app モジュールの variant は universal フレーバー付きのため、`./gradlew.bat testDebugUnitTest` では **app のテストは実行されない**。`cd src-tauri/gen/android && ./gradlew.bat :app:testUniversalDebugUnitTest` を使うこと。
-
-### 新しい git worktree での生成ファイル
-
-gitignore 対象の Android 生成ファイル（`src-tauri/gen/android/tauri.settings.gradle`、`src-tauri/gen/android/app/tauri.build.gradle.kts`、`src-tauri/gen/android/app/tauri.properties`）は新しい git worktree には存在せず、`pnpm format` の Kotlin 部や Android 単体テストが失敗する。元のリポジトリから同じパスへコピーすること。
+app モジュールの variant は universal フレーバー付きのため、`testDebugUnitTest` では **app のテストは実行されない**（`:app:testUniversalDebugUnitTest` を使う）。gitignore 対象の Android 生成ファイル（`tauri.settings.gradle` / `tauri.build.gradle.kts` / `tauri.properties`）は新しい git worktree には存在せず、`pnpm format` の Kotlin 部や単体テストが失敗するので、元のリポジトリからコピーする（手順: スキル TBD-android-notes--unit-test-and-worktree-setup）。
 
 ## プロジェクトと CARGO_HOME は同じドライブに置く
 
 - 症状: Windows でプロジェクトと `CARGO_HOME`（既定は `$env:USERPROFILE\.cargo`）のドライブが違うと、Android ビルドの Kotlin コンパイルで `this and base files have different roots` が出る（`Daemon compilation failed` / `Could not close incremental caches` を伴う）。Kotlin 2.3.10 はフォールバックでビルドが成功するが、2.3.20 以降（現在の版を含む）はビルドが失敗する。
 - 原因: Tauri とプラグインの Android モジュールは cargo registry 内のソースを直接コンパイルする（参照先は生成物の `tauri.settings.gradle`）。Kotlin の増分コンパイルはソースとプロジェクトの相対パスを使うため、ドライブが違うと計算できない。
-- 対処: `CARGO_HOME` をプロジェクトと同じドライブへ移す。`RUSTUP_HOME`（ツールチェーン）は移さなくてよい。
-
-### CARGO_HOME の移行手順（Windows / PowerShell）
-
-以下は移行先を `D:\.cargo` とする例。ビルド中のプロセス、エディタ、Android Studio を終了してから行う（Gradle デーモンは `src-tauri\gen\android` で `.\gradlew.bat --stop`）。
-
-1. 既存のフォルダをコピーする（元は残す）。終了コードは 8 未満なら成功。
-
-   ```powershell
-   robocopy "$env:USERPROFILE\.cargo" D:\.cargo /E
-   ```
-
-   `bin` の `cargo.exe` などは `rustup.exe` へのシンボリックリンクになっていることがある。この `robocopy`（`/SL` なし）はリンクをリンク先の内容の実ファイルとしてコピーする。rustup のプロキシは実ファイルのコピーでも動作する。
-
-2. PATH の `.cargo\bin` を差し替える。ユーザー PATH とシステム PATH の両方に入っている場合は両方を直す（システム PATH が先に検索される）。次はレジストリの値の型と `%...%` 表記を保って置き換える。
-
-   ```powershell
-   # ユーザー PATH
-   $envKey = 'HKCU:\Environment'
-   $key = Get-Item $envKey
-   $path = $key.GetValue('Path', '', 'DoNotExpandEnvironmentNames')
-   foreach ($old in "$env:USERPROFILE\.cargo\bin", '%USERPROFILE%\.cargo\bin') {
-     $path = $path -replace [regex]::Escape($old), 'D:\.cargo\bin'
-   }
-   Set-ItemProperty $envKey -Name Path -Value $path -Type $key.GetValueKind('Path')
-   ```
-
-   システム PATH は、管理者として開いた PowerShell で `$envKey = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment'` に変えて同じ内容を実行する。
-
-3. ユーザー環境変数 `CARGO_HOME` を設定する。
-
-   ```powershell
-   [Environment]::SetEnvironmentVariable('CARGO_HOME', 'D:\.cargo', 'User')
-   ```
-
-4. サインアウトしてサインインし直す（起動済みのアプリとそこから開くシェルは古い環境変数のままになる）。
-
-5. 旧フォルダの名前を変えてから、新しいシェルで確認する。名前を変えておくと、旧パスへの依存が残っていれば失敗して気付ける。
-
-   ```powershell
-   Rename-Item "$env:USERPROFILE\.cargo" .cargo.old
-   $env:CARGO_HOME            # D:\.cargo
-   (Get-Command cargo).Source # D:\.cargo\bin\cargo.exe
-   cargo -V
-
-   # リポジトリのルートで、旧パスを含むビルド生成物を消してから Android ビルド
-   cargo clean --manifest-path src-tauri/Cargo.toml
-   Remove-Item -Recurse -Force src-tauri\gen\android\app\build, src-tauri\gen\android\.kotlin -ErrorAction SilentlyContinue
-   pnpm tauri:android:build:debug
-   Get-Content src-tauri\gen\android\tauri.settings.gradle # すべて D:\.cargo を指すこと
-   ```
-
-   `tauri.settings.gradle` は git worktree ごとに生成されるため、他の worktree も再ビルドする（またはコピーし直す）まで旧パスを参照する。
-
-6. 問題がなければ旧フォルダを削除する。PATH 以外に旧パスを直接書いている設定（エディタやフックなど）があれば、先に直す。
-
-   ```powershell
-   Remove-Item -Recurse -Force "$env:USERPROFILE\.cargo.old"
-   ```
+- 対処: `CARGO_HOME` をプロジェクトと同じドライブへ移す。`RUSTUP_HOME`（ツールチェーン）は移さなくてよい（手順: スキル TBD-android-notes--cargo-home-migration）。
+- 注意: `tauri.settings.gradle` は git worktree ごとに生成されるため、移行後は他の worktree も再ビルドする（またはコピーし直す）まで旧パスを参照する。
 
 ## Kotlin の版
 
@@ -137,10 +51,7 @@ Kotlin の版を上げるときは、release ビルドのログに上記の lint
 
 ## 端末の戻る操作（メイン画面への問い合わせ）
 
-`MainActivity.handleOnBackPressed` の処理順は、①拡大表示か長押しメニューが出ていれば閉じる（「メディアの拡大表示（長押し）」） → ②ポップアップが開いていれば最前面を閉じる → ③メイン WebView に `window.__mcxHandleBack()` を `evaluateJavascript` で問い合わせ、画面側（開いているダイアログ・ポップオーバー・アプリ設定の詳細画面など。`ModalDialog` がマウント中は共通で登録する）が処理したら終了 → ④アクティブカラムの履歴を戻る → ⑤バックグラウンドへ（`moveTaskToBack`）。
-
-- メイン WebView の参照は、自動生成ファイル `WryActivity.kt`（編集不可）を触らず、`MainActivity` の `onWebViewCreate` オーバーライドで受け取っている。ProGuard の keep ルールの変更は不要（Rust から文字列指定で呼ぶメソッドではないため）。
-- 判定ロジックは `MainPageBack.kt`（純粋関数）に切り出して JVM 単体テストしている。画面側の登録方法（`useAndroidBackHandler`）を含む詳細は `settings-panel-navigation-notes.md` を参照。
+処理順・画面側の登録方法・メイン WebView を `onWebViewCreate` で受け取る理由（`WryActivity.kt` は生成物で編集しない）・ProGuard 変更が不要な理由は `settings-panel-navigation-notes.md`「Android の戻る操作」を参照。
 
 ## アカウント追加（別 Activity 方式）
 
@@ -184,8 +95,7 @@ Kotlin の版を上げるときは、release ビルドのログに上記の lint
 ## 動画ダウンロード（進捗表示 + Foreground Serviceによるバックグラウンド中断対策）
 
 - ダウンロードがバックグラウンドで中断される問題への対策として `VideoDownloadForegroundService` を新設した。Android 14(API 34)以降は `AndroidManifest.xml` で `android:foregroundServiceType` の明示宣言が必須（今回は `dataSync`）。`FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_DATA_SYNC` 権限に加え、通知表示には Android 13(API 33)以降 `POST_NOTIFICATIONS` のランタイム許可も必要。**このプロジェクトでは許可リクエストUIをあえて作らず、「許可されていれば通知が出る、無ければ通知は出ないがダウンロード自体は成功する」という割り切りにしている**（`NotificationManagerCompat.notify` は権限が無くても何もしないだけでクラッシュしない）。同様の通知機能を追加する際はこの前例に倣ってよい。
-- Foreground Serviceの開始/進捗更新/終了は、Kotlin側で1つの `Service` に対し `Intent.action`（`ACTION_START`/`ACTION_UPDATE`/`ACTION_FINISH`）で分岐する設計にした。`ACTION_START` は `ContextCompat.startForegroundService` → `ServiceCompat.startForeground(..., ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)`、`ACTION_UPDATE` は通常の `startService`（フォアグラウンド化済みのサービスへの追加Intentなので`startForegroundService`不要）、`ACTION_FINISH` は `ServiceCompat.stopForeground(STOP_FOREGROUND_REMOVE)` + `stopSelf()`。
-- Rust側からの進捗通知は `MainActivity` の `notifyVideoDownloadStarted()` / `notifyVideoDownloadProgress(fileIndex: Int, fileCount: Int, current: Long, total: Long)` / `notifyVideoDownloadFinished()` を JNI経由で呼ぶ（`call_activity_method`ヘルパー、`(IIJJ)V`のようなJNIメソッドシグネチャ文字列を手書きする必要がある。`I`=int, `J`=long, `V`=void）。`total` は「不明なら0以下」というセンチネル値で表現し、Kotlin側がその場合indeterminateプログレス表示に切り替える設計にした（Option型をJNI越しに渡す煩雑さを避けるため）。
+- 進捗通知の JNI は `total` を「不明なら 0 以下」のセンチネルで表し、Kotlin 側がその場合 indeterminate 表示にする（Option 型を JNI 越しに渡す煩雑さを避けるため）。JNI のメソッドシグネチャ文字列は手書きなので、引数を変えたら合わせる。
 - `handle_android_video_download_request`（Rust）は複数箇所で `?` による早期returnがあるため、そのまま素直に書くと「開始は呼んだが終了(finished)を呼ばずに関数を抜けるパス」が生まれ、Foreground Serviceの通知が消えないまま残ってしまう。**処理本体を `async { ... }` ブロックに包んで結果を一旦ローカル変数で受け、成否に関わらず必ず `notify_video_download_finished()` を呼んでから元の結果を返す**、という構造にして防いだ。早期returnが多い非同期関数で「必ず後始末する」処理を挟みたい場合の定石として記録する。
 - 進捗表示自体（desktop側、`popup_toolbar.ts` の `window.__TAURI__.event.listen` でRustの `app.emit_to(window_label, event, payload)` を受信する経路）は、このプロジェクトで初めて使う経路だった（既存のinjectスクリプトは全て `invoke` による一方向通知のみ）。`src-tauri/capabilities/column-webview.json` が popup ウィンドウに許可している `core:default` パーミッションセットには `core:event:default` が含まれており（Tauri v2の `gen/schemas/desktop-schema.json` で確認可能）、追加のcapabilities設定変更なしに動作した。同様にRust→WebViewへイベントを送りたくなった場合、この経路をそのまま使ってよい。なお現在の宛先は `app.emit_to(webview.label(), …)`（呼び出し元 WebView のラベル）で、受け手の JS は `listen` に `{ target: 自ラベル }` を指定する必要がある（既定 target は宛先に関係なく全 emit を受け取るため）。Android は `download_video` を使わないため無関係。
 - 失敗の通知: Rust は失敗時に `notifyVideoDownloadFailed()` → `notifyVideoDownloadFinished()` の順に呼ぶ（`finish_android_video_download`。失敗の通知を先に出し、進捗の通知が消えた後に何も残らない時間を作らない）。失敗の通知は Service を経由せず `VideoDownloadController`（`MainActivity.notifyVideoDownloadFailed` から委譲）から直接出し、進捗とは別の ID（1002）、常駐させない（`ongoing=false` / `autoCancel=true`）。前回の失敗の通知は次のダウンロード開始時に消す。チャンネルは `IMPORTANCE_LOW` のままなのでヘッドアップ表示はしない。
@@ -224,53 +134,17 @@ Kotlin の版を上げるときは、release ビルドのログに上記の lint
 - `MultiColumnXBackupAgent` は `android.app.backup.BackupAgent` を継承しフレームワーク依存のため JVM 単体テスト対象外。ロジックの本体は `BackupFileSelector`（`java.io.File` のみ依存の純粋関数）側に切り出してあり、そちらでユニットテストしている。
 - **`android:backupAgent` でカスタムエージェントを指定するだけでは `onFullBackup()` は呼ばれない。`android:fullBackupOnly="true"` を明示しない限り、常に鍵バリューAPI（`onBackup()`）にフォールバックする**（Android公式仕様。デフォルト値は `false`）。この属性を付け忘れると、`bmgr backupnow` は `Success` を返し続ける（鍵バリューAPI側が空実装で正常終了するだけ）ため、**「Successが返る」ことは実装が機能している証拠にならない**。実際に本プロジェクトでも一度この状態でコミットしてしまい、後続の検証で発覚した（後述）。
 
-### 実機/エミュレータでの検証手順（ローカルトランスポート）
+### 検証するときの注意（手順: スキル TBD-android-notes--auto-backup-local-transport）
 
-Google の実クラウドバックアップ・実機間 D2D 転送を使わずに、同一検証を再現する手順。
+Google の実クラウドバックアップ・実機間 D2D 転送を使わず、ローカルトランスポート（`bmgr`）で検証する。
 
-```bash
-# バックアップ有効化・ローカルトランスポート選択
-adb shell bmgr enable true
-adb shell bmgr transport com.android.localtransport/.LocalTransport
-
-# 重要: トランスポートに残っている過去のバックアップセットを必ず消してから検証すること。
-# wipeを省略すると、backupnowが実質何もしなくても（K/Vへのフォールバック等で）
-# 古いバックアップセットがrestoreで復元され、あたかも成功したかのように見える
-# 誤検証（false positive）が発生する。
-adb shell bmgr wipe com.android.localtransport/.LocalTransport com.natsuyasai.multicolumnx
-
-# 復元検証用に主要ファイルのmd5を事前記録しておく（settings.jsonは空アプリでも
-# 同一ハッシュになりうる＝復元有無を判別できないため、Cookies DBの方を主たる証拠とする）
-adb shell "run-as com.natsuyasai.multicolumnx sh -c 'find /data/data/com.natsuyasai.multicolumnx/app_webview -name Cookies -exec md5sum {} \;'"
-
-# バックアップ実行。Successであることに加え、adb logcatで
-# 「Package <pkg> with progress: X/Y」が出力されることを必ず確認する
-# （出ていなければonFullBackup()経由でデータ転送されていない疑いが強い。後述）
-adb logcat -c
-adb shell bmgr backupnow com.natsuyasai.multicolumnx
-adb logcat -d | grep -i "with progress"
-
-# 全データ消去→復元
-adb shell bmgr list sets   # トークン確認（例: "1 : Local disk image"）
-adb shell pm clear com.natsuyasai.multicolumnx
-adb shell bmgr restore 1 com.natsuyasai.multicolumnx   # <トークン> <パッケージ名>の順。単に"restore <package>"はサポート外
-
-# md5再取得してCookies DBが事前記録と一致すること、アプリを起動してクラッシュしないことを確認
-adb shell am start -n com.natsuyasai.multicolumnx/.MainActivity
-```
-
-- **「除外ロジックが実際に機能しているか」を判別できる検証をすること。** `bmgr backupnow` が `Success` を返すだけでは、鍵バリューAPI（空実装）が正常終了しただけの可能性を否定できない（前述の `fullBackupOnly` 漏れのケース）。判別には以下が有効:
-  - `bmgr backupnow` / `bmgr fullbackup` 実行中のログに `Package <pkg> with progress: X/Y` が出力されることを確認する（`adb logcat` を都度 `-c` でクリアしてから実行）。これが出ていれば `onFullBackup()` 経由でデータが実際に転送されている証拠になる。出ない場合は鍵バリューAPIにフォールバックしている疑いが強い。
-  - 除外対象ディレクトリ配下（例 `app_webview/<Profile>/Service Worker/`）に `dd if=/dev/zero of=... bs=1M count=100` 等で25MBクォータを明確に超えるダミーファイルを作り、`bmgr backupnow` が `Size quota exceeded` にならず `Success` すること、かつ復元後（**`pm clear` → `bmgr restore` 直後、`am start` で起動する前**）に `run-as <pkg> sh -c 'find .../app_webview -iname "Service Worker"'` が空を返すことを確認する。**アプリを起動する前に確認すること**（起動するとWebViewが再初期化し、ディレクトリが自然に再生成されて判別できなくなる）。
-  - リリースビルド（`run-as` が使えない debuggable=false）では上記のファイル直接確認ができないため、`bmgr backupnow` の `progress` ログ出力の有無と、復元後にアプリがクラッシュせず起動できることの2点で代替確認する。
-- **落とし穴（実際に踏んだ不具合）**: `android:backupAgent` でカスタムエージェントを指定しただけで `android:fullBackupOnly="true"` を付け忘れると、`onFullBackup()` が一切呼ばれず鍵バリューAPI（本実装では空実装）にフォールバックする。この状態でも `bmgr backupnow` は `Success` を返し、`pm clear` → `bmgr restore` 後に**新規インストールと見分けがつかない空の状態**になる（設定・アカウント一切なし、カラム0件で画面が真っ黒になる）。**初回の検証ではこの不具合を見逃しかけた**: `bmgr wipe` をせずに検証したため、ローカルトランスポート側に「以前実際にService Workerを手動退避した状態で取得済みだった、正しい中身のバックアップセット」が残っており、`backupnow`（実際には鍵バリューAPIの空処理で何も転送していない）の後に `restore` すると、その**古いバックアップセットがそのまま復元されて**md5が一致しているように見えてしまった（`Default/Shared Dictionary` だけが復元後に残っていたのも、その古いセットに含まれていた残骸）。**`bmgr backupnow` の `Success` や `md5一致`だけを根拠に「実装が機能している」と判断しないこと。検証の前には必ず `bmgr wipe` で古いバックアップセットを消し、`progress` ログ確認とダミーファイル検証を併用すること。**
-- `pm clear` 直後のアプリは OS 上「force-stopped 状態」として扱われ、その状態のまま `bmgr backupnow` を叩くと `Backup is not allowed` で失敗する。**バックアップ対象アプリは事前に一度フォアグラウンド起動しておく必要がある**（`adb shell am start` 等）。同様に、**署名の異なるビルド（デバッグ版⇔リリース版）を入れ替えてインストールすると、インストール時の自動リストアが signature mismatch で失敗し、アプリが force-stopped 状態のままになる**。ビルド種別を切り替えて検証する場合は、インストール直後に必ず `am start` で一度フォアグラウンド起動すること。
-- `adb shell run-as <pkg> sh -c '...'` は、複数コマンドを一度に文字列連結して渡す場合、シェル呼び出しの引数分割でクォートが失われ空白を含むパス（`Service Worker` 等）が壊れることがある。**コマンド全体を1つのダブルクォート文字列として `adb shell` に渡す**（`adb shell "run-as pkg sh -c '...'"`）と正しく解釈される。
-- **既知の制約（今回の検証では自動確認不可）**: 実際の Google アカウントクラウドバックアップおよび実機間 D2D（Quick Switch / ケーブル移行）が `BackupAgent.onFullBackup()` を同一経路で通るかは、ローカルトランスポートでの検証だけでは完全には裏付けられていない（Android バージョンにより挙動差の可能性が残る）。`fullBackupOnly` 修正後の検証は100MBダミーファイル・空マーカーファイルによる合成データのみで行っており、**実際にログイン済みの複数アカウントを持つ状態でのバックアップ→復元ラウンドトリップは未実施**（メカニズム自体は `Cookies` DBも除外対象外の通常ファイルとして同じ経路で扱われるため理論上は問題ないはずだが、実データでの確認ではない）。リリース前に実機2台での端末移行フローを手動確認する際、この実データラウンドトリップ確認も併せて実施すること。
+- **「除外ロジックが実際に機能しているか」を判別できる検証をすること。** `bmgr backupnow` が `Success` を返すだけでは、鍵バリューAPI（空実装）が正常終了しただけの可能性を否定できない。`adb logcat` に `Package <pkg> with progress: X/Y` が出ることで `onFullBackup()` 経由の転送を確認し、除外対象ディレクトリに 25MB クォータを超えるダミーファイルを置いて `Success` になること・復元後（起動前）に除外対象が空であることを確認する。**アプリを起動する前に確認すること**（起動すると WebView が再初期化し、ディレクトリが自然に再生成されて判別できなくなる）。リリースビルド（`run-as` 不可）では、`progress` ログの有無と復元後に起動できることで代替する。
+- **検証の前には必ず `bmgr wipe` で古いバックアップセットを消すこと。** 省略すると、`backupnow` が実際には何も転送していなくても、トランスポートに残っていた古いセットが `restore` で復元され、md5 が一致して成功したように見える誤検証になる。実際に `fullBackupOnly` 漏れ（上記）をこの誤検証で見逃しかけた（鍵バリュー API の空処理で `Success`、復元後は新規インストールと見分けがつかない空の状態になる）。`Success` や md5 一致だけを根拠にせず、wipe・`progress` ログ・ダミーファイル検証を併用する。
+- `pm clear` 直後や、署名の異なるビルドの入れ替え直後はアプリが force-stopped 状態になり、`bmgr backupnow` が `Backup is not allowed` で失敗する。事前に一度 `am start` で前面起動する。
+- **既知の制約**: 実際の Google アカウントのクラウドバックアップおよび実機間 D2D（Quick Switch / ケーブル移行）が `BackupAgent.onFullBackup()` を同一経路で通るかは、ローカルトランスポートの検証だけでは裏付けられていない（Android バージョンによる挙動差の可能性）。また、これまでの検証はダミーファイル・空マーカーによる合成データのみで、**ログイン済みの複数アカウントを持つ状態でのバックアップ→復元ラウンドトリップは未実施**。リリース前に実機 2 台で端末移行フローを手動確認する際に併せて確認すること。
 
 ## 複数カラム表示（列数設定）
 
-- 実装: `src/lib/gridLayout.ts` の `mobileColumnLayout` / `clampMobileColumnCount`、`src/hooks/useMobileColumns.ts` の `mobileLayoutForViewport`。
 - 有効列数 = `min(設定値, floor(幅dp / 300), 登録数)`。設定値は 2〜6 にクランプ。幅 600dp 未満は常に 1 列。
 - 数値の決定: 1 列あたり最小幅 300dp、列数の上限 6、600dp 未満は 1 列（従来の 2 カラム表示の下限 `MOBILE_TWO_COLUMN_MIN_WIDTH` を維持）は Issue #218 の仕様検討で決めた値。変更する場合は `gridLayout.ts` の定数と本節を合わせて更新する。
 - 起動時の復元（`restoreMobileColumns`）は、配置の前に `is_webview_profile_supported` を呼んで対応判定を待つ。判定（`useAppBootstrap`）は非同期で復元より後に終わることがあり、その状態で配置すると対応端末でも最初が 1 列になり、タブを押すまで 2 列に戻らなかった（v0.9.3 以前からの競合。コールドスタート・メイン UI の描画プロセス復旧の直後に出る）。
@@ -283,7 +157,6 @@ Android では、画像・動画のポップアップ表示（全画面）を**�
 
 ### 複数カラム表示フラグは Kotlin だけが持つ
 
-- 実装: `MediaPopupFlagSync.kt`（状態と配布）、`MainActivity.setMediaPopupActive`（本体は `MediaLayerHost.setMediaPopupActive`）、`src/services/mediaPopup.ts`（`syncMobileMediaPopupActive`）、Rust コマンド `set_mobile_media_popup_active`（パススルー。Rust に状態は持たない）。
 - 値の源泉は `useMobileColumns` が `mobileColumnLayout` の結果から `isMultiColumnLayout(layout)`（表示中が 2 枚以上）で求める。実効列数と常に一致する単一の定義になる。`setActiveColumn`（回転・設定変更・スワイプで通る）と `restoreMobileColumns`（カラム作成前）で同期する。
 - **init script に作成時の値を埋め込んではいけない**。column WebView の init script は `addDocumentStartJavaScript` で作成時に固定され、リロード（手動更新・`applyColumnScale`・ログイン復旧）のたびに再実行される。埋め込み値や eval だけの上書きだと、「2 列で作成 → 回転で 1 列 → リロード」で作成時の `true` が復活し、1 列なのにポップアップが開く。
 - そこで Kotlin が唯一の保持者となり、(a) 既存文書へ `evaluateJavascript`、(b) 各カラムの小さな document-start script（`window.__mcxMultiColumnActive = <bool>;`）を `ScriptHandler.remove()` → 再追加で差し替え、(c) 新規カラム作成時（`registerColumn` が現在値で登録）と `showColumnWebView`（paused 中の eval 取りこぼしの保険）で再適用する。UI スレッドで直列化するので作成と更新が競合しない。値が変わったときだけ配布し、既定は無効。
@@ -292,7 +165,7 @@ Android では、画像・動画のポップアップ表示（全画面）を**�
 
 ### 要求の経路（column → ネイティブ → Rust）
 
-`window.__mcxMediaPopupBridge.postMessage(JSON)`（`{ type: "openMediaPopup", url }`）→ `MediaPopupBridge(columnId)`（`addWebMessageListener`。`acceptBridgeMessage` でメインフレーム・許可オリジンのみ）→ `AppBridge.onMediaPopupRequest(label, url)` → JNI `Java_..._AppBridge_onMediaPopupRequest` → `open_media_popup_from_android` → 共通関数 `open_media_popup_mobile`（mobile 版 `open_popup_window` と共用）。
+column の JS から `MediaPopupBridge(columnId)` → `AppBridge.onMediaPopupRequest` → JNI → `open_media_popup_from_android` → 共通関数 `open_media_popup_mobile`（mobile 版 `open_popup_window` と共用）の順に渡る。
 
 - **送信元カラムを JS に申告させない**。`MediaPopupBridge` が閉包で持つ `columnId`（= Rust の registry ラベル）を使い、ポップアップは送信元カラム自身のアカウントで開く（`ApiRateLimitBridge` と同型）。
 - JNI 経由は `require_registered = true` で、URL を `validate_media_page_url`（https + X ホスト + パスが `/<user>/status/<id>/photo|video/<n>` または `/i/status/<id>[/photo|video/<n>]`）に限定し、`column-` で始まらないラベル・registry 未登録のラベル（削除済みカラム等）を拒否する。侵害された column の JS から任意 URL を開かれないための再検証であり、Tauri コマンド版（`require_registered = false`）は従来の `validate_media_popup_url` のまま。
@@ -322,39 +195,11 @@ Android では、画像・動画のポップアップ表示（全画面）を**�
 
 ### 検証手順
 
-- エミュレータ（タブレット AVD、幅 600dp 以上）で 2 列表示 → タイムラインの画像・動画をタップ → 全画面ポップアップが開く → 戻る → 回転（1 列）でカラム内表示に戻ることを確認する。X への外部影響のある操作はしない。
-- **リリースビルド（R8）で `setMediaPopupActive` が呼べること**を必ず確認する。
+エミュレータ（タブレット AVD、幅 600dp 以上）での確認と、リリースビルド（R8）で `setMediaPopupActive` が呼べることの確認が必要（手順: スキル TBD-android-notes--media-popup-emulator-check）。
 
 ## メディアの拡大表示（長押し）
 
 設定 `mediaPreviewEnabled`（既定は OFF）が ON のとき、投稿の画像を長押しすると画面全体の拡大表示を出し、動画と GIF を長押しすると「拡大表示」「動画をダウンロード」「動画をポップアップで表示」のメニューを出す。列数は条件にしない（1 列でも出る）。OFF のときは起動スクリプトに含めないので、従来の長押しの挙動のまま。PC のホバーと共有する部分と違いは [media-preview-notes.md](media-preview-notes.md)。
-
-### 構成
-
-```
-inject（カラム / ポップアップ）               Kotlin                                              Rust
-media_preview_touch.ts ──postMessage──▶ MediaPreviewBridge（指の記録で確認）──JNI──▶ commands/media_layer.rs
-  contextmenu をきっかけにする            （__mcxMediaPreviewBridge）                  設定・URL の検証、文言の組み立て
-                                        MediaLayer（contentRoot 最上位のネイティブ View）◀──JNI── showMediaLayer(sourceId, spec)
-                                          長押しメニュー / 画像（ImageView）/ 動画（VideoView）
-                       ◀──evaluateJavascript onPlaying / onClosed / onPopupSelected──
-```
-
-| ファイル                                         | 役割                                                                                 |
-| ------------------------------------------------ | ------------------------------------------------------------------------------------ |
-| `media_preview_touch.ts`                         | 指の観測、対象の判定、ネイティブへの要求、表示中の動画の一時停止と自動更新の持ち越し |
-| `media_preview_touch_logic.ts`                   | 長押しで出すかを決める状態機械（DOM に触れない）                                     |
-| `MediaPreviewBridge.kt`                          | `openMediaPreview` を読み（長さ→解析）、間隔・指の記録を確かめて `AppBridge` へ渡す  |
-| `MediaGestureGate.kt`                            | WebView ごとの指の記録。要求の受付と表示時の確認（同じ押下か）、メニューを置く位置   |
-| `commands/media_layer.rs`                        | ページの申告を検証し、文言を足した重ね表示の内容（JSON）を作る                       |
-| `MediaLayerSpec.kt` / `MediaLayerUrls.kt`        | その JSON の読み取りと、URL の再検証                                                 |
-| `MediaLayerController.kt`                        | 重ね表示の状態と操作（View は `MediaLayerPort` の向こう。JVM テストする）            |
-| `MediaLayer.kt` / `MediaLayerView.kt`            | `MediaLayerPort` の実装と View（基底・長押しメニュー・拡大表示）                     |
-| `MediaMenu.kt`                                   | メニューの項目と位置                                                                 |
-| `MediaPreviewLoad.kt`                            | サムネイルと本体の読み込みの状態（PC の拡大ページと同じ規則）                        |
-| `MediaImageLoader.kt` / `MediaImageDownload.kt`  | 画像の読み込み（大きさの上限、接続の打ち切り）                                       |
-| `LayerTapDetector.kt` / `MenuDismissDetector.kt` | 重ね表示を閉じる操作の判定                                                           |
-| `ScreenShape.kt`                                 | 画面の向きと大きさ（変わったら閉じる）                                               |
 
 ### 要求の経路
 
@@ -467,7 +312,7 @@ Pixel_9 エミュレータ（Android 16、WebView Chrome 153）、411dp 縦・1 
 
 複数カラム表示中は、指で操作したカラムをそのまま選択中カラムにする（タブバーの選択表示・戻る操作の対象・スワイプやダブルタップの起点が追従する）。表示中のカラムの組は変えない。
 
-経路: カラム WebView の `OnTouchListener`（`ColumnWebViewManager.attachColumnTouchListener`）→ 判定 `ColumnTouchResolver` → `AppBridge.onColumnTouched(label)` → JNI（`android_bridge.rs`。ラベル `column-<カラムID>` からカラム ID を取り出す）→ event `mobile-column-touched`（payload はカラム ID）→ `useMobileColumns` が検証して `setActiveColumn(id, { keepWindow: true })`。Tauri コマンドは増えないので ACL の変更はなく、Rust から呼ぶ `MainActivity` のメソッドも増えないので ProGuard keep ルールの変更も不要（`AppBridge` の `external fun` は native メソッドの keep ルールで保護される）。
+Tauri コマンドは増えないので ACL の変更はなく、Rust から呼ぶ `MainActivity` のメソッドも増えないので ProGuard keep ルールの変更も不要（`AppBridge` の `external fun` は native メソッドの keep ルールで保護される）。通知は event `mobile-column-touched`（payload はカラム ID）で TS に渡り、`useMobileColumns` が検証して `setActiveColumn(id, { keepWindow: true })` を呼ぶ。
 
 - **リスナーは `false` を返す**。`true` を返すとスクロール・タップ・長押しが WebView に届かなくなる。例外は、拡大表示の重ね表示を出すときに取り消した操作の残りだけ（次に指を置くまで `true`。「メディアの拡大表示（長押し）」）。
 - **Kotlin はタッチ時に `activeColumnWebViewId` を書き換えない**。選択中カラムの正は React で、React はダイアログ表示中・非表示カラム・削除済みカラムの通知を無視する。Kotlin 側で先に書き換えると、無視された場合に戻る操作の対象などがずれる。切り替わった場合は `setActiveColumn` がアクティブを最後に `showColumnWebView` するので、そこで更新される。
@@ -493,7 +338,7 @@ Pixel_9 エミュレータ（Android 16 / x86_64、WebView 157）で、レンダ
 
 ### 作り直しの経路
 
-`MainActivity.handleRendererGone` → `ColumnWebViewManager.handleRendererGone` → `ColumnRendererRecovery` → `AppBridge.onColumnRendererGone(label)` → JNI（`android_bridge.rs`。ラベルからカラム ID を取り出す）→ 既存の event `column-webview-crashed`（payload はカラム ID。Linux と共通）→ `useColumnCrashRecovery` → `recreateColumnWebview`。Tauri コマンドは増えないので ACL の変更はなく、Rust から呼ぶ `MainActivity` のメソッドも増えないので ProGuard keep ルールの変更も不要。JNI 関数は **`MAIN_ACTIVITY` のロックを取らない**（Rust がロックを持って UI スレッドを待つ経路と互いに待つため）。`TAURI_APP` は clone してロックを放してから emit する。
+Tauri コマンドは増えず（ACL の変更なし）、Rust から呼ぶ `MainActivity` のメソッドも増えない（ProGuard keep ルールの変更不要）。既存の event `column-webview-crashed`（Linux と共通）で TS の `useColumnCrashRecovery` → `recreateColumnWebview` に渡す。JNI 関数は **`MAIN_ACTIVITY` のロックを取らない**（Rust がロックを持って UI スレッドを待つ経路と互いに待つため）。`TAURI_APP` は clone してロックを放してから emit する。
 
 ### 保留（バックグラウンドで落ちたとき）
 
@@ -570,7 +415,7 @@ Android ではクールダウン中の通知を捨てるとカラムが消えた
 
 ### 再現・検証方法
 
-CDP でカラムの WebView に `Page.crash` を送る（`chrome://crash` への遷移でも再現する）。エミュレータでは `adb forward` で WebView の devtools ソケットへ接続する。表示中・非表示のカラム、ホームキーでバックグラウンドにした状態、連続クラッシュ（上限で止まったカラムを再読み込みで戻せること）を確認する。
+カラム WebView に `Page.crash` を送って再現する（手順: スキル TBD-android-notes--renderer-crash-repro）。表示中・非表示のカラム、バックグラウンド中、連続クラッシュ（上限で止まったカラムを再読み込みで戻せること）を確認すること。
 
 ## メイン UI の文字サイズ（textZoom の固定）
 

@@ -2,18 +2,6 @@
 
 設定のバックアップ作成・読み込み・アカウント紐づけ・復元に関する設計判断・不採用案・落とし穴を記録する。対象は Windows / macOS / Linux / Android。
 
-## 対象ファイル
-
-- Rust（`src-tauri/src/commands/backup/`）
-  - `format.rs` — ファイル形式、読み込み検証（`parse_backup`）、エクスポート変換（`build_export`）、上限定数
-  - `restore.rs` — 復元の置換計算（`compute_new_settings`）と退避付き適用（`apply_with_snapshot`）
-  - `snapshot.rs` — 復元直前の自動退避（`write_snapshot`）
-  - `file_io.rs` — 保存・読込の 2 関数（desktop はダイアログ、Android は SAF）
-  - `mod.rs` — Tauri コマンド（`export_backup` / `read_backup` / `apply_restore`）
-- Rust（その他）: `commands/account.rs`（`detect_account_user_ids`、追加完了時の `xUserId` 取得）、`android_bridge.rs`（SAF の JNI）
-- TS: `src/lib/backupRestore.ts`（紐づけ・再採番・グリッド正規化・エラー文言）、`src/services/backup.ts`（IPC と復元手順 `performRestore`）、`src/hooks/useBackupFlow.ts`、`src/components/AppSettingsPanel/BackupTab.tsx`、`src/store/useAppStore.ts`（`restoreInProgress`）
-- Android: `MainActivity.kt`（`startBackupExport` / `startBackupImport` / `detectXUserId`。Rust 向けの窓口で、本体は `backup/BackupLaunchers.kt` / `account/XUserIdDetector.kt`）、`AppBridge.kt`（`onBackupFileResult`）、`BackupFileCopy.kt`、`AddAccount.kt`（`xUserId` をセンチネル本文へ）、`proguard-rules.pro`
-
 ## ファイル形式
 
 - UTF-8 JSON 1 ファイル。拡張子 `.mcxbackup.json`（保存ダイアログの既定名）。先頭の UTF-8 BOM は除いて受理する。
@@ -36,13 +24,7 @@
 
 ## 復元の手順と責務分担
 
-1. TS: `beginRestore`（`restoreInProgress` を立て、自動保存・自動更新・アカウント追加／再認証を止める）
-2. TS: `flushPendingSaves`（復元前に積まれた保存の完了を待つ）
-3. TS: `buildRestorePayload`（`accountId` / プリセット内 / `defaultAccountId` の差し替え、全カラム `id` の再採番、グリッド正規化）
-4. Rust `apply_restore`: 現在の `appSettings` を読む → 再検証（上限・URL・`id` の安全性・アカウント参照）→ **退避** → `store.set` → `save_store_atomically`（1 回）→ 置換後の設定を返す。保存失敗時はメモリ上のストアも元に戻す。
-5. 失敗なら旧 WebView に触れずに終了。成功なら TS が旧 WebView 破棄 → `applyRestoredSettings`（保存しない）→ WebView 再生成。
-6. `finishRestore`（`finally`）
-
+- 流れ: TS が `restoreInProgress` を立てて自動保存・自動更新・アカウント追加／再認証を止め、積まれた保存の完了を待ってから、ペイロードを組み立てる（`accountId` / プリセット内 / `defaultAccountId` の差し替え、全カラム `id` の再採番、グリッド正規化）。Rust `apply_restore` は現在の `appSettings` を読み、再検証（上限・URL・`id` の安全性・アカウント参照）→ **退避** → `store.set` → `save_store_atomically`（1 回）の順で、保存失敗時はメモリ上のストアも元に戻す。失敗なら旧 WebView に触れずに終了、成功なら旧 WebView 破棄 → `applyRestoredSettings`（保存しない）→ WebView 再生成。`restoreInProgress` の解除は `finally`。
 - `saveSettings` は **要求時点**で `restoreInProgress` を判定する（チェーン内で判定すると、復元直前に積んだ保存が黙って捨てられる）。`settingsSaveBlocked` の判定は従来どおりチェーン内。
 - `accounts`・`windowBounds`・削除待ち一覧は Rust が現行値を保つ（ペイロードの同名項目は型に無いので無視される）。
 - 外部カラム（`pageType === "external"`）は `accountId == id`。再採番で `accountId` も新 `id` に合わせる。旧外部カラムのデータディレクトリは削除しない（退避から戻すと旧 `id` が復活するため）。
@@ -56,7 +38,7 @@
 
 ## ファイル入出力（4 プラットフォーム）
 
-- desktop: `tauri-plugin-dialog` のダイアログを oneshot で受け、Rust のファイル I/O（`read_limited` で上限 + 1 バイト打ち切り）。
+- desktop は Rust のファイル I/O（`read_limited` で上限 + 1 バイト打ち切り）。
 - Android: Kotlin の SAF（`CreateDocument` / `OpenDocument`）。`registerForActivityResult` は Activity 生成前に呼ぶ必要があるためプロパティ初期化子で登録する。読込は Kotlin が上限を超えた時点でコピーを打ち切り（`copyWithLimit`）、Rust が `read_limited` で再検査する（二重防御）。完了は `AppBridge.onBackupFileResult(status, detail)` → `file_io::deliver_bridge_result` → 待受（oneshot、10 分でタイムアウト）。
   - 画面（Activity）の作り直しと要求が重なると、破棄済みの画面でランチャーを起動して例外になりアプリが落ちる。`startBackupExport` / `startBackupImport` は `runOnUiThread` の中で `BackupRequestStarter` を通し、画面が破棄済み・終了中、または `launch` が例外のときは、保留中の要求（一時ファイルのパス・コピー先と上限）を戻して `onBackupFileResult("interrupted", "")` を 1 回だけ通知する。Rust は `BridgeResult::Interrupted` を `into_wait_outcome` で「ファイル選択が中断された」エラー（`selectionCancelled`）にして待ちを終える。利用者のキャンセル（`cancelled`）はエラーにしない。起動に成功した後の通知は各ランチャーのコールバックだけが担う（二重に通知しない）。
   - 同じ理由で、WebView の `onShowFileChooser`（`startFileChooser`）も `launch` の例外すべてを受け止め、コールバックを null で解決する。自分で解決したときは `true` を返す（以前の `ActivityNotFoundException` の分岐は `false` だったが、`false` だと WebView 側でも解決されて二重になるおそれがあるため揃えた）。
@@ -64,7 +46,7 @@
 
 ## ACL
 
-`export_backup` / `read_backup` / `apply_restore` / `detect_account_user_ids` は `build.rs` の `AppManifest`、`capabilities/default.json`、`contracts/ipc-constants.json`、`src/constants/ipc.ts`、`lib.rs` の `generate_handler!` に登録済み。**`column-webview.json` には追加しない**（inject が使うコマンド集合との厳密一致テストがある）。すべて `require_main_caller` で呼び出し元を検証する。
+`export_backup` / `read_backup` / `apply_restore` / `detect_account_user_ids` は `column-webview.json` に**追加しない**（inject が使うコマンド集合との厳密一致テストがある）。すべて `require_main_caller` で呼び出し元を検証する。
 
 ## X ユーザー ID（`xUserId`）の取得
 

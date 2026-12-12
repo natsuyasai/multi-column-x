@@ -2,15 +2,6 @@
 
 inject スクリプトの TypeScript ビルド化、ログプラグイン、IPC 定数、キーボードショートカットに関する実装時の設計判断・落とし穴を記録する。
 
-## 対象ファイル
-
-- `src-tauri/src/inject/_src/**` — inject スクリプトのソース（TypeScript）
-- `src-tauri/src/inject/*.js` — ビルド後の inject スクリプト（gitignore・直接編集禁止）
-
-## inject スクリプトのビルドフロー
-
-WebView に注入する JS は `src-tauri/src/inject/_src/` に TypeScript で書き、Vite でバンドルして `src-tauri/src/inject/*.js` に出力する。`_src` を変更した後は `pnpm build:inject` が必要。ビルド済み `.js` は gitignore されており直接編集禁止。
-
 ## X 実 DOM への依存と検証ルール
 
 inject スクリプトは X(twitter.com) の実 DOM 構造に依存する。X の DOM はセレクタ・React 内部構造とも変更されやすく、ユニットテスト（jsdom の合成 DOM）だけでは実際の挙動を保証できない。**inject スクリプトを新規作成・DOM 依存ロジックを変更する場合は、実 DOM を調査・検証してから完了とすること**（承認ありモードでは要否をユーザーに確認し、自律検証モードでは確認せず実施する。手順は `.claude/skills/inject-script-dev`「実DOM検証の必須確認」）。（例: 引用RT の動画は引用ツイートに属し、status リンクが DOM 上に無く React fiber の `tweet.id_str` からのみ id を取得できる、といった事実は実 DOM 調査でしか判明しない）
@@ -49,9 +40,9 @@ inject の自前 UI 文言（ポップアップで開くメニュー、ヘッダ
 - **ハブ**: `src-tauri/src/inject/_src/i18n.ts` が `window.__mcxI18n = { lang, t, setLang, apply, onChange }` を公開する。`build_init_script` / `build_popup_init_script` が `DOM_OBSERVER_HUB` の直後・他のスクリプトより前に連結する。`t` は現在言語 → ja → キー文字列の順に引く。補間は `{name}` 形式（TS 側 i18next とは独立）。
 - **import しない理由**: 各エントリは独立した IIFE で、複数エントリから同じモジュールを import すると Rollup が共有チャンクを生成し、`include_str!` での連結が壊れる。そのため各エントリは必ず `window.__mcxI18n` 経由で参照する（型は `types.d.ts`）。
 - **`__mcxLang` が `config` でない理由**: 初期言語は `window.__mcxLang`（"ja" | "en"）を Rust がハブより前に定義する。`config_script` の配列長・キー順は既存テストが固定しているため、言語は config に入れず別グローバルにしている。
-- **辞書の追加手順**: ① `i18n.ts` の `ja` と `en` に同じキーを追加（ja は現行文言を一字一句変えない。補間変数名も揃える）② 呼び出し側で `t` / `apply` を使う（動的テキストは呼び出しごとに `t`、静的な要素は `apply` で `data-mcx-i18n*` を付けると `setLang` で自動再適用される。React 描画などは `onChange` で追従）③ `i18n.contract.test.ts`（キー集合・補間変数名の一致、日本語直書きの検出）を通す。
+- **辞書の追加手順**: 手順: スキル TBD-inject-ipc-shortcuts-notes--i18n-add-dictionary。`i18n.contract.test.ts` がキー集合・補間変数名の一致と日本語直書きを検査する。
 - **翻訳しない日本語**: X の画面（DOM）と照合する値（`hide_ad.ts` / `return_to_last_read_logic.ts` の `AD_TEXTS`、`notification_header_hide.ts` の `aria-label="通知タイムライン"`、`headerCustomizerTypes.ts` のキーと `ariaLabel`）は翻訳せず、`i18n.contract.test.ts` の許可リスト（ファイル＋部分文字列＋理由）に載せる。新たに照合用の日本語を足すときは許可リストに理由付きで追加する。未使用の許可項目が残っていてもテストが失敗する。
-- **即時反映**: カラムは設定画面で言語を適用すると `useSettingsApplyHandlers.handleApplyGlobalSettings` が全カラムへ `evalInColumn(col.id, WEBVIEW_SCRIPTS.setInjectLanguage(lang))`（`window.__mcxI18n && window.__mcxI18n.setLang("en");`）を送り、再読み込みなしで切り替わる。`lang` は `resolveLanguage(normalizeLanguageSetting(...), getOsLocale())` で解決した "ja" / "en" のみ。`setInjectLanguage` は "ja" 以外を "en" に丸め、任意の文字列を埋め込まない。グローバル名 `__mcxI18n` は Rust の `globals::MCX_I18N` と `contracts/ipc-constants.json` で同期され、`__multiColumnX` と同様に `ipc.ts` の eval テンプレートへ直接埋め込まれている（名前を変えるときはここも更新）。
+- **即時反映**: カラムは設定画面で言語を適用すると全カラムへ `WEBVIEW_SCRIPTS.setInjectLanguage(lang)` を送り、再読み込みなしで切り替わる。`setInjectLanguage` は "ja" 以外を "en" に丸め、任意の文字列を埋め込まない。グローバル名 `__mcxI18n` は Rust の `globals::MCX_I18N` と `contracts/ipc-constants.json` で同期され、`__multiColumnX` と同様に `ipc.ts` の eval テンプレートへ直接埋め込まれている（名前を変えるときはここも更新）。
 - **ポップアップ**: 即時反映の対象外。作成時の言語（`current_ui_lang`）で初期化され、新しく開くものから反映される。
 
 ## キーボードショートカット
@@ -104,9 +95,7 @@ inject の自前 UI 文言（ポップアップで開くメニュー、ヘッダ
 
 **検索: `triggerSearchShiftRefresh`**
 
-- `findTimelineShiftTargets` が、`section[aria-labelledby]` 内の最初の `[data-testid="cellInnerDiv"]` の親から `section` の直下の子までの祖先を集める。セルが無い、祖先が `section` の子孫として連続して取れない（セルの親が `section` 自身など）ときは null で、従来のスクロール往復へ退避する。
-- それらの要素の `getBoundingClientRect` を own プロパティとして置き換え、`top` を `max(250px, ビューポート高さ × 0.5)`（`getScrollRoundtripDistance`）ぶん上へずらして返し、`window` に `scroll` を発火する。100ms（`SEARCH_SHIFT_HOLD_MS`）後に置き換えを元へ戻し（もとの descriptor を復元、無ければ `delete`）、`scroll` を再発火する。置き換えは `finish` で必ず先に元へ戻し、待っている間に別ページへ遷移していれば後処理（`pinScrollTop` / `waitForNewTweet`）はしない。
-- 実行中は `scrollRoundtripRunning` を立てる（常時監視が合成した `scroll` に反応して状態を乱さないため、かつ二重実行の防止）。再読み込み・dispose では `cancelSearchShift` で進行中の置き換えを元へ戻してタイマーを止める。
+- 置き換えた `getBoundingClientRect` は `finish` で必ず先に元へ戻し、待っている間に別ページへ遷移していれば後処理（`pinScrollTop` / `waitForNewTweet`）はしない。セルが無い・祖先が `section` の子孫として連続して取れないときは従来のスクロール往復へ退避する。
 - 実測（Windows / WebView2）: 根元要素（セルの親）のみ 2/2、セルの親〜`section` 直下の祖先すべて・祖先＋セルは 9/9（いずれも約 105ms 後に取得）。待ちは 60〜200ms で有効（中間の 100ms を採用）。`scrollY` の偽装は不要。取得が起きなかった回（X の間隔制限）の録画は 1 枚のままで、画面は動いていない。
 - 直前の取得から数秒以内は X が取得しない（定期取得の 3 秒後は 0/2）。自動更新の最小間隔（10 秒）では問題にならない。
 - 従来の往復の実測は検索で 3/3（約 106ms）。検索に `visibilitychange` は効かない（0/3）。
@@ -163,16 +152,13 @@ inject の自前 UI 文言（ポップアップで開くメニュー、ヘッダ
 
 `setRemaining` の更新関数の中で `invoke` していたため、`React.StrictMode`（`src/main.tsx`）の開発ビルドでは更新関数が 2 回実行され、自動更新ごとに `triggerReload` が同じミリ秒に 2 回呼ばれていた（2026-10-07 実測。リリースビルドでは 1 回）。残り秒数を ref で持ち、副作用は `setInterval` のコールバック本体で行う。state の更新関数に副作用を書かないこと。
 
-### 自動更新と手動更新のスクリプト
+### 自動更新と手動更新
 
-- `WEBVIEW_SCRIPTS.TRIGGER_RELOAD`（`triggerReload()`）: **自動更新用**。ユーザーが手動でスクロール中は何もしない。
-- `WEBVIEW_SCRIPTS.SCROLL_TOP_AND_RELOAD`（`triggerReload(true)`）: **手動更新用**。スクロール位置にかかわらず先頭へ戻して更新する。ヘッダー・設定パネルの更新、`r` キー、先頭スクロールボタン・ダブルタップ、設定「適用」、公式設定配布の配布元カラムの表示更新で使う。既知の副作用: 配布のたびに配布元の閲覧中カラムが先頭へ飛ぶ。
-- メディアの拡大表示を要求してから閉じるまで（`window.__mcxMediaPreviewHold`）は、自動更新用だけを次の周期へ持ち越す（PC は `media-preview-notes.md`、Android の長押しは `android-notes.md`「メディアの拡大表示（長押し）」）。
-- タブ操作ダイアログの「再読み込み」は `handleReloadPage`（デスクトップは WebView 再作成、モバイルは `location.reload`）で、`triggerReload` を通らない。ページごと作り直すので常に先頭から始まる。
+- 手動更新（`triggerReload(true)`）は自動更新と違い、ユーザーのスクロール中でもスクロール位置にかかわらず先頭へ戻して更新する。既知の副作用: 公式設定配布のたびに配布元の閲覧中カラムが先頭へ飛ぶ。メディアの拡大表示の要求から閉じるまで（`window.__mcxMediaPreviewHold`）は、自動更新だけを次の周期へ持ち越す（PC は `media-preview-notes.md`、Android の長押しは `android-notes.md`「メディアの拡大表示（長押し）」）。
 
 ### 実アプリ（WebView2）での検証手順
 
-Chrome 拡張だけでは、カラムの寸法など実アプリ固有の条件（例: 高さ 1424px）を再現できない。実アプリの検証は、`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=0 --remote-allow-origins=*"` を付けて `pnpm tauri:dev` し、アカウントごとのデータフォルダ（`%APPDATA%\com.natsuyasai.multicolumnx\accounts\<id>\EBWebView\DevToolsActivePort`）の 1 行目のポートに CDP（`http://127.0.0.1:<port>/json`）で接続する。ポートを固定（9222 等）にすると、アカウントごとに別の WebView2 環境が起動するため最初の 1 つしか取れない。inject を変更したら `pnpm build:inject` を実行すると、開発起動中のアプリが再ビルドされる。
+実アプリ固有の条件（カラムの寸法など）は Chrome 拡張では再現できない。ポートを固定（9222 等）にするとアカウントごとに別の WebView2 環境が起動して最初の 1 つしか取れないため、`--remote-debugging-port=0` で起動してアカウントごとの `DevToolsActivePort` からポートを読む。実機で CDP から検証するときは `Page.reload` しない（注入済みの設定が消える）。（手順: スキル TBD-inject-ipc-shortcuts-notes--webview2-cdp-verify）
 
 ### 未確認事項
 
@@ -188,13 +174,9 @@ Chrome 拡張だけでは、カラムの寸法など実アプリ固有の条件�
 ### 対象と終了条件
 
 - 対象は `triggerReload(true)`（手動更新）と、X 自身が処理する更新操作（下記）。自動更新（`triggerReload()`）とプルダウン更新は対象外。`isScrolling()` で更新自体がスキップされたときは出さない（`startRefreshLoading` は `isScrolling()` の直後）。
-- **X 自身の更新操作**（`startWatchers()` が `window` の `click` / `keydown`（capture, passive）を購読し、判定が真なら `startRefreshLoading()`。dispose で解除。ページ種別の制限なし）:
-  - 選択中（`aria-selected="true"`）で `aria-expanded` を持たない `div[role="tab"]` のクリック／タップ。選択中でないタブの切替は対象外。
-  - タイムライン内の新着ポストのピル／ボタン（投稿を含まないセル内の `button[type="button"]`。`UserCell` を除く。`section[aria-labelledby]` 内）。
-  - 「.」キー（修飾キー無し・入力欄以外）。
+- X 自身の更新操作（選択中タブの再クリック、新着ポストのピル、「.」キー）も `startWatchers()` が `window` の `click` / `keydown`（capture, passive）で検知してバーを出す。ページ種別の制限なし。選択中でないタブの切替は対象外。
 - 判定は `refresh_loading_logic.ts` の `isLoadingRefreshClickTarget` / `isLoadingRefreshShortcut` / `isEditableKeyTarget`。これは `return_to_last_read_logic.ts` の `isRefreshClickTarget` / `isRefreshShortcut` / `isEditableEventTarget` と**同じ条件の複製**。`return_to_last_read_logic.ts` は別 inject エントリのため `auto_reload.ts` から import できない（共有チャンクが生じ、`include_str!` 連結が壊れる）。連結後のトップレベル名の重複を避けるため別名にしている。**判定条件を変えるときは両方を揃えること**（前回の境目へ戻る機能側も同様）。
 - 終了条件は、手動更新の**後に始まった** GraphQL `*Timeline` の XHR がすべて完了（`loadend`）したら、最低表示 400ms 経過後に消える。取得が一度も始まらなければ 1.5 秒で消える。全体の上限は 15 秒。ページ遷移（`location.pathname` の変化）でも消える。
-- 評価は 250ms の `setInterval`（バー表示中のみ動かす）。
 
 ### 実測（2026-11-05、WebView2 + CDP、実アカウント）
 
@@ -291,7 +273,7 @@ X の XHR ラッパーは `timeout` の既定が 0（無制限）で固定のタ
 旧 `scroll_pos_restore` モジュール（localStorage に写真 URL を保存し、500px ずつスクロールしてリンクを探す独自処理）は廃止し、`return_to_last_read.ts` に統合した（2026-10-03）。
 
 - 設定は `scrollPosRestoreEnabled`（カラム設定）。「画像を縮小表示」が ON のときだけ UI に表示し、縮小を OFF にすると復元設定も false に書き換える。Rust 側でも `scroll_pos_restore_enabled && small_image_enabled` を実効値として config（`window.__multiColumnXConfig.scrollPosRestoreEnabled`）に渡す（旧データ保護）。注入は config 経由で、ボタン機能（`returnToLastReadEnabled`）とは独立。config は WebView 生成時の値で、設定適用での即時反映はしない（旧実装も同じ）。
-- ホームで写真リンクをクリックしたとき、`closest("article")` のステータス ID をモジュール内変数 `pendingPhotoReturnId` に保存する。写真 → ホームの遷移（popstate / pushState）を検知したら、`waitForTimelineReady`（100ms ポーリング・上限 5 秒、ホーム離脱 or ユーザー入力で中止）でタイムライン表示を待ち、`searchReturnTarget([id])` で上端に合わせる。見つからなければ「前回の位置が見つかりませんでした」のトースト。
+- ホームで写真リンクをクリックしたとき `closest("article")` のステータス ID を保存し、写真 → ホームの遷移を検知したら `waitForTimelineReady`（100ms ポーリング・上限 5 秒、ホーム離脱 or ユーザー入力で中止）で表示を待って `searchReturnTarget([id])` で上端に合わせる。見つからなければ「前回の位置が見つかりませんでした」のトースト。
 - 写真復元中は `photoRestoring` を立てて他機能と排他するが、`render()` の可視判定には混ぜない（「探しています…」ボタンを出さないため）。
 - 未検証（実機）: X 実 DOM での article からの ID 取得、5 秒上限の十分性、ネイティブ WebView ごとの pushState/popstate の挙動。
 
@@ -350,12 +332,6 @@ X の XHR ラッパーは `timeout` の既定が 0（無制限）で固定のタ
 
 全体設定 `hideGrokButtonEnabled` が ON のとき、各ポスト右上の Grok ボタン（日本語 UI: `aria-label="Grokのアクション"`）を隠す。JS の DOM 走査は書かず、専用の `<style id="multi-column-x-hide-grok-button">` に CSS を 1 本入れるだけ。
 
-```css
-article button[aria-label*="grok" i]:has(svg path[d^="M12.745 20.54"]) {
-  display: none !important;
-}
-```
-
 ### 実 DOM で確認した事実（2026-11-23、デスクトップ Chrome 158・ログイン済み・日本語 UI / Android WebView は Chrome 153 を CDP で確認）
 
 - ポスト内ボタンは `<button aria-label="Grokのアクション" role="button">` で、**`data-testid` が無い**。手がかりは `aria-label` と SVG `path` の `d`（全件同一で `M12.745 20.54l10.97-8.19…` から始まる）。
@@ -396,7 +372,6 @@ article button[aria-label*="grok" i]:has(svg path[d^="M12.745 20.54"]) {
 
 ## 動画ダウンロード（デスクトップのカラム `video_long_press_menu.ts`）
 
-- 送信経路は `chooseLongPressDownloadTransport` で選ぶ。Android ブリッジ（`__mcxVideoDownloadBridge`）があれば `__TAURI__` の有無に関わらずブリッジ優先、無ければ `download_video` を invoke、どちらも無ければ何もしない。
 - 進捗イベント `video-download-progress` は Rust が `emit_to(webview.label(), …)` で呼び出し元 WebView 宛てに送る。ただし JS の `listen` は既定 target（Any）だと宛先ラベルに関係なく全 emit を受け取るため、**`listen` には必ず `{ target: 自 WebView のラベル }` を指定する**（ラベルは `__TAURI_INTERNALS__.metadata.currentWebview.label`）。カラムもポップアップもこの指定が必要で、片方が欠けると他 WebView のダウンロード進捗が混入する。ラベルが取れないカラムでは購読しない。購読は起動時に1回だけ行う（クリック時の登録は取りこぼしの恐れがある）。
 - 保存ダイアログのキャンセルは Rust がイベントを出さず `Ok(())` で終わるため、トーストは出ない。開始前エラーは invoke の reject でのみ通知される（失敗トースト + `console.error`）。ダウンロード中のエラーは失敗イベントと reject の両方が来るため、失敗イベント受信済みなら reject 側はトーストを上書きしない。新しい進捗のたびに自動消去タイマーを解除する。
 - トーストは `textContent` を直接設定する。`__mcxI18n.apply` は key しか記録せず、言語切替の再適用で `{file}` `{percent}` が補間されなくなる。`pointer-events: none` で操作を妨げない。inject は X ページ内 DOM のため rem 規約は適用しない（px）。
@@ -404,7 +379,7 @@ article button[aria-label*="grok" i]:has(svg path[d^="M12.745 20.54"]) {
 
 ## メディアのポップアップの送信経路（`image_popup.ts` / `video_long_press_menu.ts`）
 
-- 送信経路は `chooseMediaPopupTransport`（長押し側は `chooseLongPressPopupTransport`）で選ぶ。Android ブリッジ（`__mcxMediaPopupBridge`）があれば優先し、無ければ `open_popup_window` を invoke、どちらも無ければ何もしない。ブリッジ経由では送信元カラムの特定と URL 検証をネイティブ／Rust 側で行うため、JS は `{ type: "openMediaPopup", url }` だけを送る。
+- ブリッジ経由では送信元カラムの特定と URL 検証をネイティブ／Rust 側で行うため、JS は `{ type: "openMediaPopup", url }` だけを送る。
 - 有効判定は `isMediaPopupEnabled`（長押し側は `isLongPressMediaPopupEnabled`。inject 間は import できないため独立実装で、`media_popup_gate.contract.test.ts` が一致を検査する）。mobile の config にだけ付く `mediaPopupRequiresMultiColumn` でプラットフォームを明示判定し、Android は「設定 ON かつブリッジ有り かつ複数カラム表示中」のときだけ有効。**ブリッジが無いときは横取りしない**。1 列表示では長押しメニューの「動画をポップアップで表示」項目も出さない。
 - 動画サムネイル（再生ボタン外）のタップ横取りは Android のみ。実 DOM の知見・不採用案は `android-notes.md` を参照。
 
@@ -420,24 +395,9 @@ x.com を広い幅で読み込んだ後に狭い幅へ切り替えると（折�
 - header は main を押し下げる余白の役目だが、横並びでは幅 0 の箱になる（`w=0 h=53`）。main は `y=0`。
 - 下記の対処の CSS を当てると main は `y=53` になり解消する。
 
-### 再現手順
-
-1. `adb shell "wm size 1968x2184; wm density 480"` を実行してからアプリを起動する。
-2. アプリを起動したまま `adb shell wm size 1080x2520` で狭い画面へ切り替える。
-3. 確認後は `adb shell "wm size reset; wm density reset"` で戻す。
-
-密度 420（749dp）で起動した 1 回の試行では再現しなかった。
-
 ### 対処
 
-`<style id="multi-column-x-narrow-layout-style">` を 1 本挿入し、BottomBar にナビゲーションがある間だけ親要素を縦並びに戻す。設定値（ヘッダー非表示など）には依存しない。
-
-```css
-body:has([data-testid="BottomBar"] [role="navigation"])
-  div:has(> header[role="banner"]):has(> main) {
-  flex-direction: column !important;
-}
-```
+`<style id="multi-column-x-narrow-layout-style">` を 1 本挿入し、BottomBar にナビゲーションがある間（`body:has([data-testid="BottomBar"] [role="navigation"])`）だけ、`header[role="banner"]` と `main` を直接の子に持つ親要素を `flex-direction: column !important` で縦並びに戻す。設定値（ヘッダー非表示など）には依存しない。再現手順: スキル TBD-inject-ipc-shortcuts-notes--narrow-layout-repro。
 
 - CSS のセレクタは inject に直書きしており、`headerCustomizerTypes.ts` の `BOTTOM_BAR_NAVIGATION_SELECTOR` との一致は `mobile_area_hide.test.ts` で確認している。
 - 当方の inject がこの事象に関与しているかは未切り分け（素の x.com は未確認）。

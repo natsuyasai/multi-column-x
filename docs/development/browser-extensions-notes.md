@@ -2,29 +2,6 @@
 
 カラム WebView（WebView2）に Chrome 拡張機能を読み込み・管理する機能に関する設計判断・不採用案・落とし穴を記録する。**対象は Windows デスクトップのみ。**
 
-## 対象ファイル
-
-- Rust（`src-tauri/src/commands/extensions/`）
-  - `model.rs` — `ExtensionEntry` / `ExtensionSource` / `ProfileSync` / `AppliedExtension` / `ExtensionsState`
-  - `store.rs` — `settings.json` の `browserExtensions` キーの読み書き（`load` / `save`）
-  - `manifest.rs` — `manifest.json` の解析（名前の多言語解決、ポップアップ / オプションの有無とパス）
-  - `chrome.rs` — Chrome / Edge の `Extensions` ルート解決（`chrome_extensions_root` / `edge_extensions_root`。両方を `BrowserRoots { chrome, edge }` に束ね、`browser_roots_from_env` が `LOCALAPPDATA` から作る）、バージョンフォルダの最新選択、1 ルートの検出（`detect_extensions`。候補に `browser` を付与）、Chrome 優先で ID 重複を 1 件にまとめる `merge_detected`、両ルートをまとめて検出する `detect_all`
-  - `sanitize.rs` — 拡張フォルダ直下の予約名エントリ検出と除外コピー（`prepare_extension_dir`）
-  - `reconcile_plan.rs` — desired state と現状から `Action`（`Add` / `Remove` / `SetEnabled`）を決める純粋ロジック（`plan_profile`）
-  - `executor.rs` — `ProfileOps` trait と `apply_actions_with`（Add → Remove → SetEnabled の順に実行、失敗は集約して続行）
-  - `hresult.rs` — Add 失敗の HRESULT を人が読める文言にする `describe_add_error`
-  - `webview2.rs`（`#[cfg(windows)]`）— `ICoreWebView2Profile7` への非同期ブリッジ。`ProfileOps` の実装 `WebviewOps`
-  - `service.rs` — 状態操作・`modify_state` / `lock_state`（直列化）・`reconcile_profile` / `reconcile_webview` / `reconcile_all_live`・`open_extension_page` の検証と URL 組み立て
-  - `mod.rs` — Tauri コマンド 8 個と拡張機能ページ用ウィンドウ（`open_page_window`）
-- Rust（その他）
-  - `commands/webview/column.rs` — `create_column_webview` 末尾の reconcile
-  - `commands/webview/builder.rs` — カラム / ポップアップ / コンポーズの builder ヘルパー（`browser_extensions_enabled(true)` を付ける）
-  - `commands/webview/mod.rs` — フラグ・同期の契約テスト
-  - `state.rs` — `WebviewRegistry::distinct_data_directories`
-  - `ipc_constants.rs` — `labels::EXTENSION_PREFIX`（`extension-`）
-  - `build.rs` / `capabilities/default.json` / `lib.rs` — ACL 3 点セット
-- TS: `src/components/AppSettingsPanel/ExtensionsTab.tsx`（+ `.module.scss` / `.stories.tsx` / `.test.tsx`）、`src/components/AppSettingsPanel/useExtensionsTab.ts`（タブの状態と操作）、`src/lib/extensionsSupport.ts`、`src/services/extensions.ts`、`src/constants/ipc.ts`、`src/types/index.ts`、`src/hooks/useExtensionsReload.ts`（全カラム再読込）、`src/hooks/useExtensionPageAccountId.ts`（ポップアップを開くアカウント）
-
 ## 概要と対象 OS
 
 - 拡張機能は **全アカウント共通**。WebView2 は data_directory（= アカウントのプロファイル）ごとに拡張を持つので、アプリが各アカウントのプロファイルへ追加する。
@@ -49,20 +26,14 @@
 
 ### reconcile（desired state を各プロファイルへ反映）
 
-- `plan_profile` が「エントリの解決済みパス」「保存済みの適用記録（`AppliedExtension`: `applied_path` / `webview_id`）」「WebView2 の現状一覧」から `Action` 列を決める。
-  - 適用記録が無い / パスが変わった / 一覧に WebView2 ID が無い → `Add`（旧 ID があれば `replaces` で後から `Remove`）
-  - 同じパスで有効状態が違う → `SetEnabled`
+- `plan_profile`（`reconcile_plan.rs`）が desired state と WebView2 の現状から `Add` / `Remove` / `SetEnabled` を決める。次の方針だけ守ること。
   - `missing`（Chrome から消えた・元フォルダが無い）は**無効として扱う**（`enabled` は変えない。復活すれば自動復帰）
-  - エントリ一覧から消えたものの適用記録 → `Remove`
   - **アプリが把握していない ID（既定の Microsoft 拡張など）には触れない**
-- 実行は `apply_actions_with`（Add → Remove → SetEnabled）。1 件失敗しても続行し、エラーは集約する。`changed` は Add / Remove の成功があったときだけ true（`SetEnabled` のみでは false）。
+- 実行は Add → Remove → SetEnabled の順で、1 件失敗しても続行しエラーは集約する。`changed` は Add / Remove の成功があったときだけ true（`SetEnabled` のみでは false）。
 - 結果は `ProfileSync`（data_directory 単位）へ反映する。アカウントが存在しない data_directory の `ProfileSync` は `prune_state_profiles` で掃除する（アカウント一覧が取れないときは掃除しない）。
-- **reconcile のタイミング**
-  1. **カラム作成時**: `create_column_webview` 末尾（Windows、`page_type != "external"`）で `tauri::async_runtime::spawn` し、`service::reconcile_webview` を実行。`Ok(true)` のときだけ `webview.reload()`。起動時の Chrome 最新バージョンへの付け替えと、新規アカウントのカラムをこれで賄う。
-  2. **変更時**: `add_*` / `set_extension_enabled` / `remove_extension` が `reconcile_all_live` を呼ぶ。稼働中の data_directory 一意集合（`WebviewRegistry::distinct_data_directories`）の代表 WebView それぞれで実行。**アカウントの data_directory だけが対象**（`retain_account_targets`）。個別の失敗は `log::warn!` で続行（次回の reconcile で再試行）。
-  3. `open_extension_page` で対象プロファイルに未適用のとき、その data_directory のカラム WebView で先に reconcile する。
+- **reconcile のタイミング**: カラム作成時（`create_column_webview` 末尾。Windows かつ `page_type != "external"`。`Ok(true)` のときだけ `reload()`。起動時の Chrome 最新バージョンへの付け替えと新規アカウントのカラムをこれで賄う）、変更時（稼働中の data_directory の代表 WebView それぞれ。**アカウントの data_directory だけが対象**。個別の失敗は `log::warn!` で続行し次回の reconcile で再試行）、`open_extension_page` で対象プロファイルに未適用のとき。
 - **直列化**: 状態の読み書きと reconcile は 1 つの `tokio::sync::Mutex`（`service::lock_state`）で直列化する。reconcile が古い状態を読んで、直前の追加・削除を上書きで失う競合を防ぐ。同一 data_directory の複数カラムが同時に作られても、2 回目以降は差分ゼロで即終了する。ロック保持中にブロッキング処理をしない（ファイル I/O は `spawn_blocking`）。
-- **reload は変更時のみ**: カラム作成時の初回ナビゲーションが拡張追加より先に走るため、Add / Remove があったときだけ再読込する。変更コマンド後の全カラム再読込はフロント側（後述）。
+- **reload は変更時のみ**: カラム作成時の初回ナビゲーションが拡張追加より先に走るため、Add / Remove があったときだけ再読込する。変更コマンド後の全カラム再読込はフロント側が行う（「落とし穴」参照）。
 
 ### Chrome / Edge 検出とブラウザ別の解決
 
@@ -79,13 +50,6 @@
 - URL は Rust 側で組み立て、相対パスの `..` / 絶対 / スキーム付き / `\` を拒否する（`build_extension_url`）。
 - ラベルは `extension-<uuid8>`。**`capabilities/*.json` の `windows` に含めない**（リモートコンテンツに IPC を渡さない）。契約テストが `*` やこのプレフィックスの混入を検査する。
 - フロント側の `accountId` は `resolveExtensionPageAccountId`（選択中アカウント → 先頭カラムのアカウント → null）。
-
-### フロントエンド
-
-- 設定画面の「拡張機能」タブは `isExtensionsSupported(platformName, isMobile)`（Windows かつ非モバイル）のときだけ表示。
-- フォルダ選択ダイアログは Rust 側 `pick_extension_folder` で開く（フロントに dialog 権限を与えない）。
-- 変更（追加 / 削除 / 有効無効）の成功後に `onExtensionsChanged` を呼び、`useExtensionsReload`（`src/hooks/useAppSettingsHandlers.ts` から呼ぶ）が全カラムへ `WEBVIEW_SCRIPTS.RELOAD_PAGE`（`location.reload();`）を送る。多重実行は `extensionsReloadingRef` で防ぐ。失敗時は再読込しない。
-- 拡張一覧はコンポーネントローカル状態（zustand には入れない）。
 
 ## PoC で確認した WebView2 の事実
 
@@ -129,12 +93,10 @@
 
 - **`browser_extensions_enabled(true)` は、アカウントの data_directory を使う全 builder に付ける**（カラム / コンポーズ / ポップアップ / 拡張ページ用ウィンドウ）。同一 data_directory の WebView2 環境はフラグが食い違うと生成に失敗する（`ERROR_INVALID_STATE`）。カラム / ポップアップ / コンポーズは `commands/webview/builder.rs` のヘルパー（`account_webview_window` / `account_child_webview`）経由で生成し、フラグはヘルパーが付ける。付け方は `#[cfg(windows)]` の直後に `let builder = builder.browser_extensions_enabled(true);` の 1 行で固定。`commands/webview/mod.rs` の契約テストが、ヘルパー本体のフラグ行（行の完全一致と直前行の `#[cfg(windows)]`）と、`column.rs` / `popup.rs` / `compose.rs` にフラグや `Builder::new` の直書きが無いこと（Linux のカラム独立ウィンドウだけ例外）を検証する。`extensions/mod.rs` の拡張ページ用ウィンドウは別の文字列検査テスト。
 - **`commands/account.rs` の add-account / reauth ウィンドウにはフラグを付けていない**（新規 data_directory のため）。ただし同じ data_directory を後でカラムが使うので、**アカウント追加直後のカラム作成で `ERROR_INVALID_STATE` が出ないかは実機で未確認**（要確認）。
-- **新コマンドの ACL 3 点セット**: `build.rs` の `AppManifest`、`capabilities/default.json`、`lib.rs` の `generate_handler!`。`column-webview.json` には**追加しない**（inject が使うコマンド集合と厳密一致検証があるため）。全コマンド先頭で `require_main_caller`。IPC コマンド名は `contracts/ipc-constants.json` と `src/constants/ipc.ts` にも載せる。
-- **`save_store_atomically` を使う**（`browserExtensions` キーでも）。
+- **新コマンドの ACL 3 点セット**は CLAUDE.md のとおり（`column-webview.json` には**追加しない**。inject が使うコマンド集合と厳密一致検証があるため）。IPC コマンド名は `contracts/ipc-constants.json` と `src/constants/ipc.ts` にも載せる。
 - **WebView2 の完了ハンドラ内・`with_webview` クロージャ内で同期待ち・重い処理をしない**（UI スレッドでデッドロックする）。結果は `oneshot` で async 側へ返し、各呼び出しに 10 秒のタイムアウトを付けている（`webview2.rs` の `CALL_TIMEOUT`）。完了ハンドラの入れ子（`with_extension` が一覧取得の完了ハンドラ内で Remove / Enable を開始する）は実機での動作確認が不十分（要確認）。
 - **Chrome の `<ver>` 更新への追従**: バージョンフォルダ名は `1.2.3_0` 形式。`_` 以降を除いて数値セグメント比較し、同一なら suffix の数値で比較（`1.9_0` < `1.10_0`）。同順位は名前の辞書順で決め、入力順に依存させない。
 - **全カラム再読込は `location.reload()`（`RELOAD_PAGE`）**。`triggerReload`（既存の再読込手段）では拡張が効かない。
-- **Rust テスト名に ASCII 大文字を含めない**（clippy `non_snake_case` が `-D warnings` でエラー）。
 - **`include_str!` 契約テストの保守**: ソース文字列を検査するテストがある。
   - `extensions/store.rs` — `save_settings`（`settings.rs`）と `apply_restore`（`backup/mod.rs`）が書き換えるストアキーが `appSettings` だけであること、`STORE_KEY` が `appSettings` と別であること
   - `extensions/mod.rs` — `WebviewWindowBuilder` 数と `external_link::new_window_handler` 数の一致、`.browser_extensions_enabled(true)` の存在、capability の `windows` に `extension-` や `*` が無いこと
@@ -148,17 +110,8 @@
 
 ## テスト方針
 
-- **純粋ロジックは OS 非依存で単体テスト**: `manifest.rs`（名前の多言語解決・パス検証）、`chrome.rs`（tempdir に偽の Chrome ツリーを作る。バージョン比較、`Temp` など ID 以外のフォルダ除外）、`sanitize.rs`（tempdir。元フォルダ不変）、`reconcile_plan.rs`（計画の分岐）、`store.rs`（保存 → 読み込みの往復）、`service.rs`（状態操作・検証・URL 組み立て）。Windows 専用の `webview2.rs` 以外は cfg を付けずにテストする。
-- **executor のモック**: `ProfileOps` のモックで Add → Remove → SetEnabled の順序、`replaces` の判定、エラー集約、`changed` の条件を検証する（`executor.rs`、`service.rs` のテストも `reconcile_profile` をモックで通す）。
-- **構造検査テスト**: 上記の `include_str!` 契約テスト。実 WebView2 を起動せずに、全 builder のフラグ・ハンドラ・capability・reconcile の位置が崩れていないことを守る。
-- **TS**: `ExtensionsTab.test.tsx`（サービス呼び出しを Props で注入）、`extensionsSupport` の単体テスト、`AppSettingsPanel.test.tsx` のタブ表示、`App` 側の再読込配線。Storybook（`ExtensionsTab.stories.tsx`）。
-- **実機 PoC 手順**（Windows 実機。webview2.rs と reconcile の実動作は自動テストで担保できない）:
-  1. `pnpm tauri:dev` で起動し、設定画面の「拡張機能」タブからフォルダ指定または「ブラウザから検出」（Chrome / Edge）で追加する。
-  2. 追加後に全カラムが再読込され、content script が x.com のカラム上で動くことを確認する。
-  3. 無効化 / 削除 / 再有効化を行い、全アカウントのカラムに反映されることを確認する。
-  4. 「ポップアップを開く」「オプションを開く」で別ウィンドウが開き、選択中アカウントのデータで動作することを確認する。
-  5. アプリを再起動して拡張一覧が維持されること、Chrome / Edge 側の拡張を更新 / 削除した後の再起動で追従する（または「見つかりません」表示になる）ことを確認する。
-  6. 複数アカウントで共通に適用されること、新規アカウント追加直後のカラムで拡張が使えることを確認する。
+- 純粋ロジックは OS 非依存の単体テスト（Windows 専用の `webview2.rs` 以外は cfg を付けずにテストする）、executor は `ProfileOps` のモックで検証する。`include_str!` の構造検査テストは「落とし穴」を参照。
+- `webview2.rs` と reconcile の実動作は自動テストで担保できないため、Windows 実機での確認が必要（手順: スキル TBD-browser-extensions-notes-poc）。
 - CDP でカラム WebView の状態を観察する方法は [external-link-new-window-notes.md](external-link-new-window-notes.md) の「実機での検証方法」を流用できる。
 
 ## 既知の制約と未検証事項
