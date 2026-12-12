@@ -13,6 +13,8 @@ import { LOCAL_HOSTS, PORT, REPO_PATH } from "./constants.mjs";
  *   windows?: DesktopRelease,
  *   linux?: DesktopRelease,
  *   apk?: ApkRelease,
+ *   source?: string,
+ *   draftId?: number,
  * }} LoadedRelease release.json の内容に sig ファイルの中身(signature)を足したもの
  * @typedef {{ kind: "json", status: number, body: unknown }
  *   | { kind: "file", fileName: string }

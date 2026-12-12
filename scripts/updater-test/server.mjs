@@ -38,6 +38,8 @@ export function loadRelease(releaseJsonPath, artifactsDir) {
     windows: desktop(raw.windows),
     linux: desktop(raw.linux),
     apk: raw.apk,
+    source: raw.source,
+    draftId: raw.draftId,
   };
 }
 
@@ -168,6 +170,12 @@ async function main() {
 
   console.log(`Updater test server listening on port ${PORT}`);
   console.log(`  version: ${release.version}`);
+  if (release.source !== undefined) {
+    console.log(`  source: ${release.source}`);
+  }
+  if (release.draftId !== undefined) {
+    console.log(`  draftId: ${release.draftId}`);
+  }
   console.log(`  windows: ${release.windows?.file ?? "(not available)"}`);
   console.log(`  linux: ${release.linux?.file ?? "(not available)"}`);
   console.log(`  android: ${release.apk?.file ?? "(not available)"}`);

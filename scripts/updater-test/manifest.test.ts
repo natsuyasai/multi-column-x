@@ -1,5 +1,8 @@
+import crypto from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { parseLatestRelease } from "../../src/lib/githubRelease";
 import {
   buildGithubRelease,
@@ -9,6 +12,7 @@ import {
   resolveOrigin,
   routeRequest,
 } from "./manifest.mjs";
+import { loadRelease } from "./server.mjs";
 
 const SHA256 = "a".repeat(64);
 const ORIGIN = "http://localhost:8787";
@@ -317,5 +321,100 @@ describe("routeRequest のメソッド処理", () => {
         release,
       }),
     ).toEqual({ kind: "notFound" });
+  });
+});
+
+describe("配信サーバーは下書きから取得した配信情報から更新応答を返す", () => {
+  const APK_BYTES = Buffer.from("DOWNLOADED-APK-BYTES-0123456789");
+  let dir: string;
+
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "mcx-manifest-"));
+    // 下書きの取得（fetchDraft）が作る形の配信情報と成果物
+    fs.writeFileSync(
+      path.join(dir, "release.json"),
+      JSON.stringify({
+        version: "0.9.3",
+        notes: "テスト本文",
+        pubDate: "2026-12-10T00:00:00Z",
+        source: "draft",
+        draftId: 12,
+        windows: {
+          file: "MultiColumnX_0.9.3_x64-setup.exe",
+          sig: "MultiColumnX_0.9.3_x64-setup.exe.sig",
+        },
+        apk: {
+          file: "MultiColumnX_0.9.3_universal.apk",
+          sha256: crypto.createHash("sha256").update(APK_BYTES).digest("hex"),
+        },
+      }),
+    );
+    fs.writeFileSync(
+      path.join(dir, "MultiColumnX_0.9.3_x64-setup.exe.sig"),
+      "DRAFT-SIGNATURE-CONTENT==\n",
+    );
+    fs.writeFileSync(
+      path.join(dir, "MultiColumnX_0.9.3_universal.apk"),
+      APK_BYTES,
+    );
+  });
+
+  afterEach(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const loadDraft = () => loadRelease(path.join(dir, "release.json"), dir);
+
+  const request = (pathname: string) => {
+    const result = routeRequest({
+      method: "GET",
+      pathname,
+      host: "localhost:8787",
+      release: loadDraft(),
+    });
+    if (result.kind !== "json") throw new Error("json を期待");
+    return result.body as any;
+  };
+
+  it("下書きの配信情報から更新応答が返る", () => {
+    const latest = request("/latest.json");
+    const githubRelease = request(
+      "/repos/natsuyasai/multi-column-x/releases/latest",
+    );
+
+    expect(latest.version).toBe("0.9.3");
+    expect(latest.notes).toBe("テスト本文");
+    expect(latest.platforms["windows-x86_64"].url).toBe(
+      "http://localhost:8787/download/MultiColumnX_0.9.3_x64-setup.exe",
+    );
+    expect(githubRelease.tag_name).toBe("v0.9.3");
+    expect(githubRelease.body).toBe("テスト本文");
+    expect(githubRelease.assets[0].browser_download_url).toBe(
+      "http://localhost:8787/download/MultiColumnX_0.9.3_universal.apk",
+    );
+    expect(loadDraft().source).toBe("draft");
+    expect(loadDraft().draftId).toBe(12);
+  });
+
+  it("更新応答の署名は下書きの署名ファイルの内容がそのまま返る", () => {
+    const latest = request("/latest.json");
+
+    expect(latest.platforms["windows-x86_64"].signature).toBe(
+      "DRAFT-SIGNATURE-CONTENT==",
+    );
+  });
+
+  it("Android の更新応答にはダウンロードした APK の実際のハッシュ値が入る", () => {
+    const githubRelease = request(
+      "/repos/natsuyasai/multi-column-x/releases/latest",
+    );
+
+    const actual = crypto
+      .createHash("sha256")
+      .update(
+        fs.readFileSync(path.join(dir, "MultiColumnX_0.9.3_universal.apk")),
+      )
+      .digest("hex");
+    expect(githubRelease.assets[0].digest).toBe(`sha256:${actual}`);
   });
 });
