@@ -1,6 +1,6 @@
 ---
 name: updater-test
-description: "リリースを作らずにアプリ更新を試験する（VITE_UPDATER_MOCK による UI モックと、scripts/updater-test/ のローカル配信 + cargo feature updater-test で本物の更新処理を試す）。更新まわり（updater.ts / useAppUpdater.ts / update.rs / APK 自己更新）を変更したとき、リリース前試験の更新項目で使う"
+description: "リリースを作らずに、または公開前の下書きリリースで、アプリ更新を試験する（VITE_UPDATER_MOCK による UI モックと、scripts/updater-test/ のローカル配信 + cargo feature updater-test で本物の更新処理を試す。下書きリリースの本物の成果物は gh で取得して試す）。更新まわり（updater.ts / useAppUpdater.ts / update.rs / APK 自己更新）を変更したとき、リリース前試験の更新項目、下書きを公開する前の更新確認で使う"
 ---
 
 # アプリ更新の試験 (updater-test)
@@ -115,3 +115,56 @@ Windows と Linux の成果物は同じバージョンなら 1 つの `release.j
 
 - **APK ハッシュ不一致**: `node scripts/updater-test/server.mjs --bad-digest` で、APK の digest を不一致値にして配信する → インストーラが起動しないこと。
 - **署名不一致（デスクトップ）**: 別の鍵で署名した成果物を配信する。例: `tmp/updater-test/keys/` を退避して `updater-test:setup` で鍵を作り直し、新版だけビルドし直す（旧版は元の鍵の公開鍵を持つ）→ 適用失敗が表示され旧版のまま動作すること。
+
+## (C) 下書きリリースでの更新試験
+
+元のノート: docs/development/updater-test-notes.md「(C) 下書きリリースでの更新試験の設計判断」
+
+公開前の下書きリリースの**本物の成果物（本番の署名鍵で署名済み）**に対して、更新の検知・取得・署名検証・インストール（Android はインストーラ起動まで）を自分の環境だけで試験する。アプリの更新確認は公開済みの最新リリース（`releases/latest`）しか見ないため、下書きは通常の経路では試せない。
+
+| ファイル                                             | 役割                                                                                                                                                  |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `fetch-draft.mjs`（`pnpm updater-test:fetch-draft`） | `gh` で下書きの `latest.json` と成果物だけを取得し、ハッシュ・署名を検証して `tmp/updater-test/artifacts/` を入れ替える。失敗時は以前の内容を変えない |
+| `build.mjs --role old --draft`                       | 更新の公開鍵は本番のまま、取得先だけローカル配信にした旧版を作る（署名鍵は不要）                                                                      |
+| `server.mjs`                                         | (B) と同じ配信サーバー。`release.json` に `source: "draft"` があれば起動ログに下書き ID を出す                                                        |
+
+#### 手順
+
+1. 認証を確認する（GitHub は書き込み権限が無い利用者に下書きを返さないため、リポジトリへの書き込み権限のあるアカウントで認証されている必要がある）。
+
+   ```bash
+   gh auth status
+   ```
+
+2. 下書きを取得する。既定は作成日時が最も新しい下書き。複数ある場合は ID を指定する（ID は GitHub の下書きの URL 末尾または `gh api repos/natsuyasai/multi-column-x/releases` で分かる）。
+
+   ```bash
+   pnpm updater-test:fetch-draft
+   pnpm updater-test:fetch-draft --release-id <ID>
+   ```
+
+   - バージョンは下書きの `latest.json` の `version` だけを正とする（リリース名・タグ名の `0.9.3-temp-5` のような表記は使わない）。
+   - 取得するのは Windows のインストーラ・Linux の AppImage（と各 `.sig`）・Android の APK だけ。`.deb` と `install.sh` は取得しない。
+
+3. 旧版をビルドしてインストールする。**`--version` は必須で、下書きより小さい版**にする（下書きと同じ版では更新が検知されない）。
+
+   ```bash
+   pnpm updater-test:build --target windows --role old --draft --version <下書きより小さい版>
+   ```
+
+   Linux は `--target linux`、Android は `--target android`（実機は `adb reverse tcp:8787 tcp:8787`、エミュレータは `--emulator`）。Android は端末に同じか新しい版が入っている場合 `adb install -r -d <apk>` かアンインストールが必要。
+
+4. 配信サーバーを起動する（取得をやり直したらサーバーも起動し直す。サーバーは `release.json` を起動時に 1 回だけ読む）。
+
+   ```bash
+   pnpm updater-test:serve
+   ```
+
+5. 旧版を起動し、更新ダイアログまたは設定画面の手動チェックで更新する。
+
+#### 確認できる範囲と注意
+
+- **デスクトップ**: 検知 → 本番の公開鍵での署名検証 → インストール → 再起動まで本物の成果物で確認できる。更新後に起動するのは下書きの本物のビルド（CI が重ね設定なしで作ったもの）なので、取得先は本番の GitHub Releases に戻っている（(B) のように localhost に固定されない）。旧版は普段使いのインストールと同じ `identifier` で上書きされるため、データは共有される（旧版は現行ソースのバージョン表記だけを下げたもので、設定データの形式は現行と同じ）。
+- **Android**: 下書きの APK はリリース署名、旧版は debug 署名のため、APK のダウンロード・SHA-256 検証・OS のインストーラ起動までが確認範囲で、最終的な上書きインストールは OS が署名不一致で拒否する。
+- **署名不一致の異常系**: 下書き経由では作れない（取得時に弾く）。旧版（本番の公開鍵）に対して (B) の試験鍵署名の新版（`--role new`）を配信して確認する。`--role new` は下書き由来の配信情報を引き継がず作り直す。
+- **取得エラー**: 下書きが 0 件のときは「認証と権限を確認」と表示される（認証不足と下書き無しは区別できない）。最新の下書きがまだ作成中（`latest.json` 無し）のときは他の下書きへ切り替えず失敗する。その場合は完成した下書きの ID を指定する。
