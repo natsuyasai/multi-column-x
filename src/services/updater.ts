@@ -4,6 +4,10 @@ import { check } from "@tauri-apps/plugin-updater";
 import type { Update } from "@tauri-apps/plugin-updater";
 import { IPC_COMMANDS } from "@/constants/ipc";
 import { fetchLatestRelease } from "../lib/githubRelease";
+import {
+  INSTALL_PERMISSION_REQUIRED_CODE,
+  InstallPermissionRequiredError,
+} from "../lib/installPermissionError";
 import { isNewerVersion } from "../lib/version";
 import { createMockUpdater, parseMockUpdaterKind } from "./mockUpdater";
 import { requestAppRelaunch } from "./relaunch";
@@ -84,10 +88,19 @@ function createMobileUpdater(): Updater {
       onProgress?.({ phase: "downloading", downloaded: 0, total: null });
       // fail-closed: APIのdigestから得た期待ハッシュが無ければインストールしない（改ざん・欠落を fail-closed に倒す）
       if (!apkSha256) throw new Error("update rejected: apk digest not found");
-      await invoke(IPC_COMMANDS.INSTALL_APK_UPDATE, {
-        url: apkUrl,
-        expectedSha256: apkSha256,
-      });
+      try {
+        await invoke(IPC_COMMANDS.INSTALL_APK_UPDATE, {
+          url: apkUrl,
+          expectedSha256: apkSha256,
+        });
+      } catch (e) {
+        // 端末の「不明なアプリのインストール」が未許可のときは設定画面が開かれ、
+        // 更新は開始されない。呼び出し側が許可を促して再試行できるよう専用のエラーにする。
+        if (e === INSTALL_PERMISSION_REQUIRED_CODE) {
+          throw new InstallPermissionRequiredError();
+        }
+        throw e;
+      }
       // invoke はバックグラウンド Thread を起動して即 return する fire-and-forget。
       // OS がダウンロードを引き継いだことを UI に伝え、ボタン再押下を防ぐ。
       onProgress?.({ phase: "awaitingInstall" });

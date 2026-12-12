@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import i18n from "@/i18n";
 import { STORAGE_KEYS } from "../constants/ipc";
+import { InstallPermissionRequiredError } from "../lib/installPermissionError";
 import { logError } from "../lib/log";
 import { shouldAutoPrompt } from "../lib/updatePrompt";
 import {
@@ -89,7 +90,11 @@ export function useAppUpdater(isMobile: boolean, ready: boolean = true) {
       logError("useAppUpdater:install")(e);
       setInstalling(false);
       setProgress(null);
-      setInstallError(i18n.t("messages:update.installFailed"));
+      setInstallError(
+        e instanceof InstallPermissionRequiredError
+          ? i18n.t("messages:update.installPermissionRequired")
+          : i18n.t("messages:update.installFailed"),
+      );
     }
   }, [updater]);
 

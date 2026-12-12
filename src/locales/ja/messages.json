@@ -51,7 +51,8 @@
     "settingsLoadFailedTitle": "設定の読み込みに失敗しました"
   },
   "update": {
-    "installFailed": "更新のインストールに失敗しました。時間をおいて再度お試しください。"
+    "installFailed": "更新のインストールに失敗しました。時間をおいて再度お試しください。",
+    "installPermissionRequired": "更新するには、端末の設定でこのアプリの「不明なアプリのインストール」を許可してから、もう一度「更新する」を押してください。"
   },
   "notification": {
     "newPostsTitle": "新着通知",
