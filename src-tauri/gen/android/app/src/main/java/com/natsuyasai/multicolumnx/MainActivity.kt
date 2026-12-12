@@ -357,11 +357,12 @@ class MainActivity : TauriActivity() {
   }
 
   // GitHub Releases からダウンロードした APK でアプリを自己更新する（本体は ApkInstaller）。
-  // 戻り値: 更新を開始できたら true。提供元不明アプリの許可が無く設定画面へ誘導した場合は false。
+  // 戻り値: 結果コード（ApkInstaller.RESULT_*）。ダウンロードを含めて同期的に処理するため、
+  // Rust 側はブロッキングスレッドから呼ぶこと。
   fun downloadAndInstallApk(
     url: String,
     expectedSha256: String,
-  ): Boolean = apkInstaller.downloadAndInstallApk(url, expectedSha256)
+  ): String = apkInstaller.downloadAndInstallApk(url, expectedSha256)
 
   // Rust 側で HTTP ダウンロード済みの一時ファイル（tempPath）を、SAF の保存ダイアログで
   // ユーザーが選んだ場所へコピーする。動画ダウンロード機能（Android）で使う（本体は VideoDownloadController）。
