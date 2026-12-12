@@ -563,7 +563,7 @@ describe("inject/blur_image のぼかし切替ボタン", () => {
     },
   );
 
-  describe("再生中の動画には切替ボタンが表示されない", () => {
+  describe("ぼかし対象が無くなった host の切替ボタンは取り除かれる", () => {
     it("ぼかし対象だけが削除されるとボタンが消え、戻ると再び付く", async () => {
       const { wrapper, bgDiv } = addVideoIn("tweetPhoto");
       await importScripts();
