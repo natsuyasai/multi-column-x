@@ -26,6 +26,30 @@ const READ_TIMEOUT: Duration = Duration::from_secs(30);
 /// ジェネリクスの爆発（コンパイル時間増加・バイナリ肥大化）を避ける。
 pub type ProgressCallback<'a> = dyn FnMut(u64, Option<u64>) + Send + 'a;
 
+/// リダイレクトの最大ホップ数。
+const MAX_REDIRECTS: usize = 5;
+
+/// リダイレクト先 URL の検証（純粋関数）。`previous_hops` はこれまでに辿ったリダイレクト回数
+/// （今回のリダイレクトを含まない）。
+fn check_redirect(target: &url::Url, previous_hops: usize) -> Result<(), String> {
+    if previous_hops >= MAX_REDIRECTS {
+        return Err("too many redirects".to_string());
+    }
+    crate::video::validate_variant_url(target.as_str())
+}
+
+/// 各リダイレクトの遷移先を `validate_variant_url` と同じ規則（https かつ許可ホスト）で検証するポリシー。
+/// オープンリダイレクト経由の SSRF・意図しないホストからのダウンロードを防ぐ。
+/// `Policy::none()` にしないのは、CDN の正規のリダイレクトを壊さないため。
+fn redirect_policy() -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(|attempt| {
+        match check_redirect(attempt.url(), attempt.previous().len()) {
+            Ok(()) => attempt.follow(),
+            Err(e) => attempt.error(e),
+        }
+    })
+}
+
 /// 動画ダウンロード用の共通 `reqwest::Client` を構築する。
 /// TLS 設定は `http_tls::configure_tls` に従い、接続タイムアウトと無通信タイムアウト（`read_timeout`）を設定する。
 /// リクエスト全体の総時間には上限を設けない（大きな動画のダウンロードが打ち切られないようにするため）。
@@ -41,6 +65,7 @@ fn build_client_with(
     connect_timeout: Duration,
 ) -> Result<reqwest::Client, String> {
     crate::http_tls::configure_tls(reqwest::Client::builder())
+        .redirect(redirect_policy())
         .read_timeout(read_timeout)
         .connect_timeout(connect_timeout)
         .build()
@@ -105,6 +130,80 @@ mod tests {
     use super::*;
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    mod check_redirectのテスト {
+        use super::*;
+
+        fn u(s: &str) -> url::Url {
+            url::Url::parse(s).unwrap()
+        }
+
+        #[test]
+        fn 許可ホストへのhttpsリダイレクトは許可する() {
+            assert!(check_redirect(&u("https://video.twimg.com/a.mp4"), 0).is_ok());
+            assert!(check_redirect(&u("https://cdn.video.twimg.com/a.mp4"), 4).is_ok());
+        }
+
+        #[test]
+        fn 許可外ホストへのリダイレクトを拒否する() {
+            assert!(check_redirect(&u("https://evil.example.com/a.mp4"), 0).is_err());
+            assert!(check_redirect(&u("https://video.twimg.com.evil.com/a.mp4"), 0).is_err());
+            assert!(check_redirect(&u("https://127.0.0.1/a.mp4"), 0).is_err());
+        }
+
+        #[test]
+        fn httpへのダウングレードリダイレクトを拒否する() {
+            assert!(check_redirect(&u("http://video.twimg.com/a.mp4"), 0).is_err());
+        }
+
+        #[test]
+        fn ホップ数の上限に達したら許可ホストでも拒否する() {
+            assert!(check_redirect(&u("https://video.twimg.com/a.mp4"), MAX_REDIRECTS).is_err());
+        }
+
+        #[tokio::test]
+        async fn 許可外ホストへのリダイレクトは実通信でも追従せずエラーになる() {
+            let server = MockServer::start().await;
+            Mock::given(method("GET"))
+                .and(path("/start"))
+                .respond_with(
+                    ResponseTemplate::new(302).insert_header("location", "http://127.0.0.1:1/x"),
+                )
+                .mount(&server)
+                .await;
+            let client = build_client().unwrap();
+            let mut buf = Vec::new();
+            let result = fetch_to_writer_unchecked(
+                &client,
+                &format!("{}/start", server.uri()),
+                &mut buf,
+                &mut |_, _| {},
+            )
+            .await;
+            assert!(result.is_err());
+            assert!(buf.is_empty());
+        }
+
+        mod properties {
+            use super::*;
+            use proptest::prelude::*;
+
+            proptest! {
+                #[test]
+                fn 許可ホスト以外は常に拒否する(host in "([a-z0-9]{1,10}\\.){0,3}[a-z][a-z0-9]{0,9}") {
+                    prop_assume!(host != "video.twimg.com" && !host.ends_with(".video.twimg.com"));
+                    let url = url::Url::parse(&format!("https://{host}/x")).unwrap();
+                    prop_assert!(check_redirect(&url, 0).is_err());
+                }
+
+                #[test]
+                fn 許可ホストのサブドメインは上限未満なら許可する(sub in "[a-z0-9]{1,10}", hops in 0usize..MAX_REDIRECTS) {
+                    let url = url::Url::parse(&format!("https://{sub}.video.twimg.com/x")).unwrap();
+                    prop_assert!(check_redirect(&url, hops).is_ok());
+                }
+            }
+        }
+    }
 
     mod fetch_to_writer_uncheckedのテスト {
         use super::*;
@@ -243,7 +342,11 @@ mod tests {
                 .mount(&server)
                 .await;
 
-            let client = build_client().unwrap();
+            // 本番のクライアントはモックサーバ(127.0.0.1)へのリダイレクトを拒否するため、
+            // 「fetch 自体が追従できること」は既定のリダイレクトポリシーのクライアントで確認する。
+            let client = crate::http_tls::configure_tls(reqwest::Client::builder())
+                .build()
+                .unwrap();
             let mut buf: Vec<u8> = Vec::new();
             let url = format!("{}/old.mp4", server.uri());
             let result = fetch_to_writer_unchecked(&client, &url, &mut buf, &mut |_, _| {}).await;
