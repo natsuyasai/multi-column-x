@@ -57,14 +57,14 @@ argument-hint: "（省略可）作成範囲（all / index / react / rust / andro
 
 ## ソース対応表（どのコード・資料を調べて書くか）
 
-| ページ  | 調べる元（コード・資料）                                                                                                                                                                                                                                                                |
-| ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| index   | `README.md` `CLAUDE.md` `package.json` `src-tauri/src/lib.rs` `src-tauri/capabilities/` `docs/development/`（特に `project-structure.md` `tauri-commands.md` `architecture-overview.md`）                                                                                               |
-| react   | `src/`（`src/locales/` の文言は対象外）、`docs/development/` の `column-layout-notes.md` `ui-scale-notes.md` `i18n-notes.md` `settings-file-crash-safety-notes.md` `backup-restore-notes.md` `api-rate-limit-operations-notes.md` `release-theme-reauth-notes.md` など                  |
-| rust    | `src-tauri/src/`（`src-tauri/src/inject/` を除く）`src-tauri/build.rs` `src-tauri/capabilities/` `src-tauri/Cargo.toml`、`tauri-commands.md` `linux-webview-notes.md` `linux-column-spec.md` `browser-extensions-notes.md` `external-link-new-window-notes.md` `media-preview-notes.md` |
-| android | `src-tauri/gen/android/app/src/` `src-tauri/gen/android/app/proguard-rules.pro` `src-tauri/gen/android/app/build.gradle.kts` `src-tauri/src/android_bridge.rs`、`android-notes.md`                                                                                                      |
-| inject  | `src-tauri/src/inject/`（`_src/` と `mod.rs`）`src-tauri/src/ipc_constants.rs` `src-tauri/capabilities/column-webview.json` `vite.inject.config.ts`、`inject-ipc-shortcuts-notes.md`                                                                                                    |
-| howto   | `CLAUDE.md`（「アーキテクチャ上の重要な制約」各節の同期ルール）`.claude/skills/` `src-tauri/build.rs` `src-tauri/capabilities/` `contracts/`、および各層ページの手順                                                                                                                    |
+| ページ  | 調べる元（コード・資料）                                                                                                                                                                                                                                               |
+| ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| index   | `README.md` `CLAUDE.md` `package.json` `src-tauri/src/lib.rs` `src-tauri/capabilities/` `docs/development/`（特に `architecture-overview.md`）                                                                                                                         |
+| react   | `src/`（`src/locales/` の文言は対象外）、`docs/development/` の `column-layout-notes.md` `ui-scale-notes.md` `i18n-notes.md` `settings-file-crash-safety-notes.md` `backup-restore-notes.md` `api-rate-limit-operations-notes.md` `release-theme-reauth-notes.md` など |
+| rust    | `src-tauri/src/`（`src-tauri/src/inject/` を除く）`src-tauri/build.rs` `src-tauri/capabilities/` `src-tauri/Cargo.toml`、`linux-webview-notes.md` `linux-column-spec.md` `browser-extensions-notes.md` `external-link-new-window-notes.md` `media-preview-notes.md`    |
+| android | `src-tauri/gen/android/app/src/` `src-tauri/gen/android/app/proguard-rules.pro` `src-tauri/gen/android/app/build.gradle.kts` `src-tauri/src/android_bridge.rs`、`android-notes.md`                                                                                     |
+| inject  | `src-tauri/src/inject/`（`_src/` と `mod.rs`）`src-tauri/src/ipc_constants.rs` `src-tauri/capabilities/column-webview.json` `vite.inject.config.ts`、`inject-ipc-shortcuts-notes.md`                                                                                   |
+| howto   | `CLAUDE.md`（「アーキテクチャ上の重要な制約」各節の同期ルール）`.claude/skills/` `src-tauri/build.rs` `src-tauri/capabilities/` `contracts/`、および各層ページの手順                                                                                                   |
 
 ## 作ったときにやること（追従運用を再開する場合だけ）
 
