@@ -891,7 +891,7 @@ pub fn notify_video_download_failed() -> Result<(), String> {
 }
 
 /// AppBridge.onVideoDownloadRequest(payloadJson) から呼ばれるJNIエントリポイント。
-/// column WebView 内の video_long_press_menu.ts（後続ステップで実装）が
+/// column WebView 内の video_long_press_menu.ts が
 /// window.__mcxVideoDownloadBridge 経由でダウンロード要求を送ってくる。
 ///
 /// WebView の JavaBridge スレッドから呼ばれ、ダウンロード処理はHTTP I/Oを伴うため、

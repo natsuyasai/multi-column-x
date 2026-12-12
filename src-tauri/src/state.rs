@@ -116,8 +116,6 @@ impl WebviewRegistry {
     /// 稼働中プロファイル（data_directory）ごとの代表 label。
     /// 空の data_directory は除外し、同一 data_directory では辞書順最小の label を代表にする。
     /// 結果は data_directory 順（決定的）。
-    // 拡張機能の同期（後続ステップ）で使用するまで未使用。
-    #[allow(dead_code)]
     pub fn distinct_data_directories(&self) -> Vec<(String, String)> {
         let mut representatives: HashMap<&str, &str> = HashMap::new();
         for (label, entry) in &self.entries {

@@ -360,7 +360,7 @@ pub async fn download_video(
 // ── Android版ダウンロード実行 ────────────────────────────────────────────
 
 /// Android から `handle_android_video_download_request` へ渡されるペイロード。
-/// JS（video_long_press_menu.ts、後続ステップで実装）から
+/// JS（video_long_press_menu.ts）から
 /// window.__mcxVideoDownloadBridge 経由で渡ってくる `{ variants, suggestedFileName }` 形式のJSONに対応する。
 /// JS→Rust の IPC は camelCase のため `suggestedFileName` に `serde(rename)` を付与する。
 /// テスト（desktop向けcargo test）でもパース挙動を検証できるよう `cfg(any(target_os = "android", test))` で有効化する。
