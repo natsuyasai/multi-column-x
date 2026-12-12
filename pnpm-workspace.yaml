@@ -1,5 +1,5 @@
 allowBuilds:
-  "@parcel/watcher@2.5.1": true
+  "@parcel/watcher@2.6.0": true
   esbuild@0.25.12: true
   esbuild@0.28.2: true
   # macOS 専用（同梱のビルド済みバイナリを使う）。従来どおりスクリプトは実行しない
