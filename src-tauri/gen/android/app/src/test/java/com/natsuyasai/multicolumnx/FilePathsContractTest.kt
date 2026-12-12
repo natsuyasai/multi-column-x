@@ -12,7 +12,12 @@ class FilePathsContractTest {
   private fun entries(): List<Element> {
     val file = File("src/main/res/xml/file_paths.xml")
     assertTrue("${file.path} が見つかりません", file.exists())
-    val root = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file).documentElement
+    val root =
+      DocumentBuilderFactory
+        .newInstance()
+        .newDocumentBuilder()
+        .parse(file)
+        .documentElement
     return (0 until root.childNodes.length).mapNotNull { root.childNodes.item(it) as? Element }
   }
 
