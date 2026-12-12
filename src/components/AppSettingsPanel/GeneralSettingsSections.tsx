@@ -64,7 +64,7 @@ interface FilterSettingsSectionsProps extends SectionProps {
 
 /**
  * ポップアップウィンドウ設定セクション。
- * Esc で閉じる・位置とサイズ（従来どおり / 前回の位置とサイズを復元）は PC のみ表示する
+ * Esc で閉じる・位置とサイズ（メインウィンドウに合わせる / 前回の位置とサイズを復元）は PC のみ表示する
  */
 export const PopupSettingsSection: React.FC<
   SectionProps & { isMobile: boolean }

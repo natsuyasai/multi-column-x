@@ -913,7 +913,9 @@ describe("AppSettingsPanel ポップアップの位置とサイズ", () => {
 
     const group = boundsModeGroup();
     expect(group).toBeInTheDocument();
-    const fixed = within(group!).getByRole("button", { name: "従来どおり" });
+    const fixed = within(group!).getByRole("button", {
+      name: "メインウィンドウに合わせる",
+    });
     const restore = within(group!).getByRole("button", {
       name: "前回の位置とサイズを復元",
     });
@@ -949,7 +951,7 @@ describe("AppSettingsPanel ポップアップの位置とサイズ", () => {
     );
   });
 
-  it("保存値が未知の値でも従来どおりが選ばれている", () => {
+  it("保存値が未知の値でもメインウィンドウに合わせるが選ばれている", () => {
     render(
       <AppSettingsPanel
         {...defaultProps}
@@ -962,10 +964,9 @@ describe("AppSettingsPanel ポップアップの位置とサイズ", () => {
     );
     openCategory("メディア");
 
-    expect(screen.getByRole("button", { name: "従来どおり" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
+    expect(
+      screen.getByRole("button", { name: "メインウィンドウに合わせる" }),
+    ).toHaveAttribute("aria-pressed", "true");
   });
 
   it("表示言語が英語なら位置とサイズの項目も英語で表示される", async () => {
@@ -978,7 +979,7 @@ describe("AppSettingsPanel ポップアップの位置とサイズ", () => {
         name: "Popup position and size",
       });
       expect(
-        within(group).getByRole("button", { name: "Default" }),
+        within(group).getByRole("button", { name: "Fit to main window" }),
       ).toHaveAttribute("aria-pressed", "true");
       expect(
         within(group).getByRole("button", {

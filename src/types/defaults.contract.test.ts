@@ -57,7 +57,7 @@ describe("TS/Rust デフォルト設定の契約", () => {
     expect(fixture.globalSettings.mediaPreviewSound).toBe(true);
   });
 
-  it("ポップアップの位置とサイズの既定値はどの定義でも従来どおりである", () => {
+  it("ポップアップの位置とサイズの既定値はどの定義でもメインウィンドウに合わせるである", () => {
     expect(DEFAULT_GLOBAL_SETTINGS.popupWindowBoundsMode).toBe("fixed");
     expect(fixture.globalSettings.popupWindowBoundsMode).toBe("fixed");
   });

@@ -80,10 +80,10 @@
       "boundsMode": {
         "label": "Popup position and size",
         "options": {
-          "fixed": "Default",
+          "fixed": "Fit to main window",
           "restore": "Restore last position and size"
         },
-        "hint": "When restore is selected, the position and size of a popup are remembered when it closes and used the next time one opens. Shared by image, video, and link popups."
+        "hint": "\"Fit to main window\" opens popups inside the main window with a 50px margin on every side each time. \"Restore last position and size\" remembers where a popup was when it closed and uses it the next time one opens. Shared by image, video, and link popups."
       },
       "image": "Open images in a popup window",
       "video": "Open videos in a popup window",

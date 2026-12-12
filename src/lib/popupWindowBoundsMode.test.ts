@@ -5,18 +5,18 @@ import {
 } from "./popupWindowBoundsMode";
 
 describe("ポップアップの位置とサイズの選択肢", () => {
-  it("従来どおり・前回の位置とサイズを復元の順に並ぶ", () => {
+  it("メインウィンドウに合わせる・前回の位置とサイズを復元の順に並ぶ", () => {
     expect(POPUP_WINDOW_BOUNDS_MODES).toEqual(["fixed", "restore"]);
   });
 });
 
-describe("保存値が従来どおりか復元のときはその値になる", () => {
+describe("保存値がメインウィンドウに合わせるか復元のときはその値になる", () => {
   it.each(["fixed", "restore"] as const)("%s はそのまま返る", (value) => {
     expect(normalizePopupWindowBoundsMode(value)).toBe(value);
   });
 });
 
-describe("未知の値が保存されている場合は従来どおりとして扱う", () => {
+describe("未知の値が保存されている場合はメインウィンドウに合わせるとして扱う", () => {
   it.each([
     ["空文字", ""],
     ["未知の文字列", "unknown"],
@@ -25,7 +25,7 @@ describe("未知の値が保存されている場合は従来どおりとして�
     ["null", null],
     ["undefined", undefined],
     ["オブジェクト", { mode: "restore" }],
-  ])("%s のとき従来どおりになる", (_label, value) => {
+  ])("%s のときメインウィンドウに合わせるになる", (_label, value) => {
     expect(normalizePopupWindowBoundsMode(value)).toBe("fixed");
   });
 });
