@@ -33,3 +33,10 @@ export const OVERLAY_CONFIG_PATH = path.join(
 
 /** 試験用の使い捨て署名鍵（本番鍵 .tauri-keys/ とは別。公開鍵は同名 + .pub）。 */
 export const KEY_PATH = path.join(KEYS_DIR, "updater-test.key");
+
+/** 下書きリリースの取得元リポジトリ。 */
+export const GITHUB_REPO = "natsuyasai/multi-column-x";
+/** 下書きの成果物を取得中だけ使う一時フォルダ（成功・失敗どちらでも削除する）。 */
+export const DRAFT_STAGING_DIR = path.join(WORK_DIR, "draft-staging");
+/** 配信フォルダ入れ替え中だけ使う退避先（入れ替えが終われば削除する）。 */
+export const ARTIFACTS_BACKUP_DIR = path.join(WORK_DIR, "artifacts.bak");

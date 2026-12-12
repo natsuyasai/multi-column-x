@@ -22,6 +22,7 @@
     "updater-test:setup": "node scripts/updater-test/setup.mjs",
     "updater-test:build": "node scripts/updater-test/build.mjs",
     "updater-test:serve": "node scripts/updater-test/server.mjs",
+    "updater-test:fetch-draft": "node scripts/updater-test/fetch-draft.mjs",
     "test": "vitest run --project unit",
     "test:watch": "vitest --project unit",
     "test:property": "vitest run --project unit property.test",

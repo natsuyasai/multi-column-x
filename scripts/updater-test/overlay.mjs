@@ -34,14 +34,24 @@ export function addConnectSrcOrigins(csp, origins) {
 
 /**
  * tauri `--config` に渡す試験用の重ね設定（JSON Merge Patch）を作る。
- * @param {{ baseConf: any, pubkey: string, version: string, origins: readonly string[] }} p
+ * createUpdaterArtifacts が false のときだけ、更新用の成果物（署名）の生成を無効にする bundle を重ねる。
+ * @param {{ baseConf: any, pubkey: string, version: string, origins: readonly string[], createUpdaterArtifacts?: boolean }} p
  */
-export function buildTestOverlay({ baseConf, pubkey, version, origins }) {
+export function buildTestOverlay({
+  baseConf,
+  pubkey,
+  version,
+  origins,
+  createUpdaterArtifacts,
+}) {
   const baseCsp = baseConf?.app?.security?.csp;
   if (typeof baseCsp !== "string") {
     throw new Error("app.security.csp is missing in the base config");
   }
   return {
+    ...(createUpdaterArtifacts === false
+      ? { bundle: { createUpdaterArtifacts: false } }
+      : {}),
     version,
     plugins: {
       updater: {
