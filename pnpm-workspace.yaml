@@ -1,6 +1,10 @@
 allowBuilds:
   "@parcel/watcher@2.5.1": true
-  esbuild@0.21.5: true
+  esbuild@0.25.12: true
   esbuild@0.28.2: true
   # macOS 専用（同梱のビルド済みバイナリを使う）。従来どおりスクリプトは実行しない
   fsevents@2.3.3: false
+overrides:
+  # vitepress 1.6.4 が引き込む vite 5.x の脆弱性（GHSA-r825-w8mm-5pxw ほか）対策。vitepress 配下だけ vite 6.4.4 以上へ
+  "vitepress>vite": "^6.4.4"
+  "@vitejs/plugin-vue>vite": "^6.4.4"
