@@ -60,9 +60,12 @@
     return siblings.some((sibling) => sibling.tagName === "IMG");
   }
 
-  // ぼかし対象は、再生前のサムネイルと、再生が始まって作り替えられた再生部品（videoPlayer）
+  // ぼかし対象は、再生前のサムネイルと、再生部品（videoPlayer）。
+  // 再生部品の内側のサムネイル（overlay）は、外側の再生部品がぼかされるので対象にしない
+  // （二重にぼけるのと、切替ボタンが再生部品の内側と親側に重複するのを避ける）
   function isBlurTarget(el: Element): el is HTMLElement {
-    return isVideoPlayer(el) || isThumbnail(el);
+    if (isVideoPlayer(el)) return true;
+    return isThumbnail(el) && !el.closest(VIDEO_PLAYER_SELECTOR);
   }
 
   function getBlurTargets(root: HTMLElement): HTMLElement[] {

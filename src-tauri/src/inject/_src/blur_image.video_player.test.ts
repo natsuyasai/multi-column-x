@@ -108,6 +108,40 @@ function addStandalonePlayer(poster: string | null = VIDEO_POSTER) {
   return { parent, ...created };
 }
 
+/**
+ * X の実 DOM の再生前の動画。再生部品（videoPlayer）の内側にサムネイルの overlay
+ * （背景画像 div + opacity 0 の IMG + 再生ボタン）が入り、親は position:absolute の placementTracking。
+ * 再生が始まると overlay だけが消える。
+ */
+function addPlayerWithOverlay(poster: string | null = VIDEO_POSTER) {
+  const created = createPlayer(poster);
+  const overlayWrapper = document.createElement("div");
+  const bgDiv = document.createElement("div");
+  bgDiv.style.backgroundImage = `url(${VIDEO_POSTER})`;
+  overlayWrapper.append(bgDiv, document.createElement("img"));
+  const playButton = document.createElement("button");
+  playButton.dataset.testid = "playButton";
+  const overlay = document.createElement("div");
+  overlay.append(overlayWrapper, playButton);
+  created.player.appendChild(overlay);
+  const placement = testid("placementTracking", created.player);
+  placement.style.position = "absolute";
+  const container = testid("tweetPhoto", placement);
+  const anchor = document.createElement("a");
+  anchor.setAttribute("href", "/user/status/1/video/1");
+  anchor.appendChild(container);
+  addArticle(anchor);
+  return {
+    container,
+    placement,
+    overlay,
+    overlayWrapper,
+    bgDiv,
+    ...created,
+    startPlaying: () => overlay.remove(),
+  };
+}
+
 function toggles(): HTMLButtonElement[] {
   return Array.from(document.querySelectorAll<HTMLButtonElement>(TOGGLE));
 }
@@ -467,6 +501,72 @@ describe("inject/blur_image の動画の再生部品のぼかし", () => {
 
       expect(recreated.player.style.filter).toBe("");
       expect(toggleStates()).toEqual(["shown"]);
+    });
+  });
+
+  describe("再生部品の内側にサムネイルの overlay がある再生前の動画", () => {
+    it("overlay の背景画像にはぼかしを付けず、再生部品だけがぼかされる", async () => {
+      const video = addPlayerWithOverlay();
+
+      await importScripts();
+
+      expect(video.player.style.filter).toBe(BLURRED);
+      expect(video.bgDiv.style.filter).toBe("");
+    });
+
+    it("切替ボタンは再生部品の親側に1つだけで、再生部品の内側には付かない", async () => {
+      const video = addPlayerWithOverlay();
+
+      await importScripts();
+
+      expect(toggles()).toHaveLength(1);
+      expect(toggleOf(video.player).parentElement).toBe(video.placement);
+      expect(video.player.querySelector(TOGGLE)).toBeNull();
+      expect(video.placement.style.position).toBe("absolute");
+    });
+
+    it.each([
+      ["posterがある", VIDEO_POSTER],
+      ["posterが無い", null],
+    ])(
+      "解除してから再生が始まって overlay が消えても解除のままで切替ボタンは1つ（%s）",
+      async (_label, poster) => {
+        const video = addPlayerWithOverlay(poster);
+        await importScripts();
+        clickWithMouse(toggleOf(video.player));
+        expect(video.player.style.filter).toBe("");
+        expect(video.bgDiv.style.filter).toBe("");
+
+        video.startPlaying();
+        await flushRescan();
+
+        expect(video.player.style.filter).toBe("");
+        expect(toggles()).toHaveLength(1);
+        expect(toggleStates()).toEqual(["shown"]);
+      },
+    );
+
+    it("再生前の動画に切替ボタンで再びぼかしをかけられる", async () => {
+      const video = addPlayerWithOverlay();
+      await importScripts();
+      const button = toggleOf(video.player);
+      clickWithMouse(button);
+
+      clickWithMouse(button);
+
+      expect(video.player.style.filter).toBe(BLURRED);
+      expect(video.bgDiv.style.filter).toBe("");
+      expect(toggleStates()).toEqual(["blurred"]);
+    });
+
+    it("再生部品の外にある従来のサムネイルは変わらずぼかされ、切替ボタンは1つだけ", async () => {
+      const video = addVideo();
+
+      await importScripts();
+
+      expect(video.bgDiv.style.filter).toBe(BLURRED);
+      expect(toggles()).toHaveLength(1);
+      expect(toggleOf(video.bgDiv)).toBeTruthy();
     });
   });
 
