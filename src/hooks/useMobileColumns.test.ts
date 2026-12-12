@@ -388,6 +388,44 @@ describe("useMobileColumns", () => {
     }
   });
 
+  it("起動時の復元は端末の対応判定が未取得でも判定を待って最初から2列で配置する", async () => {
+    const originalWidth = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", {
+      configurable: true,
+      value: 1200,
+    });
+    try {
+      mockInvoke.mockImplementation(async (cmd) =>
+        cmd === IPC_COMMANDS.IS_WEBVIEW_PROFILE_SUPPORTED ? true : undefined,
+      );
+      useAppStore.setState({
+        profileApiSupported: false,
+        globalSettings: {
+          ...useAppStore.getState().globalSettings,
+          mobileTwoColumnEnabled: true,
+          mobileColumnCount: 2,
+        },
+      });
+      const { result } = renderMobileColumns();
+
+      await act(async () => {
+        await result.current.restoreMobileColumns(
+          useAppStore.getState().columns,
+          useAppStore.getState().accounts,
+        );
+      });
+
+      const { byId } = resizeCallsByColumn();
+      expect(byId["col-1"].x).toBeGreaterThanOrEqual(0);
+      expect(byId["col-2"].x).toBeGreaterThanOrEqual(0);
+    } finally {
+      Object.defineProperty(window, "innerWidth", {
+        configurable: true,
+        value: originalWidth,
+      });
+    }
+  });
+
   it("restoreMobileColumnsはexternalカラムをアカウントなしでもcreateColumnWebviewを呼び出す", async () => {
     const externalColumn = {
       ...column1,

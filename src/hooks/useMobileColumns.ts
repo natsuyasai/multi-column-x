@@ -1,7 +1,8 @@
 // src/hooks/useMobileColumns.ts
 // モバイル（Android）のアクティブカラム管理・スワイプナビゲーション・起動時復元
+import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { STORAGE_KEYS, WEBVIEW_SCRIPTS } from "../constants/ipc";
+import { IPC_COMMANDS, STORAGE_KEYS, WEBVIEW_SCRIPTS } from "../constants/ipc";
 import { sortByOrder } from "../lib/columnOrder";
 import {
   isMultiColumnLayout,
@@ -36,6 +37,25 @@ export interface SwipeState {
 function resolveTwoColumnEnabled(): boolean {
   const { globalSettings, profileApiSupported } = useAppStore.getState();
   return globalSettings.mobileTwoColumnEnabled && profileApiSupported;
+}
+
+/**
+ * 端末が複数カラム表示（Profile API）に対応しているかを確定させ、ストアへ反映する。
+ * 起動時の判定（useAppBootstrap）は非同期で、カラムの復元より後に終わることがある。
+ * その状態で配置すると対応端末でも 1 列になるため、復元の前にここで判定を待つ。
+ * 取得に失敗したときは、ストアの現在値のまま進める。
+ */
+async function ensureProfileApiSupported(): Promise<void> {
+  try {
+    const supported = await invoke<boolean>(
+      IPC_COMMANDS.IS_WEBVIEW_PROFILE_SUPPORTED,
+    );
+    if (typeof supported === "boolean") {
+      useAppStore.getState().setProfileApiSupported(supported);
+    }
+  } catch (e) {
+    logError("restoreMobileColumns:isWebviewProfileSupported")(e);
+  }
 }
 
 /**
@@ -109,6 +129,7 @@ function useMobileColumnRestore(
       currentColumns: Column[],
       currentAccounts: ReturnType<typeof useAppStore.getState>["accounts"],
     ) => {
+      await ensureProfileApiSupported();
       const sortedByOrder = sortByOrder(currentColumns);
       // バックグラウンド復帰後の React リロード時に以前のアクティブカラムを復元する
       const targetColumn = resolveRestoreTarget(

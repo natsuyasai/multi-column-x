@@ -273,6 +273,7 @@ adb shell am start -n com.natsuyasai.multicolumnx/.MainActivity
 - 実装: `src/lib/gridLayout.ts` の `mobileColumnLayout` / `clampMobileColumnCount`、`src/hooks/useMobileColumns.ts` の `mobileLayoutForViewport`。
 - 有効列数 = `min(設定値, floor(幅dp / 300), 登録数)`。設定値は 2〜6 にクランプ。幅 600dp 未満は常に 1 列。
 - 数値の決定: 1 列あたり最小幅 300dp、列数の上限 6、600dp 未満は 1 列（従来の 2 カラム表示の下限 `MOBILE_TWO_COLUMN_MIN_WIDTH` を維持）は Issue #218 の仕様検討で決めた値。変更する場合は `gridLayout.ts` の定数と本節を合わせて更新する。
+- 起動時の復元（`restoreMobileColumns`）は、配置の前に `is_webview_profile_supported` を呼んで対応判定を待つ。判定（`useAppBootstrap`）は非同期で復元より後に終わることがあり、その状態で配置すると対応端末でも最初が 1 列になり、タブを押すまで 2 列に戻らなかった（v0.9.3 以前からの競合。コールドスタート・メイン UI の描画プロセス復旧の直後に出る）。
 - 窓の規則: アクティブ位置から連続 N 列を表示。末尾付近では窓が左へずれ、最後のカラムが右端に来る。n=2 は従来の固定 2 カラム配置と一致する（回帰させないこと）。
 - 設定変更の反映: 設定を購読せず、設定パネルを閉じたときの `recalculateAllBounds` → `setActiveColumn` 経由で再配置される（ストア更新 → ダイアログを閉じる、の順序に依存）。
 
