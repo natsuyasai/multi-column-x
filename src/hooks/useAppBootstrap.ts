@@ -62,7 +62,7 @@ export function useAppBootstrap({
   // マウント時のみ設定をロードする（loadSettings 変化で再実行させない）
   useEffect(() => {
     loadSettings();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- マウント時のみ設定をロードする
   }, []);
 
   useEffect(() => {
@@ -76,7 +76,7 @@ export function useAppBootstrap({
       // 復元が一巡したら（成功・失敗どちらでも）フラグを立て、起動時更新チェックを解放する
       restoreColumns(topBarHeight).finally(() => setColumnsRestored(true));
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- isLoaded の true 遷移時のみ復元し、topBarHeight 変化で再復元させない
   }, [isLoaded]);
 
   // x.com の表示サイズを IndexedDB 経由で設定する
@@ -89,7 +89,7 @@ export function useAppBootstrap({
       evalInColumn(column.id, WEBVIEW_SCRIPTS.applyColumnScale(scale));
     });
     // columnScale/isLoaded 変化時のみ scale を適用し、columns 変化では再適用しない
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- columnScale / isLoaded 変化時のみ適用し、columns 変化では再適用しない
   }, [columnScale, isLoaded]);
 
   return { columnsRestored, appVersion };
