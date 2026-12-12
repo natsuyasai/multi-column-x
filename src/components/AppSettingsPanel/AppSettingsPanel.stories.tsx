@@ -778,7 +778,9 @@ export const PopupWindowBoundsModeRestoreDesktop: Story = {
     const group = canvas.getByRole("group", {
       name: "ポップアップの位置とサイズ",
     });
-    const fixed = within(group).getByRole("button", { name: "従来どおり" });
+    const fixed = within(group).getByRole("button", {
+      name: "メインウィンドウに合わせる",
+    });
     const restore = within(group).getByRole("button", {
       name: "前回の位置とサイズを復元",
     });
