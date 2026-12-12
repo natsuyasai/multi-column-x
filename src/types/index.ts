@@ -93,7 +93,7 @@ export interface GlobalSettings {
   mediaPreviewWhileInactive: boolean;
   /** 拡大表示の動画を音ありで再生する（PC・Android）。既定は ON。GIF は常に無音 */
   mediaPreviewSound: boolean;
-  /** ポップアップ（メディア・リンク）を開くときの位置とサイズの決め方（PC のみ）。既定は従来どおり（"fixed"） */
+  /** ポップアップ（メディア・リンク）を開くときの位置とサイズの決め方（PC のみ）。既定はメインウィンドウに合わせる（"fixed"） */
   popupWindowBoundsMode: PopupWindowBoundsMode;
   smallImageEnabled: boolean;
   smallImageWidth: string;

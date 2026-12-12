@@ -170,7 +170,7 @@ describe("toGlobalSettingsPatch", () => {
     }
   });
 
-  it("未知のポップアップの位置とサイズが保存されていてもdraftでは従来どおりに正規化される", () => {
+  it("未知のポップアップの位置とサイズが保存されていてもdraftではメインウィンドウに合わせるに正規化される", () => {
     for (const value of ["", "unknown", 1, null, undefined]) {
       const draft = createSettingsDraft({
         ...baseGlobalSettings,
