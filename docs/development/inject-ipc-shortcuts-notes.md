@@ -468,7 +468,7 @@ body:has([data-testid="BottomBar"] [role="navigation"])
 
 ### 切替ボタン
 
-- ボタンは **ぼかし対象の親要素（host）1 つにつき 1 つ**。`tweetPhoto > previewInterstitial` や `card.wrapper > previewInterstitial` の入れ子は同じ host を指すので、host 単位にすると重複しない。押した host の対象だけを切り替え、同じ画像（`background-image` が同じ）は他の場所も状態が揃う。
+- ボタンは **ぼかし対象の親要素（host）1 つにつき 1 つ**。`tweetPhoto > previewInterstitial` や `card.wrapper > previewInterstitial` の入れ子は同じ host を指すので、host 単位にすると重複しない。押した host の対象だけを切り替え、同じ画像は他の場所も状態が揃う（解除状態のキーは画像 URL の `pathname` から拡張子を除いたもの。サイズ指定の違いを吸収する。`media_preview_target.ts` の `mcxPreviewMediaKey` の複製）。
 - `click` は `window` の capture で受けて `preventDefault` + `stopImmediatePropagation` する。`image_popup.ts` / `video_control.ts` は `document` の capture で `click` を拾うため、ボタン側のリスナーでは止められない。中クリックは `auxclick` と中ボタンの `mousedown` を打ち消す（ボタンは写真やリンクの `a` の内側にある）。
 - `mouseup` / `pointerup` / `touchend` は止めない。メディアで押してボタンの上で離したときに、メディア側の長押しタイマーを取り消せなくなる。
 - ボタンは `button[type="button"]` で、`article` の無いセルにあると「新着を読み込むボタン」の判定に当たりうる。該当する判定（`auto_reload.ts` / `refresh_loading_logic.ts` / `return_to_last_read_logic.ts`）と、写真閲覧の記録（`return_to_last_read.ts`。同じ `window` capture に先に登録されるため `stopImmediatePropagation` で止まらない）は `data-mcx-blur-toggle` を除外する。**ぼかし対象の中にボタンや `a` を判定する処理を足すときは、このボタンを除外すること。**
@@ -477,7 +477,11 @@ body:has([data-testid="BottomBar"] [role="navigation"])
 x.com の実 DOM（2026-12-05、PC の Chrome）:
 
 - ぼかし対象の親要素は `position: absolute` でメディアと同じ大きさ（投稿の画像、引用内の 99px 角の画像、大きいリンクカード、再生前の動画）。右上には X 側の要素があり（センシティブ表示の非表示ボタン等）、切替ボタンと重なるため左上に置く。
-- 動画は再生ボタンを押すと `videoPlayer > videoComponent`（`<video>`）に作り替えられ、ぼかし対象と親は別の要素になる。**再生が始まるとぼかし対象は DOM から削除され、一時停止しても戻らない**。このため削除の変化でも再走査し、対象が無くなった host のボタンを取り除く。
+- 動画は再生を始める（再生ボタンを押す・X の自動再生）と、`previewInterstitial`（サムネイル）が `videoPlayer > videoComponent`（`<video>`）に作り替えられ、サムネイルのぼかし対象は DOM から削除される。そのままだと再生部品にぼかしが掛からず、**自動再生でぼかしが外れる**。そこで **再生部品 `div[data-testid="videoPlayer"]` 自身もぼかし対象**にしている（`isBlurTarget` が 1 本の判定で、`getBlurTargets` / `getHostTargets` / `hasBlurredTarget` / `removeOrphanToggles` もこれを使う）。
+  - 切替ボタンの host は対象の `parentElement`（`videoPlayer` の親）。**実 DOM 未検証**（Linux の WebKit インスペクタで、親の大きさ・`position` を要確認）。置き換わると古い host のボタンは `removeOrphanToggles` が取り除き、新しい host に 1 つだけ付く。
+  - 解除状態のキーは、サムネイルが背景画像 URL、再生部品が内側の `video[poster]` の URL（どちらも `pathname` から拡張子を除いたもの）。サムネイルで解除していれば、再生部品に置き換わっても解除のまま。poster が無い・URL が解釈できない再生部品は要素ごとの識別子（`WeakMap`）で扱い、その要素だけ解除・再適用できる。`poster` が後から付く・変わる場合に備え、`MutationObserver` の `attributeFilter` に `poster` を入れている。
+  - 走査の入口（`tweetPhoto` / `card.wrapper` / `previewInterstitial`）の外にある `videoPlayer` も `document.body` から別途拾う。**`videoPlayer` を入口（`attachInteraction` 対象）にはしない**: `attachInteraction` が `contextmenu` / `dragstart` を打ち消し、`context_menu.ts` / `video_long_press_menu.ts` と干渉するため。入口の外の再生部品には長押し（`attachLongPress`）だけを付け、ぼかしたまま離したときのクリックを打ち消す。入口の内側の再生部品は入口の長押しが効く。
+  - `media_preview_target.ts` の `mcxPreviewIsMosaicked` は、再生部品の inline `filter` に `blur(` があるときもぼかし中とみなし、拡大表示の対象外にする（[media-preview-notes.md](media-preview-notes.md)）。
 - 未確認: Android の実 DOM、画像が左にある小さいリンクカード、GIF の自動再生中、閲覧警告で隠れたメディア。
 
 ### 長押し後の click の打ち消し
