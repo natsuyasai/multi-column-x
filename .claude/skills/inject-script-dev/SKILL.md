@@ -61,6 +61,10 @@ inject スクリプトから新しい Tauri コマンドを `invoke` する場�
 2. `src/hooks/useKeyboardShortcuts.ts` の `IPC_EVENTS.WEBVIEW_KEYBOARD_SHORTCUT` を listen する側の switch（payload 文字列・`jump_column_N` のパース）
 3. `src-tauri/src/inject/_src/keyboard_shortcut.ts`（WebView フォーカス時）
 
+## 文言（`__mcxI18n` の辞書）を追加する場合
+
+手順は `i18n-dictionary.md` を参照。
+
 ## 完了条件
 
 - `pnpm build:inject` が成功する

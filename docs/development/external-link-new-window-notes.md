@@ -42,7 +42,7 @@ IPC・capability に頼らず、**Rust 側の `on_new_window`（Tauri 2.12 の `
 
 ## 実機での検証方法（WebView2 + CDP）
 
-カラムはアカウントごとに別のデータディレクトリ（= 別の WebView2 環境）を使うため、固定ポートでは最初の環境しか掴めず、`--remote-debugging-port=0` を指定して各データディレクトリの `DevToolsActivePort` からポートを得る方式にしている（手順: スキル TBD-external-link-new-window-notes-cdp-verify）。
+カラムはアカウントごとに別のデータディレクトリ（= 別の WebView2 環境）を使うため、固定ポートでは最初の環境しか掴めず、`--remote-debugging-port=0` を指定して各データディレクトリの `DevToolsActivePort` からポートを得る方式にしている（手順: `.claude/skills/autonomous-manual-test/procedures.md`）。
 
 検証結果（2026-10-03、Windows / WebView2 / 開発ビルド）:
 

@@ -128,7 +128,7 @@
 
 ### 更新試験の手順（W-11 / W-12 / A-30 / A-31 / L-14 向け）
 
-手順の正は `docs/development/updater-test-notes.md`。要点のみ記す（本番リリースは使わない）。
+手順の正は `.claude/skills/updater-test`（仕組みと設計判断は `docs/development/updater-test-notes.md`）。要点のみ記す（本番リリースは使わない）。
 
 1. `pnpm updater-test:setup`（試験用の署名鍵を `tmp/updater-test/keys/` に生成。本番の鍵は使わない）
 2. 旧版: `pnpm updater-test:build --target windows --role old`（Android は `--target android --role old --emulator`）。出力のインストーラ / APK を入れて起動できる状態にする

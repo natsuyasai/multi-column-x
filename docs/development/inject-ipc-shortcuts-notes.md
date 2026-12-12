@@ -40,7 +40,7 @@ inject の自前 UI 文言（ポップアップで開くメニュー、ヘッダ
 - **ハブ**: `src-tauri/src/inject/_src/i18n.ts` が `window.__mcxI18n = { lang, t, setLang, apply, onChange }` を公開する。`build_init_script` / `build_popup_init_script` が `DOM_OBSERVER_HUB` の直後・他のスクリプトより前に連結する。`t` は現在言語 → ja → キー文字列の順に引く。補間は `{name}` 形式（TS 側 i18next とは独立）。
 - **import しない理由**: 各エントリは独立した IIFE で、複数エントリから同じモジュールを import すると Rollup が共有チャンクを生成し、`include_str!` での連結が壊れる。そのため各エントリは必ず `window.__mcxI18n` 経由で参照する（型は `types.d.ts`）。
 - **`__mcxLang` が `config` でない理由**: 初期言語は `window.__mcxLang`（"ja" | "en"）を Rust がハブより前に定義する。`config_script` の配列長・キー順は既存テストが固定しているため、言語は config に入れず別グローバルにしている。
-- **辞書の追加手順**: 手順: スキル TBD-inject-ipc-shortcuts-notes--i18n-add-dictionary。`i18n.contract.test.ts` がキー集合・補間変数名の一致と日本語直書きを検査する。
+- **辞書の追加手順**: 手順: `.claude/skills/inject-script-dev/i18n-dictionary.md`。`i18n.contract.test.ts` がキー集合・補間変数名の一致と日本語直書きを検査する。
 - **翻訳しない日本語**: X の画面（DOM）と照合する値（`hide_ad.ts` / `return_to_last_read_logic.ts` の `AD_TEXTS`、`notification_header_hide.ts` の `aria-label="通知タイムライン"`、`headerCustomizerTypes.ts` のキーと `ariaLabel`）は翻訳せず、`i18n.contract.test.ts` の許可リスト（ファイル＋部分文字列＋理由）に載せる。新たに照合用の日本語を足すときは許可リストに理由付きで追加する。未使用の許可項目が残っていてもテストが失敗する。
 - **即時反映**: カラムは設定画面で言語を適用すると全カラムへ `WEBVIEW_SCRIPTS.setInjectLanguage(lang)` を送り、再読み込みなしで切り替わる。`setInjectLanguage` は "ja" 以外を "en" に丸め、任意の文字列を埋め込まない。グローバル名 `__mcxI18n` は Rust の `globals::MCX_I18N` と `contracts/ipc-constants.json` で同期され、`__multiColumnX` と同様に `ipc.ts` の eval テンプレートへ直接埋め込まれている（名前を変えるときはここも更新）。
 - **ポップアップ**: 即時反映の対象外。作成時の言語（`current_ui_lang`）で初期化され、新しく開くものから反映される。
@@ -158,7 +158,7 @@ inject の自前 UI 文言（ポップアップで開くメニュー、ヘッダ
 
 ### 実アプリ（WebView2）での検証手順
 
-実アプリ固有の条件（カラムの寸法など）は Chrome 拡張では再現できない。ポートを固定（9222 等）にするとアカウントごとに別の WebView2 環境が起動して最初の 1 つしか取れないため、`--remote-debugging-port=0` で起動してアカウントごとの `DevToolsActivePort` からポートを読む。実機で CDP から検証するときは `Page.reload` しない（注入済みの設定が消える）。（手順: スキル TBD-inject-ipc-shortcuts-notes--webview2-cdp-verify）
+実アプリ固有の条件（カラムの寸法など）は Chrome 拡張では再現できない。ポートを固定（9222 等）にするとアカウントごとに別の WebView2 環境が起動して最初の 1 つしか取れないため、`--remote-debugging-port=0` で起動してアカウントごとの `DevToolsActivePort` からポートを読む。実機で CDP から検証するときは `Page.reload` しない（注入済みの設定が消える）。（手順: `.claude/skills/autonomous-manual-test/procedures.md`）
 
 ### 未確認事項
 
@@ -397,7 +397,7 @@ x.com を広い幅で読み込んだ後に狭い幅へ切り替えると（折�
 
 ### 対処
 
-`<style id="multi-column-x-narrow-layout-style">` を 1 本挿入し、BottomBar にナビゲーションがある間（`body:has([data-testid="BottomBar"] [role="navigation"])`）だけ、`header[role="banner"]` と `main` を直接の子に持つ親要素を `flex-direction: column !important` で縦並びに戻す。設定値（ヘッダー非表示など）には依存しない。再現手順: スキル TBD-inject-ipc-shortcuts-notes--narrow-layout-repro。
+`<style id="multi-column-x-narrow-layout-style">` を 1 本挿入し、BottomBar にナビゲーションがある間（`body:has([data-testid="BottomBar"] [role="navigation"])`）だけ、`header[role="banner"]` と `main` を直接の子に持つ親要素を `flex-direction: column !important` で縦並びに戻す。設定値（ヘッダー非表示など）には依存しない。再現手順: `.claude/skills/autonomous-manual-test/procedures.md`。
 
 - CSS のセレクタは inject に直書きしており、`headerCustomizerTypes.ts` の `BOTTOM_BAR_NAVIGATION_SELECTOR` との一致は `mobile_area_hide.test.ts` で確認している。
 - 当方の inject がこの事象に関与しているかは未切り分け（素の x.com は未確認）。

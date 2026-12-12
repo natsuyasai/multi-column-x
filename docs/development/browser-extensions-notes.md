@@ -111,7 +111,7 @@
 ## テスト方針
 
 - 純粋ロジックは OS 非依存の単体テスト（Windows 専用の `webview2.rs` 以外は cfg を付けずにテストする）、executor は `ProfileOps` のモックで検証する。`include_str!` の構造検査テストは「落とし穴」を参照。
-- `webview2.rs` と reconcile の実動作は自動テストで担保できないため、Windows 実機での確認が必要（手順: スキル TBD-browser-extensions-notes-poc）。
+- `webview2.rs` と reconcile の実動作は自動テストで担保できないため、Windows 実機での確認が必要（手順: `.claude/skills/autonomous-manual-test/procedures.md`）。
 - CDP でカラム WebView の状態を観察する方法は [external-link-new-window-notes.md](external-link-new-window-notes.md) の「実機での検証方法」を流用できる。
 
 ## 既知の制約と未検証事項

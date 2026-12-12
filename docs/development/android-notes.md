@@ -16,13 +16,13 @@ Android 対応（アカウント追加、モバイルタブバー、APK 自己�
 
 ## Android の単体テスト実行
 
-app モジュールの variant は universal フレーバー付きのため、`testDebugUnitTest` では **app のテストは実行されない**（`:app:testUniversalDebugUnitTest` を使う）。gitignore 対象の Android 生成ファイル（`tauri.settings.gradle` / `tauri.build.gradle.kts` / `tauri.properties`）は新しい git worktree には存在せず、`pnpm format` の Kotlin 部や単体テストが失敗するので、元のリポジトリからコピーする（手順: スキル TBD-android-notes--unit-test-and-worktree-setup）。
+app モジュールの variant は universal フレーバー付きのため、`testDebugUnitTest` では **app のテストは実行されない**（`:app:testUniversalDebugUnitTest` を使う）。gitignore 対象の Android 生成ファイル（`tauri.settings.gradle` / `tauri.build.gradle.kts` / `tauri.properties`）は新しい git worktree には存在せず、`pnpm format` の Kotlin 部や単体テストが失敗するので、元のリポジトリからコピーする（手順: `.claude/skills/android-dev-setup`）。
 
 ## プロジェクトと CARGO_HOME は同じドライブに置く
 
 - 症状: Windows でプロジェクトと `CARGO_HOME`（既定は `$env:USERPROFILE\.cargo`）のドライブが違うと、Android ビルドの Kotlin コンパイルで `this and base files have different roots` が出る（`Daemon compilation failed` / `Could not close incremental caches` を伴う）。Kotlin 2.3.10 はフォールバックでビルドが成功するが、2.3.20 以降（現在の版を含む）はビルドが失敗する。
 - 原因: Tauri とプラグインの Android モジュールは cargo registry 内のソースを直接コンパイルする（参照先は生成物の `tauri.settings.gradle`）。Kotlin の増分コンパイルはソースとプロジェクトの相対パスを使うため、ドライブが違うと計算できない。
-- 対処: `CARGO_HOME` をプロジェクトと同じドライブへ移す。`RUSTUP_HOME`（ツールチェーン）は移さなくてよい（手順: スキル TBD-android-notes--cargo-home-migration）。
+- 対処: `CARGO_HOME` をプロジェクトと同じドライブへ移す。`RUSTUP_HOME`（ツールチェーン）は移さなくてよい（手順: `.claude/skills/android-dev-setup`）。
 - 注意: `tauri.settings.gradle` は git worktree ごとに生成されるため、移行後は他の worktree も再ビルドする（またはコピーし直す）まで旧パスを参照する。
 
 ## Kotlin の版
@@ -134,7 +134,7 @@ Kotlin の版を上げるときは、release ビルドのログに上記の lint
 - `MultiColumnXBackupAgent` は `android.app.backup.BackupAgent` を継承しフレームワーク依存のため JVM 単体テスト対象外。ロジックの本体は `BackupFileSelector`（`java.io.File` のみ依存の純粋関数）側に切り出してあり、そちらでユニットテストしている。
 - **`android:backupAgent` でカスタムエージェントを指定するだけでは `onFullBackup()` は呼ばれない。`android:fullBackupOnly="true"` を明示しない限り、常に鍵バリューAPI（`onBackup()`）にフォールバックする**（Android公式仕様。デフォルト値は `false`）。この属性を付け忘れると、`bmgr backupnow` は `Success` を返し続ける（鍵バリューAPI側が空実装で正常終了するだけ）ため、**「Successが返る」ことは実装が機能している証拠にならない**。実際に本プロジェクトでも一度この状態でコミットしてしまい、後続の検証で発覚した（後述）。
 
-### 検証するときの注意（手順: スキル TBD-android-notes--auto-backup-local-transport）
+### 検証するときの注意（手順: `.claude/skills/autonomous-manual-test/procedures.md`）
 
 Google の実クラウドバックアップ・実機間 D2D 転送を使わず、ローカルトランスポート（`bmgr`）で検証する。
 
@@ -195,7 +195,7 @@ column の JS から `MediaPopupBridge(columnId)` → `AppBridge.onMediaPopupReq
 
 ### 検証手順
 
-エミュレータ（タブレット AVD、幅 600dp 以上）での確認と、リリースビルド（R8）で `setMediaPopupActive` が呼べることの確認が必要（手順: スキル TBD-android-notes--media-popup-emulator-check）。
+エミュレータ（タブレット AVD、幅 600dp 以上）での確認と、リリースビルド（R8）で `setMediaPopupActive` が呼べることの確認が必要（手順: `.claude/skills/autonomous-manual-test/procedures.md`）。
 
 ## メディアの拡大表示（長押し）
 
@@ -415,7 +415,7 @@ Android ではクールダウン中の通知を捨てるとカラムが消えた
 
 ### 再現・検証方法
 
-カラム WebView に `Page.crash` を送って再現する（手順: スキル TBD-android-notes--renderer-crash-repro）。表示中・非表示のカラム、バックグラウンド中、連続クラッシュ（上限で止まったカラムを再読み込みで戻せること）を確認すること。
+カラム WebView に `Page.crash` を送って再現する（手順: `.claude/skills/autonomous-manual-test/procedures.md`）。表示中・非表示のカラム、バックグラウンド中、連続クラッシュ（上限で止まったカラムを再読み込みで戻せること）を確認すること。
 
 ## メイン UI の文字サイズ（textZoom の固定）
 

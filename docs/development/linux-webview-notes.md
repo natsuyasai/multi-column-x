@@ -51,7 +51,7 @@ AppImage に同梱された古い `usr/lib/libwayland-{client,cursor,egl,server}
 - **退避先をキャッシュ直下（`*.AppImage.real`）にしてはいけない**: linuxdeploy は直下の `linuxdeploy-plugin-*` を正規表現 `^linuxdeploy-plugin-([^\s\.-]+)(?:-[^\.]+)?(?:\..+)?$` でプラグイン名（`appimage`）に解決するため、`.real` も同名で重複登録され、どちらが呼ばれるかがディレクトリ走査順（ランナーごとに不定）で決まる。実体が呼ばれると libwayland が残り、検査 E が失敗する（直前まで成功していたのに急に落ちた原因）。旧方式（直下の `*.AppImage.real`）のキャッシュは再実行時に自動で移行する。
 - `release.yml` の ubuntu ジョブで、事前検査ビルド・`tauri-action` の**前**にこのスクリプトを実行する（両方のビルドに効く）。
 - `verify-appimage-media.sh` の検査 E が `usr/lib/libwayland-*` の混入を NG にする（事前検査と出荷物の再検査の両方）。
-- ローカルで AppImage をビルドするときも、同じスクリプトを先に実行すれば再現できる（`~/.cache/tauri` を書き換える。戻し方は手順ファイル参照）。ホスト（新しい Ubuntu など）では `build-linux-codec-plugins.sh` が GStreamer の meson subprojects 解決で失敗することがあるため、フルビルドは CI 相当の Docker（ubuntu 24.04）で行う（手順: スキル TBD-linux-webview-notes-local-build）。
+- ローカルで AppImage をビルドするときも、同じスクリプトを先に実行すれば再現できる（`~/.cache/tauri` を書き換える。戻し方は手順ファイル参照）。ホスト（新しい Ubuntu など）では `build-linux-codec-plugins.sh` が GStreamer の meson subprojects 解決で失敗することがあるため、フルビルドは CI 相当の Docker（ubuntu 24.04）で行う（手順: `.claude/skills/linux-wsl-test/appimage-procedures.md`）。
 
 ### libva はホストのものを使う
 
@@ -109,7 +109,7 @@ AAC-LC プロファイルのコア特許は失効済み（Fedora が2017年以�
 
 ### ローカルでのフルビルド
 
-`pnpm tauri:build` などで AppImage のフルビルドを試す場合は、事前に `./scripts/build-linux-codec-plugins.sh` で `src-tauri/gstreamer-plugins/` を生成する（未実行だと `Failed to copy custom files: "gstreamer-plugins/..." does not exist` で失敗する）。`pnpm tauri:dev` はこのディレクトリを参照しない。手順（依存の導入 → プラグインのビルド → AppImage ビルド → `verify-appimage-media.sh`）はスキル TBD-linux-webview-notes-local-build を参照。
+`pnpm tauri:build` などで AppImage のフルビルドを試す場合は、事前に `./scripts/build-linux-codec-plugins.sh` で `src-tauri/gstreamer-plugins/` を生成する（未実行だと `Failed to copy custom files: "gstreamer-plugins/..." does not exist` で失敗する）。`pnpm tauri:dev` はこのディレクトリを参照しない。手順（依存の導入 → プラグインのビルド → AppImage ビルド → `verify-appimage-media.sh`）は`.claude/skills/linux-wsl-test/appimage-procedures.md` を参照。
 
 `GSTREAMER_PLUGINS_DIR` を **CI 相当のプラグイン集合に固定**する手順が必要なのは、linuxdeploy-plugin-gstreamer が**システムのプラグインディレクトリ全部**を同梱するため。開発機には `gst-plugins-bad` / libav / vaapi などが入っていることが多く、そのままビルドすると CI と別物になり、検査 A が無関係な理由（システムの openh264 プラグイン経由の `libopenh264` など）で失敗する。CI 相当のディレクトリ（自作 3 種 `libgstfdkaac.so` / `libgstopenh264.so` / `libgstvideoparsersbad.so` を除いた、現行リリース AppImage と同じ `gstreamer-1.0/*.so` をシステムから複製したもの）を用意する。ビルドログの `Copying plugin: ...` がそのディレクトリ由来であることも確認する。
 
@@ -173,4 +173,4 @@ CPU 使用率の参考値（WebKitWebProcess 合計、5 秒間隔 12 サンプ�
 
 **テスト方針**: 環境整理・起動方法の判定・作業ディレクトリ選択・fd 選別は純粋関数に切り出して単体テストとプロパティテスト（proptest）で検証する。`relaunch_app` の登録は ACL の契約テスト（`acl_contract.rs`）が検査する。実プロセスの再起動は自動化できないため手動で確認する。
 
-**検証方法**: 実プロセスの再起動後、新プロセスの PID の環境変数・fd・maps に旧マウント（`/tmp/.mount_*`）が残っていないこと、旧 runtime が残っていないことを確認する（手順: スキル TBD-linux-webview-notes-relaunch-verify）。
+**検証方法**: 実プロセスの再起動後、新プロセスの PID の環境変数・fd・maps に旧マウント（`/tmp/.mount_*`）が残っていないこと、旧 runtime が残っていないことを確認する（手順: `.claude/skills/linux-wsl-test/appimage-procedures.md`）。

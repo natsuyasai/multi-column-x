@@ -39,6 +39,8 @@ PowerShell からは常に `wsl -d Ubuntu -- bash <スクリプトの WSL パス
    4. 終わったら `linux-closewait.sh` でアプリを正常終了し、`wsl-display.sh stop`
 5. **記録**: 結果は `Linux(WSL): OK（根拠）` の形で書き、実機の結果 `Linux(実機): …` と区別する（下の「結果の書き方」）
 
+AppImage のフルビルド・libwayland の除去・`relaunch_app` の検証手順は `appimage-procedures.md` を参照。
+
 ## WSL と実機の違い（実機に引き継ぐ項目）
 
 WSL で確かめた結果は次の差の分だけ実機と違いうる。**次に当たる項目は WSL で OK でも `Linux(実機): 未実施` として残し、実機試験に回す。**
