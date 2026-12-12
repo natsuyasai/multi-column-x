@@ -573,12 +573,14 @@
           <p>
             Rust の <code>install_apk_update</code> が URL・呼び出し元を検証して
             JNI で <code>downloadAndInstallApk</code> を呼びます。Kotlin
-            は「不明なアプリのインストール」許可（無ければ設定画面を開いて false
-            を返し、JS は許可を促す表示にする）→別スレッドで DL→<code
-              >ApkHashVerifier</code
-            >
-            で SHA-256 照合→<code>FileProvider</code>
-            経由でインストーラ起動、の順です。ハッシュ不一致ならファイルを削除して中止します。同一署名でないと上書き更新は失敗します。
+            は「不明なアプリのインストール」許可（無ければ設定画面を開いて結果コード
+            <code>install_permission_required</code>
+            を返す）→呼び出しスレッドで同期 DL→<code>ApkHashVerifier</code> で
+            SHA-256 照合→<code>FileProvider</code>
+            経由でインストーラ起動、の順です。ハッシュ不一致・DL
+            失敗・インストーラ起動失敗でもファイルを削除して中止し、結果コードを
+            Rust（<code>spawn_blocking</code> で待つ）経由で JS へ返します。JS
+            は原因別のエラーを出して「更新する」「後で」を押せる状態へ戻します。同一署名でないと上書き更新は失敗します。
           </p>
           <h3 id="backup">バックアップ</h3>
           <ul>

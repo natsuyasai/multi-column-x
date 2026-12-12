@@ -24,35 +24,57 @@ class ApkInstaller(
     Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
       context.packageManager.canRequestPackageInstalls()
   },
+  // ダウンロード先ファイルの決定とダウンロード処理。テストで差し替える。
+  private val apkFile: () -> File = { defaultApkFile(context) },
+  private val download: (String, File) -> Unit = ::downloadToFile,
 ) {
-  // 提供元不明アプリのインストール許可が無ければ設定画面へ誘導し、false を返して呼び出し側（JS）へ
-  // 「更新を開始できなかった」ことを伝える（true を返さないと更新ダイアログが「更新中…」のまま残る）。
-  // 許可済みなら true を返し、ダウンロードはバックグラウンドスレッドで行い、完了後に UI スレッドで
-  // インストーラを起動する。
+  // 提供元不明アプリのインストール許可が無ければ設定画面へ誘導して [RESULT_INSTALL_PERMISSION_REQUIRED] を返す。
+  // 許可済みなら APK をダウンロードしてハッシュを検証し、インストーラを起動してから [RESULT_STARTED] を返す。
+  // ダウンロードは呼び出しスレッド（Rust の JNI 呼び出し元＝UI スレッド以外）で同期的に行う。
+  // 失敗の種別を戻り値で返すのは、JS（更新ダイアログ）へ結果を伝えて「更新中…」のまま固まらせないため。
+  // UI スレッドから呼ばないこと。
   fun downloadAndInstallApk(
     url: String,
     expectedSha256: String,
-  ): Boolean {
+  ): String {
     // Android 8.0+ は「提供元不明アプリのインストール」許可が必要。未許可なら設定へ誘導する。
     if (!canInstallPackages()) {
       openUnknownAppSourcesSettings()
-      return false
+      return RESULT_INSTALL_PERMISSION_REQUIRED
     }
-    Thread {
-      try {
-        val apk = downloadApk(url)
-        if (!ApkHashVerifier.verify(apk, expectedSha256)) {
-          Log.e(TAG, "downloadAndInstallApk: sha256 mismatch, aborting install")
-          apk.delete()
-          return@Thread
+    val apk = apkFile()
+    try {
+      download(url, apk)
+    } catch (e: Exception) {
+      Log.e(TAG, "downloadAndInstallApk: download failed: ${e.message}")
+      apk.delete()
+      return RESULT_DOWNLOAD_FAILED
+    }
+    if (!ApkHashVerifier.verify(apk, expectedSha256)) {
+      Log.e(TAG, "downloadAndInstallApk: sha256 mismatch, aborting install")
+      apk.delete()
+      return RESULT_HASH_MISMATCH
+    }
+    // startActivity の例外は UI スレッド側で起きるため、そこで捕まえて結果コードへ変える。
+    var launched = false
+    try {
+      val intent = apkInstallIntent(apk)
+      uiThread.runOnUiThreadSync {
+        try {
+          context.startActivity(intent)
+          launched = true
+        } catch (e: Exception) {
+          Log.e(TAG, "downloadAndInstallApk: cannot start installer: ${e.message}")
         }
-        val intent = apkInstallIntent(apk)
-        uiThread.runOnUiThread { context.startActivity(intent) }
-      } catch (e: Exception) {
-        Log.e(TAG, "downloadAndInstallApk failed: ${e.message}")
       }
-    }.start()
-    return true
+    } catch (e: Exception) {
+      Log.e(TAG, "downloadAndInstallApk: cannot build installer intent: ${e.message}")
+    }
+    if (!launched) {
+      apk.delete()
+      return RESULT_INSTALLER_LAUNCH_FAILED
+    }
+    return RESULT_STARTED
   }
 
   // 「提供元不明アプリのインストール」の設定画面を開く。
@@ -71,20 +93,6 @@ class ApkInstaller(
     }
   }
 
-  // APK を更新用ディレクトリへダウンロードして返す。バックグラウンドスレッドから呼ぶこと。
-  private fun downloadApk(url: String): File {
-    val dir = File(context.getExternalFilesDir(null), APK_UPDATE_DIR_NAME).apply { mkdirs() }
-    val apk = File(dir, APK_UPDATE_FILE_NAME)
-    val conn = (URL(url).openConnection() as HttpURLConnection)
-    conn.connectTimeout = APK_DOWNLOAD_TIMEOUT_MS
-    conn.readTimeout = APK_DOWNLOAD_TIMEOUT_MS
-    conn.instanceFollowRedirects = true
-    conn.inputStream.use { input ->
-      apk.outputStream().use { output -> input.copyTo(output) }
-    }
-    return apk
-  }
-
   // ダウンロード済みの APK をパッケージインストーラで開く Intent を作る。
   private fun apkInstallIntent(apk: File): Intent {
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apk)
@@ -95,14 +103,51 @@ class ApkInstaller(
     }
   }
 
-  private companion object {
+  companion object {
+    // downloadAndInstallApk の結果コード。Rust（commands/update.rs の install_result_to_result）と
+    // フロント（installError.ts）のエラーコードに対応する。値を変えるときは両方を同期すること。
+    const val RESULT_STARTED = "started"
+    const val RESULT_INSTALL_PERMISSION_REQUIRED = "install_permission_required"
+    const val RESULT_DOWNLOAD_FAILED = "download_failed"
+    const val RESULT_HASH_MISMATCH = "hash_mismatch"
+    const val RESULT_INSTALLER_LAUNCH_FAILED = "installer_launch_failed"
+
     // ログのタグは分離前（MainActivity）と同じにして、既存の logcat の絞り込みを変えない。
     private const val TAG = "MainActivity"
 
-    // 自己更新の APK のダウンロード先とタイムアウト。
-    private const val APK_UPDATE_DIR_NAME = "updates"
-    private const val APK_UPDATE_FILE_NAME = "update.apk"
     private const val APK_MIME_TYPE = "application/vnd.android.package-archive"
-    private const val APK_DOWNLOAD_TIMEOUT_MS = 30000
+  }
+}
+
+// 自己更新の APK のダウンロード先とタイムアウト。
+private const val APK_UPDATE_DIR_NAME = "updates"
+private const val APK_UPDATE_FILE_NAME = "update.apk"
+private const val APK_DOWNLOAD_TIMEOUT_MS = 30000
+private val HTTP_OK_RANGE = 200..299
+
+// ダウンロード先の APK ファイル（更新用ディレクトリ配下）。
+private fun defaultApkFile(context: Context): File {
+  val dir = File(context.getExternalFilesDir(null), APK_UPDATE_DIR_NAME).apply { mkdirs() }
+  return File(dir, APK_UPDATE_FILE_NAME)
+}
+
+// url の内容を apk へ保存する。HTTP エラー（2xx 以外）は例外にする。
+private fun downloadToFile(
+  url: String,
+  apk: File,
+) {
+  val conn = (URL(url).openConnection() as HttpURLConnection)
+  try {
+    conn.connectTimeout = APK_DOWNLOAD_TIMEOUT_MS
+    conn.readTimeout = APK_DOWNLOAD_TIMEOUT_MS
+    conn.instanceFollowRedirects = true
+    if (conn.responseCode !in HTTP_OK_RANGE) {
+      throw java.io.IOException("unexpected http status ${conn.responseCode}")
+    }
+    conn.inputStream.use { input ->
+      apk.outputStream().use { output -> input.copyTo(output) }
+    }
+  } finally {
+    conn.disconnect()
   }
 }

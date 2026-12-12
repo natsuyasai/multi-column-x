@@ -244,22 +244,28 @@ pub fn launch_reauth_account_activity(
 
 /// MainActivity.downloadAndInstallApk(url, expectedSha256) 経由で APK を DL してインストーラを起動する。
 /// アプリ内 APK 自己更新（Android）で使う。expected_sha256 はダウンロード後の検証に使う。
-/// Kotlin 側が false（提供元不明アプリの許可が無く設定画面へ誘導した）を返したときは
-/// `INSTALL_PERMISSION_REQUIRED` のエラーにして JS へ伝える。
+/// Kotlin 側はダウンロード・ハッシュ検証・インストーラ起動までを同期的に行い、結果コード（文字列）を返す。
+/// 成功（`started`）以外のコード（許可なし・ダウンロード失敗・ハッシュ不一致・インストーラ起動失敗）は
+/// そのままエラーにして JS へ伝える（`install_result_to_result`）。長時間ブロックするため、
+/// 呼び出し元はブロッキングスレッドで実行すること。
 pub fn download_and_install_apk(url: &str, expected_sha256: &str) -> Result<(), String> {
     call_activity_method(|env, activity| {
         let j_url = new_jstring(env, url)?;
         let j_expected = new_jstring(env, expected_sha256)?;
-        let started = env
+        let result = env
             .call_method(
                 activity,
                 "downloadAndInstallApk",
-                "(Ljava/lang/String;Ljava/lang/String;)Z",
+                "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
                 &[JValue::Object(&*j_url), JValue::Object(&*j_expected)],
             )
-            .and_then(|v| v.z())
+            .and_then(|v| v.l())
             .map_err(|e| e.to_string())?;
-        crate::commands::update::install_started_to_result(started)
+        let code: String = env
+            .get_string(&JString::from(result))
+            .map_err(|e| e.to_string())?
+            .into();
+        crate::commands::update::install_result_to_result(&code)
     })
 }
 

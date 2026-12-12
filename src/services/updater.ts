@@ -4,10 +4,7 @@ import { check } from "@tauri-apps/plugin-updater";
 import type { Update } from "@tauri-apps/plugin-updater";
 import { IPC_COMMANDS } from "@/constants/ipc";
 import { fetchLatestRelease } from "../lib/githubRelease";
-import {
-  INSTALL_PERMISSION_REQUIRED_CODE,
-  InstallPermissionRequiredError,
-} from "../lib/installPermissionError";
+import { InstallError, isInstallErrorCode } from "../lib/installError";
 import { isNewerVersion } from "../lib/version";
 import { createMockUpdater, parseMockUpdaterKind } from "./mockUpdater";
 import { requestAppRelaunch } from "./relaunch";
@@ -94,15 +91,15 @@ function createMobileUpdater(): Updater {
           expectedSha256: apkSha256,
         });
       } catch (e) {
-        // 端末の「不明なアプリのインストール」が未許可のときは設定画面が開かれ、
-        // 更新は開始されない。呼び出し側が許可を促して再試行できるよう専用のエラーにする。
-        if (e === INSTALL_PERMISSION_REQUIRED_CODE) {
-          throw new InstallPermissionRequiredError();
+        // 許可なし・ダウンロード失敗・ハッシュ不一致・インストーラ起動失敗は、
+        // 呼び出し側が原因に応じた案内を出して再試行できるよう専用のエラーにする。
+        if (isInstallErrorCode(e)) {
+          throw new InstallError(e);
         }
         throw e;
       }
-      // invoke はバックグラウンド Thread を起動して即 return する fire-and-forget。
-      // OS がダウンロードを引き継いだことを UI に伝え、ボタン再押下を防ぐ。
+      // invoke はダウンロード・検証・インストーラ起動までが終わってから返る。
+      // OS のインストーラに引き継いだことを UI に伝え、ボタン再押下を防ぐ。
       onProgress?.({ phase: "awaitingInstall" });
     },
   };

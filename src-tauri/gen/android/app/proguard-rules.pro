@@ -46,7 +46,7 @@
     public void setAccountCookies(java.lang.String);
     public boolean isWebViewProfileSupported();
     public void launchComposeTweet();
-    public boolean downloadAndInstallApk(java.lang.String, java.lang.String);
+    public java.lang.String downloadAndInstallApk(java.lang.String, java.lang.String);
     public void saveDownloadedVideo(java.lang.String, java.lang.String, java.lang.String);
     public void startBackupExport(java.lang.String, java.lang.String);
     public void startBackupImport(java.lang.String, long);

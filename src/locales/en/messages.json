@@ -52,7 +52,10 @@
   },
   "update": {
     "installFailed": "Failed to install the update. Please try again later.",
-    "installPermissionRequired": "To update, allow \"Install unknown apps\" for this app in your device settings, then tap \"Update\" again."
+    "installPermissionRequired": "To update, allow \"Install unknown apps\" for this app in your device settings, then tap \"Update\" again.",
+    "installDownloadFailed": "Failed to download the update. Check your connection, then tap \"Update\" again.",
+    "installHashMismatch": "The downloaded file was corrupted or did not match what was expected, so the installation was cancelled. Tap \"Update\" again.",
+    "installLauncherFailed": "Could not open the installer. Tap \"Update\" again."
   },
   "notification": {
     "newPostsTitle": "New posts",

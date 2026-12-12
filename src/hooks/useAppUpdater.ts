@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import i18n from "@/i18n";
 import { STORAGE_KEYS } from "../constants/ipc";
-import { InstallPermissionRequiredError } from "../lib/installPermissionError";
+import { InstallError, type InstallErrorCode } from "../lib/installError";
 import { logError } from "../lib/log";
 import { shouldAutoPrompt } from "../lib/updatePrompt";
 import {
@@ -10,6 +10,14 @@ import {
   type Updater,
   type UpdateProgress,
 } from "../services/updater";
+
+// インストール失敗の原因ごとの案内文言のキー（messages.json の `update.` 配下）。
+const INSTALL_ERROR_MESSAGE_KEYS = {
+  install_permission_required: "installPermissionRequired",
+  download_failed: "installDownloadFailed",
+  hash_mismatch: "installHashMismatch",
+  installer_launch_failed: "installLauncherFailed",
+} as const satisfies Record<InstallErrorCode, string>;
 
 type ManualResult = "idle" | "none" | "error";
 
@@ -91,8 +99,8 @@ export function useAppUpdater(isMobile: boolean, ready: boolean = true) {
       setInstalling(false);
       setProgress(null);
       setInstallError(
-        e instanceof InstallPermissionRequiredError
-          ? i18n.t("messages:update.installPermissionRequired")
+        e instanceof InstallError
+          ? i18n.t(`messages:update.${INSTALL_ERROR_MESSAGE_KEYS[e.code]}`)
           : i18n.t("messages:update.installFailed"),
       );
     }
