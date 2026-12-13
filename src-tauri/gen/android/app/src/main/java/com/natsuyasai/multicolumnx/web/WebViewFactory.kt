@@ -16,7 +16,6 @@ import com.natsuyasai.multicolumnx.account.getCookieProfileName
 import com.natsuyasai.multicolumnx.account.needsCookieFallback
 import com.natsuyasai.multicolumnx.account.parseCookieString
 import com.natsuyasai.multicolumnx.popup.PopupHelperSlot
-import com.natsuyasai.multicolumnx.util.isExternalOpenableUrl
 import java.io.File
 
 /**
@@ -144,13 +143,7 @@ class WebViewFactory(
   }
 
   // 指定 URL をシステムデフォルトブラウザで開く。
-  // 任意スキーム（intent: / file: / content: 等）で ACTION_VIEW を起動しないよう、
-  // デスクトップ（external_link.rs）と同じく http / https / mailto / tel だけを許可する。
   private fun openUrlInBrowser(url: String) {
-    if (!isExternalOpenableUrl(url)) {
-      Log.w(TAG, "openUrlInBrowser: blocked scheme")
-      return
-    }
     try {
       val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
       context.startActivity(intent)

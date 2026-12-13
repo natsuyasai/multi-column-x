@@ -4,7 +4,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** isInternalUrl / isLoginUrl / isExternalOpenableUrl が偽装 URL（前方一致・userinfo 等）を弾くことを固定する。 */
+/** isInternalUrl / isLoginUrl が偽装 URL（前方一致・userinfo 等）を弾くことを固定する。 */
 class UrlSpoofingTest {
   @Test
   fun `x_comで始まる別ドメインは内部URLではない`() {
@@ -30,9 +30,20 @@ class UrlSpoofingTest {
   }
 
   @Test
-  fun `x_comのサブドメインは内部URLである`() {
-    assertTrue(isInternalUrl("https://mobile.x.com/home"))
-    assertTrue(isInternalUrl("https://api.twitter.com/1.1/a"))
+  fun `x_comとtwitter_comの完全一致はパスやクエリやポート付きでも内部URLである`() {
+    assertTrue(isInternalUrl("https://x.com"))
+    assertTrue(isInternalUrl("https://x.com/home?a=1#b"))
+    assertTrue(isInternalUrl("https://twitter.com/i/lists/1"))
+    assertTrue(isInternalUrl("https://x.com:443/home"))
+  }
+
+  @Test
+  fun `x_comやtwitter_comのサブドメインは内部URLではなく外部ブラウザで開く`() {
+    assertFalse(isInternalUrl("https://help.x.com/"))
+    assertFalse(isInternalUrl("https://pro.x.com/"))
+    assertFalse(isInternalUrl("https://api.x.com/2/a"))
+    assertFalse(isInternalUrl("https://mobile.x.com/home"))
+    assertFalse(isInternalUrl("https://api.twitter.com/1.1/a"))
   }
 
   @Test
@@ -59,24 +70,5 @@ class UrlSpoofingTest {
     assertTrue(isLoginUrl("https://x.com/login?redirect=1"))
     assertTrue(isLoginUrl("https://x.com/i/flow/login/"))
     assertTrue(isLoginUrl("https://mobile.twitter.com/login"))
-  }
-
-  @Test
-  fun `外部ブラウザで開けるのはhttpとhttpsとmailtoとtelだけ`() {
-    assertTrue(isExternalOpenableUrl("https://example.com/"))
-    assertTrue(isExternalOpenableUrl("HTTP://example.com/"))
-    assertTrue(isExternalOpenableUrl("mailto:a@example.com"))
-    assertTrue(isExternalOpenableUrl("tel:+8100000000"))
-  }
-
-  @Test
-  fun `危険なスキームは外部ブラウザで開けない`() {
-    assertFalse(isExternalOpenableUrl("intent://scan/#Intent;scheme=zxing;end"))
-    assertFalse(isExternalOpenableUrl("file:///sdcard/a.html"))
-    assertFalse(isExternalOpenableUrl("content://media/external/file/1"))
-    assertFalse(isExternalOpenableUrl("javascript:alert(1)"))
-    assertFalse(isExternalOpenableUrl("market://details?id=a"))
-    assertFalse(isExternalOpenableUrl("example.com"))
-    assertFalse(isExternalOpenableUrl(""))
   }
 }

@@ -37,10 +37,20 @@ class UrlUtilsPropertyTest {
 
   @Test
   fun `許可ホストのURLはパス以降がどんな文字列でも内部URLである`() {
-    val origins = listOf("https://x.com", "https://twitter.com", "https://mobile.x.com", "http://localhost:1420")
+    val origins = listOf("https://x.com", "https://twitter.com", "http://localhost:1420")
     runBlocking {
       forAll(Arb.string().map { it.filter { c -> c.isLetterOrDigit() } }, Arb.element(origins)) { suffix, origin ->
         isInternalUrl("$origin/$suffix")
+      }
+    }
+  }
+
+  @Test
+  fun `x_comのサブドメインはパス以降がどんな文字列でも内部URLではない`() {
+    val subdomains = listOf("https://help.x.com", "https://pro.x.com", "https://mobile.twitter.com")
+    runBlocking {
+      forAll(Arb.string().map { it.filter { c -> c.isLetterOrDigit() } }, Arb.element(subdomains)) { suffix, origin ->
+        !isInternalUrl("$origin/$suffix")
       }
     }
   }

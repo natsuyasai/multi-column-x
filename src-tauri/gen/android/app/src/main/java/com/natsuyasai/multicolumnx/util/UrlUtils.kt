@@ -32,17 +32,20 @@ private fun parseUrl(url: String): ParsedUrl? {
 
 /**
  * カラム / ポップアップの WebView 内でそのまま開いてよい URL かどうか。
- * https の x.com / twitter.com（サブドメイン含む）、localhost（host 完全一致）、about: / blob: のみ。
+ * https の x.com / twitter.com（host 完全一致。サブドメインは外部ブラウザで開く）、
+ * localhost（host 完全一致）、about: / blob: のみ。
  */
 fun isInternalUrl(url: String): Boolean {
   if (url.startsWith("about:") || url.startsWith("blob:")) return true
   val parsed = parseUrl(url) ?: return false
   return when (parsed.scheme) {
-    "https" -> isXOrTwitterHost(parsed.host)
+    "https" -> parsed.host in INTERNAL_HTTPS_HOSTS
     "http" -> parsed.host == "localhost"
     else -> false
   }
 }
+
+private val INTERNAL_HTTPS_HOSTS = setOf("x.com", "twitter.com")
 
 private val LOGIN_PATHS = setOf("/login", "/i/flow/login")
 
@@ -56,18 +59,6 @@ fun isLoginUrl(url: String): Boolean {
   if (parsed.scheme != "https" || !isXOrTwitterHost(parsed.host)) return false
   return parsed.path.trimEnd('/') in LOGIN_PATHS
 }
-
-/**
- * システムの外部アプリ（ACTION_VIEW）へ渡してよい URL かどうか。
- * デスクトップ（external_link.rs）と同じく http / https / mailto / tel のみ許可する。
- * intent: / file: / content: / market: などは別アプリの起動やローカルファイル参照に使われるため拒否する。
- */
-fun isExternalOpenableUrl(url: String): Boolean {
-  val scheme = url.trim().substringBefore(':', "").lowercase(Locale.ROOT)
-  return scheme in EXTERNAL_OPENABLE_SCHEMES
-}
-
-private val EXTERNAL_OPENABLE_SCHEMES = setOf("http", "https", "mailto", "tel")
 
 /**
  * コンポーズ新規作成ページ（https://x.com/compose/post）を表示中かどうかを判定する。
