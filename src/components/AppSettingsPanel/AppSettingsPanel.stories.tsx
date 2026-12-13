@@ -1477,3 +1477,24 @@ export const MobileListToDetail: Story = {
     ).toBeInTheDocument();
   },
 };
+
+export const IntervalNoticeShown: Story = {
+  name: "カラム既定値: 既定の周期が短く対象カラムが多いと更新周期欄に注意が表示され厳密にすると消える",
+  args: {
+    settings: { ...globalSettings, defaultAutoReloadInterval: 60 },
+    columns: ["c1", "c2", "c3", "c4", "c5"].map((id, i) => ({
+      ...columns[0],
+      id,
+      order: i,
+    })),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await openCategory(canvas, "カラム既定値");
+    await expect(canvas.getByRole("note")).toHaveTextContent(
+      "実際の更新間隔が設定より長くなることがあります",
+    );
+    await userEvent.click(canvas.getByRole("button", { name: "厳密" }));
+    await expect(canvas.queryByRole("note")).not.toBeInTheDocument();
+  },
+};

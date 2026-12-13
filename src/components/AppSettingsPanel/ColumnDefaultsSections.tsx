@@ -1,6 +1,13 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
+import { IntervalNotice } from "@/components/IntervalNotice/IntervalNotice";
+import {
+  countTargetColumns,
+  maxTargetColumnsPerAccount,
+  shouldShowIntervalNotice,
+} from "@/lib/autoReloadScheduler";
 import { AUTO_RELOAD_TIMINGS } from "@/lib/autoReloadTiming";
+import type { Column } from "@/types";
 import styles from "./AppSettingsPanel.module.scss";
 import type { SettingsDraft, SetSettingsDraft } from "./settingsDraft";
 
@@ -9,6 +16,7 @@ interface ColumnDefaultsSectionsProps {
   set: SetSettingsDraft;
   onApplyToAllColumns: () => void;
   isMobile: boolean;
+  columns: readonly Column[];
 }
 
 interface SectionProps {
@@ -36,8 +44,17 @@ const ApplyAllSection: React.FC<{ onApplyToAllColumns: () => void }> = ({
   );
 };
 
-const AutoReloadSection: React.FC<SectionProps> = ({ draft, set }) => {
+const AutoReloadSection: React.FC<
+  SectionProps & { columns: readonly Column[] }
+> = ({ draft, set, columns }) => {
   const { t } = useTranslation();
+  // 更新タイミングは未適用の下書きで判定する（切り替えた時点で注意が出入りする）
+  const noticeVisible = shouldShowIntervalNotice({
+    timing: draft.autoReloadTiming,
+    intervalSec: draft.defaultAutoReloadInterval,
+    targetCount: countTargetColumns(columns),
+    sameAccountCount: maxTargetColumnsPerAccount(columns),
+  });
   return (
     <section className={styles.section}>
       <h3 className={styles.sectionTitle}>
@@ -66,6 +83,7 @@ const AutoReloadSection: React.FC<SectionProps> = ({ draft, set }) => {
               }
             />
           </label>
+          <IntervalNotice visible={noticeVisible} />
           <label className={styles.checkLabel}>
             <input
               type="checkbox"
@@ -300,10 +318,11 @@ export const ColumnDefaultsSections: React.FC<ColumnDefaultsSectionsProps> = ({
   set,
   onApplyToAllColumns,
   isMobile,
+  columns,
 }) => (
   <>
     <ApplyAllSection onApplyToAllColumns={onApplyToAllColumns} />
-    <AutoReloadSection draft={draft} set={set} />
+    <AutoReloadSection draft={draft} set={set} columns={columns} />
     <AutoReloadBehaviorSection draft={draft} set={set} isMobile={isMobile} />
     <DisplaySection draft={draft} set={set} />
     <ImageSection draft={draft} set={set} />

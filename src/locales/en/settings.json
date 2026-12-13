@@ -1,4 +1,5 @@
 {
+  "intervalNotice": "The actual refresh interval may be longer than set (there are many columns, so refreshes run one after another with gaps between them).",
   "language": {
     "label": "Language",
     "hint": "The language of the app's screens. \"Auto\" follows your device's language. The display language inside columns (x.com) follows your X settings.",

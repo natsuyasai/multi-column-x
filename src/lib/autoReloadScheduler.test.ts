@@ -1,12 +1,16 @@
 import { describe, expect, it } from "vitest";
+import type { Column, PageType } from "@/types";
 import {
   decideWaitMs,
   detectAutoStop,
   enqueueOnce,
+  countTargetColumns,
   evaluateSkip,
+  maxTargetColumnsPerAccount,
   pickNextDispatch,
   pruneStarts,
   mergeAutoStop,
+  shouldShowIntervalNotice,
   type QueueEntry,
   type SkipInput,
 } from "./autoReloadScheduler";
@@ -439,5 +443,114 @@ describe("mergeAutoStop", () => {
     const current = { until: now + 1000, reason: "rateLimit" } as const;
     const incoming = { until: now + 1000, reason: "denied" } as const;
     expect(mergeAutoStop(current, incoming)).toEqual(incoming);
+  });
+});
+
+describe("shouldShowIntervalNotice", () => {
+  it.each([
+    { total: 3, same: 1, interval: 60, expected: false },
+    { total: 12, same: 1, interval: 60, expected: false },
+    { total: 13, same: 1, interval: 60, expected: true },
+    { total: 5, same: 5, interval: 60, expected: true },
+    { total: 4, same: 4, interval: 60, expected: false },
+    { total: 5, same: 5, interval: 300, expected: false },
+  ])(
+    "実際の間隔が延びうるかの判定は例の表どおりになる（総数$total 同アカウント$same 周期$interval 秒）",
+    ({ total, same, interval, expected }) => {
+      expect(
+        shouldShowIntervalNotice({
+          timing: "jitter",
+          intervalSec: interval,
+          targetCount: total,
+          sameAccountCount: same,
+        }),
+      ).toBe(expected);
+    },
+  );
+
+  it.each([0, -1])("周期が%iのときは注意を出さない", (intervalSec) => {
+    expect(
+      shouldShowIntervalNotice({
+        timing: "jitter",
+        intervalSec,
+        targetCount: 10,
+        sameAccountCount: 10,
+      }),
+    ).toBe(false);
+  });
+
+  it("厳密では同じアカウント10個でも注意を出さない", () => {
+    expect(
+      shouldShowIntervalNotice({
+        timing: "strict",
+        intervalSec: 60,
+        targetCount: 10,
+        sameAccountCount: 10,
+      }),
+    ).toBe(false);
+  });
+});
+
+describe("countTargetColumns", () => {
+  const col = (
+    accountId: string,
+    pageType: PageType,
+    autoReloadEnabled: boolean,
+    autoReloadInterval = 60,
+  ) =>
+    ({
+      accountId,
+      pageType,
+      settings: { autoReloadEnabled, autoReloadInterval },
+    }) as Pick<Column, "accountId" | "pageType" | "settings">;
+
+  it("自動更新の対象カラムだけを数える", () => {
+    const columns = [
+      col("a1", "home", true),
+      col("a1", "compose", true),
+      col("a1", "external", true),
+      col("a1", "list", true),
+      col("a2", "home", false),
+      col("a2", "search", true),
+    ];
+    expect(countTargetColumns(columns)).toBe(3);
+  });
+
+  it("アカウントを渡すとそのアカウントの対象カラムだけを数える", () => {
+    const columns = [
+      col("a1", "home", true),
+      col("a1", "search", true),
+      col("a1", "list", true),
+      col("a2", "home", true),
+    ];
+    expect(countTargetColumns(columns, "a1")).toBe(2);
+  });
+});
+
+describe("maxTargetColumnsPerAccount", () => {
+  it("アカウントごとの対象カラム数の最大値を返す", () => {
+    const col = (accountId: string, enabled = true) =>
+      ({
+        accountId,
+        pageType: "home",
+        settings: { autoReloadEnabled: enabled, autoReloadInterval: 60 },
+      }) as Pick<Column, "accountId" | "pageType" | "settings">;
+    const columns = [
+      col("a1"),
+      col("a2"),
+      col("a2"),
+      col("a2"),
+      col("a3"),
+      col("a3"),
+      col("a1", false),
+      col("a1", false),
+      col("a1", false),
+      col("a1", false),
+    ];
+    expect(maxTargetColumnsPerAccount(columns)).toBe(3);
+  });
+
+  it("対象カラムが無ければ0を返す", () => {
+    expect(maxTargetColumnsPerAccount([])).toBe(0);
   });
 });

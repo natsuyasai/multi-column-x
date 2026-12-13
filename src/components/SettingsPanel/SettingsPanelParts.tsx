@@ -171,6 +171,7 @@ export const ColumnSettingsTabContent: React.FC<
           {columnSection}
           {isAutoReloadSupported(column) && (
             <AutoReloadSection
+              column={column}
               settings={settings}
               updateSetting={updateSetting}
             />

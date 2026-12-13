@@ -10,6 +10,7 @@ import {
   mergeAutoStop,
   pickNextDispatch,
   pruneStarts,
+  shouldShowIntervalNotice,
   type AutoStop,
   type QueueEntry,
 } from "./autoReloadScheduler";
@@ -156,6 +157,35 @@ describe("mergeAutoStop プロパティ", () => {
         expect(mergeAutoStop(ab, a).until).toBe(ab.until);
         expect(ab.until).toBeGreaterThanOrEqual(a.until);
       }),
+    );
+  });
+});
+
+describe("shouldShowIntervalNotice プロパティ", () => {
+  it("周期を延ばすと注意は出ている状態から出ない状態にしか変わらない", () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 10, max: 400 }),
+        fc.integer({ min: 0, max: 400 }),
+        fc.integer({ min: 0, max: 100 }),
+        fc.integer({ min: 0, max: 100 }),
+        (interval, extra, targetCount, sameAccountCount) => {
+          const base = {
+            timing: "jitter" as const,
+            targetCount,
+            sameAccountCount,
+          };
+          const shorter = shouldShowIntervalNotice({
+            ...base,
+            intervalSec: interval,
+          });
+          const longer = shouldShowIntervalNotice({
+            ...base,
+            intervalSec: interval + extra,
+          });
+          expect(!shorter && longer).toBe(false);
+        },
+      ),
     );
   });
 });

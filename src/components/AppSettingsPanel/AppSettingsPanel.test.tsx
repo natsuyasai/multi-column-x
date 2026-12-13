@@ -1196,6 +1196,77 @@ describe("AppSettingsPanel メディアの拡大表示の最大サイズ", () =>
   });
 });
 
+describe("AppSettingsPanel カラム既定値 - 更新周期欄の注意", () => {
+  const NOTICE = "実際の更新間隔が設定より長くなることがあります";
+  const targetColumn = (id: string, accountId: string): Column => ({
+    ...mockColumns[0],
+    id,
+    accountId,
+    settings: { ...baseSettings, autoReloadEnabled: true },
+  });
+  const fiveSameAccount = ["c1", "c2", "c3", "c4", "c5"].map((id) =>
+    targetColumn(id, "acc-1"),
+  );
+
+  it("条件を満たすと更新周期欄に注意が表示される", () => {
+    render(
+      <AppSettingsPanel
+        {...defaultProps}
+        settings={{ ...baseGlobalSettings, defaultAutoReloadInterval: 60 }}
+        columns={fiveSameAccount}
+      />,
+    );
+    openCategory("カラム既定値");
+    expect(screen.getByRole("note").textContent).toContain(NOTICE);
+  });
+
+  it("下書きで厳密へ切り替えると注意が消え揺らぎありへ戻すと再び表示される", () => {
+    render(
+      <AppSettingsPanel
+        {...defaultProps}
+        settings={{ ...baseGlobalSettings, defaultAutoReloadInterval: 60 }}
+        columns={fiveSameAccount}
+      />,
+    );
+    openCategory("カラム既定値");
+    const group = screen.getByRole("group", { name: "更新のタイミング" });
+    fireEvent.click(within(group).getByRole("button", { name: "厳密" }));
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+    fireEvent.click(
+      within(group).getByRole("button", { name: "揺らぎあり（おすすめ）" }),
+    );
+    expect(screen.getByRole("note")).toBeInTheDocument();
+  });
+
+  it("アカウントが別々でも全体の対象数が多ければ注意が表示される", () => {
+    // 全体 13 個（5 秒 × 13 = 65 秒 > 60 秒）
+    const thirteen = Array.from({ length: 13 }, (_, i) =>
+      targetColumn(`c${i}`, `acc-${i}`),
+    );
+    render(
+      <AppSettingsPanel
+        {...defaultProps}
+        settings={{ ...baseGlobalSettings, defaultAutoReloadInterval: 60 }}
+        columns={thirteen}
+      />,
+    );
+    openCategory("カラム既定値");
+    expect(screen.getByRole("note")).toBeInTheDocument();
+  });
+
+  it("既定の周期が長ければ注意は表示されない", () => {
+    render(
+      <AppSettingsPanel
+        {...defaultProps}
+        settings={{ ...baseGlobalSettings, defaultAutoReloadInterval: 300 }}
+        columns={fiveSameAccount}
+      />,
+    );
+    openCategory("カラム既定値");
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+  });
+});
+
 describe("AppSettingsPanel カラム既定値 - 自動更新の動作", () => {
   const timingGroup = () =>
     screen.getByRole("group", { name: "更新のタイミング" });

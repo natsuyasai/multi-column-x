@@ -1,5 +1,7 @@
 import { getRateLimitSeverity } from "@/lib/apiRateLimit";
+import { isAutoReloadTarget } from "@/lib/autoReloadTarget";
 import type { AutoReloadTiming } from "@/lib/autoReloadTiming";
+import type { Column } from "@/types";
 
 const AUTO_RELOAD_JITTER_RATIO = 0.2;
 
@@ -193,4 +195,48 @@ export function mergeAutoStop(
 ): AutoStop {
   if (current === undefined) return incoming;
   return current.until > incoming.until ? current : incoming;
+}
+
+/**
+ * 揺らぎありのとき、順番待ちや回数制限のために実際の更新間隔が設定の周期より延びうるか。
+ * 全体の開始間隔（最低 5 秒 × 対象数）か、同じアカウントの回数制限（窓あたり 4 回）のどちらかが周期を超えると真。
+ */
+export function shouldShowIntervalNotice(args: {
+  timing: AutoReloadTiming;
+  intervalSec: number;
+  targetCount: number;
+  sameAccountCount: number;
+}): boolean {
+  if (args.timing !== "jitter" || args.intervalSec <= 0) return false;
+  const byGap =
+    (AUTO_RELOAD_MIN_START_GAP_MS / 1000) * args.targetCount > args.intervalSec;
+  const byQuota =
+    (args.sameAccountCount / AUTO_RELOAD_ACCOUNT_MAX_STARTS) *
+      (AUTO_RELOAD_ACCOUNT_WINDOW_MS / 1000) >
+    args.intervalSec;
+  return byGap || byQuota;
+}
+
+/** 自動更新の対象カラム（自動更新オン・対応カラム。compose を含む）の数。accountId を渡すとそのアカウントだけ */
+export function countTargetColumns(
+  columns: readonly Pick<Column, "accountId" | "pageType" | "settings">[],
+  accountId?: string,
+): number {
+  return columns.filter(
+    (c) =>
+      (accountId === undefined || c.accountId === accountId) &&
+      isAutoReloadTarget(c),
+  ).length;
+}
+
+/** アカウントごとの対象カラム数のうち最大のもの（対象が無ければ 0） */
+export function maxTargetColumnsPerAccount(
+  columns: readonly Pick<Column, "accountId" | "pageType" | "settings">[],
+): number {
+  const counts = new Map<string, number>();
+  for (const c of columns) {
+    if (!isAutoReloadTarget(c)) continue;
+    counts.set(c.accountId, (counts.get(c.accountId) ?? 0) + 1);
+  }
+  return Math.max(0, ...counts.values());
 }
