@@ -1,0 +1,38 @@
+# 依存ライブラリの脆弱性監査。PR ごとではなく週次で実行する。
+# 失敗（脆弱性の検出）は continue-on-error にせず、GitHub Actions の失敗通知で確認する。
+# 注意: schedule 実行はデフォルトブランチ（main）上のワークフローだけが動く。
+#       develop にマージしただけでは動かず、次のリリースで main に入ってから定期実行が始まる。
+name: Dependency Audit
+
+on:
+  schedule:
+    # 毎週月曜 00:23 UTC（日本時間 9:23）。:00 を避けて混雑を回避する
+    - cron: "23 0 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: pnpm audit
+        run: pnpm audit --audit-level high
+      # pnpm audit が失敗しても Rust 側の監査は実行する
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        if: always()
+        with:
+          toolchain: stable
+      - name: cargo audit
+        if: always()
+        run: |
+          cargo install cargo-audit --locked
+          cargo audit --file src-tauri/Cargo.lock

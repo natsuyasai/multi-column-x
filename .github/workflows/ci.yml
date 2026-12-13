@@ -136,29 +136,3 @@ jobs:
         run: |
           chmod +x ./gradlew
           ./gradlew ktlintCheck :app:testUniversalDebugUnitTest
-
-  # 依存の脆弱性監査。既存 PR を止めないよう continue-on-error で非ブロッキングにしている
-  # （必須チェックにしたい場合は continue-on-error を外す）。
-  audit:
-    runs-on: ubuntu-latest
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - name: pnpm audit
-        run: pnpm audit --audit-level high
-      # pnpm audit が失敗しても Rust 側の監査は実行する
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-        if: always()
-        with:
-          toolchain: stable
-      - name: cargo audit
-        if: always()
-        run: |
-          cargo install cargo-audit --locked
-          cargo audit --file src-tauri/Cargo.lock
