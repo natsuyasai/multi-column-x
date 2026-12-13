@@ -1,5 +1,5 @@
 import { act, renderHook } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WEBVIEW_SCRIPTS } from "@/constants/ipc";
 import {
   recordColumnBuild,
@@ -7,6 +7,7 @@ import {
 } from "@/lib/columnBuildRegistry";
 import { columnBuildSignature } from "@/lib/columnBuildSignature";
 import type { ColumnBounds } from "@/lib/gridLayout";
+import { autoReloadScheduler } from "@/services/autoReloadScheduler";
 import { evalInColumn } from "@/services/columnWebview";
 import { useAppStore } from "@/store/useAppStore";
 import { DEFAULT_COLUMN_SETTINGS, DEFAULT_GLOBAL_SETTINGS } from "@/types";
@@ -259,6 +260,56 @@ describe("useColumnNavigation の手動再読み込み", () => {
 
     expect(recreateColumnWebview).toHaveBeenCalledWith("c1");
     expect(evalInColumn).not.toHaveBeenCalled();
+  });
+
+  describe("手動更新でその自動更新の待ち時間が決め直される", () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    it("ヘッダーの更新ボタンから更新するとそのカラムの待ち時間が決め直される", async () => {
+      const resetSpy = vi.spyOn(autoReloadScheduler, "resetColumn");
+      const column = makeFullColumn("c1", 0);
+      recordBuilt(column);
+      useAppStore.setState({ columns: [column] });
+      const { result } = setup(buildProps([column]));
+
+      await result.current.handleReload("c1");
+
+      expect(resetSpy).toHaveBeenCalledWith("c1");
+    });
+
+    it("先頭へスクロールボタンやタブのダブルタップで更新するとそのカラムの待ち時間が決め直される", () => {
+      const resetSpy = vi.spyOn(autoReloadScheduler, "resetColumn");
+      const column = makeFullColumn("c1", 0);
+      recordBuilt(column);
+      useAppStore.setState({ columns: [column] });
+      const { result } = setup(buildProps([column]));
+
+      result.current.handleDoubleTapColumn("c1");
+
+      expect(resetSpy).toHaveBeenCalledWith("c1");
+    });
+
+    it("rキーで更新するとフォーカスカラムの待ち時間が決め直される", () => {
+      const resetSpy = vi.spyOn(autoReloadScheduler, "resetColumn");
+      const first = makeFullColumn("c1", 0);
+      const second = makeFullColumn("c2", 1);
+      recordBuilt(first);
+      recordBuilt(second);
+      useAppStore.setState({ columns: [first, second] });
+      const { result } = setup({
+        columns: [first, second],
+        columnBounds: { c1: bounds(0), c2: bounds(320) },
+        dialogOpen: false,
+      });
+
+      act(() => {
+        result.current.handleJumpToColumn("c2");
+      });
+      result.current.handleReloadFocusedColumn();
+
+      expect(resetSpy).toHaveBeenCalledWith("c2");
+      expect(resetSpy).not.toHaveBeenCalledWith("c1");
+    });
   });
 
   it("設定が変わったカラムをダブルタップで更新すると再構築される", () => {

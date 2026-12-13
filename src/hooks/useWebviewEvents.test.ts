@@ -1,13 +1,16 @@
 import { renderHook, act } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import i18n from "@/i18n";
+import { recordColumnBuild } from "@/lib/columnBuildRegistry";
 import {
   clearColumnLost,
+  markColumnLost,
   isColumnLost,
   resetLostColumnRegistry,
 } from "@/lib/lostColumnRegistry";
 import { containsJapanese } from "@/test-utils/japanese";
 import { IPC_EVENTS, WEBVIEW_SCRIPTS } from "../constants/ipc";
+import { autoReloadScheduler } from "../services/autoReloadScheduler";
 import { useAppStore } from "../store/useAppStore";
 import { DEFAULT_COLUMN_SETTINGS, getColumnLabel } from "../types";
 import type { Column } from "../types";
@@ -47,6 +50,10 @@ vi.mock("@tauri-apps/plugin-notification", () => ({
 const evalInColumnMock = vi.fn();
 vi.mock("../services/columnWebview", () => ({
   evalInColumn: (...args: [string, string]) => evalInColumnMock(...args),
+}));
+
+vi.mock("../services/autoReloadScheduler", () => ({
+  autoReloadScheduler: { resetColumn: vi.fn() },
 }));
 
 function makeColumn(overrides: Partial<Column> & Pick<Column, "id">): Column {
@@ -874,6 +881,62 @@ describe("useOfficialSettingsBroadcast", () => {
     capturedCallbacks.clear();
     mockUnlisten.mockReset();
     evalInColumnMock.mockReset();
+    vi.mocked(autoReloadScheduler.resetColumn).mockClear();
+  });
+
+  it("公式設定の配布元のカラムは設定が古くなっていても再構築されず再読み込みされる", async () => {
+    recordColumnBuild("col-1", "古い署名");
+    markColumnLost("col-1");
+    useAppStore.setState({
+      accounts: [
+        {
+          id: "acc-1",
+          label: "Account 1",
+          xUserId: "user1",
+          dataDirectory: "/path/1",
+          color: "#1DA1F2",
+          createdAt: "2026-01-01T00:00:00Z",
+        },
+      ],
+      columns: [
+        makeColumn({ id: "col-1", accountId: "acc-1", pageType: "home" }),
+      ],
+    });
+    renderHook(() => useOfficialSettingsBroadcast());
+    await act(async () => {
+      capturedCallbacks.get(IPC_EVENTS.WEBVIEW_OFFICIAL_SETTINGS_CAPTURED)?.({
+        payload: { accountId: "acc-1", snapshot: "{}" },
+      });
+    });
+    expect(evalInColumnMock).toHaveBeenCalledWith(
+      "col-1",
+      WEBVIEW_SCRIPTS.SCROLL_TOP_AND_RELOAD,
+    );
+  });
+
+  it("公式設定の配布後の更新を行うと配布元のカラムの次の自動更新までの待ち時間が決め直される", async () => {
+    useAppStore.setState({
+      accounts: [
+        {
+          id: "acc-1",
+          label: "Account 1",
+          xUserId: "user1",
+          dataDirectory: "/path/1",
+          color: "#1DA1F2",
+          createdAt: "2026-01-01T00:00:00Z",
+        },
+      ],
+      columns: [
+        makeColumn({ id: "col-1", accountId: "acc-1", pageType: "home" }),
+      ],
+    });
+    renderHook(() => useOfficialSettingsBroadcast());
+    await act(async () => {
+      capturedCallbacks.get(IPC_EVENTS.WEBVIEW_OFFICIAL_SETTINGS_CAPTURED)?.({
+        payload: { accountId: "acc-1", snapshot: "{}" },
+      });
+    });
+    expect(autoReloadScheduler.resetColumn).toHaveBeenCalledWith("col-1");
   });
 
   it("正常系: 2アカウント(acc-1, acc-2)がそれぞれ1カラムずつ持つ状態で、acc-1からのスナップショット受信時、acc-2の代表カラムに applyOfficialSettingsSnapshot の結果がevalInColumnで実行されること", async () => {

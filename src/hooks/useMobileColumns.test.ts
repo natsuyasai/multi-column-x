@@ -14,6 +14,7 @@ import {
 } from "../lib/columnBuildRegistry";
 import { columnBuildSignature } from "../lib/columnBuildSignature";
 import { setRootFontPx } from "../lib/uiScale";
+import { autoReloadScheduler } from "../services/autoReloadScheduler";
 import { resolveColumnDataDirectory } from "../services/externalColumn";
 import { resetMobileMediaPopupSync } from "../services/mediaPopup";
 import { useAppStore } from "../store/useAppStore";
@@ -731,6 +732,23 @@ describe("useMobileColumns", () => {
       label: "column-col-1",
       script: WEBVIEW_SCRIPTS.SCROLL_TOP_AND_RELOAD,
     });
+  });
+
+  it("スワイプ領域のダブルタップで更新するとアクティブカラムの次の自動更新までの待ち時間が決め直される", () => {
+    const resetSpy = vi.spyOn(autoReloadScheduler, "resetColumn");
+    const { result } = renderMobileColumns();
+    act(() => {
+      result.current.setActiveColumnIdState("col-1");
+    });
+
+    act(() => {
+      capturedCallbacks.get(IPC_EVENTS.MOBILE_SWIPE_DOUBLE_TAP)?.({
+        payload: "",
+      });
+    });
+
+    expect(resetSpy).toHaveBeenCalledWith("col-1");
+    resetSpy.mockRestore();
   });
 
   it("スワイプ領域のダブルタップで設定が変わったアクティブカラムは再構築される", () => {

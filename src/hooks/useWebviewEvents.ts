@@ -11,6 +11,7 @@ import i18n from "@/i18n";
 import { isExternalColumn } from "@/lib/columnKind";
 import { IPC_EVENTS, WEBVIEW_LABELS, WEBVIEW_SCRIPTS } from "../constants/ipc";
 import { sanitizeOfficialSettingsSnapshot } from "../lib/officialSettingsSnapshot";
+import { autoReloadScheduler } from "../services/autoReloadScheduler";
 import { evalInColumn } from "../services/columnWebview";
 import { useAppStore } from "../store/useAppStore";
 import { getColumnLabel } from "../types";
@@ -206,6 +207,7 @@ export function useOfficialSettingsBroadcast() {
 
           if (account.id === sourceAccountId) {
             // 配布元は同じ dataDirectory を共有しており書き込み済み。表示だけ最新化する。
+            autoReloadScheduler.resetColumn(col.id);
             void evalInColumn(col.id, WEBVIEW_SCRIPTS.SCROLL_TOP_AND_RELOAD);
             return;
           }
