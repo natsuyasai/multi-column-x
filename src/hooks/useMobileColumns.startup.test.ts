@@ -254,6 +254,71 @@ describe("useMobileColumns（起動時の順次作成）", () => {
     expect(resizes().filter((r) => r.x >= 0)).toEqual([]);
   });
 
+  it("表示されるカラムの作成中にダイアログが開いたら作成し終えたカラムを画面外へ退避する", async () => {
+    localStorage.setItem(STORAGE_KEYS.ACTIVE_COLUMN_ID, "col-1");
+    const { result, dialogOpenRef } = setup();
+    const baseImpl = mockInvoke.getMockImplementation()!;
+    mockInvoke.mockImplementation(async (cmd, args) => {
+      const r = await baseImpl(cmd, args);
+      if (cmd === IPC_COMMANDS.CREATE_COLUMN_WEBVIEW) {
+        const a = (args as { args: { column: { id: string } } }).args;
+        // col-1 の作成要求の処理中にダイアログが開く
+        if (a.column.id === "col-1") dialogOpenRef.current = true;
+      }
+      return r;
+    });
+
+    const { restoring } = await startRestore(result, vi.fn(), 10_000);
+    await act(async () => {
+      await restoring;
+    });
+
+    const col1Create = calls.findIndex(
+      (c) =>
+        c.cmd === IPC_COMMANDS.CREATE_COLUMN_WEBVIEW && c.columnId === "col-1",
+    );
+    expect(calls[col1Create].x).toBeGreaterThanOrEqual(0);
+    const after = calls
+      .slice(col1Create + 1)
+      .filter(
+        (c) =>
+          c.cmd === IPC_COMMANDS.RESIZE_COLUMN_WEBVIEW &&
+          c.columnId === "col-1",
+      );
+    expect(after.length).toBeGreaterThan(0);
+    expect(after.every((c) => c.x === OFFSCREEN.MOBILE_X)).toBe(true);
+  });
+
+  it("表示ペアの配置の途中でダイアログが開いたら残りのカラムは表示位置へ配置しない", async () => {
+    useAppStore.setState({
+      profileApiSupported: true,
+      globalSettings: {
+        ...DEFAULT_GLOBAL_SETTINGS,
+        mobileTwoColumnEnabled: true,
+        mobileColumnCount: 2,
+      },
+    });
+    localStorage.setItem(STORAGE_KEYS.ACTIVE_COLUMN_ID, "col-1");
+    const { result, dialogOpenRef } = setup();
+    const baseImpl = mockInvoke.getMockImplementation()!;
+    mockInvoke.mockImplementation(async (cmd, args) => {
+      const r = await baseImpl(cmd, args);
+      if (cmd === IPC_COMMANDS.RESIZE_COLUMN_WEBVIEW) {
+        const b = (args as { bounds: { x: number } }).bounds;
+        // 表示ペアの 1 枚目を配置した直後にダイアログが開く
+        if (b.x >= 0) dialogOpenRef.current = true;
+      }
+      return r;
+    });
+
+    const { restoring } = await startRestore(result, vi.fn(), 10_000);
+    await act(async () => {
+      await restoring;
+    });
+
+    expect(resizes().filter((r) => r.x >= 0)).toHaveLength(1);
+  });
+
   it("復元が終わった後の切り替えではカラムを作成しない", async () => {
     const { result } = setup();
     const { restoring } = await startRestore(result, vi.fn(), 10_000);

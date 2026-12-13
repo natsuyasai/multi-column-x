@@ -134,6 +134,10 @@ interface MobileColumnCreatorArgs {
   getLayout: () => Record<string, ColumnBounds>;
   /** 作成順（表示されるカラムを先にする）を決めるレイアウト。x >= 0 が「表示されるカラム」 */
   orderLayout: Record<string, ColumnBounds>;
+  /** ダイアログ表示中か（作成のたびに読む）。省略時は常に閉じているとみなす */
+  isDialogOpen?: () => boolean;
+  /** ダイアログ表示中に全カラムを退避する画面外のレイアウト（`isDialogOpen` とセットで渡す） */
+  getOffscreenLayout?: () => Record<string, ColumnBounds>;
 }
 
 /**
@@ -146,6 +150,8 @@ export function createMobileColumnCreator({
   accounts,
   getLayout,
   orderLayout,
+  isDialogOpen,
+  getOffscreenLayout,
 }: MobileColumnCreatorArgs): MobileColumnCreator {
   const isShown = (c: Column) => (orderLayout[c.id]?.x ?? -1) >= 0;
   const ordered = [
@@ -181,11 +187,19 @@ export function createMobileColumnCreator({
         );
         if (dataDirectory === undefined) return;
         const layout = getLayout();
-        await createColumnWebview(
-          column,
-          dataDirectory,
-          bounds ?? layout[column.id] ?? orderLayout[column.id],
-        ).catch(logError("restoreMobileColumns:createColumnWebview"));
+        const createBounds =
+          bounds ?? layout[column.id] ?? orderLayout[column.id];
+        await createColumnWebview(column, dataDirectory, createBounds).catch(
+          logError("restoreMobileColumns:createColumnWebview"),
+        );
+        // 作成中にダイアログが開いた場合、ダイアログ側の退避は作成前（存在しない WebView）に
+        // 当たって空振りしている。表示位置で作ったこのカラムをここで退避し直す。
+        const offscreen = getOffscreenLayout?.()[column.id];
+        if (createBounds.x >= 0 && offscreen && isDialogOpen?.()) {
+          await resizeColumnWebview(column.id, offscreen).catch(
+            logError("restoreMobileColumns:evacuateCreatedColumn"),
+          );
+        }
       } finally {
         markDone(column.id);
       }

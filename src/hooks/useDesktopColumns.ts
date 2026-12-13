@@ -154,6 +154,8 @@ export function useDesktopColumns({
       });
 
       // 最後に全カラムを再配置する（Linux では最後の 1 件もここで配置・表示する）。
+      // ダイアログ表示中は画面外のままにする（閉じたときの再配置で通常位置に並ぶ）。
+      if (dialogOpenRef.current) return;
       await recalculateAllBounds();
     },
     [recalculateAllBounds, dialogOpenRef],

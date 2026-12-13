@@ -5,7 +5,10 @@ import { BULK_LOAD_GAP_MS } from "@/lib/autoReloadScheduler";
 import { getHeaderHeight, type ColumnBounds } from "@/lib/gridLayout";
 import { logError } from "@/lib/log";
 import { runSeriallyWithInterval } from "@/lib/serialRunner";
-import { createColumnWebview } from "@/services/columnWebview";
+import {
+  createColumnWebview,
+  resizeColumnWebview,
+} from "@/services/columnWebview";
 import { resolveColumnDataDirectory } from "@/services/externalColumn";
 import { isColumnInStore } from "@/store/useAppStore";
 import type { Account, Column } from "@/types";
@@ -63,17 +66,22 @@ export async function createDesktopColumnsSerially({
         if (created.size > 0 && platform() === "linux" && !isDialogOpen()) {
           await recalculate();
         }
-        const createBounds = isDialogOpen()
-          ? desktopOffscreenBounds(
-              column,
-              topBarHeight + getHeaderHeight(),
-              b.height,
-              containerHeight,
-            )
-          : b;
+        const offscreen = desktopOffscreenBounds(
+          column,
+          topBarHeight + getHeaderHeight(),
+          b.height,
+          containerHeight,
+        );
+        const createBounds = isDialogOpen() ? offscreen : b;
         try {
           await createColumnWebview(column, dataDirectory, createBounds);
           created.add(column.id);
+          // 作成中にダイアログが開いた場合、ダイアログ側の退避は作成前（存在しない WebView）に
+          // 当たって空振りしている。通常座標で作ったこのカラムをここで退避し直す。
+          if (!isDialogOpen() || createBounds === offscreen) return;
+          await resizeColumnWebview(column.id, offscreen).catch(
+            logError("restoreDesktopColumns:evacuateCreatedColumn"),
+          );
         } catch (e) {
           logError("restoreDesktopColumns:createColumnWebview")(e);
         }

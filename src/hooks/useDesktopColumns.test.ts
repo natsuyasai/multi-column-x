@@ -114,7 +114,7 @@ function renderDesktopColumns(opts?: {
         opts?.setActiveColumn ?? vi.fn().mockResolvedValue(undefined),
     }),
   );
-  return { ...rendered, scrollbarRef };
+  return { ...rendered, scrollbarRef, dialogOpenRef };
 }
 
 /** resize_column_webview の invoke を手動で resolve / reject できるようにする。 */
@@ -665,6 +665,75 @@ describe("useDesktopColumns（起動時・一斉読み込みの順次作成）",
     // 途中（最後の作成より前）の配置は無い
     const lastCreateAt = creates()[3].at;
     expect(resizes().filter((r) => r.at < lastCreateAt)).toEqual([]);
+  });
+
+  it("ダイアログを開いたまま全カラムの作成が終わってもカラムは通常位置へ配置されない", async () => {
+    const { result, dialogOpenRef } = renderDesktopColumns();
+
+    await act(async () => {
+      const restoring = result.current.restoreDesktopColumns(
+        columns,
+        [account1],
+        900,
+        0,
+        32,
+      );
+      await vi.advanceTimersByTimeAsync(1500);
+      // 起動の途中でダイアログが開く（作成済みは col-1, col-2）
+      dialogOpenRef.current = true;
+      await vi.advanceTimersByTimeAsync(10_000);
+      await restoring;
+    });
+
+    const normalPlacements = resizes().filter(
+      (r) => r.x !== OFFSCREEN.DESKTOP_X,
+    );
+    expect(normalPlacements).toEqual([]);
+  });
+
+  it("カラムの作成中にダイアログが開いたら作成し終えたカラムを画面外へ退避する", async () => {
+    const { result, dialogOpenRef } = renderDesktopColumns();
+    const baseImpl = mockInvoke.getMockImplementation()!;
+    mockInvoke.mockImplementation(async (cmd, args) => {
+      const r = await baseImpl(cmd, args);
+      if (cmd === IPC_COMMANDS.CREATE_COLUMN_WEBVIEW) {
+        const id = (args as { args: { column: { id: string } } }).args.column
+          .id;
+        // col-2 の作成要求が処理されている最中にダイアログが開く
+        if (id === "col-2") dialogOpenRef.current = true;
+      }
+      return r;
+    });
+
+    await runRestore(result);
+
+    const col2Create = creates().find((c) => c.columnId === "col-2")!;
+    expect(col2Create.x).not.toBe(OFFSCREEN.DESKTOP_X);
+    const afterCreate = calls
+      .slice(calls.indexOf(col2Create) + 1)
+      .filter(
+        (c) =>
+          c.cmd === IPC_COMMANDS.RESIZE_COLUMN_WEBVIEW &&
+          c.columnId === "col-2",
+      );
+    expect(afterCreate.length).toBeGreaterThan(0);
+    expect(afterCreate.every((c) => c.x === OFFSCREEN.DESKTOP_X)).toBe(true);
+  });
+
+  it("ダイアログを開いたまま復元が終わった後に閉じると全カラムが通常位置へ並ぶ", async () => {
+    const { result, dialogOpenRef } = renderDesktopColumns({
+      dialogOpen: true,
+    });
+
+    await runRestore(result);
+    dialogOpenRef.current = false;
+    calls.length = 0;
+    await act(async () => {
+      await result.current.recalculateAllBounds();
+    });
+
+    expect(resizes()).toHaveLength(4);
+    expect(resizes().every((r) => r.x !== OFFSCREEN.DESKTOP_X)).toBe(true);
   });
 });
 

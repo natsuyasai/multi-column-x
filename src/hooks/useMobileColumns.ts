@@ -185,6 +185,8 @@ function useMobileColumnRestore(
                 activeColumnIdRef.current ?? targetColumn?.id ?? null,
                 windowStartIdRef.current,
               ),
+        isDialogOpen: () => dialogOpenRef.current,
+        getOffscreenLayout: () => mobileLayoutForViewport(sortedByOrder, null),
       });
       creatorRef.current = creator;
       try {
@@ -207,7 +209,9 @@ function useMobileColumnRestore(
             layout,
             targetColumn.id,
           );
-          for (const col of dialogOpenRef.current ? [] : shown) {
+          for (const col of shown) {
+            // 配置の途中でダイアログが開いたら、残りは画面外のままにする
+            if (dialogOpenRef.current) break;
             if (await handOverIfSwitched()) break;
             await resizeColumnWebview(col.id, layout[col.id]).catch(
               logError("restoreMobileColumns:resizeColumnWebview"),
