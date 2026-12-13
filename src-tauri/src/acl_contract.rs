@@ -312,7 +312,7 @@ mod tests {
     }
 
     #[test]
-    fn column_webviewはopenerとshellの権限を持たずメインウィンドウにも適用されない() {
+    fn column_webviewはopenerとshellの権限を持たない() {
         let json: serde_json::Value =
             serde_json::from_str(include_str!("../capabilities/column-webview.json"))
                 .expect("column-webview.json のパースに失敗した");
@@ -328,6 +328,16 @@ mod tests {
                 "リモートの x.com ページに付く capability に {permission} を含めてはならない"
             );
         }
+    }
+
+    /// デスクトップのカラムは main ウィンドウの子 WebView（`currentWindow.label` が "main"、
+    /// `currentWebview.label` が "column-…"）。capability の `windows` はウィンドウのラベルで判定
+    /// されるため、"main" が無いと全カラムの inject IPC が ACL で拒否される（実機で確認済み）。
+    #[test]
+    fn column_webviewのwindowsにmainが含まれる_デスクトップのカラムはmainの子webviewのため() {
+        let json: serde_json::Value =
+            serde_json::from_str(include_str!("../capabilities/column-webview.json"))
+                .expect("column-webview.json のパースに失敗した");
         let windows: Vec<&str> = json["windows"]
             .as_array()
             .expect("windows 配列が見つからない")
@@ -335,8 +345,8 @@ mod tests {
             .filter_map(|w| w.as_str())
             .collect();
         assert!(
-            !windows.contains(&"main"),
-            "column-webview.json の windows にメインウィンドウを含めてはならない"
+            windows.contains(&"main"),
+            "column-webview.json の windows に main が無いと、デスクトップのカラムの IPC が拒否される"
         );
     }
 
