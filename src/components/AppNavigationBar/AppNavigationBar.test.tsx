@@ -38,6 +38,7 @@ const buildProps = (
   onComposeTweet: vi.fn(),
   onRequestColumnRemoval: vi.fn(),
   onApiRateLimitPopoverOpenChange: vi.fn(),
+  onAutoReloadPausePopoverOpenChange: vi.fn(),
 });
 
 const reloadAllButton = () =>

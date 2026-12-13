@@ -142,6 +142,7 @@ const meta: Meta<typeof TopBar> = {
     apiRateLimitMonitorEnabled: true,
     apiRateLimits: {},
     onApiRateLimitPopoverOpenChange: fn(),
+    onAutoReloadPausePopoverOpenChange: fn(),
   },
 };
 

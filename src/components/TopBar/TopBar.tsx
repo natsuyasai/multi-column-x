@@ -9,6 +9,7 @@ import RefreshIcon from "../../assets/icons/refresh.svg?react";
 import SettingsIcon from "../../assets/icons/settings.svg?react";
 import type { Account, ApiRateLimitBucket, Column } from "../../types";
 import { ApiRateLimitIndicator } from "../ApiRateLimitIndicator/ApiRateLimitIndicator";
+import { AutoReloadPauseIndicator } from "../AutoReloadPauseIndicator/AutoReloadPauseIndicator";
 import { SortableColumnGroups } from "./SortableColumnGroups";
 import styles from "./TopBar.module.scss";
 
@@ -71,6 +72,7 @@ interface TopBarProps {
   apiRateLimitMonitorEnabled: boolean;
   apiRateLimits: Record<string, Record<string, ApiRateLimitBucket>>;
   onApiRateLimitPopoverOpenChange: (isOpen: boolean) => void;
+  onAutoReloadPausePopoverOpenChange: (isOpen: boolean) => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -91,6 +93,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   apiRateLimitMonitorEnabled,
   apiRateLimits,
   onApiRateLimitPopoverOpenChange,
+  onAutoReloadPausePopoverOpenChange,
 }) => {
   const { t } = useTranslation();
   return (
@@ -166,6 +169,10 @@ export const TopBar: React.FC<TopBarProps> = ({
               onOpenChange={onApiRateLimitPopoverOpenChange}
             />
           )}
+          <AutoReloadPauseIndicator
+            accounts={accounts}
+            onOpenChange={onAutoReloadPausePopoverOpenChange}
+          />
         </div>
 
         {!expanded && (

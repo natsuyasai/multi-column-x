@@ -157,6 +157,7 @@ const meta: Meta<typeof MobileTabBar> = {
     apiRateLimitMonitorEnabled: true,
     apiRateLimits: {},
     onApiRateLimitPopoverOpenChange: fn(),
+    onAutoReloadPausePopoverOpenChange: fn(),
   },
 };
 

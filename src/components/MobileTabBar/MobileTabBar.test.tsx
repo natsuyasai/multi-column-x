@@ -82,6 +82,7 @@ const defaultProps = {
   apiRateLimitMonitorEnabled: true,
   apiRateLimits: {},
   onApiRateLimitPopoverOpenChange: vi.fn(),
+  onAutoReloadPausePopoverOpenChange: vi.fn(),
 };
 
 beforeEach(() => {
@@ -823,5 +824,34 @@ describe("MobileTabBar 表示言語", () => {
     expect(screen.getByText("Notifications")).toBeInTheDocument();
     expect(screen.getByLabelText("Compose post")).toBeInTheDocument();
     expect(screen.queryByText("通知")).not.toBeInTheDocument();
+  });
+
+  it("自動更新の停止中のアカウントが無いときは停止中の表示が出ない", () => {
+    render(<MobileTabBar {...defaultProps} columns={[]} />);
+    expect(
+      screen.queryByRole("button", { name: "自動更新の停止中の内容" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("自動停止中のアカウントがあるとメニューを展開しなくても停止中の表示が出て開閉が通知される", async () => {
+    useAutoReloadStore
+      .getState()
+      .setSnapshot(
+        {},
+        { "acc-1": { until: Date.now() + 60_000, reason: "denied" } },
+      );
+    const onAutoReloadPausePopoverOpenChange = vi.fn();
+    render(
+      <MobileTabBar
+        {...defaultProps}
+        columns={[]}
+        apiRateLimitMonitorEnabled={false}
+        onAutoReloadPausePopoverOpenChange={onAutoReloadPausePopoverOpenChange}
+      />,
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "自動更新の停止中の内容" }),
+    );
+    expect(onAutoReloadPausePopoverOpenChange).toHaveBeenCalledWith(true);
   });
 });

@@ -48,6 +48,8 @@ const App: React.FC = () => {
   });
   // APIレート制限ポップオーバーの開閉状態（カラムWebView退避判定の anyDialogOpen に含めるため）
   const [apiRateLimitPopoverOpen, setApiRateLimitPopoverOpen] = useState(false);
+  const [autoReloadPausePopoverOpen, setAutoReloadPausePopoverOpen] =
+    useState(false);
 
   // 本体UIのテーマを data-theme 属性へ反映する。戻り値（解決済みテーマ）は
   // モバイルスワイプバーのネイティブオーバーレイ同期にも再利用する（matchMedia 購読の重複を避ける）。
@@ -82,6 +84,7 @@ const App: React.FC = () => {
     dialogOpen: dialogs.dialogOpen,
     columnRemovalOpen: !!columnRemoval.pendingColumnRemoval,
     apiRateLimitPopoverOpen,
+    autoReloadPausePopoverOpen,
     resolvedTheme,
   });
 
@@ -136,6 +139,7 @@ const App: React.FC = () => {
         onComposeTweet={popup.handleComposeTweet}
         onRequestColumnRemoval={columnRemoval.requestColumnRemoval}
         onApiRateLimitPopoverOpenChange={setApiRateLimitPopoverOpen}
+        onAutoReloadPausePopoverOpenChange={setAutoReloadPausePopoverOpen}
       />
       <AppColumnArea
         isMobile={isMobile}

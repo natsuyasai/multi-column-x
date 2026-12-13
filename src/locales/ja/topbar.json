@@ -28,5 +28,15 @@
   "expand": "ツールバーを展開 (Ctrl+B)",
   "closeColumn": "カラムを閉じる",
   "label": "ツールバー",
-  "columnListLabel": "カラム一覧"
+  "columnListLabel": "カラム一覧",
+  "autoReloadPause": {
+    "trigger": "自動更新停止中",
+    "triggerLabel": "自動更新の停止中の内容",
+    "listLabel": "自動更新を停止しているアカウント",
+    "reason": {
+      "rateLimit": "レート制限",
+      "denied": "通信の拒否"
+    },
+    "resumeAt": "{{time}} に再開予定"
+  }
 }

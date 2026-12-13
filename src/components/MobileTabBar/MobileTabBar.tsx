@@ -15,6 +15,7 @@ import SettingsIcon from "../../assets/icons/settings.svg?react";
 import { useAutoReload } from "../../hooks/useAutoReload";
 import type { Column, Account, ApiRateLimitBucket } from "../../types";
 import { ApiRateLimitIndicator } from "../ApiRateLimitIndicator/ApiRateLimitIndicator";
+import { AutoReloadPauseIndicator } from "../AutoReloadPauseIndicator/AutoReloadPauseIndicator";
 import { pauseTitle } from "../ColumnHeader/pauseTitle";
 import styles from "./MobileTabBar.module.scss";
 import { useMenuOverflowFade } from "./useMenuOverflowFade";
@@ -262,6 +263,7 @@ interface Props {
   apiRateLimitMonitorEnabled: boolean;
   apiRateLimits: Record<string, Record<string, ApiRateLimitBucket>>;
   onApiRateLimitPopoverOpenChange: (isOpen: boolean) => void;
+  onAutoReloadPausePopoverOpenChange: (isOpen: boolean) => void;
 }
 
 export const MobileTabBar: React.FC<Props> = ({
@@ -280,6 +282,7 @@ export const MobileTabBar: React.FC<Props> = ({
   apiRateLimitMonitorEnabled,
   apiRateLimits,
   onApiRateLimitPopoverOpenChange,
+  onAutoReloadPausePopoverOpenChange,
 }) => {
   const { t } = useTranslation();
   const sorted = sortByOrder(columns);
@@ -321,6 +324,12 @@ export const MobileTabBar: React.FC<Props> = ({
           >
             <PencilIcon width={18} height={18} data-testid="icon-pencil" />
           </button>
+
+          <AutoReloadPauseIndicator
+            accounts={accounts}
+            isMobile
+            onOpenChange={onAutoReloadPausePopoverOpenChange}
+          />
 
           <button
             type="button"

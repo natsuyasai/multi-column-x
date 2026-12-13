@@ -46,6 +46,7 @@ interface AppNavigationBarProps {
   onComposeTweet: () => void;
   onRequestColumnRemoval: (columnId: string) => void;
   onApiRateLimitPopoverOpenChange: (isOpen: boolean) => void;
+  onAutoReloadPausePopoverOpenChange: (isOpen: boolean) => void;
 }
 
 export const AppNavigationBar: React.FC<AppNavigationBarProps> = ({
@@ -57,6 +58,7 @@ export const AppNavigationBar: React.FC<AppNavigationBarProps> = ({
   onComposeTweet,
   onRequestColumnRemoval,
   onApiRateLimitPopoverOpenChange,
+  onAutoReloadPausePopoverOpenChange,
 }) => {
   const reloadAllPhase = useAutoReloadStore((s) => s.reloadAllPhase);
   // 厳密に切り替えた直後はゲートの状態に関わらず押せる
@@ -86,6 +88,9 @@ export const AppNavigationBar: React.FC<AppNavigationBarProps> = ({
           }
           apiRateLimits={store.apiRateLimits}
           onApiRateLimitPopoverOpenChange={onApiRateLimitPopoverOpenChange}
+          onAutoReloadPausePopoverOpenChange={
+            onAutoReloadPausePopoverOpenChange
+          }
         />
       )}
       {store.isMobile && (
@@ -107,6 +112,9 @@ export const AppNavigationBar: React.FC<AppNavigationBarProps> = ({
           }
           apiRateLimits={store.apiRateLimits}
           onApiRateLimitPopoverOpenChange={onApiRateLimitPopoverOpenChange}
+          onAutoReloadPausePopoverOpenChange={
+            onAutoReloadPausePopoverOpenChange
+          }
         />
       )}
     </>

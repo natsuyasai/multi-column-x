@@ -33,6 +33,7 @@ interface UseAppColumnEvacuationArgs {
   dialogOpen: DialogState["dialogOpen"];
   columnRemovalOpen: boolean;
   apiRateLimitPopoverOpen: boolean;
+  autoReloadPausePopoverOpen: boolean;
   resolvedTheme: ResolvedTheme;
 }
 
@@ -53,6 +54,7 @@ export function useAppColumnEvacuation({
   dialogOpen,
   columnRemovalOpen,
   apiRateLimitPopoverOpen,
+  autoReloadPausePopoverOpen,
   resolvedTheme,
 }: UseAppColumnEvacuationArgs): void {
   // ダイアログ表示中は列WebViewをオフスクリーンへ退避（native WebViewはz-indexを無視するため）
@@ -68,6 +70,7 @@ export function useAppColumnEvacuation({
     accountNoticeOpen: !!accountsApi.accountNotice,
     settingsLoadNoticeOpen: !!store.settingsLoadNotice,
     apiRateLimitPopoverOpen,
+    autoReloadPausePopoverOpen,
   });
 
   useColumnWebviewEvacuation({

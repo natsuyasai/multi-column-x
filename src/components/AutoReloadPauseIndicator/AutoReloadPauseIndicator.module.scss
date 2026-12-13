@@ -1,0 +1,118 @@
+@use "../../styles/tokens" as t;
+@use "../../styles/mixins" as m;
+
+.container {
+  position: relative;
+  display: inline-block;
+}
+
+.trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: t.$space-1;
+  background: var(--mcx-warning-bg);
+  border: 1px solid var(--mcx-warning-border);
+  border-radius: t.$radius-sm;
+  color: var(--mcx-warning);
+  cursor: pointer;
+  font-size: t.$font-size-xs;
+  font-weight: bold;
+  line-height: 1;
+  padding: t.$space-1 t.$space-2;
+  white-space: nowrap;
+  @include m.transition-base(color, background-color, border-color);
+  @include m.android-tap-target;
+
+  @include m.hover-capable {
+    &:hover {
+      background: var(--mcx-surface-hover);
+    }
+  }
+
+  &:active {
+    background: var(--mcx-surface-muted);
+  }
+
+  &:focus-visible {
+    @include m.focus-ring;
+  }
+}
+
+.popover {
+  position: absolute;
+  top: calc(100% + 0.25rem);
+  right: 0;
+  z-index: 1000;
+  width: 22rem;
+  max-height: 22.5rem;
+  overflow-y: auto;
+  background: var(--mcx-surface);
+  border: 1px solid var(--mcx-border);
+  border-radius: t.$radius-md;
+  padding: 0.75rem;
+  box-shadow: 0 0.25rem 1rem var(--mcx-shadow);
+}
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  background: var(--mcx-overlay);
+  z-index: 1000;
+}
+
+.popoverMobile {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  right: auto;
+  transform: translate(-50%, -50%);
+  width: calc(100vw - 2rem);
+  max-width: 22rem;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: t.$space-2;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  flex-direction: column;
+  gap: t.$space-1;
+  padding: t.$space-1 t.$space-2;
+  border-radius: t.$radius-sm;
+  font-size: t.$font-size-xs;
+  color: var(--mcx-text-tertiary);
+}
+
+.account {
+  display: flex;
+  align-items: center;
+  gap: t.$space-2;
+  font-weight: bold;
+  color: var(--mcx-text-secondary);
+}
+
+.dot {
+  width: t.$space-2;
+  height: t.$space-2;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.accountLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.detail {
+  display: flex;
+  flex-wrap: wrap;
+  gap: t.$space-1 t.$space-2;
+  color: var(--mcx-text-muted);
+}
