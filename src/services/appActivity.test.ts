@@ -70,6 +70,55 @@ describe("Androidの活動状態の観測", () => {
     stop();
   });
 
+  it("ネイティブから背面の通知を受けると最小化として扱い前面の通知で戻す", () => {
+    setVisibility("visible");
+    const stop = startAndroidVisibilityWatcher();
+
+    window.__mcxSetAppForeground?.(false);
+    expect(useAutoReloadStore.getState().activity).toEqual({
+      appActive: true,
+      minimized: true,
+    });
+
+    window.__mcxSetAppForeground?.(true);
+    expect(useAutoReloadStore.getState().activity).toEqual({
+      appActive: true,
+      minimized: false,
+    });
+    stop();
+  });
+
+  it("背面の通知の後に表示状態が表示中のままでも最小化を保つ", () => {
+    setVisibility("visible");
+    const stop = startAndroidVisibilityWatcher();
+
+    window.__mcxSetAppForeground?.(false);
+    setVisibility("visible");
+    expect(useAutoReloadStore.getState().activity.minimized).toBe(true);
+
+    window.__mcxSetAppForeground?.(true);
+    setVisibility("hidden");
+    expect(useAutoReloadStore.getState().activity.minimized).toBe(true);
+    setVisibility("visible");
+    expect(useAutoReloadStore.getState().activity.minimized).toBe(false);
+    stop();
+  });
+
+  it("同じ通知が重複しても状態は変わらず解除後は入口が消える", () => {
+    setVisibility("visible");
+    const stop = startAndroidVisibilityWatcher();
+
+    window.__mcxSetAppForeground?.(false);
+    window.__mcxSetAppForeground?.(false);
+    expect(useAutoReloadStore.getState().activity.minimized).toBe(true);
+    window.__mcxSetAppForeground?.(true);
+    window.__mcxSetAppForeground?.(true);
+    expect(useAutoReloadStore.getState().activity.minimized).toBe(false);
+
+    stop();
+    expect(window.__mcxSetAppForeground).toBeUndefined();
+  });
+
   it("開始した時点で隠れていれば最小化として流し解除すると追従しない", () => {
     setVisibility("hidden");
     const stop = startAndroidVisibilityWatcher();

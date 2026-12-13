@@ -47,7 +47,7 @@
   - メディアの拡大表示用の観測（`media_preview/activity.rs`）を、コマンド `get_app_activity` として再利用している。
   - スケジューラの tick と同じループの中で、tick の直前に await する。最小化した直後に、古い状態のまま更新しないようにするため。
   - 見送りの設定が両方オフのときは呼ばない。
-- **Android の最小化の判定**: アプリが裏に回ったかどうかは、メイン UI の `visibilitychange` で判定する。
+- **Android の最小化の判定**: アプリが裏に回ったかどうかは、`MainActivity` の `onPause` / `onResume` が `evaluateJavascript` で呼ぶ `window.__mcxSetAppForeground(bool)`（`MainPageForeground.kt` → `appActivity.ts`）を主信号にする。メイン UI の WebView は背面に回っても `document.visibilityState` が `visible` のままで `visibilitychange` が来ない（Pixel_9 / Android 16 のエミュレータで確認）ため、`visibilitychange` は補助で、どちらかが背面なら最小化とみなす（二重に通知されても冪等）。
 - **非表示カラムの判定**:
   - デスクトップは、`columnBounds` を使って横方向だけで判定する。
   - Android は、レイアウト計算の結果（`x >= 0`）を使う。

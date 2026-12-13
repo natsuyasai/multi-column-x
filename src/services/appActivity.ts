@@ -22,18 +22,38 @@ export async function refreshAppActivity(): Promise<void> {
   }
 }
 
+declare global {
+  interface Window {
+    /** ネイティブ（MainActivity の onPause / onResume）が evaluateJavascript で呼ぶ前面・背面の通知口 */
+    __mcxSetAppForeground?: (foreground: boolean) => void;
+  }
+}
+
 /**
- * Android: メイン UI の visibilitychange を最小化の代わりとみなす（非アクティブの区別は無い）。
+ * Android: アプリの背面を最小化の代わりとみなす（非アクティブの区別は無い）。
+ * メイン UI の WebView は背面でも visibilityState が変わらないため、主信号はネイティブからの通知
+ * （window.__mcxSetAppForeground）で、visibilitychange は補助。どちらかが背面なら最小化。
  * 開始時に現在値を 1 回流し、解除関数を返す。
  */
 export function startAndroidVisibilityWatcher(): () => void {
+  let nativeForeground = true;
   const publish = (): void => {
     useAutoReloadStore.getState().setActivity({
       appActive: true,
-      minimized: document.visibilityState === "hidden",
+      minimized: !nativeForeground || document.visibilityState === "hidden",
     });
+  };
+  const onNative = (foreground: boolean): void => {
+    nativeForeground = foreground;
+    publish();
   };
   publish();
   document.addEventListener("visibilitychange", publish);
-  return () => document.removeEventListener("visibilitychange", publish);
+  window.__mcxSetAppForeground = onNative;
+  return () => {
+    document.removeEventListener("visibilitychange", publish);
+    if (window.__mcxSetAppForeground === onNative) {
+      delete window.__mcxSetAppForeground;
+    }
+  };
 }
