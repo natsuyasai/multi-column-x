@@ -1,19 +1,17 @@
-import { invoke } from "@tauri-apps/api/core";
 import { render, screen, fireEvent, act } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { IPC_COMMANDS, WEBVIEW_LABELS } from "@/constants/ipc";
+import { describe, it, expect, vi, beforeEach } from "vitest";
 import i18n from "@/i18n";
+import {
+  useAutoReloadStore,
+  type AutoReloadPause,
+} from "@/store/useAutoReloadStore";
 import { expectAccessibleControls } from "@/test-utils/a11y";
 import { expectNoJapanese } from "@/test-utils/japanese";
 import { useAutoReload } from "../../hooks/useAutoReload";
 import type { Column, Account } from "../../types";
 import { ColumnHeader } from "./ColumnHeader";
 import styles from "./ColumnHeader.module.scss";
-
-vi.mock("@tauri-apps/api/core", () => ({
-  invoke: vi.fn().mockResolvedValue(undefined),
-}));
 
 // 実装は素通しし、特定のテストだけ mockReturnValueOnce で remaining を強制できるようにする
 vi.mock("../../hooks/useAutoReload", async (importOriginal) => {
@@ -22,7 +20,6 @@ vi.mock("../../hooks/useAutoReload", async (importOriginal) => {
   return { ...actual, useAutoReload: vi.fn(actual.useAutoReload) };
 });
 
-const mockInvoke = vi.mocked(invoke);
 const mockUseAutoReload = vi.mocked(useAutoReload);
 
 const mockAccount: Account = {
@@ -291,46 +288,29 @@ describe("ColumnHeader 自動更新の対象カラム", () => {
   };
 
   beforeEach(() => {
-    vi.clearAllMocks();
-    vi.useFakeTimers();
-  });
-
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
-  const evalCallsFor = (columnId: string) =>
-    mockInvoke.mock.calls.filter(
-      ([cmd, args]) =>
-        cmd === IPC_COMMANDS.EVAL_IN_WEBVIEW &&
-        (args as { label?: string } | undefined)?.label ===
-          WEBVIEW_LABELS.column(columnId),
-    );
-
-  it("リスト詳細カラムでは自動更新の間隔が経過しても更新されない", () => {
-    render(<ColumnHeader {...defaultProps} column={listDetailColumn} />);
-    act(() => {
-      vi.advanceTimersByTime(
-        (listDetailColumn.settings.autoReloadInterval + 1) * 1000,
-      );
-    });
-    expect(evalCallsFor(listDetailColumn.id)).toHaveLength(0);
+    useAutoReloadStore.setState(useAutoReloadStore.getInitialState());
   });
 
   it("リスト詳細カラムではカウントダウンが表示されない", () => {
+    useAutoReloadStore
+      .getState()
+      .setSnapshot(
+        { [listDetailColumn.id]: { remaining: 30, pause: null } },
+        {},
+      );
     render(<ColumnHeader {...defaultProps} column={listDetailColumn} />);
     expect(screen.queryByTitle("次の自動更新まで")).not.toBeInTheDocument();
   });
 
-  it("ホームのリストタブのカラムでは自動更新が従来どおり動く", () => {
-    render(<ColumnHeader {...defaultProps} column={homeListTabColumn} />);
-    expect(screen.getByTitle("次の自動更新まで")).toBeInTheDocument();
-    act(() => {
-      vi.advanceTimersByTime(
-        homeListTabColumn.settings.autoReloadInterval * 1000,
+  it("ホームのリストタブのカラムでは自動更新のカウントダウンが従来どおり表示される", () => {
+    useAutoReloadStore
+      .getState()
+      .setSnapshot(
+        { [homeListTabColumn.id]: { remaining: 30, pause: null } },
+        {},
       );
-    });
-    expect(evalCallsFor(homeListTabColumn.id)).toHaveLength(1);
+    render(<ColumnHeader {...defaultProps} column={homeListTabColumn} />);
+    expect(screen.getByTitle("次の自動更新まで")).toHaveTextContent("30s");
   });
 });
 
@@ -338,7 +318,7 @@ describe("ColumnHeader 外部カラムでのカウントダウン非表示", () 
   it("外部カラムでは自動更新のカウントダウンを表示しない", () => {
     // isAutoReloadSupported が external を弾くため remaining は本来 null になるが、
     // ここではフックを差し替えて remaining を強制し、isExternal 側の条件だけを検証する
-    mockUseAutoReload.mockReturnValueOnce({ remaining: 5, reset: vi.fn() });
+    mockUseAutoReload.mockReturnValueOnce({ remaining: 5, pause: null });
     const externalColumn: Column = {
       ...mockColumn,
       pageType: "external",
@@ -349,7 +329,7 @@ describe("ColumnHeader 外部カラムでのカウントダウン非表示", () 
   });
 });
 
-describe("ColumnHeader 更新ボタンのカウントダウンリセット", () => {
+describe("ColumnHeader 自動更新の残り時間と一時停止の表示", () => {
   const autoReloadColumn: Column = {
     ...mockColumn,
     settings: {
@@ -361,32 +341,83 @@ describe("ColumnHeader 更新ボタンのカウントダウンリセット", () 
   };
 
   beforeEach(() => {
-    vi.clearAllMocks();
-    vi.useFakeTimers();
+    useAutoReloadStore.setState(useAutoReloadStore.getInitialState());
   });
 
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
-  it("更新ボタンを押すと自動更新のカウントダウンが最初からになる", () => {
-    render(<ColumnHeader {...defaultProps} column={autoReloadColumn} />);
+  const setView = (view: {
+    remaining: number;
+    pause: AutoReloadPause | null;
+  }) =>
     act(() => {
-      vi.advanceTimersByTime(5000);
+      useAutoReloadStore
+        .getState()
+        .setSnapshot({ [autoReloadColumn.id]: view }, {});
     });
-    expect(screen.getByTitle("次の自動更新まで")).toHaveTextContent("55s");
-    fireEvent.click(screen.getByLabelText("更新"));
-    expect(screen.getByTitle("次の自動更新まで")).toHaveTextContent("60s");
+
+  it("順番待ちの間は残り時間が0sのまま表示される", () => {
+    setView({ remaining: 0, pause: null });
+    render(<ColumnHeader {...defaultProps} column={autoReloadColumn} />);
+    expect(screen.getByTitle("次の自動更新まで")).toHaveTextContent("0s");
   });
 
-  it("ページを再読み込みボタンを押すと自動更新のカウントダウンが最初からになる", () => {
+  it.each([
+    [{ reason: "inactive" as const }, "一時停止中（アプリが非アクティブ）"],
+    [{ reason: "minimized" as const }, "一時停止中（最小化中）"],
+    [{ reason: "hidden" as const }, "一時停止中（画面に表示されていません）"],
+  ])(
+    "一時停止中は残り秒数の代わりに一時停止の表示と理由がtitleに出る（%j）",
+    (pause, title) => {
+      setView({ remaining: 12, pause });
+      render(<ColumnHeader {...defaultProps} column={autoReloadColumn} />);
+      expect(screen.getByTestId("auto-reload-paused")).toHaveAttribute(
+        "title",
+        title,
+      );
+      expect(screen.queryByTitle("次の自動更新まで")).not.toBeInTheDocument();
+    },
+  );
+
+  it("自動停止中は再開予定時刻つきの理由がtitleに出る", () => {
+    const until = new Date(2026, 11, 13, 9, 5).getTime();
+    setView({ remaining: 0, pause: { reason: "autoStop", until } });
     render(<ColumnHeader {...defaultProps} column={autoReloadColumn} />);
-    act(() => {
-      vi.advanceTimersByTime(5000);
+    const time = new Date(until).toLocaleTimeString("ja", {
+      hour: "2-digit",
+      minute: "2-digit",
     });
-    expect(screen.getByTitle("次の自動更新まで")).toHaveTextContent("55s");
-    fireEvent.click(screen.getByLabelText("ページを再読み込み"));
-    expect(screen.getByTitle("次の自動更新まで")).toHaveTextContent("60s");
+    expect(screen.getByTestId("auto-reload-paused")).toHaveAttribute(
+      "title",
+      `一時停止中（自動停止。${time} に再開予定）`,
+    );
+  });
+
+  it("カウントダウン表示がオフなら残り時間も一時停止も表示しない", () => {
+    setView({ remaining: 12, pause: { reason: "minimized" } });
+    const column: Column = {
+      ...autoReloadColumn,
+      settings: { ...autoReloadColumn.settings, showCountdown: false },
+    };
+    render(<ColumnHeader {...defaultProps} column={column} />);
+    expect(screen.queryByTitle("次の自動更新まで")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("auto-reload-paused")).not.toBeInTheDocument();
+  });
+
+  it("表示言語が英語のとき一時停止の表示に日本語の文言が表示されない", async () => {
+    await i18n.changeLanguage("en");
+    setView({ remaining: 12, pause: { reason: "hidden" } });
+    const { container } = render(
+      <ColumnHeader
+        {...defaultProps}
+        column={{ ...autoReloadColumn, homeTabName: "Following" }}
+        account={{ ...mockAccount, label: "Main account" }}
+      />,
+    );
+    expectNoJapanese(container);
+    expect(screen.getByTestId("auto-reload-paused")).toHaveAttribute(
+      "title",
+      "Paused (not visible on screen)",
+    );
+    await i18n.changeLanguage("ja");
   });
 });
 
@@ -396,7 +427,7 @@ describe("ColumnHeader 表示言語", () => {
   it("表示言語が英語のときカラムヘッダーに日本語の文言が表示されない", async () => {
     await i18n.changeLanguage("en");
     const column: Column = { ...mockColumn, homeTabName: "Following" };
-    mockUseAutoReload.mockReturnValueOnce({ remaining: 5, reset: vi.fn() });
+    mockUseAutoReload.mockReturnValueOnce({ remaining: 5, pause: null });
     const { container } = render(
       <ColumnHeader
         {...defaultProps}

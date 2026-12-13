@@ -12,6 +12,7 @@ import { useAppKeyboardShortcuts } from "@/hooks/useAppKeyboardShortcuts";
 import { useAppSettingsHandlers } from "@/hooks/useAppSettingsHandlers";
 import { useAppStartup } from "@/hooks/useAppStartup";
 import { useAppWebviewEvents } from "@/hooks/useAppWebviewEvents";
+import { useAutoReloadRuntime } from "@/hooks/useAutoReloadRuntime";
 import styles from "./App.module.scss";
 import { AppUpdateDialogs } from "./components/AppUpdateDialogs/AppUpdateDialogs";
 import { ShortcutHelpDialog } from "./components/ShortcutHelpDialog/ShortcutHelpDialog";
@@ -55,6 +56,7 @@ const App: React.FC = () => {
   const { t } = useTranslation();
 
   useAppWebviewEvents(store, columnsApi);
+  useAutoReloadRuntime();
 
   // カラム削除の確認ダイアログ。id のみ保持し、対象カラムは都度 columns から導出する
   const columnRemoval = usePendingColumnRemoval(

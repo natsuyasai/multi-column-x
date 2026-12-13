@@ -37,6 +37,12 @@
     "unread": "Has unread posts",
     "nextReload": "Until next auto-reload",
     "scrollTop": "Scroll to top",
+    "paused": {
+      "inactive": "Paused (app is inactive)",
+      "minimized": "Paused (minimized)",
+      "hidden": "Paused (not visible on screen)",
+      "autoStop": "Paused (auto-stopped. Resumes at {{time}})"
+    },
     "reload": "Refresh",
     "reloadPage": "Reload page",
     "settings": "Settings",
