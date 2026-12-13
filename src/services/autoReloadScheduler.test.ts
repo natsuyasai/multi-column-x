@@ -47,18 +47,21 @@ function setup(envOverride: Partial<Env> = {}) {
   };
   const fires: { columnId: string; at: number }[] = [];
   let lastView: View = {};
+  let lastStops: Parameters<Deps["publish"]>[1] = {};
   const scheduler = createAutoReloadScheduler({
     now: () => now,
     random: () => random,
     fire: (columnId) => fires.push({ columnId, at: now }),
     isBuilt: (id) => allBuilt || built.has(id),
     getEnv: () => env,
-    publish: (view) => {
+    publish: (view, stops) => {
       lastView = view;
+      lastStops = stops;
     },
   });
   return {
     scheduler,
+    stops: () => lastStops,
     env,
     fires,
     firedIds: () => fires.map((f) => f.columnId),
@@ -411,6 +414,102 @@ describe("自動更新スケジューラ（自動停止）", () => {
     });
   });
 
+  it("残りが5%未満のタイムライン応答はリセット時刻まで同じアカウントのカラムだけ止める", () => {
+    const h = setup({ timing: "strict" });
+    h.scheduler.setTargets([
+      spec("a", "x", 10),
+      spec("b", "x", 10),
+      spec("c", "y", 10),
+    ]);
+    h.scheduler.ingestTimelineResponse("x", {
+      status: 200,
+      limit: 500,
+      remaining: 10,
+      reset: (T0 + 600_000) / 1000,
+    });
+
+    h.tickEachSecond(0, 599);
+
+    expect(h.firedIds().every((id) => id === "c")).toBe(true);
+    expect(h.view().a.pause).toEqual({
+      reason: "autoStop",
+      until: T0 + 600_000,
+    });
+    expect(h.view().b.pause?.reason).toBe("autoStop");
+    expect(h.view().c.pause).toBeNull();
+  });
+
+  it("403でも15分間停止する", () => {
+    const h = setup({ timing: "strict" });
+    h.scheduler.setTargets([spec("c1", "a1", 10)]);
+    h.scheduler.ingestTimelineResponse("a1", { status: 403 });
+
+    h.tickEachSecond(0, 899);
+
+    expect(h.fires).toHaveLength(0);
+    expect(h.view().c1.pause?.until).toBe(T0 + 900_000);
+  });
+
+  it("レート制限モニターの設定に関係なく自動停止する", () => {
+    useAppStore.setState({
+      globalSettings: {
+        ...DEFAULT_GLOBAL_SETTINGS,
+        apiRateLimitMonitorEnabled: false,
+      },
+    });
+    const h = setup({ timing: "strict" });
+    h.scheduler.setTargets([spec("c1", "a1", 10)]);
+
+    h.scheduler.ingestTimelineResponse("a1", { status: 429 });
+    h.tickEachSecond(0, 20);
+
+    expect(h.fires).toHaveLength(0);
+    expect(h.view().c1.pause?.reason).toBe("autoStop");
+  });
+
+  it("停止中の再検知では再開予定時刻が遅い方になる", () => {
+    const h = setup({ timing: "strict" });
+    h.scheduler.setTargets([spec("c1", "a1", 10)]);
+    h.scheduler.ingestTimelineResponse("a1", { status: 429 });
+    h.tickAt(300);
+
+    h.scheduler.ingestTimelineResponse("a1", { status: 429 });
+    h.tickAt(301);
+
+    expect(h.view().c1.pause?.until).toBe(T0 + 300_000 + 900_000);
+  });
+
+  it("早い再開予定の検知では再開予定時刻が早まらない", () => {
+    const h = setup({ timing: "strict" });
+    h.scheduler.setTargets([spec("c1", "a1", 10)]);
+    h.scheduler.ingestTimelineResponse("a1", { status: 429 });
+
+    h.scheduler.ingestTimelineResponse("a1", {
+      status: 200,
+      limit: 500,
+      remaining: 1,
+      reset: (T0 + 60_000) / 1000,
+    });
+    h.tickAt(1);
+
+    expect(h.view().c1.pause?.until).toBe(T0 + 900_000);
+  });
+
+  it("揺らぎありは停止期間が終わると順番待ちを経て別アカウントのカラムを5秒以上空けて1回ずつ更新する", () => {
+    const h = setup({ timing: "jitter" });
+    h.scheduler.setTargets([spec("c1", "a1", 60), spec("c2", "a2", 60)]);
+    h.scheduler.ingestTimelineResponse("a1", { status: 429 });
+    h.scheduler.ingestTimelineResponse("a2", { status: 429 });
+
+    h.tickEachSecond(0, 899);
+    expect(h.fires).toHaveLength(0);
+
+    h.tickEachSecond(900, 920);
+
+    expect(h.firedIds()).toEqual(["c1", "c2"]);
+    expect(h.fires[1].at - h.fires[0].at).toBeGreaterThanOrEqual(5000);
+  });
+
   it("停止期間が終わると再開し停止中に時刻を過ぎたカラムを1回だけ更新する", () => {
     const h = setup({ timing: "strict" });
     h.scheduler.setTargets([spec("c1", "a1", 10)]);
@@ -424,6 +523,18 @@ describe("自動更新スケジューラ（自動停止）", () => {
     h.tickAt(901);
     expect(h.fires).toHaveLength(1);
     expect(h.view().c1.pause).toBeNull();
+  });
+
+  it("停止期間が終わると公開される自動停止の一覧から外れる", () => {
+    const h = setup({ timing: "strict" });
+    h.scheduler.setTargets([spec("c1", "a1", 10)]);
+    h.scheduler.ingestTimelineResponse("a1", { status: 429 });
+    h.tickAt(899);
+    expect(Object.keys(h.stops())).toEqual(["a1"]);
+
+    h.tickAt(900);
+
+    expect(h.stops()).toEqual({});
   });
 
   it("停止期間が終わった後は新しい応答が無い限り再び停止しない", () => {
