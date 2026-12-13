@@ -55,7 +55,7 @@ export function useColumns() {
   useDesktopColumnVisibility({ columnBounds, containerRef, dialogOpenRef });
 
   const restoreColumns = useCallback(
-    async (topBarHeight: number) => {
+    async (topBarHeight: number, onReady?: () => void) => {
       if (!containerRef.current) return;
       const containerHeight = containerRef.current.clientHeight;
       const scrollLeft = scrollbarRef.current?.scrollLeft ?? 0;
@@ -66,7 +66,7 @@ export function useColumns() {
       } = useAppStore.getState();
 
       if (isMobile) {
-        await restoreMobileColumns(currentColumns, currentAccounts);
+        await restoreMobileColumns(currentColumns, currentAccounts, onReady);
         return;
       }
 

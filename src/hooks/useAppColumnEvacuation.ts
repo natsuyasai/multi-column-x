@@ -28,7 +28,12 @@ interface UseAppColumnEvacuationArgs {
   >;
   startup: Pick<
     AppStartup,
-    "updater" | "whatsNew" | "h264Setup" | "uiScaleFactor" | "columnsRestored"
+    | "updater"
+    | "whatsNew"
+    | "h264Setup"
+    | "uiScaleFactor"
+    | "columnsRestored"
+    | "visibleColumnsReady"
   >;
   dialogOpen: DialogState["dialogOpen"];
   columnRemovalOpen: boolean;
@@ -78,6 +83,7 @@ export function useAppColumnEvacuation({
     topBarExpanded: store.topBarExpanded,
     uiScaleFactor: startup.uiScaleFactor,
     columnsRestored: startup.columnsRestored,
+    visibleColumnsReady: startup.visibleColumnsReady,
     isMobile: store.isMobile,
     globalSettings: store.globalSettings,
     resolvedTheme,

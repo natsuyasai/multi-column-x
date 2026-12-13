@@ -34,6 +34,7 @@ function render(overrides: { autoReloadPausePopoverOpen: boolean }) {
       h264Setup: { isDialogOpen: false },
       uiScaleFactor: 1,
       columnsRestored: true,
+      visibleColumnsReady: true,
     },
     dialogOpen: false,
     columnRemovalOpen: false,

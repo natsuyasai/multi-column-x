@@ -363,3 +363,8 @@ export const useAppStore = create<AppStore>((set, get) => ({
   ...createUiSlice(set),
   ...createPresetActions(set, get),
 }));
+
+/** そのカラムが現在のストアに存在するか（直列の一斉読み込みで、順番が来るまでに削除されたカラムを飛ばす判定） */
+export function isColumnInStore(columnId: string): boolean {
+  return useAppStore.getState().columns.some((c) => c.id === columnId);
+}

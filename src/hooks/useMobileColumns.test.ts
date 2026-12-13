@@ -49,6 +49,13 @@ vi.mock("../services/externalColumn", () => ({
   ),
 }));
 
+// 一斉読み込みの開始間隔（1 秒）は、実時間で待たないよう 0 にする
+// （間隔そのものは useMobileColumns.startup.test.ts と mobileColumnActivation.test.ts で検証する）。
+vi.mock("../lib/autoReloadScheduler", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/autoReloadScheduler")>()),
+  BULK_LOAD_GAP_MS: 0,
+}));
+
 const mockInvoke = vi.mocked(invoke);
 const mockResolveColumnDataDirectory = vi.mocked(resolveColumnDataDirectory);
 
@@ -470,6 +477,7 @@ describe("useMobileColumns", () => {
     mockResolveColumnDataDirectory.mockImplementation(async (column) =>
       column.id === "col-external" ? "/data/external/col-external" : undefined,
     );
+    useAppStore.setState({ columns: [externalColumn] });
     const { result } = renderMobileColumns();
 
     await act(async () => {

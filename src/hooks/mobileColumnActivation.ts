@@ -1,13 +1,16 @@
 // src/hooks/mobileColumnActivation.ts
 // useMobileColumns のアクティブカラム切替・起動時復元で使う補助関数
+import { BULK_LOAD_GAP_MS } from "@/lib/autoReloadScheduler";
 import { computeMobileVisibleColumnIds } from "@/lib/columnVisibility";
 import { type ColumnBounds } from "@/lib/gridLayout";
 import { logError } from "@/lib/log";
+import { runSeriallyWithInterval } from "@/lib/serialRunner";
 import {
   createColumnWebview,
   resizeColumnWebview,
 } from "@/services/columnWebview";
 import { resolveColumnDataDirectory } from "@/services/externalColumn";
+import { isColumnInStore } from "@/store/useAppStore";
 import { useAutoReloadStore } from "@/store/useAutoReloadStore";
 import type { Account, Column } from "@/types";
 
@@ -87,22 +90,138 @@ export async function resizeForActiveColumn(
 }
 
 /**
- * 全カラムを並列作成して loadUrl を一斉に開始する。mobile の
- * create_column_webview は visible = args.x >= 0.0 で可視判定するため、
- * 表示ペア（1〜2枚）が visible で作成される。
+ * 起動時の順次作成の途中（creator がある間）で、まだ作成していないカラムが表示される配置になったら、
+ * 順番を待たずに先に作る（resize を未作成の WebView へ送らない）。
+ * 複数列表示では表示される列をすべて作る（隣の列だけ空白になるのを避ける）。
  */
-export async function createAllMobileColumnWebviews(
-  sortedByOrder: Column[],
-  accounts: Account[],
+export async function ensureShownColumnsCreated(
+  creator: MobileColumnCreator | null,
+  columns: Column[],
   layout: Record<string, ColumnBounds>,
 ): Promise<void> {
+  if (!creator) return;
   await Promise.all(
-    sortedByOrder.map(async (column) => {
-      const dataDirectory = await resolveColumnDataDirectory(column, accounts);
-      if (dataDirectory === undefined) return;
-      await createColumnWebview(column, dataDirectory, layout[column.id]).catch(
-        logError("restoreMobileColumns:createColumnWebview"),
-      );
-    }),
+    columns
+      .filter((c) => (layout[c.id]?.x ?? -1) >= 0)
+      .map((c) => creator.ensureCreated(c.id, layout[c.id])),
   );
+}
+
+/** 起動時の順次作成の操作口 */
+export interface MobileColumnCreator {
+  /**
+   * 表示されるカラムを先に、残りをタブの並び順に、1 秒間隔で 1 件ずつ作成する。
+   * 全カラムの作成（または省略）が終わると解決する。
+   */
+  run(): Promise<void>;
+  /** 起動時に表示されるカラムの作成が終わると解決する（`run` の途中で解決する） */
+  readonly shownCreated: Promise<void>;
+  /**
+   * まだ作成していないカラムを、順番を待たずに作成する。作成済み・作成中のカラムには
+   * 何もせず（二重作成しない）、作成中なら完了を待つ。`bounds` を省略すると
+   * その時点のレイアウトで作る。
+   */
+  ensureCreated(columnId: string, bounds?: ColumnBounds): Promise<void>;
+}
+
+interface MobileColumnCreatorArgs {
+  sortedByOrder: Column[];
+  accounts: Account[];
+  /**
+   * 作成時点の最新レイアウト。起動中に選択が変わっても、その時点のレイアウトで作る
+   * （古い x で作ると選ばれていないカラムが前面に出る）。
+   */
+  getLayout: () => Record<string, ColumnBounds>;
+  /** 作成順（表示されるカラムを先にする）を決めるレイアウト。x >= 0 が「表示されるカラム」 */
+  orderLayout: Record<string, ColumnBounds>;
+}
+
+/**
+ * 起動時・一斉読み込みの Android のカラム作成。一斉に loadUrl を始めないよう、
+ * 表示されるカラムを先に作り、残りをタブの並び順に 1 秒間隔で 1 件ずつ作る。
+ * mobile の create_column_webview は visible = args.x >= 0.0 で可視判定する。
+ */
+export function createMobileColumnCreator({
+  sortedByOrder,
+  accounts,
+  getLayout,
+  orderLayout,
+}: MobileColumnCreatorArgs): MobileColumnCreator {
+  const isShown = (c: Column) => (orderLayout[c.id]?.x ?? -1) >= 0;
+  const ordered = [
+    ...sortedByOrder.filter(isShown),
+    ...sortedByOrder.filter((c) => !isShown(c)),
+  ];
+  const shownIds = new Set(sortedByOrder.filter(isShown).map((c) => c.id));
+  // 作成を始めたカラムの作成の完了（作成済みも残す）。二重作成の防止に使う
+  const started = new Map<string, Promise<void>>();
+
+  let resolveShown: () => void = () => {};
+  const shownCreated = new Promise<void>((resolve) => {
+    resolveShown = resolve;
+  });
+  let remainingShown = shownIds.size;
+  if (remainingShown === 0) resolveShown();
+  const markDone = (columnId: string) => {
+    if (!shownIds.delete(columnId)) return;
+    remainingShown -= 1;
+    if (remainingShown === 0) resolveShown();
+  };
+
+  const create = (column: Column, bounds?: ColumnBounds): Promise<void> => {
+    const existing = started.get(column.id);
+    if (existing) return existing;
+    const created = (async () => {
+      try {
+        // 順番が来るまでに削除されたカラムは作らない
+        if (!isColumnInStore(column.id)) return;
+        const dataDirectory = await resolveColumnDataDirectory(
+          column,
+          accounts,
+        );
+        if (dataDirectory === undefined) return;
+        const layout = getLayout();
+        await createColumnWebview(
+          column,
+          dataDirectory,
+          bounds ?? layout[column.id] ?? orderLayout[column.id],
+        ).catch(logError("restoreMobileColumns:createColumnWebview"));
+      } finally {
+        markDone(column.id);
+      }
+    })();
+    started.set(column.id, created);
+    return created;
+  };
+
+  return {
+    shownCreated,
+    ensureCreated: (columnId, bounds) => {
+      const column = sortedByOrder.find((c) => c.id === columnId);
+      return column ? create(column, bounds) : Promise.resolve();
+    },
+    async run() {
+      try {
+        await runSeriallyWithInterval(
+          ordered,
+          async (column) => {
+            const existing = started.get(column.id);
+            if (existing) {
+              // 切り替えで先に作られたカラム。作成の完了だけ待ち、順番は進める
+              await existing;
+              return false;
+            }
+            if (!isColumnInStore(column.id)) {
+              markDone(column.id);
+              return false;
+            }
+            await create(column);
+          },
+          BULK_LOAD_GAP_MS,
+        );
+      } finally {
+        resolveShown();
+      }
+    },
+  };
 }

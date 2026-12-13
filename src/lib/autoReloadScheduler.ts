@@ -84,6 +84,8 @@ export const AUTO_RELOAD_ACCOUNT_MAX_STARTS = 4;
 export const RELOAD_ALL_START_GAP_MS = 2_000;
 /** 揺らぎあり: 全カラム更新の完了後に受け付けない時間 */
 export const RELOAD_ALL_COOLDOWN_MS = 30_000;
+/** 一斉読み込み（起動・再認証・拡張機能の変更・バックアップ復元・全 WebView 再読み込み）の開始間隔 */
+export const BULK_LOAD_GAP_MS = 1_000;
 
 /** 窓の外の開始時刻を捨てる（now - t < 窓 のものだけ残す） */
 export function pruneStarts(starts: readonly number[], now: number): number[] {

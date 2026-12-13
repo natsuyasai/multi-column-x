@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { renderHook, act } from "@testing-library/react";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { OFFSCREEN } from "../constants/ipc";
 import {
   recordColumnBuild,
@@ -2081,5 +2081,125 @@ describe("useColumns desktop recreateStaleColumns", () => {
         (c[1] as { bounds: { x: number } }).bounds.x === OFFSCREEN.DESKTOP_X,
     );
     expect(offscreen).toEqual([]);
+  });
+});
+
+describe("useColumns desktop 一斉読み込み（再認証・全 WebView 再読み込み・バックアップ復元）", () => {
+  const mockInvoke = vi.mocked(invoke);
+
+  function attachContainer(ref: { current: HTMLDivElement | null }) {
+    const div = document.createElement("div");
+    Object.defineProperty(div, "clientHeight", {
+      value: 900,
+      configurable: true,
+    });
+    ref.current = div;
+  }
+
+  function makeColumn(id: string, gridCol: number): Column {
+    return {
+      id,
+      accountId: "acc-1",
+      pageType: "home",
+      homeTabName: "フォロー中",
+      width: 350,
+      order: gridCol - 1,
+      gridRow: 1,
+      gridCol,
+      heightMode: "auto",
+      settings: { ...DEFAULT_COLUMN_SETTINGS },
+    };
+  }
+
+  const three = [
+    makeColumn("col-1", 1),
+    makeColumn("col-2", 2),
+    makeColumn("col-3", 3),
+  ];
+  let creates: { id: string; at: number }[];
+  let start: number;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.clearAllMocks();
+    creates = [];
+    mockResolveColumnDataDirectory.mockImplementation(
+      async (column, accounts) =>
+        accounts.find((a) => a.id === column.accountId)?.dataDirectory,
+    );
+    useAppStore.setState({
+      accounts: [
+        {
+          id: "acc-1",
+          label: "Test",
+          dataDirectory: "/data/acc-1",
+          color: "#1d9bf0",
+          createdAt: "2026-01-01T00:00:00Z",
+        },
+      ],
+      columns: three,
+      globalSettings: { ...DEFAULT_GLOBAL_SETTINGS },
+      isLoaded: true,
+      isMobile: false,
+      topBarExpanded: false,
+    });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function recordCreates() {
+    start = Date.now();
+    mockInvoke.mockImplementation(async (cmd, args) => {
+      if (cmd === "create_column_webview") {
+        creates.push({
+          id: (args as { args: { column: Column } }).args.column.id,
+          at: Date.now() - start,
+        });
+      }
+      return undefined;
+    });
+  }
+
+  it("全WebView再読み込みと再認証後は1秒間隔で1件ずつ作り直す", async () => {
+    const { result } = renderHook(() => useColumns());
+    attachContainer(result.current.containerRef);
+    recordCreates();
+
+    await act(async () => {
+      const running = result.current.recreateAllWebviews();
+      await vi.advanceTimersByTimeAsync(10_000);
+      await running;
+    });
+
+    expect(creates).toEqual([
+      { id: "col-1", at: 0 },
+      { id: "col-2", at: 1000 },
+      { id: "col-3", at: 2000 },
+    ]);
+  });
+
+  it("バックアップ復元後は1秒間隔で1件ずつ作り直す", async () => {
+    const { result } = renderHook(() => useColumns());
+    attachContainer(result.current.containerRef);
+    recordCreates();
+
+    await act(async () => {
+      const running = result.current.replaceColumnsAndRecreateWebviews(() => {
+        useAppStore.getState().applyRestoredSettings({
+          accounts: useAppStore.getState().accounts,
+          columns: [makeColumn("new-1", 1), makeColumn("new-2", 2)],
+          globalSettings: { ...DEFAULT_GLOBAL_SETTINGS },
+        });
+      });
+      await vi.advanceTimersByTimeAsync(10_000);
+      await running;
+    });
+
+    expect(creates).toEqual([
+      { id: "new-1", at: 0 },
+      { id: "new-2", at: 1000 },
+    ]);
   });
 });

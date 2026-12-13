@@ -517,12 +517,10 @@ describe("App (desktop)", () => {
       );
     });
 
-    // 観点: 起動時のカラム復元（create_column_webview）より前に発生する
-    // resize_column_webviewは、既存のダイアログ復元effect（anyDialogOpen初期値false
-    // による1回分）のみであり、TopBar開閉用effectが追加でもう1回発火しないこと。
-    // useLayoutEffectはマウント時のDOM反映直後に同期実行されるため、
-    // 初回マウントでも実行してしまう実装では、この余分なresize呼び出しが
-    // 非同期のcreate_column_webviewより先に発生し、件数が2件に増える。
+    // 観点: 起動時のカラム復元（create_column_webview）より前に resize_column_webview が
+    // 発生しないこと。復元中は作成済みのカラムだけを配置するため、未作成の WebView へ
+    // 配置を送る既存のダイアログ復元 effect（anyDialogOpen 初期値 false による 1 回分）も、
+    // TopBar 開閉用 effect の余分な 1 回も、作成前には送られない。
     const firstCreateIndex = mockInvoke.mock.calls.findIndex(
       (c) => c[0] === "create_column_webview",
     );
@@ -530,7 +528,7 @@ describe("App (desktop)", () => {
       .slice(0, firstCreateIndex)
       .filter((c) => c[0] === "resize_column_webview").length;
 
-    expect(resizeCallsBeforeCreate).toBe(1);
+    expect(resizeCallsBeforeCreate).toBe(0);
   });
 
   it("ツイート作成ボタンでopen_compose_windowが呼ばれる", async () => {
@@ -1350,7 +1348,10 @@ describe("App (拡張機能の変更後の全カラム再読込)", () => {
       await screen.findByRole("button", { name: "フォルダを指定して追加" }),
     );
 
-    await waitFor(() => expect(getReloadTargets()).toHaveLength(2));
+    // 1 秒間隔で 1 件ずつ再読込するため、2 件目は 1 秒後になる
+    await waitFor(() => expect(getReloadTargets()).toHaveLength(2), {
+      timeout: 3000,
+    });
     expect(getReloadTargets()).toEqual([
       expect.stringContaining("col-1"),
       expect.stringContaining("col-2"),

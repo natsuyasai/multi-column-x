@@ -9,6 +9,8 @@ interface UseColumnWebviewEvacuationArgs {
   topBarExpanded: boolean;
   uiScaleFactor: number;
   columnsRestored: boolean;
+  /** 画面に表示されるカラムの作成が終わったか（スワイプバーの同期のゲート） */
+  visibleColumnsReady: boolean;
   isMobile: boolean;
   globalSettings: GlobalSettings;
   resolvedTheme: ResolvedTheme;
@@ -27,6 +29,7 @@ export function useColumnWebviewEvacuation({
   topBarExpanded,
   uiScaleFactor,
   columnsRestored,
+  visibleColumnsReady,
   isMobile,
   globalSettings,
   resolvedTheme,
@@ -52,7 +55,7 @@ export function useColumnWebviewEvacuation({
   // このフック内の anyDialogOpen effect と UI倍率 effect から syncMobileSwipeBar を呼ぶ。
   const syncMobileSwipeBar = useMobileSwipeBarSync({
     isMobile,
-    columnsRestored,
+    visibleColumnsReady,
     globalSettings,
     anyDialogOpen,
     resolvedTheme,

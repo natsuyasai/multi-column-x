@@ -1,5 +1,5 @@
 import { act, renderHook } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WEBVIEW_SCRIPTS } from "@/constants/ipc";
 import { useExtensionsReload } from "@/hooks/useExtensionsReload";
 import { evalInColumn } from "@/services/columnWebview";
@@ -36,14 +36,63 @@ function makeColumn(id: string): Column {
 
 describe("useExtensionsReload", () => {
   beforeEach(() => {
+    vi.useFakeTimers();
     mockEval.mockReset();
     useAppStore.setState({ columns: [makeColumn("a"), makeColumn("b")] });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** 一斉読み込みの間隔（1 秒 × 件数）を進めて、再読込の送信が終わるまで待つ */
+  async function runReload(call: () => void, columnCount = 2) {
+    await act(async () => {
+      call();
+      await vi.advanceTimersByTimeAsync(1000 * columnCount);
+    });
+  }
+
+  it("拡張機能の変更後は全カラムを1秒間隔で1件ずつ再読込する", async () => {
+    mockEval.mockResolvedValue(undefined as never);
+    const { result } = renderHook(() => useExtensionsReload());
+    await act(async () => {
+      result.current();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(mockEval.mock.calls.map((c) => c[0])).toEqual(["a"]);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(999);
+    });
+    expect(mockEval.mock.calls.map((c) => c[0])).toEqual(["a"]);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(mockEval.mock.calls.map((c) => c[0])).toEqual(["a", "b"]);
+  });
+
+  it("再読込の順番が来るまでに削除されたカラムには送らず待たずに次のカラムへ送る", async () => {
+    useAppStore.setState({
+      columns: [makeColumn("a"), makeColumn("b"), makeColumn("c")],
+    });
+    mockEval.mockResolvedValue(undefined as never);
+    const { result } = renderHook(() => useExtensionsReload());
+    await act(async () => {
+      result.current();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    // a の送信後、順番が来る前に b が削除された
+    useAppStore.setState({ columns: [makeColumn("a"), makeColumn("c")] });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(mockEval.mock.calls.map((c) => c[0])).toEqual(["a", "c"]);
   });
 
   it("全カラムにページ再読込を送る", async () => {
     mockEval.mockResolvedValue(undefined as never);
     const { result } = renderHook(() => useExtensionsReload());
-    await act(async () => result.current());
+    await runReload(result.current);
     expect(mockEval).toHaveBeenCalledTimes(2);
     expect(mockEval).toHaveBeenCalledWith("a", WEBVIEW_SCRIPTS.RELOAD_PAGE);
     expect(mockEval).toHaveBeenCalledWith("b", WEBVIEW_SCRIPTS.RELOAD_PAGE);
@@ -58,17 +107,26 @@ describe("useExtensionsReload", () => {
         }) as never,
     );
     const { result } = renderHook(() => useExtensionsReload());
-    act(() => result.current());
-    act(() => result.current());
+    await act(async () => {
+      result.current();
+      result.current();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(mockEval).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      release();
+      await vi.advanceTimersByTimeAsync(2000);
+      release();
+      await vi.advanceTimersByTimeAsync(0);
+    });
     expect(mockEval).toHaveBeenCalledTimes(2);
-    await act(async () => release());
   });
 
   it("送信完了後は再度送れる", async () => {
     mockEval.mockResolvedValue(undefined as never);
     const { result } = renderHook(() => useExtensionsReload());
-    await act(async () => result.current());
-    await act(async () => result.current());
+    await runReload(result.current);
+    await runReload(result.current);
     expect(mockEval).toHaveBeenCalledTimes(4);
   });
 
@@ -85,10 +143,11 @@ describe("useExtensionsReload", () => {
       mockEval.mockRejectedValueOnce(new Error("boom"));
       mockEval.mockResolvedValue(undefined as never);
       const { result } = renderHook(() => useExtensionsReload());
-      await act(async () => result.current());
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await runReload(result.current);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(mockEval).toHaveBeenCalledTimes(2);
       mockEval.mockClear();
-      await act(async () => result.current());
+      await runReload(result.current);
       expect(mockEval).toHaveBeenCalledTimes(2);
       expect(rejections).toHaveLength(1);
     } finally {
