@@ -407,6 +407,8 @@ pub fn run() {
             #[cfg(desktop)]
             commands::video_download::download_video,
             #[cfg(desktop)]
+            commands::app_activity::get_app_activity,
+            #[cfg(desktop)]
             commands::media_preview::show_media_preview,
             #[cfg(desktop)]
             commands::media_preview::close_media_preview,

@@ -42,6 +42,7 @@ fn main() {
             "download_and_enable_h264",
             "relaunch_app",
             "download_video",
+            "get_app_activity",
             "show_media_preview",
             "close_media_preview",
             "keep_media_preview",

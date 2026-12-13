@@ -27,6 +27,7 @@ use crate::commands::settings_store::{
 };
 
 pub use crate::commands::preview_media::PreviewKind;
+pub(crate) use activity::app_activity;
 pub(crate) use actor::start;
 pub(crate) use cache::clear as clear_cache;
 pub(crate) use page::{respond, SCHEME};

@@ -441,6 +441,8 @@ describe("自動更新スケジューラの実運用の起動", () => {
       globalSettings: {
         ...DEFAULT_GLOBAL_SETTINGS,
         autoReloadTiming: "strict",
+        autoReloadSkipWhenInactive: false,
+        autoReloadSkipWhenMinimized: false,
       },
       restoreInProgress: false,
     });
@@ -553,5 +555,123 @@ describe("自動更新スケジューラの実運用の起動", () => {
     vi.advanceTimersByTime(1_000);
     expect(evalCalls()).toHaveLength(1);
     stop();
+  });
+
+  describe("活動状態の観測", () => {
+    const activityCalls = () =>
+      vi
+        .mocked(invoke)
+        .mock.calls.filter(([cmd]) => cmd === "get_app_activity");
+    const mockActivity = (appActive: boolean, minimized: boolean) =>
+      vi
+        .mocked(invoke)
+        .mockImplementation((cmd) =>
+          Promise.resolve(
+            cmd === "get_app_activity" ? { appActive, minimized } : undefined,
+          ),
+        );
+
+    it("最小化を観測した反復ではその周期の更新を送らない", async () => {
+      mockActivity(true, true);
+      useAppStore.getState().updateGlobalSettings({
+        autoReloadSkipWhenMinimized: true,
+      });
+      const stop = startAutoReloadRuntime();
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(evalCalls()).toHaveLength(0);
+      stop();
+    });
+
+    it("観測が終わるまで次の反復を始めず終わった反復で判定する", async () => {
+      let resolveActivity: (v: unknown) => void = () => {};
+      vi.mocked(invoke).mockImplementation((cmd) =>
+        cmd === "get_app_activity"
+          ? new Promise((resolve) => {
+              resolveActivity = resolve;
+            })
+          : Promise.resolve(undefined),
+      );
+      useAppStore.getState().updateGlobalSettings({
+        autoReloadSkipWhenMinimized: true,
+      });
+      const stop = startAutoReloadRuntime();
+      await vi.advanceTimersByTimeAsync(90_000);
+      expect(activityCalls()).toHaveLength(1);
+      expect(evalCalls()).toHaveLength(0);
+
+      resolveActivity({ appActive: true, minimized: false });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(evalCalls()).toHaveLength(1);
+      stop();
+    });
+
+    it("見送り設定が両方オフなら観測しない", async () => {
+      mockActivity(true, true);
+      const stop = startAutoReloadRuntime();
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(activityCalls()).toHaveLength(0);
+      expect(evalCalls().length).toBeGreaterThan(0);
+      stop();
+    });
+
+    it("非アクティブを観測している間は更新せず戻ると1回だけ更新する", async () => {
+      mockActivity(false, false);
+      useAppStore.getState().updateGlobalSettings({
+        autoReloadSkipWhenInactive: true,
+      });
+      const stop = startAutoReloadRuntime();
+      await vi.advanceTimersByTimeAsync(200_000);
+      expect(evalCalls()).toHaveLength(0);
+
+      mockActivity(true, false);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(evalCalls()).toHaveLength(1);
+      stop();
+    });
+
+    it("見送り設定を両方オフにすると活動状態が既定へ戻る", async () => {
+      mockActivity(false, true);
+      useAppStore.getState().updateGlobalSettings({
+        autoReloadSkipWhenInactive: true,
+      });
+      const stop = startAutoReloadRuntime();
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(useAutoReloadStore.getState().activity).toEqual({
+        appActive: false,
+        minimized: true,
+      });
+
+      useAppStore.getState().updateGlobalSettings({
+        autoReloadSkipWhenInactive: false,
+        autoReloadSkipWhenMinimized: false,
+      });
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(useAutoReloadStore.getState().activity).toEqual({
+        appActive: true,
+        minimized: false,
+      });
+      stop();
+    });
+
+    it("Androidでは観測コマンドを呼ばず画面が隠れている間は更新しない", async () => {
+      useAppStore.setState({ isMobile: true });
+      Object.defineProperty(document, "visibilityState", {
+        configurable: true,
+        get: () => "hidden",
+      });
+      useAppStore.getState().updateGlobalSettings({
+        autoReloadSkipWhenMinimized: true,
+      });
+      const stop = startAutoReloadRuntime();
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(activityCalls()).toHaveLength(0);
+      expect(evalCalls()).toHaveLength(0);
+      stop();
+      useAppStore.setState({ isMobile: false });
+      Object.defineProperty(document, "visibilityState", {
+        configurable: true,
+        get: () => "visible",
+      });
+    });
   });
 });

@@ -19,6 +19,10 @@ import {
   type AutoReloadTiming,
 } from "@/lib/autoReloadTiming";
 import { isColumnBuilt, subscribeColumnBuild } from "@/lib/columnBuildRegistry";
+import {
+  refreshAppActivity,
+  startAndroidVisibilityWatcher,
+} from "@/services/appActivity";
 import { useAppStore } from "@/store/useAppStore";
 import {
   useAutoReloadStore,
@@ -350,8 +354,29 @@ function settingsKey(): string {
   ].join("|");
 }
 
-/** 見送り設定のために活動状態を読み直す（観測の仕組みは後続の対応で差し込む）。不要なら null */
+const DEFAULT_ACTIVITY = { appActive: true, minimized: false };
+
+/**
+ * デスクトップで見送り設定（非アクティブ・最小化）のどちらかが有効なときだけ、活動状態を読み直す。
+ * tick の直前に await するための Promise を返す。不要なら null。
+ * Android は startAndroidVisibilityWatcher が常時流すのでここでは何もしない。
+ */
 function refreshActivityIfNeeded(): Promise<void> | null {
+  const { isMobile, globalSettings } = useAppStore.getState();
+  if (isMobile) return null;
+  if (
+    globalSettings.autoReloadSkipWhenInactive ||
+    globalSettings.autoReloadSkipWhenMinimized
+  ) {
+    return refreshAppActivity();
+  }
+  const { activity, setActivity } = useAutoReloadStore.getState();
+  if (
+    activity.appActive !== DEFAULT_ACTIVITY.appActive ||
+    activity.minimized !== DEFAULT_ACTIVITY.minimized
+  ) {
+    setActivity(DEFAULT_ACTIVITY);
+  }
   return null;
 }
 
@@ -377,6 +402,10 @@ function startRuntime(): () => void {
     else autoReloadScheduler.markGone(event.columnId);
   });
 
+  const stopVisibilityWatcher = useAppStore.getState().isMobile
+    ? startAndroidVisibilityWatcher()
+    : null;
+
   autoReloadScheduler.setTargets(toTargets());
   for (const column of useAppStore.getState().columns) {
     if (isColumnBuilt(column.id)) autoReloadScheduler.markBuilt(column.id);
@@ -401,6 +430,7 @@ function startRuntime(): () => void {
 
   return () => {
     clearInterval(timer);
+    stopVisibilityWatcher?.();
     unsubscribeApp();
     unsubscribeBuild();
   };

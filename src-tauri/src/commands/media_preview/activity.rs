@@ -61,3 +61,38 @@ pub(super) fn is_minimized(app: &AppHandle, source: &str) -> bool {
         .and_then(|window| window.is_minimized().ok())
         .unwrap_or(false)
 }
+
+/// アプリ全体の前面・最小化の状態（自動更新の見送り判定用）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct AppActivity {
+    /// アプリのいずれかのウィンドウ（メイン・カラム・ポップアップ・コンポーズ）がキーボードの入力先になっている
+    pub active: bool,
+    /// メインウィンドウが最小化されている
+    pub minimized: bool,
+}
+
+/// ウィンドウの状態の取得は main スレッドの応答を待つため、main スレッドから呼ばないこと。
+pub(crate) fn app_activity(app: &AppHandle) -> AppActivity {
+    AppActivity {
+        active: snapshot(app).active,
+        minimized: is_minimized(app, labels::MAIN),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::commands::media_preview::state::front_group;
+
+    #[test]
+    fn メインとカラムとポップアップとコンポーズが前面なら前面とみなし別のアプリなら前面とみなさない(
+    ) {
+        assert!(front_group("main").is_some());
+        assert!(front_group("column-x").is_some());
+        assert!(front_group("popup-x").is_some());
+        assert!(front_group("compose-x").is_some());
+        assert!(front_group(labels::MEDIA_PREVIEW).is_none());
+        assert!(!Focus::of(None).active);
+        assert!(Focus::of(front_group("column-x").map(str::to_string)).active);
+    }
+}

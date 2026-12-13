@@ -36,6 +36,7 @@
     "allow-check-media-codec-support",
     "allow-download-and-enable-h264",
     "allow-relaunch-app",
+    "allow-get-app-activity",
     "allow-list-extensions",
     "allow-detect-chrome-extensions",
     "allow-pick-extension-folder",
