@@ -1276,7 +1276,7 @@ describe("AppSettingsPanel カラム既定値 - 自動更新の動作", () => {
       within(timingGroup()).getByRole("button", { name: "厳密" }),
     );
     expect(
-      screen.getByText(/X に人間確認を求められやすくなります/),
+      screen.getByText(/X に人間確認を求められることがあります/),
     ).toBeInTheDocument();
   });
 
