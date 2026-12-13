@@ -3,10 +3,15 @@
 // まとめたフック。「フォーカスカラム」の状態もここに閉じ込める。
 import { useCallback, useEffect, useState } from "react";
 import { WEBVIEW_SCRIPTS } from "@/constants/ipc";
+import { RELOAD_ALL_START_GAP_MS } from "@/lib/autoReloadScheduler";
+import { normalizeAutoReloadTiming } from "@/lib/autoReloadTiming";
 import { isExternalColumn } from "@/lib/columnKind";
 import { sortByOrder } from "@/lib/columnOrder";
 import type { ColumnBounds } from "@/lib/gridLayout";
+import { runSeriallyWithInterval } from "@/lib/serialRunner";
+import { autoReloadScheduler } from "@/services/autoReloadScheduler";
 import { reloadColumnOrRecreate } from "@/services/columnReload";
+import { endReloadAll, tryBeginReloadAll } from "@/services/reloadAllGate";
 import { useAppStore } from "@/store/useAppStore";
 import type { Column } from "@/types";
 
@@ -98,8 +103,33 @@ export function useColumnNavigation({
     if (useAppStore.getState().restoreInProgress) return;
     const targets = columns.filter((c) => !isExternalColumn(c));
     if (targets.length === 0) return;
-    await Promise.allSettled(targets.map((c) => handleReload(c.id)));
-    useAppStore.getState().bumpReloadAllSignal();
+    if (
+      normalizeAutoReloadTiming(
+        useAppStore.getState().globalSettings.autoReloadTiming,
+      ) === "strict"
+    ) {
+      // 厳密は従来どおり並列・受付制限なし
+      await Promise.allSettled(targets.map((c) => handleReload(c.id)));
+      autoReloadScheduler.resetAll();
+      return;
+    }
+    if (!tryBeginReloadAll()) return;
+    try {
+      await runSeriallyWithInterval(
+        targets,
+        async (c) => {
+          // 実行中に削除されたカラムは飛ばす（待たずに次へ進む）
+          if (!useAppStore.getState().columns.some((x) => x.id === c.id)) {
+            return false;
+          }
+          await handleReload(c.id).catch(() => {});
+        },
+        RELOAD_ALL_START_GAP_MS,
+      );
+      autoReloadScheduler.resetAll();
+    } finally {
+      endReloadAll();
+    }
   }, [columns, handleReload]);
 
   // タブバーのダブルタップ／カラムヘッダーの先頭スクロールボタン共通: 対象カラムを先頭スクロール＋リロードする

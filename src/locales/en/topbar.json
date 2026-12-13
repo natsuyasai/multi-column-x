@@ -21,7 +21,8 @@
   },
   "reloadAll": {
     "title": "Reload all columns",
-    "label": "Reload all"
+    "label": "Reload all",
+    "waiting": "Please wait a moment after reloading all columns"
   },
   "collapse": "Collapse toolbar (Ctrl+B)",
   "expand": "Expand toolbar (Ctrl+B)",

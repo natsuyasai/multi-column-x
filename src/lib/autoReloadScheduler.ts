@@ -78,6 +78,10 @@ export function enqueueOnce(
 export const AUTO_RELOAD_MIN_START_GAP_MS = 5_000;
 export const AUTO_RELOAD_ACCOUNT_WINDOW_MS = 60_000;
 export const AUTO_RELOAD_ACCOUNT_MAX_STARTS = 4;
+/** 揺らぎあり: 全カラム更新の開始間隔 */
+export const RELOAD_ALL_START_GAP_MS = 2_000;
+/** 揺らぎあり: 全カラム更新の完了後に受け付けない時間 */
+export const RELOAD_ALL_COOLDOWN_MS = 30_000;
 
 /** 窓の外の開始時刻を捨てる（now - t < 窓 のものだけ残す） */
 export function pruneStarts(starts: readonly number[], now: number): number[] {

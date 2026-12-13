@@ -90,6 +90,7 @@ const defaultProps = {
   onAccountManager: vi.fn(),
   onAppSettings: vi.fn(),
   onReloadAll: vi.fn(),
+  reloadAllDisabled: false,
   onComposeTweet: vi.fn(),
   onOpenLinkPopup: vi.fn(),
   onJumpToColumn: vi.fn(),
@@ -159,6 +160,19 @@ describe("TopBar", () => {
     render(<TopBar {...defaultProps} onReloadAll={onReloadAll} />);
     await userEvent.click(screen.getByTitle("全カラムを再読み込み"));
     expect(onReloadAll).toHaveBeenCalledTimes(1);
+  });
+
+  it("reloadAllDisabledのとき全カラム更新ボタンがdisabledになり押しても呼ばれない", async () => {
+    const onReloadAll = vi.fn();
+    render(
+      <TopBar {...defaultProps} onReloadAll={onReloadAll} reloadAllDisabled />,
+    );
+    const button = screen.getByTitle(
+      "全カラム更新の直後は少し待つ必要があります",
+    );
+    expect(button).toBeDisabled();
+    await userEvent.click(button);
+    expect(onReloadAll).not.toHaveBeenCalled();
   });
 
   it("トップバーを展開しても全カラム再読み込みボタンが使える", async () => {

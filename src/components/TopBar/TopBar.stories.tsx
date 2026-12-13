@@ -133,6 +133,7 @@ const meta: Meta<typeof TopBar> = {
     onAccountManager: fn(),
     onAppSettings: fn(),
     onReloadAll: fn(),
+    reloadAllDisabled: false,
     onComposeTweet: fn(),
     onOpenLinkPopup: fn(),
     onJumpToColumn: fn(),
@@ -160,6 +161,20 @@ export const Default: Story = {
     // 展開トグルを押すと onToggleExpand が呼ばれる
     await userEvent.click(canvas.getByTitle("ツールバーを展開 (Ctrl+B)"));
     await expect(args.onToggleExpand).toHaveBeenCalled();
+  },
+};
+
+export const ReloadAllDisabled: Story = {
+  name: "全カラム更新の受付停止中はボタンが押せない",
+  args: { reloadAllDisabled: true },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const button = canvas.getByTitle(
+      "全カラム更新の直後は少し待つ必要があります",
+    );
+    await expect(button).toBeDisabled();
+    await userEvent.click(button);
+    await expect(args.onReloadAll).not.toHaveBeenCalled();
   },
 };
 

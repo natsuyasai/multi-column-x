@@ -1,5 +1,13 @@
 import { act, renderHook } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type MockInstance,
+} from "vitest";
 import { WEBVIEW_SCRIPTS } from "@/constants/ipc";
 import {
   recordColumnBuild,
@@ -9,6 +17,7 @@ import { columnBuildSignature } from "@/lib/columnBuildSignature";
 import type { ColumnBounds } from "@/lib/gridLayout";
 import { autoReloadScheduler } from "@/services/autoReloadScheduler";
 import { evalInColumn } from "@/services/columnWebview";
+import { resetReloadAllGateForTests } from "@/services/reloadAllGate";
 import { useAppStore } from "@/store/useAppStore";
 import { DEFAULT_COLUMN_SETTINGS, DEFAULT_GLOBAL_SETTINGS } from "@/types";
 import type { Column } from "@/types";
@@ -417,8 +426,11 @@ describe("useColumnNavigation の全カラム再読み込み", () => {
   const col = (id: string, pageType: Column["pageType"] = "home"): Column =>
     ({ id, order: 0, pageType }) as Column;
 
-  const setupAll = (columns: Column[]) =>
-    renderHook(() =>
+  let resetAllSpy: MockInstance<typeof autoReloadScheduler.resetAll>;
+
+  const setupAll = (columns: Column[]) => {
+    useAppStore.setState({ columns });
+    return renderHook(() =>
       useColumnNavigation({
         columns,
         columnBounds: {},
@@ -427,11 +439,166 @@ describe("useColumnNavigation の全カラム再読み込み", () => {
         recreateColumnWebview: vi.fn().mockResolvedValue(undefined),
       }),
     );
+  };
 
   beforeEach(() => {
     vi.mocked(evalInColumn).mockReset();
     vi.mocked(evalInColumn).mockResolvedValue(undefined);
-    useAppStore.setState({ restoreInProgress: false, reloadAllSignal: 0 });
+    useAppStore.setState({
+      restoreInProgress: false,
+      globalSettings: {
+        ...DEFAULT_GLOBAL_SETTINGS,
+        autoReloadTiming: "strict",
+      },
+    });
+    resetReloadAllGateForTests();
+    resetAllSpy = vi.spyOn(autoReloadScheduler, "resetAll");
+  });
+
+  afterEach(() => {
+    resetReloadAllGateForTests();
+    resetAllSpy.mockRestore();
+    useAppStore.setState({ columns: [] });
+  });
+
+  it("揺らぎありの全カラム更新は外部サイト以外を2秒間隔で順に更新する", async () => {
+    vi.useFakeTimers();
+    try {
+      useAppStore.setState({
+        globalSettings: {
+          ...DEFAULT_GLOBAL_SETTINGS,
+          autoReloadTiming: "jitter",
+        },
+      });
+      const calledAt: Record<string, number> = {};
+      vi.mocked(evalInColumn).mockImplementation(async (id: string) => {
+        calledAt[id] = Date.now();
+      });
+      const { result } = setupAll([
+        col("A"),
+        col("X", "external"),
+        col("B"),
+        col("C"),
+      ]);
+      const start = Date.now();
+
+      await act(async () => {
+        const done = result.current.handleReloadAll();
+        await vi.advanceTimersByTimeAsync(10_000);
+        await done;
+      });
+
+      expect(calledAt).toEqual({
+        A: start,
+        B: start + 2000,
+        C: start + 4000,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("揺らぎありの全カラム更新の実行中は2回目を受け付けない", async () => {
+    vi.useFakeTimers();
+    try {
+      useAppStore.setState({
+        globalSettings: {
+          ...DEFAULT_GLOBAL_SETTINGS,
+          autoReloadTiming: "jitter",
+        },
+      });
+      const { result } = setupAll([col("A"), col("B")]);
+
+      await act(async () => {
+        const first = result.current.handleReloadAll();
+        await vi.advanceTimersByTimeAsync(500);
+        await result.current.handleReloadAll();
+        await vi.advanceTimersByTimeAsync(10_000);
+        await first;
+      });
+
+      expect(evalInColumn).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("揺らぎありの全カラム更新は終わってから30秒間は受け付けない", async () => {
+    vi.useFakeTimers();
+    try {
+      useAppStore.setState({
+        globalSettings: {
+          ...DEFAULT_GLOBAL_SETTINGS,
+          autoReloadTiming: "jitter",
+        },
+      });
+      const { result } = setupAll([col("A")]);
+      await act(async () => {
+        await result.current.handleReloadAll();
+      });
+      expect(evalInColumn).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(29_000);
+        await result.current.handleReloadAll();
+      });
+      expect(evalInColumn).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_000);
+        await result.current.handleReloadAll();
+      });
+      expect(evalInColumn).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("厳密の全カラム更新は並列で行え直後にもう一度行える", async () => {
+    useAppStore.setState({
+      globalSettings: {
+        ...DEFAULT_GLOBAL_SETTINGS,
+        autoReloadTiming: "strict",
+      },
+    });
+    const { result } = setupAll([col("A"), col("B"), col("C")]);
+
+    await act(async () => {
+      await result.current.handleReloadAll();
+    });
+    expect(evalInColumn).toHaveBeenCalledTimes(3);
+
+    await act(async () => {
+      await result.current.handleReloadAll();
+    });
+    expect(evalInColumn).toHaveBeenCalledTimes(6);
+  });
+
+  it("揺らぎありの全カラム更新の途中で削除されたカラムは更新されない", async () => {
+    vi.useFakeTimers();
+    try {
+      useAppStore.setState({
+        globalSettings: {
+          ...DEFAULT_GLOBAL_SETTINGS,
+          autoReloadTiming: "jitter",
+        },
+      });
+      const columns = [col("A"), col("B"), col("C")];
+      const { result } = setupAll(columns);
+
+      await act(async () => {
+        const done = result.current.handleReloadAll();
+        await vi.advanceTimersByTimeAsync(500);
+        useAppStore.setState({ columns: [columns[0], columns[2]] });
+        await vi.advanceTimersByTimeAsync(10_000);
+        await done;
+      });
+
+      expect(evalInColumn).toHaveBeenCalledTimes(2);
+      expect(evalInColumn).not.toHaveBeenCalledWith("B", expect.anything());
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("全カラム再読み込みボタンを押すと全カラムが更新される", async () => {
@@ -450,14 +617,45 @@ describe("useColumnNavigation の全カラム再読み込み", () => {
     }
   });
 
-  it("全カラム再読み込みボタンを押すと各カラムの自動更新カウントダウンが振り直される", async () => {
+  it("厳密の全カラム更新の後は残りが各周期に振り直される", async () => {
+    useAppStore.setState({
+      globalSettings: {
+        ...DEFAULT_GLOBAL_SETTINGS,
+        autoReloadTiming: "strict",
+      },
+    });
     const { result } = setupAll([col("A"), col("B")]);
 
     await act(async () => {
       await result.current.handleReloadAll();
     });
 
-    expect(useAppStore.getState().reloadAllSignal).toBe(1);
+    expect(resetAllSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("全カラム更新の後は各カラムの待ち時間が別々に決め直される", async () => {
+    vi.useFakeTimers();
+    try {
+      useAppStore.setState({
+        globalSettings: {
+          ...DEFAULT_GLOBAL_SETTINGS,
+          autoReloadTiming: "jitter",
+        },
+      });
+      const { result } = setupAll([col("A"), col("B")]);
+
+      await act(async () => {
+        const done = result.current.handleReloadAll();
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect(resetAllSpy).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(1_000);
+        await done;
+      });
+
+      expect(resetAllSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("外部サイトカラムは全カラム再読み込みの対象外である", async () => {
@@ -497,7 +695,7 @@ describe("useColumnNavigation の全カラム再読み込み", () => {
       "C",
       WEBVIEW_SCRIPTS.SCROLL_TOP_AND_RELOAD,
     );
-    expect(useAppStore.getState().reloadAllSignal).toBe(1);
+    expect(resetAllSpy).toHaveBeenCalledTimes(1);
   });
 
   it("バックアップ復元中は全カラム再読み込みボタンを押しても何も更新されない", async () => {
@@ -509,7 +707,7 @@ describe("useColumnNavigation の全カラム再読み込み", () => {
     });
 
     expect(evalInColumn).not.toHaveBeenCalled();
-    expect(useAppStore.getState().reloadAllSignal).toBe(0);
+    expect(resetAllSpy).not.toHaveBeenCalled();
   });
 
   it("カラムが1つもないとき全カラム再読み込みボタンを押しても何も起きない", async () => {
@@ -520,6 +718,6 @@ describe("useColumnNavigation の全カラム再読み込み", () => {
     });
 
     expect(evalInColumn).not.toHaveBeenCalled();
-    expect(useAppStore.getState().reloadAllSignal).toBe(0);
+    expect(resetAllSpy).not.toHaveBeenCalled();
   });
 });
