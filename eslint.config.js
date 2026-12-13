@@ -22,9 +22,9 @@ const structureRules = {
   "max-params": ["error", 5],
   "no-else-return": "error",
   "no-lonely-if": "error",
-  // 既存の長い関数は段階的に分割するため警告に留める（新規コードでは 150 行以内に収めること）
+  // 関数は 150 行以内に収める（超過は error。現状の超過は 0 件のためラチェットとして固定している）
   "max-lines-per-function": [
-    "warn",
+    "error",
     { max: 150, skipBlankLines: true, skipComments: true },
   ],
 };
@@ -159,8 +159,8 @@ export default tseslint.config(
   {
     files: [...SRC_FILES, ...INJECT_FILES],
     rules: {
-      // 認知的複雑度は既存コードに超過があるため段階的に解消する（新規コードでは 15 以内に収めること）
-      "sonarjs/cognitive-complexity": "warn",
+      // 認知的複雑度は 15 以内に収める（超過は error。現状の超過は 0 件のためラチェットとして固定している）
+      "sonarjs/cognitive-complexity": "error",
       // 他のルールと重複するものは off（二重に報告されるため）
       "sonarjs/no-unused-vars": "off", // @typescript-eslint/no-unused-vars と重複
       "sonarjs/unused-import": "off", // 同上（TS の noUnusedLocals でも検出される）
