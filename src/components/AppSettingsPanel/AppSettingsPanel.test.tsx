@@ -1196,6 +1196,109 @@ describe("AppSettingsPanel メディアの拡大表示の最大サイズ", () =>
   });
 });
 
+describe("AppSettingsPanel カラム既定値 - 自動更新の動作", () => {
+  const timingGroup = () =>
+    screen.getByRole("group", { name: "更新のタイミング" });
+  const skipInactive = () =>
+    screen.queryByRole("checkbox", {
+      name: "アプリのどのウィンドウにもフォーカスが無い間は自動更新しない",
+    });
+  const skipMinimized = () =>
+    screen.queryByRole("checkbox", {
+      name: "最小化している間は自動更新しない",
+    });
+  const skipMinimizedMobile = () =>
+    screen.queryByRole("checkbox", {
+      name: "アプリが裏に回っている間は自動更新しない",
+    });
+  const skipHidden = () =>
+    screen.queryByRole("checkbox", {
+      name: "画面に表示されていないカラムは自動更新しない",
+    });
+
+  it("カラム既定値の区分に更新タイミングと見送る条件が表示される", () => {
+    render(<AppSettingsPanel {...defaultProps} />);
+    openCategory("カラム既定値");
+
+    const group = timingGroup();
+    expect(
+      within(group).getByRole("button", { name: "揺らぎあり（おすすめ）" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(within(group).getByRole("button", { name: "厳密" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    expect(skipInactive()).not.toBeChecked();
+    expect(skipMinimized()).toBeChecked();
+    expect(skipHidden()).not.toBeChecked();
+  });
+
+  it("Androidでは非アクティブ時の項目が表示されず最小化時と非表示カラムは表示される", () => {
+    mockStoreState.isMobile = true;
+    render(<AppSettingsPanel {...defaultProps} />);
+    openCategory("カラム既定値");
+
+    expect(skipInactive()).not.toBeInTheDocument();
+    expect(skipMinimized()).not.toBeInTheDocument();
+    expect(skipMinimizedMobile()).toBeChecked();
+    expect(skipHidden()).toBeInTheDocument();
+  });
+
+  it("更新タイミングと見送る条件を変えて適用すると設定に反映される", () => {
+    const onApply = vi.fn();
+    render(<AppSettingsPanel {...defaultProps} onApply={onApply} />);
+    openCategory("カラム既定値");
+
+    fireEvent.click(
+      within(timingGroup()).getByRole("button", { name: "厳密" }),
+    );
+    fireEvent.click(skipInactive()!);
+    fireEvent.click(skipMinimized()!);
+    fireEvent.click(skipHidden()!);
+    fireEvent.click(screen.getByRole("button", { name: "適用" }));
+
+    expect(onApply).toHaveBeenCalledWith(
+      expect.objectContaining({
+        autoReloadTiming: "strict",
+        autoReloadSkipWhenInactive: true,
+        autoReloadSkipWhenMinimized: false,
+        autoReloadSkipHiddenColumns: true,
+      }),
+    );
+  });
+
+  it("選んだ更新タイミングの説明文が表示される", () => {
+    render(<AppSettingsPanel {...defaultProps} />);
+    openCategory("カラム既定値");
+
+    expect(screen.getByText(/周期に ±20% の揺らぎを入れ/)).toBeInTheDocument();
+    fireEvent.click(
+      within(timingGroup()).getByRole("button", { name: "厳密" }),
+    );
+    expect(
+      screen.getByText(/X に人間確認を求められやすくなります/),
+    ).toBeInTheDocument();
+  });
+
+  it("英語表示では自動更新の動作の項目に日本語が残らない", async () => {
+    const { container } = render(<AppSettingsPanel {...defaultProps} />);
+    await act(() => i18n.changeLanguage("en"));
+    try {
+      openCategory("Column defaults");
+      const heading = screen.getByRole("heading", {
+        level: 3,
+        name: "Auto-reload behavior",
+      });
+      const section = heading.closest("section") as HTMLElement;
+      expect(section).toBeInTheDocument();
+      expectNoJapanese(section);
+      expect(container).toBeInTheDocument();
+    } finally {
+      await act(() => i18n.changeLanguage("ja"));
+    }
+  });
+});
+
 describe("AppSettingsPanel カラム既定値 - 表示", () => {
   it("ヘッダーを非表示にするチェックボックスが表示される", () => {
     render(<AppSettingsPanel {...defaultProps} />);
@@ -2327,6 +2430,7 @@ describe("AppSettingsPanel カテゴリ構成", () => {
     openCategory("カラム既定値");
     expect(sectionHeadings()).toEqual([
       "自動更新",
+      "自動更新の動作",
       "表示",
       "画像",
       "画像ブラー",

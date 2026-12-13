@@ -198,6 +198,26 @@
       "interval": "Reload interval (seconds)",
       "countdown": "Show countdown"
     },
+    "autoReloadBehavior": {
+      "title": "Auto-reload behavior",
+      "timing": {
+        "label": "Reload timing",
+        "jitter": "Randomized (recommended)",
+        "strict": "Exact",
+        "jitterHint": "Adds a ±20% variation to each interval and reloads columns that come due at the same time one after another with a gap.",
+        "strictHint": "Reloads exactly on the set interval, and columns that come due at the same time reload together. Requests can bunch up, which may make X ask you to verify you are human."
+      },
+      "skip": {
+        "legend": "Auto-reload is paused when any of the following applies.",
+        "inactive": "Pause auto-reload while none of the app's windows has focus",
+        "minimized": {
+          "desktop": "Pause auto-reload while the app is minimized",
+          "mobile": "Pause auto-reload while the app is in the background"
+        },
+        "hidden": "Pause auto-reload for columns that are not on screen",
+        "hint": "When the condition no longer applies, a column that came due in the meantime is reloaded once."
+      }
+    },
     "display": {
       "title": "Display",
       "hideHeader": "Hide the header",

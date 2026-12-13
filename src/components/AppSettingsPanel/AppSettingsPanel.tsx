@@ -282,6 +282,7 @@ function renderCategory(
           draft={ctx.draft}
           set={ctx.set}
           onApplyToAllColumns={ctx.onApplyDefaultsToAllColumns}
+          isMobile={ctx.isMobile}
         />
       );
     case "android":
