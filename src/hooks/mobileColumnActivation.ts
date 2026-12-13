@@ -1,5 +1,6 @@
 // src/hooks/mobileColumnActivation.ts
 // useMobileColumns のアクティブカラム切替・起動時復元で使う補助関数
+import { computeMobileVisibleColumnIds } from "@/lib/columnVisibility";
 import { type ColumnBounds } from "@/lib/gridLayout";
 import { logError } from "@/lib/log";
 import {
@@ -7,6 +8,7 @@ import {
   resizeColumnWebview,
 } from "@/services/columnWebview";
 import { resolveColumnDataDirectory } from "@/services/externalColumn";
+import { useAutoReloadStore } from "@/store/useAutoReloadStore";
 import type { Account, Column } from "@/types";
 
 /**
@@ -35,6 +37,15 @@ export function splitByVisibility(
       activeId,
     ),
   };
+}
+
+/** 表示中のカラム集合（レイアウト結果で x >= 0 のもの）を自動更新スケジューラへ公開する。 */
+export function publishMobileVisibleColumns(
+  layout: Record<string, ColumnBounds>,
+): void {
+  useAutoReloadStore
+    .getState()
+    .setVisibleColumnIds(computeMobileVisibleColumnIds(layout));
 }
 
 /** 復元時にアクティブにするカラム。保存済み ID のカラムが無ければ先頭（order 最小）のカラム */

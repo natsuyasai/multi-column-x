@@ -354,6 +354,33 @@ describe("自動更新スケジューラ（見送り）", () => {
     ]);
   });
 
+  it("非表示カラムの見送りが有効なら外れたカラムだけ更新を止める", () => {
+    const h = setup({
+      timing: "strict",
+      settings: { ...settings(false), skipHidden: true },
+      visibleColumnIds: new Set(["c1"]),
+    });
+    h.scheduler.setTargets([spec("c1", "a1", 10), spec("c2", "a1", 10)]);
+
+    h.tickEachSecond(0, 10);
+
+    expect(h.firedIds()).toEqual(["c1"]);
+    expect(h.view().c2.pause).toEqual({ reason: "hidden" });
+  });
+
+  it("非表示カラムの見送りが無効なら外れたカラムも更新する", () => {
+    const h = setup({
+      timing: "strict",
+      settings: { ...settings(false), skipHidden: false },
+      visibleColumnIds: new Set(["c1"]),
+    });
+    h.scheduler.setTargets([spec("c1", "a1", 10), spec("c2", "a1", 10)]);
+
+    h.tickEachSecond(0, 10);
+
+    expect(h.firedIds().sort()).toEqual(["c1", "c2"]);
+  });
+
   it("見送り中のカラムは時刻前でも一時停止を表示し残り時間は0になる", () => {
     const h = setup({
       timing: "strict",

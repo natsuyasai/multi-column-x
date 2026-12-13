@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { ColumnBounds } from "@/lib/gridLayout";
+import { useAutoReloadStore } from "@/store/useAutoReloadStore";
 import type { Column } from "@/types";
 import {
+  publishMobileVisibleColumns,
   resolveRestoreTarget,
   splitByVisibility,
 } from "./mobileColumnActivation";
@@ -63,5 +65,19 @@ describe("resolveRestoreTarget", () => {
 
   it("カラムが無ければ undefined を返す", () => {
     expect(resolveRestoreTarget([], "a")).toBeUndefined();
+  });
+});
+
+describe("publishMobileVisibleColumns", () => {
+  it("レイアウト結果のx座標が0以上のカラムだけを表示中としてストアへ書く", () => {
+    useAutoReloadStore.getState().setVisibleColumnIds(null);
+    publishMobileVisibleColumns({
+      a: bounds(0),
+      b: bounds(-9999),
+      c: bounds(450),
+    });
+    expect([...useAutoReloadStore.getState().visibleColumnIds!].sort()).toEqual(
+      ["a", "c"],
+    );
   });
 });

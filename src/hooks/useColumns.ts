@@ -8,6 +8,7 @@ import { evacuateColumnWebviews } from "./columnWebviewPlacement";
 import { useColumnAddition } from "./useColumnAddition";
 import { useColumnRecreation } from "./useColumnRecreation";
 import { useColumnRemoval } from "./useColumnRemoval";
+import { useDesktopColumnVisibility } from "./useColumnVisibility";
 import { useColumnWebviewRebuild } from "./useColumnWebviewRebuild";
 import { useDesktopColumns } from "./useDesktopColumns";
 import { useMobileColumns } from "./useMobileColumns";
@@ -50,6 +51,8 @@ export function useColumns() {
     activeColumnId,
     setActiveColumn,
   });
+
+  useDesktopColumnVisibility({ columnBounds, containerRef, dialogOpenRef });
 
   const restoreColumns = useCallback(
     async (topBarHeight: number) => {

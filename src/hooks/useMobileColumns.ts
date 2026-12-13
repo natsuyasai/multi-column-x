@@ -22,6 +22,7 @@ import { useAppStore } from "../store/useAppStore";
 import type { Column } from "../types";
 import {
   createAllMobileColumnWebviews,
+  publishMobileVisibleColumns,
   resizeForActiveColumn,
   resolveRestoreTarget,
   splitByVisibility,
@@ -142,6 +143,7 @@ function useMobileColumnRestore(
       );
       windowStartIdRef.current = mobileWindowStartId(layout);
       shownCountRef.current = countShown(layout);
+      publishMobileVisibleColumns(layout);
       // 復元中に届く指の操作の通知を受けられるよう、作成前に選択中カラムを確定させる。
       activeColumnIdRef.current = targetColumn?.id ?? null;
       const generation = generationRef.current;
@@ -265,6 +267,7 @@ export function useMobileColumns(
       }
       windowStartIdRef.current = mobileWindowStartId(layout);
       shownCountRef.current = countShown(layout);
+      publishMobileVisibleColumns(layout);
       // 実効列数（レイアウト結果）から導いた複数カラム表示フラグをネイティブへ同期する。
       // デスクトップでは呼ばない。値が変わったときだけ送られる。
       if (isMobile) {

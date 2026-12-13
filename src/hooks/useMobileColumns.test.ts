@@ -18,6 +18,7 @@ import { autoReloadScheduler } from "../services/autoReloadScheduler";
 import { resolveColumnDataDirectory } from "../services/externalColumn";
 import { resetMobileMediaPopupSync } from "../services/mediaPopup";
 import { useAppStore } from "../store/useAppStore";
+import { useAutoReloadStore } from "../store/useAutoReloadStore";
 import type { Account, Column } from "../types";
 import { DEFAULT_COLUMN_SETTINGS, DEFAULT_GLOBAL_SETTINGS } from "../types";
 import { mobileLayoutForViewport, useMobileColumns } from "./useMobileColumns";
@@ -170,6 +171,20 @@ describe("useMobileColumns", () => {
     expect(byId["col-2"].x).toBeGreaterThanOrEqual(0);
   });
 
+  it("setActiveColumnの後は画面に表示されるカラムだけが表示中として公開される", async () => {
+    useAutoReloadStore.getState().setVisibleColumnIds(null);
+    useAppStore.setState({ profileApiSupported: false });
+    const { result } = renderMobileColumns();
+
+    await act(async () => {
+      await result.current.setActiveColumn("col-2");
+    });
+
+    expect([...useAutoReloadStore.getState().visibleColumnIds!]).toEqual([
+      "col-2",
+    ]);
+  });
+
   it("Profile非対応（profileApiSupported=false）では従来どおり1枚のみ表示する", async () => {
     useAppStore.setState({ profileApiSupported: false });
     const { result } = renderMobileColumns();
@@ -298,6 +313,23 @@ describe("useMobileColumns", () => {
     expect(mockInvoke).toHaveBeenCalledWith(IPC_COMMANDS.SET_COLUMN_COOKIES, {
       accountId: "acc-2",
     });
+  });
+
+  it("起動時の復元の後は選ばれたカラムが表示中として公開される", async () => {
+    useAutoReloadStore.getState().setVisibleColumnIds(null);
+    localStorage.setItem(STORAGE_KEYS.ACTIVE_COLUMN_ID, "col-2");
+    const { result } = renderMobileColumns();
+
+    await act(async () => {
+      await result.current.restoreMobileColumns(
+        useAppStore.getState().columns,
+        useAppStore.getState().accounts,
+      );
+    });
+
+    expect([...useAutoReloadStore.getState().visibleColumnIds!]).toEqual([
+      "col-2",
+    ]);
   });
 
   it("起動時の復元でも設定した列数で表示される", async () => {
