@@ -168,6 +168,7 @@ Android では、画像・動画のポップアップ表示（全画面）を**�
 column の JS から `MediaPopupBridge(columnId)` → `AppBridge.onMediaPopupRequest` → JNI → `open_media_popup_from_android` → 共通関数 `open_media_popup_mobile`（mobile 版 `open_popup_window` と共用）の順に渡る。
 
 - **送信元カラムを JS に申告させない**。`MediaPopupBridge` が閉包で持つ `columnId`（= Rust の registry ラベル）を使い、ポップアップは送信元カラム自身のアカウントで開く（`ApiRateLimitBridge` と同型）。
+- 既存のレート制限ブリッジ（`ApiRateLimitBridge` / `onApiRateLimitReport`）には、自動更新の自動停止用のタイムライン応答（payload の `kind: "timelineResponse"`）も同じメッセージ型で流れ、Rust 側で振り分ける（Kotlin・JNI 名・ProGuard は変えていない）。
 - JNI 経由は `require_registered = true` で、URL を `validate_media_page_url`（https + X ホスト + パスが `/<user>/status/<id>/photo|video/<n>` または `/i/status/<id>[/photo|video/<n>]`）に限定し、`column-` で始まらないラベル・registry 未登録のラベル（削除済みカラム等）を拒否する。侵害された column の JS から任意 URL を開かれないための再検証であり、Tauri コマンド版（`require_registered = false`）は従来の `validate_media_popup_url` のまま。
 - ポップアップ生成は UI スレッド同期を伴うため、JNI ハンドラは `tauri::async_runtime::spawn` へ逃がして即 return する。ダブルタップで 2 枚開かないよう、`MediaPopupBridge` は同一 URL の要求を 1 秒（`DUPLICATE_WINDOW_MS`）以内なら無視する。
 - JS 名 `__mcxMediaPopupBridge` は `ColumnWebViewManager.kt`（`MEDIA_POPUP_BRIDGE_JS_NAME`）と inject で一致させる。新ブリッジにしたのは、`VideoDownloadRequestBridge`（動画 DL 専用）へ相乗りすると責務が混ざり、JS 名＝権限境界の単位も分けにくくなるため。

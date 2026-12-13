@@ -46,3 +46,7 @@ X内部APIのレスポンスヘッダ、以下3種を見る:
 - 解決は純粋関数 `resolve_account_id`。まず `AppState.registry`（`WebviewRegistry`。カラム・ポップアップ系の label→account_id 台帳）、無ければ `AppState.compose`（常駐コンポーズの `ComposeSession`）、どちらにも無ければ `None`。
 - `registry` → `compose` の順に同じブロック内で両方ロックして渡す。**この順序でしか 2 つの Mutex を取らない**（逆順で取る箇所を作るとデッドロックする）。
 - emit する `webview-api-rate-limit` イベントの payload に `accountId`（解決できなければ `null`）が乗り、フロントは `null` なら記録しない。
+
+## 自動更新の自動停止とは別経路
+
+自動更新の自動停止（タイムライン取得の残り 5% 未満・429・403）は、このモニターの報告を使わず、inject の `report_timeline_response` という別の報告経路で動く。モニターを OFF にしても自動停止は働く。アカウントの解決は同じ `resolve_account_id` に揃えている。詳細は `auto-reload-throttle-notes.md`。

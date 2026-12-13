@@ -24,6 +24,7 @@
 - [topbar-column-reorder-notes.md](topbar-column-reorder-notes.md) — TopBar のカラム並び替え（dnd-kit）のしきい値・click 抑制・テスト上の注意
 - [settings-panel-navigation-notes.md](settings-panel-navigation-notes.md) — 設定画面のカテゴリ・タブ構成、未適用変更の判定、Android の端末の戻る操作
 - [api-rate-limit-operations-notes.md](api-rate-limit-operations-notes.md) — API レート制限モニターのヘッダ仕様、severity 判定、operationName の出典と未知の扱い
+- [auto-reload-throttle-notes.md](auto-reload-throttle-notes.md) — 自動更新・全カラム更新・一斉読み込みの頻度抑制：スケジューラ設計、見送り・自動停止、数値の根拠、不採用案
 - [media-preview-notes.md](media-preview-notes.md) — メディアの拡大表示（PC のホバーと Android との共有部分）：設計判断、OS ごとの表示、実機・実 DOM で確かめた事実、落とし穴
 - [backup-restore-notes.md](backup-restore-notes.md) — バックアップ／リストア：ファイル形式、ホワイトリスト出力、復元の責務分担、退避、落とし穴
 - [external-column-data-cleanup-notes.md](external-column-data-cleanup-notes.md) — 外部サイトカラムのデータフォルダ削除（再試行・削除予定・起動時削除、許可パス、不採用案）

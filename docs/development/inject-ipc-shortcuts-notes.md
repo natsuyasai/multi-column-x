@@ -150,7 +150,11 @@ inject の自前 UI 文言（ポップアップで開くメニュー、ヘッダ
 
 ### 開発ビルドでの自動更新の二重実行（`useAutoReload`）
 
-`setRemaining` の更新関数の中で `invoke` していたため、`React.StrictMode`（`src/main.tsx`）の開発ビルドでは更新関数が 2 回実行され、自動更新ごとに `triggerReload` が同じミリ秒に 2 回呼ばれていた（2026-10-07 実測。リリースビルドでは 1 回）。残り秒数を ref で持ち、副作用は `setInterval` のコールバック本体で行う。state の更新関数に副作用を書かないこと。
+`setRemaining` の更新関数の中で `invoke` していたため、`React.StrictMode`（`src/main.tsx`）の開発ビルドでは更新関数が 2 回実行され、自動更新ごとに `triggerReload` が同じミリ秒に 2 回呼ばれていた（2026-10-07 実測。リリースビルドでは 1 回）。state の更新関数に副作用を書かないこと。現在の自動更新はフックごとのタイマーではなくスケジューラ（`autoReloadScheduler`）が 1 本の tick で発火し、`useAutoReload` は表示用の状態を購読するだけである（`auto-reload-throttle-notes.md`）。
+
+### タイムライン応答の報告（自動停止の入力）
+
+`auto_reload.ts` のタイムライン XHR の観測（`installTimelineXhrObserver`）は、完了時（`loadend`）の `status` とレスポンスヘッダ（`headersRaw`）を `report_timeline_response` で報告する（Android は既存のレート制限ブリッジに `kind: "timelineResponse"` で載せる）。報告するのは 429・403 か、レート制限ヘッダが 3 つ揃った応答だけ。レート制限モニターの設定（`apiRateLimitMonitorEnabled`）が OFF でも動く。対象は URL が `*Timeline` の XHR（`UserTweets` / `TweetDetail` などは含めない）。
 
 ### 自動更新と手動更新
 
