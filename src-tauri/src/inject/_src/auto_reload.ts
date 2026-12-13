@@ -12,6 +12,7 @@ import {
   startLoading,
   type LoadingState,
 } from "./refresh_loading_logic";
+import { buildTimelineResponseReport } from "./timeline_response_logic";
 
 // --- 純粋関数（vitest で単体テストする） ---
 
@@ -757,14 +758,50 @@ export function collectMaxNotificationTimeMs(section: Element): number | null {
     }
   }
 
+  /**
+   * タイムライン取得の応答（429/403、またはレート制限ヘッダーが揃った応答）を Rust へ報告する。
+   * 自動更新の自動停止の入力になる。API レート制限モニターの設定（apiRateLimitMonitorEnabled）
+   * とは無関係に動く。
+   */
+  function reportTimelineResponse(
+    status: number | undefined,
+    headersRaw: string | undefined,
+  ): void {
+    const report = buildTimelineResponseReport(status, headersRaw);
+    if (!report) return;
+    const invoke =
+      window.__TAURI_INTERNALS__?.invoke ??
+      window.__TAURI__?.core?.invoke ??
+      window.__TAURI__?.invoke;
+    if (invoke) {
+      // label は渡さない。実際の送信元 WebView（呼び出し元）は Rust 側が
+      // caller.label() で判定するため、JS が自己申告する必要も権限も無い。
+      invoke("report_timeline_response", { ...report }).catch(() => {});
+      return;
+    }
+    // Android: ネイティブ WebView には Tauri IPC が無いため、既存の API レート制限ブリッジへ
+    // kind を付けて送る（ネイティブは中身を解釈せず Rust へ渡すだけ）。
+    window.__mcxApiRateLimitBridge?.postMessage(
+      JSON.stringify({
+        type: "reportApiRateLimit",
+        payload: JSON.stringify({ kind: "timelineResponse", ...report }),
+      }),
+    );
+  }
+
   function handleTimelineXhrEvent(event: {
     type: "start" | "finish";
     id: number;
+    status?: number;
+    headersRaw?: string;
   }): void {
     loadingState =
       event.type === "start"
         ? requestStarted(loadingState, event.id)
         : requestFinished(loadingState, event.id);
+    if (event.type === "finish") {
+      reportTimelineResponse(event.status, event.headersRaw);
+    }
   }
 
   function disposeRefreshLoading(): void {
@@ -822,7 +859,12 @@ export function collectMaxNotificationTimeMs(section: Element): number | null {
           // error / abort / timeout も含めて loadend に一本化する
           this.addEventListener("loadend", () => {
             try {
-              window.__mcxTimelineXhrListener?.({ type: "finish", id });
+              window.__mcxTimelineXhrListener?.({
+                type: "finish",
+                id,
+                status: this.status,
+                headersRaw: this.getAllResponseHeaders(),
+              });
             } catch {
               // 観測の失敗で元の通信を壊さない
             }

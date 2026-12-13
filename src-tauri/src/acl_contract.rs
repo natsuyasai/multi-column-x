@@ -178,6 +178,7 @@ mod tests {
             "report_new_posts_count",
             "report_official_settings",
             "report_api_rate_limit",
+            "report_timeline_response",
             "report_keyboard_shortcut",
             "download_video",
             "show_media_preview",

@@ -157,6 +157,36 @@ export function useApiRateLimitReports(
 }
 
 /**
+ * inject script からのタイムライン取得の応答通知を受け、Rust 側が解決した accountId のまま
+ * 自動更新のスケジューラへ渡す（429/403・残量の低下による自動停止の入力）。
+ * API レート制限モニターの設定（apiRateLimitMonitorEnabled）は読まない。
+ */
+export function useTimelineResponseReports() {
+  useEffect(() => {
+    const unlisten = listen<{
+      label: string;
+      accountId: string | null;
+      status: number;
+      limit?: number | null;
+      remaining?: number | null;
+      reset?: number | null;
+    }>(IPC_EVENTS.WEBVIEW_TIMELINE_RESPONSE, (e) => {
+      const { accountId, status, limit, remaining, reset } = e.payload;
+      if (!accountId) return;
+      autoReloadScheduler.ingestTimelineResponse(accountId, {
+        status,
+        limit,
+        remaining,
+        reset,
+      });
+    });
+    return () => {
+      unlisten.then((fn) => fn());
+    };
+  }, []);
+}
+
+/**
  * 公式設定の配布先カラムを選ぶ。投稿（compose）・外部サイト（external）のカラムは、
  * x.com の localStorage / Cookie 書き込みやリロードの対象として不適切なため対象外とする。
  * 該当アカウントに通常のカラムが無ければ undefined（=どのカラムにも配布しない）。

@@ -182,6 +182,10 @@ declare global {
     __mcxTimelineXhrListener?: (event: {
       type: "start" | "finish";
       id: number;
+      /** finish のときの HTTP ステータス（error / abort / timeout は 0）。 */
+      status?: number;
+      /** finish のときの getAllResponseHeaders() の値。 */
+      headersRaw?: string;
     }) => void;
     __mcxDomObserver?: McxDomObserver;
     /**

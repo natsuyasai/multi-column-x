@@ -24,6 +24,7 @@ fn main() {
             "report_new_posts_count",
             "report_official_settings",
             "report_api_rate_limit",
+            "report_timeline_response",
             "report_keyboard_shortcut",
             "get_mobile_insets",
             "set_column_cookies",

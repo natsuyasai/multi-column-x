@@ -24,6 +24,7 @@
     "allow-report-new-posts-count",
     "allow-report-official-settings",
     "allow-report-api-rate-limit",
+    "allow-report-timeline-response",
     "allow-report-keyboard-shortcut",
     "allow-download-video",
     "allow-show-media-preview",

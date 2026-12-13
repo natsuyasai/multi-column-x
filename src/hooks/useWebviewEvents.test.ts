@@ -23,6 +23,7 @@ import {
   useNewPostsNotification,
   useOfficialSettingsBroadcast,
   useOfficialSettingsPopupReload,
+  useTimelineResponseReports,
   useWebviewScrollRelay,
 } from "./useWebviewEvents";
 
@@ -53,7 +54,10 @@ vi.mock("../services/columnWebview", () => ({
 }));
 
 vi.mock("../services/autoReloadScheduler", () => ({
-  autoReloadScheduler: { resetColumn: vi.fn() },
+  autoReloadScheduler: {
+    resetColumn: vi.fn(),
+    ingestTimelineResponse: vi.fn(),
+  },
 }));
 
 function makeColumn(overrides: Partial<Column> & Pick<Column, "id">): Column {
@@ -853,6 +857,88 @@ describe("useApiRateLimitReports", () => {
       );
     });
     expect(setApiRateLimit).not.toHaveBeenCalled();
+  });
+});
+
+describe("useTimelineResponseReports", () => {
+  beforeEach(() => {
+    capturedCallbacks.clear();
+    mockUnlisten.mockReset();
+    vi.mocked(autoReloadScheduler.ingestTimelineResponse).mockClear();
+  });
+
+  function emitTimelineResponse(payload: Record<string, unknown>) {
+    capturedCallbacks.get(IPC_EVENTS.WEBVIEW_TIMELINE_RESPONSE)?.({ payload });
+  }
+
+  it("イベントを受けるとpayloadのaccountIdでスケジューラへ応答を渡す", async () => {
+    renderHook(() => useTimelineResponseReports());
+    await act(async () => {
+      emitTimelineResponse({
+        label: "column-col-1",
+        accountId: "acc-1",
+        status: 429,
+        limit: null,
+        remaining: null,
+        reset: null,
+      });
+    });
+    expect(autoReloadScheduler.ingestTimelineResponse).toHaveBeenCalledWith(
+      "acc-1",
+      { status: 429, limit: null, remaining: null, reset: null },
+    );
+  });
+
+  it("レート制限の値もそのままスケジューラへ渡す", async () => {
+    renderHook(() => useTimelineResponseReports());
+    await act(async () => {
+      emitTimelineResponse({
+        label: "column-col-1",
+        accountId: "acc-1",
+        status: 200,
+        limit: 500,
+        remaining: 10,
+        reset: 1700000000,
+      });
+    });
+    expect(autoReloadScheduler.ingestTimelineResponse).toHaveBeenCalledWith(
+      "acc-1",
+      { status: 200, limit: 500, remaining: 10, reset: 1700000000 },
+    );
+  });
+
+  it("payloadのaccountIdがnullの場合はスケジューラへ渡さない", async () => {
+    renderHook(() => useTimelineResponseReports());
+    await act(async () => {
+      emitTimelineResponse({
+        label: "column-non-existent",
+        accountId: null,
+        status: 429,
+      });
+    });
+    expect(autoReloadScheduler.ingestTimelineResponse).not.toHaveBeenCalled();
+  });
+
+  it("アプリ設定のAPIレート制限モニターが無効でもスケジューラへ渡す", async () => {
+    const before = useAppStore.getState().globalSettings;
+    useAppStore.setState({
+      globalSettings: { ...before, apiRateLimitMonitorEnabled: false },
+    });
+    try {
+      renderHook(() => useTimelineResponseReports());
+      await act(async () => {
+        emitTimelineResponse({
+          label: "column-col-1",
+          accountId: "acc-1",
+          status: 403,
+        });
+      });
+      expect(autoReloadScheduler.ingestTimelineResponse).toHaveBeenCalledTimes(
+        1,
+      );
+    } finally {
+      useAppStore.setState({ globalSettings: before });
+    }
   });
 });
 
