@@ -1,3 +1,7 @@
+import {
+  normalizeAutoReloadTiming,
+  type AutoReloadTiming,
+} from "@/lib/autoReloadTiming";
 import { clampMobileColumnCount } from "@/lib/gridLayout";
 import { normalizeLanguageSetting, type LanguageSetting } from "@/lib/language";
 import {
@@ -52,6 +56,10 @@ export interface SettingsDraft {
   hideAdEnabled: boolean;
   hideGrokButtonEnabled: boolean;
   apiRateLimitMonitorEnabled: boolean;
+  autoReloadTiming: AutoReloadTiming;
+  autoReloadSkipWhenInactive: boolean;
+  autoReloadSkipWhenMinimized: boolean;
+  autoReloadSkipHiddenColumns: boolean;
   columnScale: ColumnScale;
   uiScale: UiScale;
   language: LanguageSetting;
@@ -116,6 +124,10 @@ export function createSettingsDraft(settings: GlobalSettings): SettingsDraft {
     hideAdEnabled: settings.hideAdEnabled,
     hideGrokButtonEnabled: settings.hideGrokButtonEnabled ?? false,
     apiRateLimitMonitorEnabled: settings.apiRateLimitMonitorEnabled ?? true,
+    autoReloadTiming: normalizeAutoReloadTiming(settings.autoReloadTiming),
+    autoReloadSkipWhenInactive: settings.autoReloadSkipWhenInactive ?? false,
+    autoReloadSkipWhenMinimized: settings.autoReloadSkipWhenMinimized ?? true,
+    autoReloadSkipHiddenColumns: settings.autoReloadSkipHiddenColumns ?? false,
     columnScale: settings.columnScale ?? "default",
     uiScale: settings.uiScale ?? "auto",
     language: normalizeLanguageSetting(settings.language),
@@ -177,6 +189,10 @@ export function toGlobalSettingsPatch(
     hideAdEnabled: draft.hideAdEnabled,
     hideGrokButtonEnabled: draft.hideGrokButtonEnabled,
     apiRateLimitMonitorEnabled: draft.apiRateLimitMonitorEnabled,
+    autoReloadTiming: draft.autoReloadTiming,
+    autoReloadSkipWhenInactive: draft.autoReloadSkipWhenInactive,
+    autoReloadSkipWhenMinimized: draft.autoReloadSkipWhenMinimized,
+    autoReloadSkipHiddenColumns: draft.autoReloadSkipHiddenColumns,
     language: draft.language,
     useXAppForCompose: draft.useXAppForCompose,
     mobileSwipeAreaEnabled: draft.mobileSwipeAreaEnabled,

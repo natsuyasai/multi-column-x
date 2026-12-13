@@ -7,7 +7,8 @@ use super::format::{
     EXCLUDED_GLOBAL_SETTINGS_KEYS, MAX_COLUMNS, MAX_FILE_BYTES, SCHEMA_VERSION,
 };
 use crate::commands::settings::{
-    AppSettingsData, GlobalSettingsData, MediaPreviewMaxSize, PopupWindowBoundsMode,
+    AppSettingsData, AutoReloadTiming, GlobalSettingsData, MediaPreviewMaxSize,
+    PopupWindowBoundsMode,
 };
 
 const FORBIDDEN_KEYS: [&str; 6] = [
@@ -591,6 +592,63 @@ fn ポップアップの位置とサイズが不正な値のバックアップ�
             "{invalid}"
         );
     }
+}
+
+#[test]
+fn バックアップに自動更新の動作の設定が含まれ復元で反映される() {
+    let mut settings = sample_settings();
+    settings.global_settings.auto_reload_timing = AutoReloadTiming::Strict;
+    settings.global_settings.auto_reload_skip_when_inactive = true;
+    settings.global_settings.auto_reload_skip_when_minimized = false;
+    settings.global_settings.auto_reload_skip_hidden_columns = true;
+
+    let file = build_export(&settings, "1.0.0", "2026-01-01T00:00:00Z");
+    let out: Value = serde_json::to_value(&file).unwrap();
+    assert_eq!(out["globalSettings"]["autoReloadTiming"], json!("strict"));
+    assert_eq!(
+        out["globalSettings"]["autoReloadSkipWhenInactive"],
+        json!(true)
+    );
+    assert_eq!(
+        out["globalSettings"]["autoReloadSkipWhenMinimized"],
+        json!(false)
+    );
+    assert_eq!(
+        out["globalSettings"]["autoReloadSkipHiddenColumns"],
+        json!(true)
+    );
+
+    let bytes = serde_json::to_vec(&file).unwrap();
+    let parsed = parse_backup(&bytes).expect("読み込める");
+    let restored = parsed
+        .global_settings
+        .apply_onto(&GlobalSettingsData::default());
+    assert_eq!(restored.auto_reload_timing, AutoReloadTiming::Strict);
+    assert!(restored.auto_reload_skip_when_inactive);
+    assert!(!restored.auto_reload_skip_when_minimized);
+    assert!(restored.auto_reload_skip_hidden_columns);
+}
+
+#[test]
+fn 古いバックアップに自動更新の動作の設定が無ければ既定値になる() {
+    let mut v = envelope(vec![]);
+    v["globalSettings"] = json!({ "theme": "dark" });
+    let bytes = serde_json::to_vec(&v).unwrap();
+    let parsed = parse_backup(&bytes).expect("読み込める");
+
+    let current = GlobalSettingsData {
+        auto_reload_timing: AutoReloadTiming::Strict,
+        auto_reload_skip_when_inactive: true,
+        auto_reload_skip_when_minimized: false,
+        auto_reload_skip_hidden_columns: true,
+        ..GlobalSettingsData::default()
+    };
+    let restored = parsed.global_settings.apply_onto(&current);
+
+    assert_eq!(restored.auto_reload_timing, AutoReloadTiming::Jitter);
+    assert!(!restored.auto_reload_skip_when_inactive);
+    assert!(restored.auto_reload_skip_when_minimized);
+    assert!(!restored.auto_reload_skip_hidden_columns);
 }
 
 #[test]

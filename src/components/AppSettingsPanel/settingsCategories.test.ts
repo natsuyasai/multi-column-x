@@ -38,6 +38,10 @@ const baseGlobalSettings: GlobalSettings = {
   hideAdEnabled: true,
   hideGrokButtonEnabled: false,
   apiRateLimitMonitorEnabled: true,
+  autoReloadTiming: "jitter",
+  autoReloadSkipWhenInactive: false,
+  autoReloadSkipWhenMinimized: true,
+  autoReloadSkipHiddenColumns: false,
   columnScale: "default",
   uiScale: "auto",
   language: "auto",
@@ -167,6 +171,20 @@ describe("未適用の変更の判定", () => {
     const dirty = dirtyCategories(initial, changed);
     expect(dirty.has("filter")).toBe(true);
     expect(dirty.size).toBe(1);
+  });
+
+  it("自動更新の動作の設定を変えるとカラムの既定値カテゴリに印が付く", () => {
+    const changes = [
+      { autoReloadTiming: "strict" as const },
+      { autoReloadSkipWhenInactive: !initial.autoReloadSkipWhenInactive },
+      { autoReloadSkipWhenMinimized: !initial.autoReloadSkipWhenMinimized },
+      { autoReloadSkipHiddenColumns: !initial.autoReloadSkipHiddenColumns },
+    ];
+    for (const change of changes) {
+      const dirty = dirtyCategories(initial, { ...initial, ...change });
+      expect(dirty.has("columnDefaults")).toBe(true);
+      expect(dirty.size).toBe(1);
+    }
   });
 
   it("変更が無ければどのカテゴリにも印が付かない", () => {

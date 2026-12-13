@@ -170,6 +170,33 @@ impl<'de> Deserialize<'de> for PopupWindowBoundsMode {
     }
 }
 
+/// 自動更新のタイミング。`Jitter` は周期に ±20% の揺らぎを入れて順番待ちから実行し、`Strict` は設定周期どおり同時に更新する。
+/// 保存値が `"jitter"` / `"strict"` 以外（未知の文字列・空文字・数値・null）でも設定全体の読み込みを失敗させず、既定の `Jitter` として扱う。
+/// TypeScript 側の対応定義: src/lib/autoReloadTiming.ts の AutoReloadTiming
+#[derive(Serialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum AutoReloadTiming {
+    #[default]
+    Jitter,
+    Strict,
+}
+
+impl AutoReloadTiming {
+    pub fn from_value(value: Option<&serde_json::Value>) -> Self {
+        match value.and_then(serde_json::Value::as_str) {
+            Some("strict") => Self::Strict,
+            _ => Self::Jitter,
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for AutoReloadTiming {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = serde_json::Value::deserialize(deserializer)?;
+        Ok(Self::from_value(Some(&value)))
+    }
+}
+
 // デシリアライズ時のデフォルト値ヘルパー関数。
 // ColumnData / GlobalSettingsData の一部フィールドで個別に参照する。
 fn default_height_mode() -> String {
@@ -230,6 +257,10 @@ impl Default for GlobalSettingsData {
             hide_ad_enabled: true,
             hide_grok_button_enabled: false,
             api_rate_limit_monitor_enabled: true,
+            auto_reload_timing: AutoReloadTiming::default(),
+            auto_reload_skip_when_inactive: false,
+            auto_reload_skip_when_minimized: true,
+            auto_reload_skip_hidden_columns: false,
             column_scale: default_column_scale(),
             ui_scale: default_ui_scale(),
             language: default_language(),
@@ -368,6 +399,18 @@ pub struct GlobalSettingsData {
     pub hide_grok_button_enabled: bool,
     #[serde(rename = "apiRateLimitMonitorEnabled")]
     pub api_rate_limit_monitor_enabled: bool,
+    /// 自動更新のタイミング（揺らぎあり / 厳密）。全カラム共通。
+    #[serde(rename = "autoReloadTiming")]
+    pub auto_reload_timing: AutoReloadTiming,
+    /// 自動更新を、アプリのどのウィンドウにもフォーカスが無い間は見送る（PC のみ）。既定は false
+    #[serde(rename = "autoReloadSkipWhenInactive")]
+    pub auto_reload_skip_when_inactive: bool,
+    /// 自動更新を、最小化中（Android はバックグラウンド中）は見送る。既定は true
+    #[serde(rename = "autoReloadSkipWhenMinimized")]
+    pub auto_reload_skip_when_minimized: bool,
+    /// 自動更新を、画面に一部も表示されていないカラムでは見送る。既定は false
+    #[serde(rename = "autoReloadSkipHiddenColumns")]
+    pub auto_reload_skip_hidden_columns: bool,
     #[serde(rename = "columnScale")]
     pub column_scale: String,
     #[serde(rename = "uiScale")]
@@ -865,6 +908,43 @@ mod tests {
             let restored: AppSettingsData = serde_json::from_value(json).unwrap();
             assert_eq!(restored.global_settings.media_preview_max_size, size);
         }
+    }
+
+    #[test]
+    fn 自動更新の動作の設定は古い設定でも既定値になる() {
+        let json = serde_json::json!({ "mediaPreviewEnabled": true });
+        let gs: GlobalSettingsData = serde_json::from_value(json).unwrap();
+        assert_eq!(gs.auto_reload_timing, AutoReloadTiming::Jitter);
+        assert!(!gs.auto_reload_skip_when_inactive);
+        assert!(gs.auto_reload_skip_when_minimized);
+        assert!(!gs.auto_reload_skip_hidden_columns);
+    }
+
+    #[test]
+    fn 自動更新のタイミングの保存値が不正でも読み込みは失敗せず揺らぎありになる() {
+        for value in [
+            serde_json::json!(""),
+            serde_json::json!("fast"),
+            serde_json::json!(123),
+            serde_json::Value::Null,
+            serde_json::json!([]),
+        ] {
+            let json = serde_json::json!({ "autoReloadTiming": value });
+            let gs: GlobalSettingsData = serde_json::from_value(json).unwrap();
+            assert_eq!(gs.auto_reload_timing, AutoReloadTiming::Jitter, "{value}");
+        }
+        let json = serde_json::json!({ "autoReloadTiming": "strict" });
+        let gs: GlobalSettingsData = serde_json::from_value(json).unwrap();
+        assert_eq!(gs.auto_reload_timing, AutoReloadTiming::Strict);
+    }
+
+    #[test]
+    fn 自動更新の動作の設定はキー名で保存される() {
+        let json = serde_json::to_value(GlobalSettingsData::default()).unwrap();
+        assert_eq!(json["autoReloadTiming"], "jitter");
+        assert_eq!(json["autoReloadSkipWhenInactive"], false);
+        assert_eq!(json["autoReloadSkipWhenMinimized"], true);
+        assert_eq!(json["autoReloadSkipHiddenColumns"], false);
     }
 
     #[test]

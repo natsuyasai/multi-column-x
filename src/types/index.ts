@@ -1,4 +1,5 @@
 import type { AppTFunction } from "@/i18n/types";
+import type { AutoReloadTiming } from "@/lib/autoReloadTiming";
 import type { LanguageSetting } from "@/lib/language";
 import type { MediaPreviewMaxSize } from "@/lib/mediaPreviewMaxSize";
 import type { PopupWindowBoundsMode } from "@/lib/popupWindowBoundsMode";
@@ -102,6 +103,14 @@ export interface GlobalSettings {
   hideAdEnabled: boolean;
   hideGrokButtonEnabled: boolean;
   apiRateLimitMonitorEnabled: boolean;
+  /** 自動更新のタイミング（揺らぎあり / 厳密）。全カラム共通 */
+  autoReloadTiming: AutoReloadTiming;
+  /** true のとき、アプリのどのウィンドウにもフォーカスが無い間は自動更新を見送る（PC のみ）。ON = 見送る */
+  autoReloadSkipWhenInactive: boolean;
+  /** true のとき、最小化中（Android はバックグラウンド中）は自動更新を見送る。ON = 見送る */
+  autoReloadSkipWhenMinimized: boolean;
+  /** true のとき、画面に一部も表示されていないカラムの自動更新を見送る。ON = 見送る */
+  autoReloadSkipHiddenColumns: boolean;
   columnScale: ColumnScale;
   /** アプリ自身のUIの表示サイズ（auto は端末の設定に追従） */
   uiScale: UiScale;
@@ -252,6 +261,10 @@ export const DEFAULT_GLOBAL_SETTINGS: GlobalSettings = {
   hideAdEnabled: true,
   hideGrokButtonEnabled: false,
   apiRateLimitMonitorEnabled: true,
+  autoReloadTiming: "jitter",
+  autoReloadSkipWhenInactive: false,
+  autoReloadSkipWhenMinimized: true,
+  autoReloadSkipHiddenColumns: false,
   columnScale: "default",
   uiScale: "auto",
   language: "auto",
