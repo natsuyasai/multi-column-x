@@ -23,6 +23,7 @@ class MainPageForegroundTest {
   @Test
   fun `onPauseとonResumeがメイン画面へ背面と前面を通知する`() {
     val source = SourceText.mask(File("src/main/java/com/natsuyasai/multicolumnx/MainActivity.kt").readText())
+
     fun body(name: String): String {
       val m = Regex("""\bfun\s+$name\s*\([^)]*\)\s*\{""").find(source)!!
       val open = m.range.last
