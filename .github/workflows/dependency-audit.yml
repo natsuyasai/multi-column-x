@@ -1,4 +1,4 @@
-# 依存ライブラリの脆弱性監査。PR ごとではなく週次で実行する。
+# 依存ライブラリの脆弱性監査（npm / Rust / Gradle(Kotlin)）。PR ごとではなく週次で実行する。
 # 失敗（脆弱性の検出）は continue-on-error にせず、GitHub Actions の失敗通知で確認する。
 # 注意: schedule 実行はデフォルトブランチ（main）上のワークフローだけが動く。
 #       develop にマージしただけでは動かず、次のリリースで main に入ってから定期実行が始まる。
@@ -6,8 +6,8 @@ name: Dependency Audit
 
 on:
   schedule:
-    # 毎週月曜 00:23 UTC（日本時間 9:23）。:00 を避けて混雑を回避する
-    - cron: "23 0 * * 1"
+    # 毎週木曜 00:23 UTC（日本時間 木曜 9:23）。:00 を避けて混雑を回避する
+    - cron: "23 0 * * 4"
   workflow_dispatch:
 
 permissions:
@@ -36,3 +36,68 @@ jobs:
         run: |
           cargo install cargo-audit --locked
           cargo audit --file src-tauri/Cargo.lock
+
+  # Android（Kotlin）の Gradle 依存。ロックファイルも verification-metadata も無いため、
+  # CI の中でだけ gradle/verification-metadata.xml を生成して osv-scanner で走査する。
+  # ※ このファイルはリポジトリにコミットしないこと（あるとローカルのビルドで依存検証が有効になる）。
+  gradle-audit:
+    runs-on: ubuntu-latest
+    env:
+      OSV_SCANNER_VERSION: v2.7.1
+      # osv-scanner_SHA256SUMS（リリース資産）の osv-scanner_linux_amd64 の値
+      OSV_SCANNER_SHA256: fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+      # ci.yml の android ジョブと同じ手順。プラグインを増減したら両方を更新すること。
+      - name: Generate Tauri Android gradle glue
+        run: |
+          set -e
+          META=$(cargo metadata --manifest-path src-tauri/Cargo.toml --format-version 1)
+          dir_of() {
+            local mp
+            mp=$(echo "$META" | jq -r --arg n "$1" '.packages[]|select(.name==$n)|.manifest_path' | head -1)
+            echo "${mp%/Cargo.toml}"
+          }
+          TAURI="$(dir_of tauri)/mobile/android"
+          OPENER="$(dir_of tauri-plugin-opener)/android"
+          {
+            echo "include ':tauri-android'"
+            echo "project(':tauri-android').projectDir = new File('$TAURI')"
+            echo "include ':tauri-plugin-opener'"
+            echo "project(':tauri-plugin-opener').projectDir = new File('$OPENER')"
+          } > src-tauri/gen/android/tauri.settings.gradle
+          printf '%s\n' \
+            "val implementation by configurations" \
+            "dependencies {" \
+            "  implementation(\"androidx.lifecycle:lifecycle-process:2.10.0\")" \
+            "  implementation(project(\":tauri-android\"))" \
+            "  implementation(project(\":tauri-plugin-opener\"))" \
+            > src-tauri/gen/android/app/tauri.build.gradle.kts
+          printf '}' >> src-tauri/gen/android/app/tauri.build.gradle.kts
+          cat src-tauri/gen/android/tauri.settings.gradle
+      - name: Generate verification-metadata.xml
+        working-directory: src-tauri/gen/android
+        run: |
+          set -e
+          chmod +x ./gradlew
+          ./gradlew --write-verification-metadata sha256 help
+          test -s gradle/verification-metadata.xml
+          echo "components: $(grep -c '<component ' gradle/verification-metadata.xml)"
+      - name: Install osv-scanner (pinned, checksum verified)
+        run: |
+          set -e
+          curl -fsSL -o osv-scanner \
+            "https://github.com/google/osv-scanner/releases/download/${OSV_SCANNER_VERSION}/osv-scanner_linux_amd64"
+          echo "${OSV_SCANNER_SHA256}  osv-scanner" | sha256sum -c -
+          chmod +x osv-scanner
+      - name: osv-scanner (Gradle)
+        run: ./osv-scanner scan source --lockfile=src-tauri/gen/android/gradle/verification-metadata.xml
