@@ -6,7 +6,7 @@ buildscript {
   }
   dependencies {
     classpath("com.android.tools.build:gradle:8.13.2")
-    classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:2.3.21")
+    classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.21")
     classpath("org.jlleitschuh.gradle:ktlint-gradle:14.2.0")
     // AGP が推移的に引く既知の脆弱な版を修正版へ引き上げる（ビルド時のみ使われ、APK には入らない）。
     // buildSrc/build.gradle.kts にも同じ指定がある（両方を揃えて更新すること）。
