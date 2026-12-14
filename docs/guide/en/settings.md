@@ -82,6 +82,10 @@ Turn on **"Enable media preview"** and apply to see a larger preview of images, 
 
 Set how auto-reload behaves for the whole app (shared by all columns; the interval of each column is set in "Column defaults" and the column settings).
 
+![App settings: Auto-reload category](../images/app-settings-auto-reload.png)
+
+_Set the reload timing and the conditions under which auto-reload pauses. (The screenshot shows the Japanese UI.)_
+
 - **Reload timing** — Choose "Randomized" (default) or "Exact".
 - **When to pause auto-reload** — While no app window has focus (desktop only), while minimized (on Android, while the app is in the background), and for columns that are not on screen. Turn each on to pause auto-reload under that condition.
 
