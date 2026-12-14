@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
   isColumnBuildStale,
+  isColumnBuilt,
   resetColumnBuildRegistry,
 } from "@/lib/columnBuildRegistry";
 import {
@@ -191,6 +192,18 @@ describe("columnWebview service", () => {
       await createColumnWebview(column, "/data/acc-1", bounds);
       expect(isColumnBuildStale(column, changedGlobal)).toBe(false);
       expect(isColumnBuildStale(column, DEFAULT_GLOBAL_SETTINGS)).toBe(true);
+    });
+
+    it("同じラベルの WebView が既にあるとき(メイン UI だけ読み直した後)は作成済みとして記録する", async () => {
+      useAppStore.setState({ isMobile: false });
+      const column = makeColumn();
+      vi.mocked(invoke).mockRejectedValueOnce(
+        "a webview with label `column-col-1` already exists",
+      );
+      await expect(
+        createColumnWebview(column, "/data/acc-1", bounds),
+      ).resolves.toBeUndefined();
+      expect(isColumnBuilt(column.id)).toBe(true);
     });
 
     it("作成が失敗したら記録されない", async () => {
