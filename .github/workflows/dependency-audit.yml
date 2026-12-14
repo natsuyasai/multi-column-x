@@ -37,9 +37,11 @@ jobs:
           cargo install cargo-audit --locked
           cargo audit --file src-tauri/Cargo.lock
 
-  # Android（Kotlin）の Gradle 依存。ロックファイルも verification-metadata も無いため、
-  # CI の中でだけ gradle/verification-metadata.xml を生成して osv-scanner で走査する。
-  # ※ このファイルはリポジトリにコミットしないこと（あるとローカルのビルドで依存検証が有効になる）。
+  # Android（Kotlin）の Gradle 依存。
+  # 監査対象はアプリに組み込まれる実行時の依存（universalReleaseRuntimeClasspath）だけで、
+  # ビルドツール（AGP の推移依存など）は対象外とする（ユーザー判断）。
+  # ロックファイルは CI の中でだけ作り、リポジトリには入れない
+  # （入れるとローカルのビルドで依存が固定されてしまうため）。
   gradle-audit:
     runs-on: ubuntu-latest
     env:
@@ -84,14 +86,28 @@ jobs:
             > src-tauri/gen/android/app/tauri.build.gradle.kts
           printf '}' >> src-tauri/gen/android/app/tauri.build.gradle.kts
           cat src-tauri/gen/android/tauri.settings.gradle
-      - name: Generate verification-metadata.xml
+      - name: Generate gradle.lockfile (runtime classpath only)
         working-directory: src-tauri/gen/android
         run: |
           set -e
           chmod +x ./gradlew
-          ./gradlew --write-verification-metadata sha256 help
-          test -s gradle/verification-metadata.xml
-          echo "components: $(grep -c '<component ' gradle/verification-metadata.xml)"
+          # init script は CI 内だけで生成する。buildscript のロックは有効にしない
+          cat > "$RUNNER_TEMP/lock.gradle" <<'EOF'
+          allprojects {
+            dependencyLocking {
+              lockAllConfigurations()
+            }
+          }
+          EOF
+          ./gradlew -I "$RUNNER_TEMP/lock.gradle" :app:dependencies \
+            --configuration universalReleaseRuntimeClasspath --write-locks
+          test -s app/gradle.lockfile
+          echo "locked entries: $(grep -vc '^#' app/gradle.lockfile)"
+          # ビルドツール由来の依存が混ざっていないこと
+          if grep -qE 'com.android.tools|org.jetbrains.kotlin:kotlin-gradle-plugin|io.netty|org.bouncycastle' app/gradle.lockfile; then
+            echo "build tool dependencies found in lockfile" >&2
+            exit 1
+          fi
       - name: Install osv-scanner (pinned, checksum verified)
         run: |
           set -e
@@ -100,4 +116,4 @@ jobs:
           echo "${OSV_SCANNER_SHA256}  osv-scanner" | sha256sum -c -
           chmod +x osv-scanner
       - name: osv-scanner (Gradle)
-        run: ./osv-scanner scan source --lockfile=src-tauri/gen/android/gradle/verification-metadata.xml
+        run: ./osv-scanner scan source --lockfile=src-tauri/gen/android/app/gradle.lockfile
