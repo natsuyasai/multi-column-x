@@ -39,6 +39,16 @@ project(":app") {
       exclude("**/generated/**")
     }
   }
+  // ktlint が引く logback 1.3 系には既知の脆弱性があり、1.3 系の修正版が無いため 1.5 系へ引き上げる。
+  // ktlint は Gradle のワーカー（JDK 17）で動くため、Java 11 以上が要る 1.5 系でも動作する。
+  configurations.matching { it.name.startsWith("ktlint") }.configureEach {
+    resolutionStrategy.eachDependency {
+      if (requested.group == "ch.qos.logback") {
+        useVersion("1.5.38")
+        because("CVE-2025-11226 などの修正版")
+      }
+    }
+  }
 }
 
 tasks.register("clean").configure {
