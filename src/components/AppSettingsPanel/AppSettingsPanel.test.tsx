@@ -1228,13 +1228,19 @@ describe("AppSettingsPanel カラム既定値 - 更新周期欄の注意", () =>
         columns={fiveSameAccount}
       />,
     );
-    openCategory("カラム既定値");
+    openCategory("自動更新");
     const group = screen.getByRole("group", { name: "更新のタイミング" });
     fireEvent.click(within(group).getByRole("button", { name: "厳密" }));
+    openCategory("カラム既定値");
     expect(screen.queryByRole("note")).not.toBeInTheDocument();
+    openCategory("自動更新");
     fireEvent.click(
-      within(group).getByRole("button", { name: "揺らぎあり（おすすめ）" }),
+      within(screen.getByRole("group", { name: "更新のタイミング" })).getByRole(
+        "button",
+        { name: "揺らぎあり（おすすめ）" },
+      ),
     );
+    openCategory("カラム既定値");
     expect(screen.getByRole("note")).toBeInTheDocument();
   });
 
@@ -1267,7 +1273,7 @@ describe("AppSettingsPanel カラム既定値 - 更新周期欄の注意", () =>
   });
 });
 
-describe("AppSettingsPanel カラム既定値 - 自動更新の動作", () => {
+describe("AppSettingsPanel 自動更新カテゴリ", () => {
   const timingGroup = () =>
     screen.getByRole("group", { name: "更新のタイミング" });
   const skipInactive = () =>
@@ -1287,9 +1293,9 @@ describe("AppSettingsPanel カラム既定値 - 自動更新の動作", () => {
       name: "画面に表示されていないカラムは自動更新しない",
     });
 
-  it("カラム既定値の区分に更新タイミングと見送る条件が表示される", () => {
+  it("自動更新の区分に更新タイミングと見送る条件が表示される", () => {
     render(<AppSettingsPanel {...defaultProps} />);
-    openCategory("カラム既定値");
+    openCategory("自動更新");
 
     const group = timingGroup();
     expect(
@@ -1307,7 +1313,7 @@ describe("AppSettingsPanel カラム既定値 - 自動更新の動作", () => {
   it("Androidでは非アクティブ時の項目が表示されず最小化時と非表示カラムは表示される", () => {
     mockStoreState.isMobile = true;
     render(<AppSettingsPanel {...defaultProps} />);
-    openCategory("カラム既定値");
+    openCategory("自動更新");
 
     expect(skipInactive()).not.toBeInTheDocument();
     expect(skipMinimized()).not.toBeInTheDocument();
@@ -1318,7 +1324,7 @@ describe("AppSettingsPanel カラム既定値 - 自動更新の動作", () => {
   it("更新タイミングと見送る条件を変えて適用すると設定に反映される", () => {
     const onApply = vi.fn();
     render(<AppSettingsPanel {...defaultProps} onApply={onApply} />);
-    openCategory("カラム既定値");
+    openCategory("自動更新");
 
     fireEvent.click(
       within(timingGroup()).getByRole("button", { name: "厳密" }),
@@ -1340,7 +1346,7 @@ describe("AppSettingsPanel カラム既定値 - 自動更新の動作", () => {
 
   it("選んだ更新タイミングの説明文が表示される", () => {
     render(<AppSettingsPanel {...defaultProps} />);
-    openCategory("カラム既定値");
+    openCategory("自動更新");
 
     expect(screen.getByText(/周期に ±20% の揺らぎを入れ/)).toBeInTheDocument();
     fireEvent.click(
@@ -1355,7 +1361,7 @@ describe("AppSettingsPanel カラム既定値 - 自動更新の動作", () => {
     const { container } = render(<AppSettingsPanel {...defaultProps} />);
     await act(() => i18n.changeLanguage("en"));
     try {
-      openCategory("Column defaults");
+      openCategory("Auto-reload");
       const heading = screen.getByRole("heading", {
         level: 3,
         name: "Auto-reload behavior",
@@ -2346,7 +2352,7 @@ describe("AppSettingsPanel カテゴリ構成", () => {
       nav.getAllByRole("heading", { level: 3 }).map((h) => h.textContent),
     ).toEqual(["一般", "カラム", "データ・拡張", "アプリ"]);
     expect(nav.getAllByRole("list").map((l) => navButtonLabels(l))).toEqual([
-      ["表示", "閲覧・フィルタ", "メディア", "カラム既定値"],
+      ["表示", "閲覧・フィルタ", "メディア", "自動更新", "カラム既定値"],
       ["カラム配置", "プリセット"],
       ["拡張機能", "バックアップ"],
       ["メンテナンス", "このアプリについて"],
@@ -2501,7 +2507,6 @@ describe("AppSettingsPanel カテゴリ構成", () => {
     openCategory("カラム既定値");
     expect(sectionHeadings()).toEqual([
       "自動更新",
-      "自動更新の動作",
       "表示",
       "画像",
       "画像ブラー",

@@ -31,6 +31,7 @@ import {
   OfficialSettingsSection,
 } from "./AppInfoSections";
 import styles from "./AppSettingsPanel.module.scss";
+import { AutoReloadSettingsSection } from "./AutoReloadSettingsSection";
 import { BackupTab } from "./BackupTab";
 import { ColumnDefaultsSections } from "./ColumnDefaultsSections";
 import { ColumnLayoutTab } from "./ColumnLayoutTab";
@@ -276,13 +277,20 @@ function renderCategory(
       return renderFilterCategory(ctx);
     case "media":
       return renderMediaCategory(ctx);
+    case "autoReload":
+      return (
+        <AutoReloadSettingsSection
+          draft={ctx.draft}
+          set={ctx.set}
+          isMobile={ctx.isMobile}
+        />
+      );
     case "columnDefaults":
       return (
         <ColumnDefaultsSections
           draft={ctx.draft}
           set={ctx.set}
           onApplyToAllColumns={ctx.onApplyDefaultsToAllColumns}
-          isMobile={ctx.isMobile}
           columns={ctx.columns}
         />
       );

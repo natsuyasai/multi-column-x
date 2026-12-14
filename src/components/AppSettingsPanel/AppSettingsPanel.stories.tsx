@@ -795,11 +795,11 @@ export const PopupWindowBoundsModeRestoreDesktop: Story = {
   },
 };
 
-export const AutoReloadBehaviorDesktop: Story = {
-  name: "カラム既定値: 自動更新の動作で更新タイミングを切り替えられ見送る条件が3つ表示される",
+export const AutoReloadCategoryDesktop: Story = {
+  name: "自動更新: 自動更新の動作で更新タイミングを切り替えられ見送る条件が3つ表示される",
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await openCategory(canvas, "カラム既定値");
+    await openCategory(canvas, "自動更新");
     const group = canvas.getByRole("group", { name: "更新のタイミング" });
     const jitter = within(group).getByRole("button", {
       name: "揺らぎあり（おすすめ）",
@@ -827,8 +827,8 @@ export const AutoReloadBehaviorDesktop: Story = {
   },
 };
 
-export const AutoReloadBehaviorMobile: Story = {
-  name: "カラム既定値: Android では非アクティブ時の項目が出ず最小化の文言が裏に回っている間になる",
+export const AutoReloadCategoryMobile: Story = {
+  name: "自動更新: Android では非アクティブ時の項目が出ず最小化の文言が裏に回っている間になる",
   decorators: [
     (Story) => (
       <MobileRoot>
@@ -840,7 +840,7 @@ export const AutoReloadBehaviorMobile: Story = {
   ],
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await openCategory(canvas, "カラム既定値");
+    await openCategory(canvas, "自動更新");
     await expect(
       canvas.queryByRole("checkbox", {
         name: "アプリのどのウィンドウにもフォーカスが無い間は自動更新しない",
@@ -1212,6 +1212,7 @@ export const AndroidTapTargets: Story = {
         "表示",
         "閲覧・フィルタ",
         "メディア",
+        "自動更新",
         "カラム既定値",
         "Android専用",
         "メンテナンス",
@@ -1494,7 +1495,9 @@ export const IntervalNoticeShown: Story = {
     await expect(canvas.getByRole("note")).toHaveTextContent(
       "実際の更新間隔が設定より長くなることがあります",
     );
+    await openCategory(canvas, "自動更新");
     await userEvent.click(canvas.getByRole("button", { name: "厳密" }));
+    await openCategory(canvas, "カラム既定値");
     await expect(canvas.queryByRole("note")).not.toBeInTheDocument();
   },
 };
