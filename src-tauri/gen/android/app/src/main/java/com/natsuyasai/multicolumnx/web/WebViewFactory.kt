@@ -76,6 +76,10 @@ class WebViewFactory(
       CookieManager.getInstance().setAcceptThirdPartyCookies(wv, true)
     }
     if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+      // 意図的に全オリジン（"*"）で実行する。ポップアップは open_link_popup_window で任意の
+      // http/https サイトを開き、その上にも popup_toolbar（閉じる・アカウント切替 UI）が
+      // この init script で描画されるため、X 系オリジンに絞るとツールバーが消えて閉じられなくなる。
+      // ネイティブブリッジは別途 addWebMessageListener で X 系オリジンに限定している（BridgeOrigins.kt）。
       WebViewCompat.addDocumentStartJavaScript(wv, initScript, setOf("*"))
     }
     return ConfiguredWebView(wv, profileApplied)

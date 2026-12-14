@@ -581,6 +581,12 @@ pub fn switch_popup_session_android(
     // popup_toolbar → PopupSessionBridge → AppBridge.onPopupSwitchSession（JNI）経由の
     // 呼び出しは switch_popup_session（Tauri コマンド）を経由しないため、ここでも検証する。
     validate_link_popup_url(url)?;
+    // デスクトップの switch_popup_session（resolve_account_data_directory）と同様に、
+    // 登録済みアカウントだけを受け付ける（任意の accountId でプロファイルを作らせない）。
+    // 旧ポップアップを閉じる前に検証し、失敗時は既存のポップアップを維持する。
+    if !crate::commands::settings_store::account_is_registered(app, account_id) {
+        return Err(format!("account not found: {account_id}"));
+    }
     // compose（COMPOSE_PREFIX）のセッション切替は「常駐の置換」として扱う。
     // POPUP_PREFIX 固定で再作成すると常駐ラベルが popup- になり compose 扱いから
     // 外れてしまう（旧バグ）ため、COMPOSE_PREFIX を維持し常駐状態も更新する。
