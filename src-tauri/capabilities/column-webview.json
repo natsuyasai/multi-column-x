@@ -14,8 +14,6 @@
   "permissions": [
     "core:event:allow-listen",
     "core:event:allow-unlisten",
-    "opener:default",
-    "opener:allow-default-urls",
     "allow-open-popup-window",
     "allow-open-link-popup-window",
     "allow-close-popup-window",

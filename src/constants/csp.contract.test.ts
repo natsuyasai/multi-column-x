@@ -55,4 +55,11 @@ describe("メイン画面CSPの契約", () => {
     expect(scriptSrc.has("'unsafe-inline'")).toBe(false);
     expect(scriptSrc.has("'unsafe-eval'")).toBe(false);
   });
+
+  it("baseタグとフォームの送信先は禁止されている", () => {
+    const directives = parseCsp(tauriConf.app.security.csp);
+
+    expect(directives["base-uri"]).toEqual(["'none'"]);
+    expect(directives["form-action"]).toEqual(["'none'"]);
+  });
 });

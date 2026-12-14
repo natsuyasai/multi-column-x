@@ -312,6 +312,62 @@ mod tests {
     }
 
     #[test]
+    fn column_webviewはopenerとshellの権限を持たない() {
+        let json: serde_json::Value =
+            serde_json::from_str(include_str!("../capabilities/column-webview.json"))
+                .expect("column-webview.json のパースに失敗した");
+        let permissions: Vec<&str> = json["permissions"]
+            .as_array()
+            .expect("permissions 配列が見つからない")
+            .iter()
+            .filter_map(|p| p.as_str().or_else(|| p["identifier"].as_str()))
+            .collect();
+        for permission in permissions {
+            assert!(
+                !permission.starts_with("opener:") && !permission.starts_with("shell:"),
+                "リモートの x.com ページに付く capability に {permission} を含めてはならない"
+            );
+        }
+    }
+
+    /// デスクトップのカラムは main ウィンドウの子 WebView（`currentWindow.label` が "main"、
+    /// `currentWebview.label` が "column-…"）。capability の `windows` はウィンドウのラベルで判定
+    /// されるため、"main" が無いと全カラムの inject IPC が ACL で拒否される（実機で確認済み）。
+    #[test]
+    fn column_webviewのwindowsにmainが含まれる_デスクトップのカラムはmainの子webviewのため() {
+        let json: serde_json::Value =
+            serde_json::from_str(include_str!("../capabilities/column-webview.json"))
+                .expect("column-webview.json のパースに失敗した");
+        let windows: Vec<&str> = json["windows"]
+            .as_array()
+            .expect("windows 配列が見つからない")
+            .iter()
+            .filter_map(|w| w.as_str())
+            .collect();
+        assert!(
+            windows.contains(&"main"),
+            "column-webview.json の windows に main が無いと、デスクトップのカラムの IPC が拒否される"
+        );
+    }
+
+    #[test]
+    fn いずれのcapabilityもshellプラグインの権限を持たない() {
+        for (name, content) in [
+            ("default.json", include_str!("../capabilities/default.json")),
+            ("updater.json", include_str!("../capabilities/updater.json")),
+            (
+                "column-webview.json",
+                include_str!("../capabilities/column-webview.json"),
+            ),
+        ] {
+            assert!(
+                !content.contains("shell:"),
+                "{name} に shell プラグインの権限がある"
+            );
+        }
+    }
+
+    #[test]
     fn メインウィンドウのopener許可はリリース一覧のurlだけに限定されている() {
         let json: serde_json::Value =
             serde_json::from_str(include_str!("../capabilities/default.json"))

@@ -105,14 +105,11 @@ jobs:
           }
           TAURI="$(dir_of tauri)/mobile/android"
           OPENER="$(dir_of tauri-plugin-opener)/android"
-          SHELL_DIR="$(dir_of tauri-plugin-shell)/android"
           {
             echo "include ':tauri-android'"
             echo "project(':tauri-android').projectDir = new File('$TAURI')"
             echo "include ':tauri-plugin-opener'"
             echo "project(':tauri-plugin-opener').projectDir = new File('$OPENER')"
-            echo "include ':tauri-plugin-shell'"
-            echo "project(':tauri-plugin-shell').projectDir = new File('$SHELL_DIR')"
           } > src-tauri/gen/android/tauri.settings.gradle
           # ktlint(.kts) は末尾改行なしを要求するため printf で最終行に改行を付けない。
           printf '%s\n' \
@@ -121,7 +118,6 @@ jobs:
             "  implementation(\"androidx.lifecycle:lifecycle-process:2.10.0\")" \
             "  implementation(project(\":tauri-android\"))" \
             "  implementation(project(\":tauri-plugin-opener\"))" \
-            "  implementation(project(\":tauri-plugin-shell\"))" \
             > src-tauri/gen/android/app/tauri.build.gradle.kts
           printf '}' >> src-tauri/gen/android/app/tauri.build.gradle.kts
           echo "--- tauri.settings.gradle ---"
