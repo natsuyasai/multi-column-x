@@ -96,6 +96,11 @@ dependencies {
   implementation("androidx.appcompat:appcompat:1.8.0")
   implementation("androidx.activity:activity-ktx:1.13.0")
   implementation("com.google.android.material:material:1.14.0")
+  // tauri-android が推移的に持ち込む jackson 2.15.3 には既知の脆弱性がある（jackson-core 3 件 /
+  // jackson-databind 12 件）。BOM で jackson の全モジュールを修正版の 2.18 系に揃える
+  // （BOM は jackson-datatype-json-org なども同じ版に揃える）。
+  // Tauri 側が jackson を更新したら、この指定は不要になるので見直すこと。
+  implementation(platform("com.fasterxml.jackson:jackson-bom:2.18.13"))
   implementation("androidx.lifecycle:lifecycle-process:2.11.1")
   testImplementation("junit:junit:4.13.2")
   // BridgeMessages.kt が org.json.JSONObject を使う。android.jar の org.json はスタブ
