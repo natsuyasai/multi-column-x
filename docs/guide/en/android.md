@@ -86,6 +86,14 @@ Turn on **"Enable media preview"** in the "Media" category of the app settings (
 
 See [Media preview](./settings#media-preview) for details.
 
+## Downloading videos
+
+You can save a video from its long-press menu or from **"Download video"** at the top of a popup. You choose where to save it first, and then the download starts.
+
+- **Notification permission** — On Android 13 and later, the app asks for notification permission when you download a video. Progress, completion, and failure are shown as device notifications. You can still save videos without it, but no status is shown. To change this later, allow notifications for this app in your device settings.
+- **Downloading several videos** — If you pick another video during a download, you can choose its save location right away. Videos are downloaded one at a time, in order.
+- **Videos with separate video and audio** — The video and audio are saved as separate files. You choose the location for the video first, then the audio. If you cancel only one of them, only the other is saved.
+
 ## Composing posts
 
 If you enable "Launch the X app with the post button" under **"Posting (Android)"** in the app settings, the ✏️ button opens the X app on your device so you can post from there (when disabled, the in-app compose screen is used).
