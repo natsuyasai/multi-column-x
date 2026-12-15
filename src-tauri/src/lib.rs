@@ -392,6 +392,7 @@ pub fn run() {
             commands::webview::report_new_posts_count,
             commands::webview::report_official_settings,
             commands::webview::report_api_rate_limit,
+            commands::webview::report_timeline_response,
             commands::webview::report_keyboard_shortcut,
             commands::webview::get_mobile_insets,
             commands::webview::set_column_cookies,
@@ -413,6 +414,8 @@ pub fn run() {
             commands::relaunch::relaunch_app,
             #[cfg(desktop)]
             commands::video_download::download_video,
+            #[cfg(desktop)]
+            commands::app_activity::get_app_activity,
             #[cfg(desktop)]
             commands::media_preview::show_media_preview,
             #[cfg(desktop)]

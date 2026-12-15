@@ -168,6 +168,7 @@ Android では、画像・動画のポップアップ表示（全画面）を**�
 column の JS から `MediaPopupBridge(columnId)` → `AppBridge.onMediaPopupRequest` → JNI → `open_media_popup_from_android` → 共通関数 `open_media_popup_mobile`（mobile 版 `open_popup_window` と共用）の順に渡る。
 
 - **送信元カラムを JS に申告させない**。`MediaPopupBridge` が閉包で持つ `columnId`（= Rust の registry ラベル）を使い、ポップアップは送信元カラム自身のアカウントで開く（`ApiRateLimitBridge` と同型）。
+- 既存のレート制限ブリッジ（`ApiRateLimitBridge` / `onApiRateLimitReport`）には、自動更新の自動停止用のタイムライン応答（payload の `kind: "timelineResponse"`）も同じメッセージ型で流れ、Rust 側で振り分ける（Kotlin・JNI 名・ProGuard は変えていない）。
 - JNI 経由は `require_registered = true` で、URL を `validate_media_page_url`（https + X ホスト + パスが `/<user>/status/<id>/photo|video/<n>` または `/i/status/<id>[/photo|video/<n>]`）に限定し、`column-` で始まらないラベル・registry 未登録のラベル（削除済みカラム等）を拒否する。侵害された column の JS から任意 URL を開かれないための再検証であり、Tauri コマンド版（`require_registered = false`）は従来の `validate_media_popup_url` のまま。
 - ポップアップ生成は UI スレッド同期を伴うため、JNI ハンドラは `tauri::async_runtime::spawn` へ逃がして即 return する。ダブルタップで 2 枚開かないよう、`MediaPopupBridge` は同一 URL の要求を 1 秒（`DUPLICATE_WINDOW_MS`）以内なら無視する。
 - JS 名 `__mcxMediaPopupBridge` は `ColumnWebViewManager.kt`（`MEDIA_POPUP_BRIDGE_JS_NAME`）と inject で一致させる。新ブリッジにしたのは、`VideoDownloadRequestBridge`（動画 DL 専用）へ相乗りすると責務が混ざり、JS 名＝権限境界の単位も分けにくくなるため。
@@ -319,7 +320,7 @@ Tauri コマンドは増えないので ACL の変更はなく、Rust から呼�
 - **画面の左右端（システムのジェスチャー領域。`WindowInsetsCompat.Type.systemGestures()` の left / right）で始まった操作は、指を離した時点（ACTION_UP）で通知する**。端からの操作は端末の戻るジェスチャーになりうる。指を置いた時点で切り替えると、戻る操作の対象が直前に触れた端のカラムに変わってしまう。戻るジェスチャーとして扱われた操作は ACTION_CANCEL になるので通知しない。端以外は指を置いた時点（ACTION_DOWN）で通知する。
 - **2 本目の指は判定に使わない**。2 本目の指は別の View に ACTION_DOWN として届くため、`ColumnTouchResolver`（全カラムで 1 インスタンス）が操作中のカラム（owner）を保持し、離すか取り消されるまで他のカラムを無視する。カラム削除時は `forget` で状態を捨てる。
 - **配置し直しは `keepWindow: "sameCount"`**。指で右側のカラムを選んだ後に、アクティブ位置を基準に配置し直すと表示中のカラムの組がずれる。そのためリサイズ・ダイアログを閉じる・UI 倍率変更で通る `recalculateAllBounds` の mobile 分岐は、表示列数が変わらない限り現在の組を保つ（列数が変わる場合は従来どおりアクティブ基準）。
-- 起動時・全再構築（`restoreMobileColumns`）の途中で通知が来た場合は、その選択で配置し直して復元を打ち切る（元の対象で上書きしない）。
+- 起動時・全再構築（`restoreMobileColumns`）の途中で通知が来た場合は、その選択で配置し直す（元の対象で上書きしない）。残りのカラムの作成は続ける。カラムは「画面に表示されるカラム → 残りをタブの並び順」で 1 秒間隔に作るため、まだ作っていないカラムへ切り替えたら（`setActiveColumn` 内で）そのカラムを順番を待たずに先に作る（`createMobileColumnCreator` の `ensureCreated`。二重には作らない）。スワイプバーの同期は表示カラムを作り終えた時点（`visibleColumnsReady`）で始め、更新確認・更新内容の表示・H.264 案内は全カラムの作成後（`columnsRestored`）に行う。
 
 ## WebView レンダラーの異常終了
 

@@ -72,10 +72,18 @@ export const targets = [
   {
     file: "app-settings-general",
     storyId: "components-appsettingspanel--default",
-    viewport: DESKTOP,
+    viewport: { width: 1280, height: 800 },
     theme: "light",
     clip: "dialog",
-    clickButtons: ["一般"],
+    clickButtons: ["表示"],
+  },
+  {
+    file: "app-settings-auto-reload",
+    storyId: "components-appsettingspanel--default",
+    viewport: { width: 1280, height: 800 },
+    theme: "light",
+    clip: "dialog",
+    clickButtons: ["自動更新"],
   },
   {
     file: "column-layout-tab",
@@ -173,8 +181,8 @@ export const targets = [
     file: "android-app-settings-android",
     storyId:
       "components-appsettingspanel--android-fullscreen-with-mobile-groups",
-    viewport: MOBILE,
+    // カテゴリ一覧が 1 画面に収まるよう縦を伸ばす（項目が増えると 844 では収まらない）
+    viewport: { width: 390, height: 920 },
     theme: "light",
-    scrollToHeading: "Android専用",
   },
 ];

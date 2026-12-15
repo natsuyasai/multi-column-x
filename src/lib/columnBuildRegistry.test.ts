@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_COLUMN_SETTINGS,
   DEFAULT_GLOBAL_SETTINGS,
@@ -6,9 +6,11 @@ import {
 } from "@/types";
 import {
   clearColumnBuild,
+  isColumnBuilt,
   isColumnBuildStale,
   recordColumnBuild,
   resetColumnBuildRegistry,
+  subscribeColumnBuild,
 } from "./columnBuildRegistry";
 import { columnBuildSignature } from "./columnBuildSignature";
 
@@ -62,5 +64,57 @@ describe("columnBuildRegistry", () => {
     recordColumnBuild(column.id, columnBuildSignature(column, global));
     clearColumnBuild(column.id);
     expect(isColumnBuildStale(changed, global)).toBe(false);
+  });
+});
+
+describe("columnBuildRegistry の購読", () => {
+  beforeEach(() => resetColumnBuildRegistry());
+
+  it("構築を記録すると購読者へbuiltが通知され構築済みと判定される", () => {
+    const listener = vi.fn();
+    const unsubscribe = subscribeColumnBuild(listener);
+    recordColumnBuild("c1", "sig");
+    expect(listener).toHaveBeenCalledWith({ type: "built", columnId: "c1" });
+    expect(isColumnBuilt("c1")).toBe(true);
+    unsubscribe();
+  });
+
+  it("破棄を記録すると購読者へclearedが通知され未構築と判定される", () => {
+    const listener = vi.fn();
+    recordColumnBuild("c1", "sig");
+    const unsubscribe = subscribeColumnBuild(listener);
+    clearColumnBuild("c1");
+    expect(listener).toHaveBeenCalledWith({ type: "cleared", columnId: "c1" });
+    expect(isColumnBuilt("c1")).toBe(false);
+    unsubscribe();
+  });
+
+  it("解除した購読者には通知されない", () => {
+    const listener = vi.fn();
+    subscribeColumnBuild(listener)();
+    recordColumnBuild("c1", "sig");
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it("購読者が例外を投げても他の購読者へ通知される", () => {
+    const bad = vi.fn(() => {
+      throw new Error("boom");
+    });
+    const good = vi.fn();
+    const u1 = subscribeColumnBuild(bad);
+    const u2 = subscribeColumnBuild(good);
+    expect(() => recordColumnBuild("c1", "sig")).not.toThrow();
+    expect(good).toHaveBeenCalledTimes(1);
+    u1();
+    u2();
+  });
+
+  it("テスト用のリセットでは購読者は消えない", () => {
+    const listener = vi.fn();
+    const unsubscribe = subscribeColumnBuild(listener);
+    resetColumnBuildRegistry();
+    recordColumnBuild("c1", "sig");
+    expect(listener).toHaveBeenCalledTimes(1);
+    unsubscribe();
   });
 });

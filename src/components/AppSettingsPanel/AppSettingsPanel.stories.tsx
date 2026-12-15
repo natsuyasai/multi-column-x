@@ -62,6 +62,10 @@ const globalSettings: GlobalSettings = {
   hideAdEnabled: true,
   hideGrokButtonEnabled: false,
   apiRateLimitMonitorEnabled: true,
+  autoReloadTiming: "jitter",
+  autoReloadSkipWhenInactive: false,
+  autoReloadSkipWhenMinimized: true,
+  autoReloadSkipHiddenColumns: false,
   columnScale: "default",
   uiScale: "auto",
   language: "auto",
@@ -791,6 +795,70 @@ export const PopupWindowBoundsModeRestoreDesktop: Story = {
   },
 };
 
+export const AutoReloadCategoryDesktop: Story = {
+  name: "自動更新: 自動更新の動作で更新タイミングを切り替えられ見送る条件が3つ表示される",
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await openCategory(canvas, "自動更新");
+    const group = canvas.getByRole("group", { name: "更新のタイミング" });
+    const jitter = within(group).getByRole("button", {
+      name: "揺らぎあり",
+    });
+    const strict = within(group).getByRole("button", { name: "厳密" });
+    await expect(jitter).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(strict);
+    await expect(strict).toHaveAttribute("aria-pressed", "true");
+    await expect(jitter).toHaveAttribute("aria-pressed", "false");
+    await expect(
+      canvas.getByRole("checkbox", {
+        name: "アプリのどのウィンドウにもフォーカスが無い間は自動更新しない",
+      }),
+    ).toBeInTheDocument();
+    await expect(
+      canvas.getByRole("checkbox", {
+        name: "最小化している間は自動更新しない",
+      }),
+    ).toBeChecked();
+    await expect(
+      canvas.getByRole("checkbox", {
+        name: "画面に表示されていないカラムは自動更新しない",
+      }),
+    ).toBeInTheDocument();
+  },
+};
+
+export const AutoReloadCategoryMobile: Story = {
+  name: "自動更新: Android では非アクティブ時の項目が出ず最小化の文言が裏に回っている間になる",
+  decorators: [
+    (Story) => (
+      <MobileRoot>
+        <ThemeRoot theme="dark">
+          <Story />
+        </ThemeRoot>
+      </MobileRoot>
+    ),
+  ],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await openCategory(canvas, "自動更新");
+    await expect(
+      canvas.queryByRole("checkbox", {
+        name: "アプリのどのウィンドウにもフォーカスが無い間は自動更新しない",
+      }),
+    ).not.toBeInTheDocument();
+    await expect(
+      canvas.getByRole("checkbox", {
+        name: "アプリが裏に回っている間は自動更新しない",
+      }),
+    ).toBeChecked();
+    await expect(
+      canvas.getByRole("checkbox", {
+        name: "画面に表示されていないカラムは自動更新しない",
+      }),
+    ).toBeInTheDocument();
+  },
+};
+
 export const MediaPreviewWhileInactiveDesktop: Story = {
   name: "メディア: 非アクティブでも拡大表示するトグルは拡大表示が無効の間は操作できない",
   args: {
@@ -1144,6 +1212,7 @@ export const AndroidTapTargets: Story = {
         "表示",
         "閲覧・フィルタ",
         "メディア",
+        "自動更新",
         "カラム既定値",
         "Android専用",
         "メンテナンス",
@@ -1407,5 +1476,28 @@ export const MobileListToDetail: Story = {
     await expect(
       canvas.getByRole("button", { name: "適用" }),
     ).toBeInTheDocument();
+  },
+};
+
+export const IntervalNoticeShown: Story = {
+  name: "カラム既定値: 既定の周期が短く対象カラムが多いと更新周期欄に注意が表示され厳密にすると消える",
+  args: {
+    settings: { ...globalSettings, defaultAutoReloadInterval: 60 },
+    columns: ["c1", "c2", "c3", "c4", "c5"].map((id, i) => ({
+      ...columns[0],
+      id,
+      order: i,
+    })),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await openCategory(canvas, "カラム既定値");
+    await expect(canvas.getByRole("note")).toHaveTextContent(
+      "実際の更新間隔が設定より長くなることがあります",
+    );
+    await openCategory(canvas, "自動更新");
+    await userEvent.click(canvas.getByRole("button", { name: "厳密" }));
+    await openCategory(canvas, "カラム既定値");
+    await expect(canvas.queryByRole("note")).not.toBeInTheDocument();
   },
 };

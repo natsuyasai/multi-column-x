@@ -2694,6 +2694,150 @@ describe("inject/auto_reload の更新ローディング表示", () => {
     expect(getBar()).toBeNull();
   });
 
+  describe("タイムライン取得の応答の報告", () => {
+    const RATE_HEADERS =
+      "x-rate-limit-limit: 500\r\nx-rate-limit-remaining: 20\r\nx-rate-limit-reset: 1700000000\r\n";
+    const bridgePostMessage = vi.fn();
+
+    /** 応答の status とヘッダーを持つ XHR を完了させる。 */
+    function respond(
+      url: string,
+      status: number,
+      headersRaw: string,
+    ): XMLHttpRequest {
+      const xhr = sendXhr(url);
+      Object.defineProperty(xhr, "status", { value: status });
+      Object.defineProperty(xhr, "getAllResponseHeaders", {
+        value: () => headersRaw,
+      });
+      finishXhr(xhr);
+      return xhr;
+    }
+
+    beforeEach(() => {
+      invokeMock.mockClear();
+      bridgePostMessage.mockClear();
+      window.__TAURI_INTERNALS__ = {
+        invoke: invokeMock,
+      } as unknown as typeof window.__TAURI_INTERNALS__;
+      window.__TAURI__ = { core: { invoke: invokeMock } };
+      window.__mcxApiRateLimitBridge = { postMessage: bridgePostMessage };
+    });
+
+    afterEach(() => {
+      window.__TAURI_INTERNALS__ = undefined;
+      window.__TAURI__ = undefined;
+      window.__mcxApiRateLimitBridge = undefined;
+      window.__multiColumnXConfig = undefined;
+    });
+
+    it("429のタイムライン取得はstatusを付けて報告する", () => {
+      respond(TIMELINE_URL, 429, "");
+
+      expect(invokeMock).toHaveBeenCalledTimes(1);
+      expect(invokeMock).toHaveBeenCalledWith("report_timeline_response", {
+        status: 429,
+      });
+    });
+
+    it("403のタイムライン取得はstatusを付けて報告する", () => {
+      respond(TIMELINE_URL, 403, "");
+
+      expect(invokeMock).toHaveBeenCalledWith("report_timeline_response", {
+        status: 403,
+      });
+    });
+
+    it("レート制限ヘッダーが揃った200のタイムライン取得は値を付けて報告する", () => {
+      respond(TIMELINE_URL, 200, RATE_HEADERS);
+
+      expect(invokeMock).toHaveBeenCalledWith("report_timeline_response", {
+        status: 200,
+        limit: 500,
+        remaining: 20,
+        reset: 1700000000,
+      });
+    });
+
+    it("ヘッダーの無い通常の200のタイムライン取得は報告しない", () => {
+      respond(TIMELINE_URL, 200, "content-type: application/json\r\n");
+
+      expect(invokeMock).not.toHaveBeenCalled();
+    });
+
+    it("通信エラーや中断（status 0）のタイムライン取得は報告しない", () => {
+      respond(TIMELINE_URL, 0, "");
+
+      expect(invokeMock).not.toHaveBeenCalled();
+    });
+
+    it("タイムライン取得以外のレート制限では自動更新を止めるための報告をしない", () => {
+      respond("/i/api/graphql/abc123/CreateTweet", 429, RATE_HEADERS);
+      respond("/i/api/graphql/abc123/UserTweets?variables=%7B%7D", 429, "");
+      respond(FLOW_TIMELINE_URL, 429, "");
+
+      expect(invokeMock).not.toHaveBeenCalled();
+    });
+
+    it("APIレート制限モニターが無効でもタイムライン取得の応答は報告する", () => {
+      window.__multiColumnXConfig = {
+        apiRateLimitMonitorEnabled: false,
+      } as typeof window.__multiColumnXConfig;
+
+      respond(TIMELINE_URL, 429, "");
+
+      expect(invokeMock).toHaveBeenCalledWith("report_timeline_response", {
+        status: 429,
+      });
+    });
+
+    it("報告の失敗はタイムライン取得の完了処理を壊さない", () => {
+      invokeMock.mockImplementationOnce(() => Promise.reject(new Error("x")));
+      triggerReload(true);
+
+      expect(() => respond(TIMELINE_URL, 429, "")).not.toThrow();
+      vi.advanceTimersByTime(500);
+      expect(getBar()).toBeNull();
+    });
+
+    it("AndroidではTauriのIPCが無いので既存のブリッジへ種別付きで報告する", () => {
+      window.__TAURI_INTERNALS__ = undefined;
+      window.__TAURI__ = undefined;
+
+      respond(TIMELINE_URL, 200, RATE_HEADERS);
+
+      expect(invokeMock).not.toHaveBeenCalled();
+      expect(bridgePostMessage).toHaveBeenCalledTimes(1);
+      const message = JSON.parse(bridgePostMessage.mock.calls[0][0] as string);
+      expect(message.type).toBe("reportApiRateLimit");
+      expect(JSON.parse(message.payload)).toEqual({
+        kind: "timelineResponse",
+        status: 200,
+        limit: 500,
+        remaining: 20,
+        reset: 1700000000,
+      });
+    });
+
+    it("Androidでも通常の200は報告しない", () => {
+      window.__TAURI_INTERNALS__ = undefined;
+      window.__TAURI__ = undefined;
+
+      respond(TIMELINE_URL, 200, "");
+
+      expect(bridgePostMessage).not.toHaveBeenCalled();
+    });
+
+    it("モジュールを再読み込みしても同じ応答を二重に報告しない", async () => {
+      vi.resetModules();
+      await import("./auto_reload");
+
+      respond(TIMELINE_URL, 429, "");
+
+      expect(invokeMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe("X 自身の更新操作", () => {
     function clickOn(target: Element): void {
       target.dispatchEvent(new MouseEvent("click", { bubbles: true }));

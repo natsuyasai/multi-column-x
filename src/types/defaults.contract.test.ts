@@ -62,6 +62,17 @@ describe("TS/Rust デフォルト設定の契約", () => {
     expect(fixture.globalSettings.popupWindowBoundsMode).toBe("fixed");
   });
 
+  it("自動更新の動作の既定値はどの定義でも揺らぎありで最小化時だけ見送る", () => {
+    expect(DEFAULT_GLOBAL_SETTINGS.autoReloadTiming).toBe("jitter");
+    expect(fixture.globalSettings.autoReloadTiming).toBe("jitter");
+    expect(DEFAULT_GLOBAL_SETTINGS.autoReloadSkipWhenInactive).toBe(false);
+    expect(fixture.globalSettings.autoReloadSkipWhenInactive).toBe(false);
+    expect(DEFAULT_GLOBAL_SETTINGS.autoReloadSkipWhenMinimized).toBe(true);
+    expect(fixture.globalSettings.autoReloadSkipWhenMinimized).toBe(true);
+    expect(DEFAULT_GLOBAL_SETTINGS.autoReloadSkipHiddenColumns).toBe(false);
+    expect(fixture.globalSettings.autoReloadSkipHiddenColumns).toBe(false);
+  });
+
   it("fixtureのaccounts/columnsは空配列である", () => {
     expect(fixture.accounts).toEqual([]);
     expect(fixture.columns).toEqual([]);

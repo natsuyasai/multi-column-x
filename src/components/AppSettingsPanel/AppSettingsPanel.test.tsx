@@ -76,6 +76,10 @@ const baseGlobalSettings: GlobalSettings = {
   hideAdEnabled: true,
   hideGrokButtonEnabled: false,
   apiRateLimitMonitorEnabled: true,
+  autoReloadTiming: "jitter",
+  autoReloadSkipWhenInactive: false,
+  autoReloadSkipWhenMinimized: true,
+  autoReloadSkipHiddenColumns: false,
   columnScale: "default",
   uiScale: "auto",
   language: "auto",
@@ -1192,6 +1196,221 @@ describe("AppSettingsPanel メディアの拡大表示の最大サイズ", () =>
   });
 });
 
+describe("AppSettingsPanel カラム既定値 - 更新周期欄の注意", () => {
+  const NOTICE = "実際の更新間隔が設定より長くなることがあります";
+  const targetColumn = (id: string, accountId: string): Column => ({
+    ...mockColumns[0],
+    id,
+    accountId,
+    settings: { ...baseSettings, autoReloadEnabled: true },
+  });
+  const fiveSameAccount = ["c1", "c2", "c3", "c4", "c5"].map((id) =>
+    targetColumn(id, "acc-1"),
+  );
+
+  it("条件を満たすと更新周期欄に注意が表示される", () => {
+    render(
+      <AppSettingsPanel
+        {...defaultProps}
+        settings={{ ...baseGlobalSettings, defaultAutoReloadInterval: 60 }}
+        columns={fiveSameAccount}
+      />,
+    );
+    openCategory("カラム既定値");
+    expect(screen.getByRole("note").textContent).toContain(NOTICE);
+  });
+
+  it("下書きで厳密へ切り替えると注意が消え揺らぎありへ戻すと再び表示される", () => {
+    render(
+      <AppSettingsPanel
+        {...defaultProps}
+        settings={{ ...baseGlobalSettings, defaultAutoReloadInterval: 60 }}
+        columns={fiveSameAccount}
+      />,
+    );
+    openCategory("自動更新");
+    const group = screen.getByRole("group", { name: "更新のタイミング" });
+    fireEvent.click(within(group).getByRole("button", { name: "厳密" }));
+    openCategory("カラム既定値");
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+    openCategory("自動更新");
+    fireEvent.click(
+      within(screen.getByRole("group", { name: "更新のタイミング" })).getByRole(
+        "button",
+        { name: "揺らぎあり" },
+      ),
+    );
+    openCategory("カラム既定値");
+    expect(screen.getByRole("note")).toBeInTheDocument();
+  });
+
+  it("アカウントが別々でも全体の対象数が多ければ注意が表示される", () => {
+    // 全体 13 個（5 秒 × 13 = 65 秒 > 60 秒）
+    const thirteen = Array.from({ length: 13 }, (_, i) =>
+      targetColumn(`c${i}`, `acc-${i}`),
+    );
+    render(
+      <AppSettingsPanel
+        {...defaultProps}
+        settings={{ ...baseGlobalSettings, defaultAutoReloadInterval: 60 }}
+        columns={thirteen}
+      />,
+    );
+    openCategory("カラム既定値");
+    expect(screen.getByRole("note")).toBeInTheDocument();
+  });
+
+  it("既定の周期が長ければ注意は表示されない", () => {
+    render(
+      <AppSettingsPanel
+        {...defaultProps}
+        settings={{ ...baseGlobalSettings, defaultAutoReloadInterval: 300 }}
+        columns={fiveSameAccount}
+      />,
+    );
+    openCategory("カラム既定値");
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+  });
+});
+
+describe("AppSettingsPanel 自動更新カテゴリ", () => {
+  const timingGroup = () =>
+    screen.getByRole("group", { name: "更新のタイミング" });
+  const skipInactive = () =>
+    screen.queryByRole("checkbox", {
+      name: "アプリのどのウィンドウにもフォーカスが無い間は自動更新しない",
+    });
+  const skipMinimized = () =>
+    screen.queryByRole("checkbox", {
+      name: "最小化している間は自動更新しない",
+    });
+  const skipMinimizedMobile = () =>
+    screen.queryByRole("checkbox", {
+      name: "アプリが裏に回っている間は自動更新しない",
+    });
+  const skipHidden = () =>
+    screen.queryByRole("checkbox", {
+      name: "画面に表示されていないカラムは自動更新しない",
+    });
+
+  it("自動更新の区分に更新タイミングと見送る条件が表示される", () => {
+    render(<AppSettingsPanel {...defaultProps} />);
+    openCategory("自動更新");
+
+    const group = timingGroup();
+    expect(
+      within(group).getByRole("button", { name: "揺らぎあり" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(within(group).getByRole("button", { name: "厳密" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    expect(skipInactive()).not.toBeChecked();
+    expect(skipMinimized()).toBeChecked();
+    expect(skipHidden()).not.toBeChecked();
+  });
+
+  it("Androidでは非アクティブ時の項目が表示されず最小化時と非表示カラムは表示される", () => {
+    mockStoreState.isMobile = true;
+    render(<AppSettingsPanel {...defaultProps} />);
+    openCategory("自動更新");
+
+    expect(skipInactive()).not.toBeInTheDocument();
+    expect(skipMinimized()).not.toBeInTheDocument();
+    expect(skipMinimizedMobile()).toBeChecked();
+    expect(skipHidden()).toBeInTheDocument();
+  });
+
+  it("更新タイミングと見送る条件を変えて適用すると設定に反映される", () => {
+    const onApply = vi.fn();
+    render(<AppSettingsPanel {...defaultProps} onApply={onApply} />);
+    openCategory("自動更新");
+
+    fireEvent.click(
+      within(timingGroup()).getByRole("button", { name: "厳密" }),
+    );
+    fireEvent.click(skipInactive()!);
+    fireEvent.click(skipMinimized()!);
+    fireEvent.click(skipHidden()!);
+    fireEvent.click(screen.getByRole("button", { name: "適用" }));
+
+    expect(onApply).toHaveBeenCalledWith(
+      expect.objectContaining({
+        autoReloadTiming: "strict",
+        autoReloadSkipWhenInactive: true,
+        autoReloadSkipWhenMinimized: false,
+        autoReloadSkipHiddenColumns: true,
+      }),
+    );
+  });
+
+  it("選んだ更新タイミングの説明文が表示される", () => {
+    render(<AppSettingsPanel {...defaultProps} />);
+    openCategory("自動更新");
+
+    expect(screen.getByText(/周期に ±20% の揺らぎを入れ/)).toBeInTheDocument();
+    fireEvent.click(
+      within(timingGroup()).getByRole("button", { name: "厳密" }),
+    );
+    expect(
+      screen.getByText(/X に人間確認を求められることがあります/),
+    ).toBeInTheDocument();
+  });
+
+  it("更新のタイミングに推奨の表記は無く効果を保証しない旨がどちらのモードでも表示される", () => {
+    render(<AppSettingsPanel {...defaultProps} />);
+    openCategory("自動更新");
+
+    const note =
+      /Bot 判定（人間確認）を受けにくくするための設定です。判定されなくなることを保証するものではありません。/;
+    const group = timingGroup();
+    expect(
+      within(group).getByRole("button", { name: "揺らぎあり" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/おすすめ/)).not.toBeInTheDocument();
+    expect(screen.getByText(note)).toBeInTheDocument();
+
+    fireEvent.click(within(group).getByRole("button", { name: "厳密" }));
+    expect(screen.getByText(note)).toBeInTheDocument();
+  });
+
+  it("英語表示でも更新のタイミングに推奨の表記は無く効果を保証しない旨が表示される", async () => {
+    render(<AppSettingsPanel {...defaultProps} />);
+    await act(() => i18n.changeLanguage("en"));
+    try {
+      openCategory("Auto-reload");
+      const group = screen.getByRole("group", { name: "Reload timing" });
+      expect(
+        within(group).getByRole("button", { name: "Randomized" }),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/recommended/i)).not.toBeInTheDocument();
+      expect(
+        screen.getByText(/does not guarantee that X will stop/),
+      ).toBeInTheDocument();
+    } finally {
+      await act(() => i18n.changeLanguage("ja"));
+    }
+  });
+
+  it("英語表示では自動更新の動作の項目に日本語が残らない", async () => {
+    const { container } = render(<AppSettingsPanel {...defaultProps} />);
+    await act(() => i18n.changeLanguage("en"));
+    try {
+      openCategory("Auto-reload");
+      const heading = screen.getByRole("heading", {
+        level: 3,
+        name: "Auto-reload behavior",
+      });
+      const section = heading.closest("section") as HTMLElement;
+      expect(section).toBeInTheDocument();
+      expectNoJapanese(section);
+      expect(container).toBeInTheDocument();
+    } finally {
+      await act(() => i18n.changeLanguage("ja"));
+    }
+  });
+});
+
 describe("AppSettingsPanel カラム既定値 - 表示", () => {
   it("ヘッダーを非表示にするチェックボックスが表示される", () => {
     render(<AppSettingsPanel {...defaultProps} />);
@@ -1553,6 +1772,10 @@ describe("AppSettingsPanel 設定パッチの全項目反映", () => {
     hideAdEnabled: false,
     hideGrokButtonEnabled: true,
     apiRateLimitMonitorEnabled: false,
+    autoReloadTiming: "strict",
+    autoReloadSkipWhenInactive: true,
+    autoReloadSkipWhenMinimized: false,
+    autoReloadSkipHiddenColumns: true,
     useXAppForCompose: true,
     mobileSwipeAreaEnabled: false,
     mobileSwipeAreaHeight: 30,
@@ -1600,6 +1823,10 @@ describe("AppSettingsPanel 設定パッチの全項目反映", () => {
       hideAdEnabled: false,
       hideGrokButtonEnabled: true,
       apiRateLimitMonitorEnabled: false,
+      autoReloadTiming: "strict",
+      autoReloadSkipWhenInactive: true,
+      autoReloadSkipWhenMinimized: false,
+      autoReloadSkipHiddenColumns: true,
       language: "auto",
       useXAppForCompose: true,
       mobileSwipeAreaEnabled: false,
@@ -2160,7 +2387,7 @@ describe("AppSettingsPanel カテゴリ構成", () => {
       nav.getAllByRole("heading", { level: 3 }).map((h) => h.textContent),
     ).toEqual(["一般", "カラム", "データ・拡張", "アプリ"]);
     expect(nav.getAllByRole("list").map((l) => navButtonLabels(l))).toEqual([
-      ["表示", "閲覧・フィルタ", "メディア", "カラム既定値"],
+      ["表示", "閲覧・フィルタ", "メディア", "自動更新", "カラム既定値"],
       ["カラム配置", "プリセット"],
       ["拡張機能", "バックアップ"],
       ["メンテナンス", "このアプリについて"],

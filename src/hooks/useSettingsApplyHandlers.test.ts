@@ -82,6 +82,36 @@ describe("設定画面で表示言語を適用すると開いているカラム�
   });
 });
 
+describe("自動更新のタイミングの適用", () => {
+  beforeEach(() => {
+    useAppStore.setState({
+      columns: [
+        {
+          id: "col-1",
+          settings: { ...DEFAULT_COLUMN_SETTINGS, autoReloadInterval: 60 },
+        },
+        {
+          id: "col-2",
+          settings: { ...DEFAULT_COLUMN_SETTINGS, autoReloadInterval: 300 },
+        },
+      ] as Column[],
+    });
+  });
+
+  it("更新タイミングを変えて適用してもカラムごとの更新周期は変わらない", () => {
+    setup({
+      updateGlobalSettings: useAppStore.getState().updateGlobalSettings,
+    }).handleApplyGlobalSettings({ autoReloadTiming: "strict" });
+
+    expect(useAppStore.getState().globalSettings.autoReloadTiming).toBe(
+      "strict",
+    );
+    expect(
+      useAppStore.getState().columns.map((c) => c.settings.autoReloadInterval),
+    ).toEqual([60, 300]);
+  });
+});
+
 describe("カラム個別設定の適用", () => {
   it("カラム個別設定を適用すると当該カラムだけが再構築される", async () => {
     const recreateColumnWebview = vi.fn().mockResolvedValue(undefined);

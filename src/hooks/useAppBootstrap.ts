@@ -16,7 +16,14 @@ interface UseAppBootstrapArgs {
   setProfileApiSupported: (supported: boolean) => void;
   loadSettings: () => void;
   isLoaded: boolean;
-  restoreColumns: (topBarHeight: number) => Promise<void>;
+  /**
+   * 起動時のカラム復元。onShownColumnsReady は、画面に表示されるカラムを作り終えた時点
+   * （Android。残りのカラムの作成を待たない）で呼ぶ。
+   */
+  restoreColumns: (
+    topBarHeight: number,
+    onShownColumnsReady: () => void,
+  ) => Promise<void>;
   topBarHeight: number;
   columns: Column[];
   columnScale: ColumnScale | undefined;
@@ -24,6 +31,8 @@ interface UseAppBootstrapArgs {
 
 interface UseAppBootstrapResult {
   columnsRestored: boolean;
+  /** 画面に表示されるカラムの作成が終わったか（Android のスワイプバー・タブ切り替えのゲート） */
+  visibleColumnsReady: boolean;
   appVersion: string;
 }
 
@@ -40,6 +49,10 @@ export function useAppBootstrap({
   // カラム（ネイティブ WebView）の復元が完了したかどうか。
   // 起動時の更新チェックは復元完了後にゲートし、UpdateDialog がカラムの裏に隠れるのを防ぐ。
   const [columnsRestored, setColumnsRestored] = useState(false);
+  // 画面に表示されるカラムの作成が終わったかどうか。Android は残りのカラムを 1 秒間隔で
+  // 順に作るため、全カラムの復元（columnsRestored）より先に立つ。スワイプバーの同期だけが
+  // こちらを使い、更新確認・更新内容の表示などは全カラムの作成後（columnsRestored）に行う。
+  const [visibleColumnsReady, setVisibleColumnsReady] = useState(false);
   const [appVersion, setAppVersion] = useState("");
 
   // プラットフォーム検出は loadSettings より先に完了させる必要がある。
@@ -74,7 +87,12 @@ export function useAppBootstrap({
   useEffect(() => {
     if (isLoaded) {
       // 復元が一巡したら（成功・失敗どちらでも）フラグを立て、起動時更新チェックを解放する
-      restoreColumns(topBarHeight).finally(() => setColumnsRestored(true));
+      restoreColumns(topBarHeight, () => setVisibleColumnsReady(true))
+        .catch(logError("useAppBootstrap:restoreColumns"))
+        .finally(() => {
+          setVisibleColumnsReady(true);
+          setColumnsRestored(true);
+        });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- isLoaded の true 遷移時のみ復元し、topBarHeight 変化で再復元させない
   }, [isLoaded]);
@@ -92,5 +110,5 @@ export function useAppBootstrap({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- columnScale / isLoaded 変化時のみ適用し、columns 変化では再適用しない
   }, [columnScale, isLoaded]);
 
-  return { columnsRestored, appVersion };
+  return { columnsRestored, visibleColumnsReady, appVersion };
 }

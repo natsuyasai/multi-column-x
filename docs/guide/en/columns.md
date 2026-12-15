@@ -45,6 +45,18 @@ To reorder or rearrange columns, use the **"Column layout"** category in the app
 
 Auto-reload is enabled for every column by default. You can change the interval and the countdown display in the column settings, or in "Column defaults" in the app settings. Reloads are skipped while you are scrolling, so they don't get in the way of reading. Notifications and search columns are refreshed without scrolling the page.
 
+When reloads bunch up at short intervals, X may ask you to verify you are human and stop showing content. To avoid this, you can set the following in the "Auto-reload" category of the app settings (shared by all columns).
+
+- **Reload timing**
+  - **Randomized** (the initial value on a new install; if you update from an earlier version, it stays "Exact"): Varies the interval slightly each time. Columns that come due at the same time reload one by one, a few seconds apart. If one account has many columns with short intervals, the actual interval can be longer than set (a notice appears next to the interval). Reload all runs one column at a time and can't be pressed again for 30 seconds after it finishes.
+  - **Exact** (the initial value if you update from an earlier version): Reloads exactly on the set interval, and columns that come due at the same time reload together.
+  - Randomized timing is meant to make X's bot detection (human verification) less likely to trigger. It does not guarantee that X will stop asking you to verify.
+- **When to pause auto-reload**: while no app window has focus (desktop only), while minimized (on Android, while the app is in the background), and for columns that are not on screen. On a new install only "while minimized" is on; if you update from an earlier version, all of them are off. While paused, the column shows a pause mark, and it reloads once when the condition ends.
+
+If timeline requests run low on their rate limit or are refused, auto-reload for that account pauses for a while (up to 15 minutes, or until the rate limit resets). While paused, an indicator appears in the toolbar; press it to see the account and when it will resume. It resumes automatically. You can always reload manually.
+
+When many columns load at once, such as at startup, they load one by one, one second apart.
+
 ## Grid layout (advanced)
 
 You can place columns on a grid of rows and columns. On desktop, edit it from

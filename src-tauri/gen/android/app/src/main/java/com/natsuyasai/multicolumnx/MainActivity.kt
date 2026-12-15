@@ -191,6 +191,8 @@ class MainActivity : TauriActivity() {
     columnWebViewManager.onBackground()
     isInForeground = false
     mediaLayerHost.background()
+    // メイン UI は背面でも visibilitychange が来ないため、自動更新の見送り用に背面を直接伝える
+    mainWebView?.evaluateJavascript(mainPageForegroundScript(false), null)
     super.onPause()
   }
 
@@ -272,6 +274,7 @@ class MainActivity : TauriActivity() {
       return
     }
     mediaLayerHost.foreground()
+    mainWebView?.evaluateJavascript(mainPageForegroundScript(true), null)
     // メイン画面の WebView の再開後に、背面で落ちたカラムの作り直しを要求する
     columnWebViewManager.onForeground()
   }

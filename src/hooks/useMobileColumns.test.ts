@@ -14,9 +14,11 @@ import {
 } from "../lib/columnBuildRegistry";
 import { columnBuildSignature } from "../lib/columnBuildSignature";
 import { setRootFontPx } from "../lib/uiScale";
+import { autoReloadScheduler } from "../services/autoReloadScheduler";
 import { resolveColumnDataDirectory } from "../services/externalColumn";
 import { resetMobileMediaPopupSync } from "../services/mediaPopup";
 import { useAppStore } from "../store/useAppStore";
+import { useAutoReloadStore } from "../store/useAutoReloadStore";
 import type { Account, Column } from "../types";
 import { DEFAULT_COLUMN_SETTINGS, DEFAULT_GLOBAL_SETTINGS } from "../types";
 import { mobileLayoutForViewport, useMobileColumns } from "./useMobileColumns";
@@ -45,6 +47,13 @@ vi.mock("../services/externalColumn", () => ({
     async (column: Column, accounts: Account[]) =>
       accounts.find((a) => a.id === column.accountId)?.dataDirectory,
   ),
+}));
+
+// 一斉読み込みの開始間隔（1 秒）は、実時間で待たないよう 0 にする
+// （間隔そのものは useMobileColumns.startup.test.ts と mobileColumnActivation.test.ts で検証する）。
+vi.mock("../lib/autoReloadScheduler", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/autoReloadScheduler")>()),
+  BULK_LOAD_GAP_MS: 0,
 }));
 
 const mockInvoke = vi.mocked(invoke);
@@ -167,6 +176,20 @@ describe("useMobileColumns", () => {
     expect(order[order.length - 1]).toBe("col-1");
     expect(byId["col-1"].x).toBeGreaterThanOrEqual(0);
     expect(byId["col-2"].x).toBeGreaterThanOrEqual(0);
+  });
+
+  it("setActiveColumnの後は画面に表示されるカラムだけが表示中として公開される", async () => {
+    useAutoReloadStore.getState().setVisibleColumnIds(null);
+    useAppStore.setState({ profileApiSupported: false });
+    const { result } = renderMobileColumns();
+
+    await act(async () => {
+      await result.current.setActiveColumn("col-2");
+    });
+
+    expect([...useAutoReloadStore.getState().visibleColumnIds!]).toEqual([
+      "col-2",
+    ]);
   });
 
   it("Profile非対応（profileApiSupported=false）では従来どおり1枚のみ表示する", async () => {
@@ -297,6 +320,23 @@ describe("useMobileColumns", () => {
     expect(mockInvoke).toHaveBeenCalledWith(IPC_COMMANDS.SET_COLUMN_COOKIES, {
       accountId: "acc-2",
     });
+  });
+
+  it("起動時の復元の後は選ばれたカラムが表示中として公開される", async () => {
+    useAutoReloadStore.getState().setVisibleColumnIds(null);
+    localStorage.setItem(STORAGE_KEYS.ACTIVE_COLUMN_ID, "col-2");
+    const { result } = renderMobileColumns();
+
+    await act(async () => {
+      await result.current.restoreMobileColumns(
+        useAppStore.getState().columns,
+        useAppStore.getState().accounts,
+      );
+    });
+
+    expect([...useAutoReloadStore.getState().visibleColumnIds!]).toEqual([
+      "col-2",
+    ]);
   });
 
   it("起動時の復元でも設定した列数で表示される", async () => {
@@ -437,6 +477,7 @@ describe("useMobileColumns", () => {
     mockResolveColumnDataDirectory.mockImplementation(async (column) =>
       column.id === "col-external" ? "/data/external/col-external" : undefined,
     );
+    useAppStore.setState({ columns: [externalColumn] });
     const { result } = renderMobileColumns();
 
     await act(async () => {
@@ -731,6 +772,23 @@ describe("useMobileColumns", () => {
       label: "column-col-1",
       script: WEBVIEW_SCRIPTS.SCROLL_TOP_AND_RELOAD,
     });
+  });
+
+  it("スワイプ領域のダブルタップで更新するとアクティブカラムの次の自動更新までの待ち時間が決め直される", () => {
+    const resetSpy = vi.spyOn(autoReloadScheduler, "resetColumn");
+    const { result } = renderMobileColumns();
+    act(() => {
+      result.current.setActiveColumnIdState("col-1");
+    });
+
+    act(() => {
+      capturedCallbacks.get(IPC_EVENTS.MOBILE_SWIPE_DOUBLE_TAP)?.({
+        payload: "",
+      });
+    });
+
+    expect(resetSpy).toHaveBeenCalledWith("col-1");
+    resetSpy.mockRestore();
   });
 
   it("スワイプ領域のダブルタップで設定が変わったアクティブカラムは再構築される", () => {

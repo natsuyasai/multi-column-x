@@ -155,6 +155,14 @@ fn resolve_account_id(
         .map(|session| session.account_id.clone())
 }
 
+/// アプリの状態（WebviewRegistry → ComposeSession の順にロック）から label の account_id を解決する。
+fn account_id_of_label(app: &AppHandle, label: &str) -> Option<String> {
+    let state = app.state::<AppState>();
+    let registry = state.registry.lock().expect("registry mutex poisoned");
+    let compose = state.compose.lock().expect("compose mutex poisoned");
+    resolve_account_id(&registry, compose.as_ref(), label)
+}
+
 /// report_api_rate_limit が emit するペイロードを組み立てる（テスト用に純粋関数として切り出し）。
 fn build_api_rate_limit_payload(
     label: &str,
@@ -185,12 +193,7 @@ fn emit_api_rate_limit_resolving_account(
     remaining: u32,
     reset: u64,
 ) -> Result<(), String> {
-    let state = app.state::<AppState>();
-    let account_id = {
-        let registry = state.registry.lock().expect("registry mutex poisoned");
-        let compose = state.compose.lock().expect("compose mutex poisoned");
-        resolve_account_id(&registry, compose.as_ref(), label)
-    };
+    let account_id = account_id_of_label(app, label);
     app.emit(
         events::WEBVIEW_API_RATE_LIMIT,
         build_api_rate_limit_payload(
@@ -248,6 +251,108 @@ fn parse_android_api_rate_limit_payload(
     serde_json::from_str(payload_json).map_err(|e| e.to_string())
 }
 
+/// report_timeline_response が emit するペイロードを組み立てる（テスト用に純粋関数として切り出し）。
+fn build_timeline_response_payload(
+    label: &str,
+    account_id: Option<&str>,
+    status: u16,
+    limit: Option<u32>,
+    remaining: Option<u32>,
+    reset: Option<u64>,
+) -> serde_json::Value {
+    serde_json::json!({
+        "label": label,
+        "accountId": account_id,
+        "status": status,
+        "limit": limit,
+        "remaining": remaining,
+        "reset": reset
+    })
+}
+
+/// label から account_id を解決した上で WEBVIEW_TIMELINE_RESPONSE を emit する共通ロジック。
+/// デスクトップの Tauri コマンド（report_timeline_response）と、Android JNI ブリッジ経由の
+/// report_api_rate_limit_from_android の両方から呼ばれる。
+fn emit_timeline_response_resolving_account(
+    app: &AppHandle,
+    label: &str,
+    status: u16,
+    limit: Option<u32>,
+    remaining: Option<u32>,
+    reset: Option<u64>,
+) -> Result<(), String> {
+    let account_id = account_id_of_label(app, label);
+    app.emit(
+        events::WEBVIEW_TIMELINE_RESPONSE,
+        build_timeline_response_payload(
+            label,
+            account_id.as_deref(),
+            status,
+            limit,
+            remaining,
+            reset,
+        ),
+    )
+    .map_err(|e| e.to_string())
+}
+
+/// 呼び出し元がカラム WebView かどうか（コンポーズ・ポップアップ等は対象外）。
+fn is_column_label(label: &str) -> bool {
+    label.starts_with(crate::ipc_constants::labels::COLUMN_PREFIX)
+}
+
+/// カラム WebView の inject（auto_reload.ts）が、タイムライン取得の応答
+/// （429/403、またはレート制限ヘッダーが揃った応答）を報告する。自動更新の自動停止の入力になる。
+/// 送信元はカラム WebView だけ。引数の limit / remaining / reset はヘッダーが無い 403/429 を受けるため Option。
+#[tauri::command]
+pub async fn report_timeline_response(
+    caller: tauri::Webview,
+    app: AppHandle,
+    status: u16,
+    limit: Option<u32>,
+    remaining: Option<u32>,
+    reset: Option<u64>,
+) -> Result<(), String> {
+    if !is_column_label(caller.label()) {
+        return Err("forbidden: caller must be a column webview".to_string());
+    }
+    emit_timeline_response_resolving_account(&app, caller.label(), status, limit, remaining, reset)
+}
+
+/// Android ブリッジから届く、タイムライン応答の JSON payload（`kind` は "timelineResponse"）。
+/// デスクトップ向けビルドでは本番コードから到達不能になり dead_code になる。
+#[derive(Debug, serde::Deserialize)]
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+struct AndroidTimelineResponsePayload {
+    status: u16,
+    #[serde(default)]
+    limit: Option<u32>,
+    #[serde(default)]
+    remaining: Option<u32>,
+    #[serde(default)]
+    reset: Option<u64>,
+}
+
+/// payload の `kind` が "timelineResponse" か（純粋関数。テスト用に切り出し）。
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+fn is_timeline_response_payload(payload_json: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(payload_json)
+        .ok()
+        .and_then(|v| {
+            v.get("kind")
+                .and_then(|k| k.as_str())
+                .map(|k| k == "timelineResponse")
+        })
+        .unwrap_or(false)
+}
+
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+fn parse_android_timeline_response_payload(
+    payload_json: &str,
+) -> Result<AndroidTimelineResponsePayload, String> {
+    serde_json::from_str(payload_json).map_err(|e| e.to_string())
+}
+
 /// Android の column WebView（ネイティブ WebView・Tauri IPC非対応）から
 /// window.__mcxApiRateLimitBridge 経由で届いた JSON payload をパースして emit する。
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
@@ -256,6 +361,17 @@ pub fn report_api_rate_limit_from_android(
     label: &str,
     payload_json: &str,
 ) -> Result<(), String> {
+    if is_timeline_response_payload(payload_json) {
+        let p = parse_android_timeline_response_payload(payload_json)?;
+        return emit_timeline_response_resolving_account(
+            app,
+            label,
+            p.status,
+            p.limit,
+            p.remaining,
+            p.reset,
+        );
+    }
     let payload = parse_android_api_rate_limit_payload(payload_json)?;
     emit_api_rate_limit_resolving_account(
         app,
@@ -485,6 +601,94 @@ mod tests {
         let json = r#"{"bucketKey":"user_tweets","limit":150}"#;
         let result = parse_android_api_rate_limit_payload(json);
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn タイムライン応答のペイロードはキャメルケースで組み立てられる() {
+        let payload = build_timeline_response_payload(
+            "column-1",
+            Some("acc-1"),
+            200,
+            Some(500),
+            Some(20),
+            Some(1_700_000_000),
+        );
+        assert_eq!(
+            payload,
+            serde_json::json!({
+                "label": "column-1",
+                "accountId": "acc-1",
+                "status": 200,
+                "limit": 500,
+                "remaining": 20,
+                "reset": 1_700_000_000u64
+            })
+        );
+    }
+
+    #[test]
+    fn ヘッダーが無い応答のペイロードはlimitとremainingとresetがnullになる() {
+        let payload = build_timeline_response_payload("column-1", None, 429, None, None, None);
+        assert_eq!(payload["status"], 429);
+        assert!(payload["accountId"].is_null());
+        assert!(payload["limit"].is_null());
+        assert!(payload["remaining"].is_null());
+        assert!(payload["reset"].is_null());
+    }
+
+    #[test]
+    fn androidのブリッジのタイムライン応答のペイロードを判別して解釈できる() {
+        let json = r#"{"kind":"timelineResponse","status":200,"limit":500,"remaining":10,"reset":1700000000}"#;
+        assert!(is_timeline_response_payload(json));
+        let p = parse_android_timeline_response_payload(json).expect("パースに成功するはず");
+        assert_eq!(p.status, 200);
+        assert_eq!(p.limit, Some(500));
+        assert_eq!(p.remaining, Some(10));
+        assert_eq!(p.reset, Some(1_700_000_000));
+    }
+
+    #[test]
+    fn androidのブリッジの従来のレート制限ペイロードはタイムライン応答と判別されない() {
+        let json = r#"{"bucketKey":"user_tweets","limit":150,"remaining":42,"reset":1700000000}"#;
+        assert!(!is_timeline_response_payload(json));
+        assert!(!is_timeline_response_payload(
+            r#"{"kind":"other","status":200}"#
+        ));
+        assert!(!is_timeline_response_payload("not a json"));
+    }
+
+    #[test]
+    fn http429のタイムライン応答のペイロードを解釈できる() {
+        let json = r#"{"kind":"timelineResponse","status":429}"#;
+        let p = parse_android_timeline_response_payload(json).expect("パースに成功するはず");
+        assert_eq!(p.status, 429);
+        assert_eq!(p.limit, None);
+        assert_eq!(p.remaining, None);
+        assert_eq!(p.reset, None);
+    }
+
+    #[test]
+    fn 不正な型のタイムライン応答のペイロードはエラーになる() {
+        for json in [
+            r#"{"kind":"timelineResponse"}"#,
+            r#"{"kind":"timelineResponse","status":"429"}"#,
+            r#"{"kind":"timelineResponse","status":70000}"#,
+            r#"{"kind":"timelineResponse","status":200,"limit":-1}"#,
+            r#"{"kind":"timelineResponse","status":200,"reset":1.5}"#,
+        ] {
+            assert!(
+                parse_android_timeline_response_payload(json).is_err(),
+                "{json}"
+            );
+        }
+    }
+
+    #[test]
+    fn カラムのラベルだけが送信元として許可される() {
+        assert!(is_column_label("column-x"));
+        assert!(!is_column_label("popup-x"));
+        assert!(!is_column_label("compose-x"));
+        assert!(!is_column_label("main"));
     }
 
     #[test]

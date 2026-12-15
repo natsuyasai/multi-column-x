@@ -56,8 +56,6 @@ interface AppStore {
   restoreInProgress: boolean;
   beginRestore: () => void;
   /** 全カラム再読み込みの通知用カウンタ（永続化しない一時状態） */
-  reloadAllSignal: number;
-  bumpReloadAllSignal: () => void;
   finishRestore: () => void;
   /** 復元結果をメモリへ反映する（保存は発行しない。ディスクは apply_restore が更新済み）。accounts は置き換えない */
   applyRestoredSettings: (settings: AppSettings) => void;
@@ -110,9 +108,6 @@ type GetState = StoreApi<AppStore>["getState"];
 /** 永続化しない画面状態（トップバー・端末種別・未読数・レート制限など） */
 function createUiSlice(set: SetState) {
   return {
-    reloadAllSignal: 0,
-    bumpReloadAllSignal: () =>
-      set((s) => ({ reloadAllSignal: s.reloadAllSignal + 1 })),
     settingsLoadNotice: null,
     dismissSettingsLoadNotice: () => set({ settingsLoadNotice: null }),
     topBarExpanded: false,
@@ -368,3 +363,8 @@ export const useAppStore = create<AppStore>((set, get) => ({
   ...createUiSlice(set),
   ...createPresetActions(set, get),
 }));
+
+/** そのカラムが現在のストアに存在するか（直列の一斉読み込みで、順番が来るまでに削除されたカラムを飛ばす判定） */
+export function isColumnInStore(columnId: string): boolean {
+  return useAppStore.getState().columns.some((c) => c.id === columnId);
+}

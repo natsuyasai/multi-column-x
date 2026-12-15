@@ -98,6 +98,10 @@ describe("useAppStore", () => {
         hideAdEnabled: false,
         hideGrokButtonEnabled: false,
         apiRateLimitMonitorEnabled: true,
+        autoReloadTiming: "jitter",
+        autoReloadSkipWhenInactive: false,
+        autoReloadSkipWhenMinimized: true,
+        autoReloadSkipHiddenColumns: false,
         columnScale: "default",
         uiScale: "auto",
         language: "auto",
@@ -486,6 +490,31 @@ describe("useAppStore", () => {
       await result.current.loadSettings();
     });
     expect(result.current.globalSettings.repostHiddenUserIds).toEqual([]);
+  });
+
+  it("loadSettingsで新しい自動更新の設定が無い設定は既定値で補われる", async () => {
+    const {
+      autoReloadTiming: _t,
+      autoReloadSkipWhenInactive: _i,
+      autoReloadSkipWhenMinimized: _m,
+      autoReloadSkipHiddenColumns: _h,
+      ...legacyGlobal
+    } = DEFAULT_GLOBAL_SETTINGS;
+    void [_t, _i, _m, _h];
+    mockInvoke.mockResolvedValueOnce({
+      settings: { accounts: [], columns: [], globalSettings: legacyGlobal },
+      loadFailed: false,
+      backupPath: null,
+    });
+    const { result } = renderHook(() => useAppStore());
+    await act(async () => {
+      await result.current.loadSettings();
+    });
+    const gs = result.current.globalSettings;
+    expect(gs.autoReloadTiming).toBe("jitter");
+    expect(gs.autoReloadSkipWhenInactive).toBe(false);
+    expect(gs.autoReloadSkipWhenMinimized).toBe(true);
+    expect(gs.autoReloadSkipHiddenColumns).toBe(false);
   });
 
   it("保存済みの全体設定のリポスト元ユーザーIDは読み込み時にそのまま保持される", async () => {

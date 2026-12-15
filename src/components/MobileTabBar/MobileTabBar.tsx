@@ -7,6 +7,7 @@ import { getColumnLabel } from "@/types";
 import ChevronLeftIcon from "../../assets/icons/chevron-left.svg?react";
 import ChevronRightIcon from "../../assets/icons/chevron-right.svg?react";
 import LinkIcon from "../../assets/icons/link.svg?react";
+import PauseIcon from "../../assets/icons/pause.svg?react";
 import PencilIcon from "../../assets/icons/pencil.svg?react";
 import PersonIcon from "../../assets/icons/person.svg?react";
 import PlusIcon from "../../assets/icons/plus.svg?react";
@@ -14,6 +15,8 @@ import SettingsIcon from "../../assets/icons/settings.svg?react";
 import { useAutoReload } from "../../hooks/useAutoReload";
 import type { Column, Account, ApiRateLimitBucket } from "../../types";
 import { ApiRateLimitIndicator } from "../ApiRateLimitIndicator/ApiRateLimitIndicator";
+import { AutoReloadPauseIndicator } from "../AutoReloadPauseIndicator/AutoReloadPauseIndicator";
+import { pauseTitle } from "../ColumnHeader/pauseTitle";
 import styles from "./MobileTabBar.module.scss";
 import { useMenuOverflowFade } from "./useMenuOverflowFade";
 
@@ -39,9 +42,9 @@ const TabItem: React.FC<TabItemProps> = ({
   onLongPress,
   onDoubleTap,
 }) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const isExternal = isExternalColumn(column);
-  const { remaining } = useAutoReload({
+  const { remaining, pause } = useAutoReload({
     columnId: column.id,
     enabled: column.settings.autoReloadEnabled && isAutoReloadSupported(column),
     intervalSec: column.settings.autoReloadInterval,
@@ -128,7 +131,20 @@ const TabItem: React.FC<TabItemProps> = ({
         style={{ backgroundColor: account?.color ?? "#888" }}
       />
       <span className={styles.label}>{getColumnLabel(column, t)}</span>
-      {showCountdown && <span className={styles.countdown}>{remaining}s</span>}
+      {showCountdown &&
+        (pause ? (
+          <span
+            className={styles.countdown}
+            role="img"
+            title={pauseTitle(pause, t, i18n.language)}
+            aria-label={pauseTitle(pause, t, i18n.language)}
+            data-testid="auto-reload-paused"
+          >
+            <PauseIcon width={12} height={12} />
+          </span>
+        ) : (
+          <span className={styles.countdown}>{remaining}s</span>
+        ))}
     </div>
   );
 };
@@ -247,6 +263,7 @@ interface Props {
   apiRateLimitMonitorEnabled: boolean;
   apiRateLimits: Record<string, Record<string, ApiRateLimitBucket>>;
   onApiRateLimitPopoverOpenChange: (isOpen: boolean) => void;
+  onAutoReloadPausePopoverOpenChange: (isOpen: boolean) => void;
 }
 
 export const MobileTabBar: React.FC<Props> = ({
@@ -265,6 +282,7 @@ export const MobileTabBar: React.FC<Props> = ({
   apiRateLimitMonitorEnabled,
   apiRateLimits,
   onApiRateLimitPopoverOpenChange,
+  onAutoReloadPausePopoverOpenChange,
 }) => {
   const { t } = useTranslation();
   const sorted = sortByOrder(columns);
@@ -306,6 +324,12 @@ export const MobileTabBar: React.FC<Props> = ({
           >
             <PencilIcon width={18} height={18} data-testid="icon-pencil" />
           </button>
+
+          <AutoReloadPauseIndicator
+            accounts={accounts}
+            isMobile
+            onOpenChange={onAutoReloadPausePopoverOpenChange}
+          />
 
           <button
             type="button"

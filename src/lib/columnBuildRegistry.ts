@@ -5,14 +5,46 @@ import { columnBuildSignature } from "./columnBuildSignature";
 // 永続化しない（アプリ再起動で全カラムが作り直されるため）。
 const builtSignatures = new Map<string, string>();
 
+type ColumnBuildEvent = { type: "built" | "cleared"; columnId: string };
+type ColumnBuildListener = (event: ColumnBuildEvent) => void;
+
+const listeners = new Set<ColumnBuildListener>();
+
+function notify(event: ColumnBuildEvent): void {
+  for (const listener of [...listeners]) {
+    try {
+      listener(event);
+    } catch {
+      // 購読者の例外で他の購読者や構築処理を止めない
+    }
+  }
+}
+
 /** カラム WebView の構築完了時に署名を記録する */
 export function recordColumnBuild(columnId: string, signature: string): void {
   builtSignatures.set(columnId, signature);
+  notify({ type: "built", columnId });
 }
 
 /** カラム WebView の破棄時に記録を消す */
 export function clearColumnBuild(columnId: string): void {
   builtSignatures.delete(columnId);
+  notify({ type: "cleared", columnId });
+}
+
+/** WebView が構築済みか */
+export function isColumnBuilt(columnId: string): boolean {
+  return builtSignatures.has(columnId);
+}
+
+/** 構築・破棄の通知を購読する。解除関数を返す */
+export function subscribeColumnBuild(
+  listener: ColumnBuildListener,
+): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
 }
 
 /**

@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { useEffect, useLayoutEffect } from "react";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import { MobileTabBar } from "@/components/MobileTabBar/MobileTabBar";
+import { useAutoReloadStore } from "@/store/useAutoReloadStore";
 import { installAppReset, installThemeTokens } from "@/test-utils/storyTheme";
 import { expectAdjacentGap, expectTapTargets } from "@/test-utils/tapTargets";
 import type { Account, Column } from "@/types";
@@ -156,6 +157,7 @@ const meta: Meta<typeof MobileTabBar> = {
     apiRateLimitMonitorEnabled: true,
     apiRateLimits: {},
     onApiRateLimitPopoverOpenChange: fn(),
+    onAutoReloadPausePopoverOpenChange: fn(),
   },
 };
 
@@ -578,5 +580,39 @@ export const SelectedTabIsMarked: Story = {
     const firstTab = canvas.getByText("ホーム").closest('[role="button"]');
     await expect(firstTab).toHaveFocus();
     await expect(getComputedStyle(firstTab!).outlineStyle).not.toBe("none");
+  },
+};
+
+export const SelectedTabPausedShowsIcon: Story = {
+  name: "選ばれているタブで止まっている間は一時停止が表示される",
+  args: {
+    columns: columns.map((c, i) =>
+      i === 0
+        ? {
+            ...c,
+            settings: {
+              ...c.settings,
+              autoReloadEnabled: true,
+              showCountdown: true,
+            },
+          }
+        : c,
+    ),
+  },
+  decorators: [
+    (Story) => {
+      useAutoReloadStore
+        .getState()
+        .setSnapshot(
+          { "col-1": { remaining: 0, pause: { reason: "hidden" } } },
+          {},
+        );
+      return <Story />;
+    },
+  ],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByTestId("auto-reload-paused")).toBeInTheDocument();
+    await expect(canvas.queryByText("0s")).toBeNull();
   },
 };

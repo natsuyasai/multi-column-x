@@ -19,6 +19,8 @@ export const INJECT_COMMANDS = {
   SWITCH_POPUP_SESSION: "switch_popup_session",
   /** 横スクロール量をメインウィンドウに報告する */
   REPORT_WEBVIEW_SCROLL: "report_webview_scroll",
+  /** タイムライン取得の応答（429/403・レート制限ヘッダー）を自動更新の自動停止へ報告する */
+  REPORT_TIMELINE_RESPONSE: "report_timeline_response",
   /** メディアの拡大表示を要求する */
   SHOW_MEDIA_PREVIEW: "show_media_preview",
   /** 拡大表示が続いているかを確かめつつ、呼び出し元の生存を知らせる */

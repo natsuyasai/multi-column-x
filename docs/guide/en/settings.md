@@ -9,6 +9,7 @@ Click the **Settings** (gear icon) button on the toolbar (`Ctrl+,`) to open the 
 | General           | Display            | Language, theme and display size, API usage monitor                                       | All                             |
 | General           | Browsing & filters | X official settings, global muted words, users whose reposts are hidden, ads, Grok button | All                             |
 | General           | Media              | Video, popup windows, media preview, video playback (Linux)                               | All (items vary by environment) |
+| General           | Auto-reload        | Reload timing and when to pause auto-reload                                               | All                             |
 | General           | Column defaults    | Initial settings for new columns, and applying them to existing columns                   | All                             |
 | General           | Android            | Posting, swipe switching, multi-column view                                               | Android only                    |
 | Columns           | Column layout      | Column placement and order ([grid layout](./columns#grid-layout-advanced))                | All                             |
@@ -26,7 +27,7 @@ _Switch categories with the navigation on the left. "Display" lets you configure
 
 ### Applying settings and the unapplied mark
 
-The five categories "Display", "Browsing & filters", "Media", "Column defaults", and "Android" share a single draft. Changes you make across these categories are saved together when you press **"Apply"** at the bottom (**"Cancel"** discards them and closes). A category that has changes you have not applied yet gets a mark (●) in the navigation; the mark disappears if you set the value back.
+The six categories "Display", "Browsing & filters", "Media", "Auto-reload", "Column defaults", and "Android" share a single draft. Changes you make across these categories are saved together when you press **"Apply"** at the bottom (**"Cancel"** discards them and closes). A category that has changes you have not applied yet gets a mark (●) in the navigation; the mark disappears if you set the value back.
 
 If a muted-words or hidden-repost-users field has an input error, the settings cannot be applied, and the view switches to "Browsing & filters" and shows the error.
 
@@ -77,9 +78,22 @@ Turn on **"Enable media preview"** and apply to see a larger preview of images, 
 - **When it cannot be shown** — If the larger image cannot be loaded or the video cannot be played, the enlarged thumbnail stays on screen with a message.
 - **Applying changes** — Turning media preview on or off and applying the change reloads the columns. In popup windows that are already open, turning it off takes effect immediately, and turning it on takes effect the next time you open one. **Changing only the maximum size or the sound setting does not reload the columns**, and you do not need to reopen popup windows: the new size is used from the next preview (a preview that is already shown does not change size).
 
+### Auto-reload
+
+Set how auto-reload behaves for the whole app (shared by all columns; the interval of each column is set in "Column defaults" and the column settings).
+
+![App settings: Auto-reload category](../images/app-settings-auto-reload.png)
+
+_Set the reload timing and the conditions under which auto-reload pauses. (The screenshot shows the Japanese UI.)_
+
+- **Reload timing** — Choose "Randomized" or "Exact". The initial value is "Randomized" on a new install and "Exact" if you update from an earlier version. Randomized timing is meant to make X's bot detection (human verification) less likely to trigger; it does not guarantee that X will stop asking you to verify.
+- **When to pause auto-reload** — While no app window has focus (desktop only), while minimized (on Android, while the app is in the background), and for columns that are not on screen. Turn each on to pause auto-reload under that condition. On a new install only "while minimized" is on; if you update from an earlier version, all of them are off.
+
+See [Columns → Auto-reload](./columns#auto-reload) for details.
+
 ### Column defaults
 
-Set the initial values for newly added columns. The headings are the same as in the column settings (auto-reload, display, images, image blur, and custom CSS).
+Set the initial values for newly added columns. The headings are the same as in the column settings (auto-reload, display, images, image blur, and custom CSS). "Auto-reload" here is the default interval and countdown display of each column; the app-wide behavior such as reload timing is set in the "Auto-reload" category.
 
 - The **"Apply to all existing columns"** button at the top of the page applies the defaults you are editing to every existing column (the page explains what is covered).
 

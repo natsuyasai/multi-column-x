@@ -3,6 +3,10 @@ import type { ReactNode } from "react";
 import { useEffect } from "react";
 import { expect, fn, userEvent, within } from "storybook/test";
 import { ColumnHeader } from "@/components/ColumnHeader/ColumnHeader";
+import {
+  useAutoReloadStore,
+  type AutoReloadPause,
+} from "@/store/useAutoReloadStore";
 import { installAppReset, installThemeTokens } from "@/test-utils/storyTheme";
 import { setPlatform } from "@/test-utils/tapTargets";
 import type { Account, Column } from "@/types";
@@ -186,5 +190,95 @@ export const KeyboardFocusShowsRing: Story = {
     const scrollTop = canvas.getByLabelText("先頭までスクロール");
     await expect(scrollTop).toHaveFocus();
     await expect(getComputedStyle(scrollTop).outlineStyle).not.toBe("none");
+  },
+};
+
+const countdownColumn: Column = {
+  ...column,
+  settings: { ...settings, autoReloadEnabled: true, showCountdown: true },
+};
+
+function seedView(remaining: number, pause: AutoReloadPause | null) {
+  useAutoReloadStore
+    .getState()
+    .setSnapshot({ [countdownColumn.id]: { remaining, pause } }, {});
+}
+
+export const QueuedShowsZeroSeconds: Story = {
+  name: "順番待ちの間は残り時間が0sのまま表示される",
+  args: { column: countdownColumn },
+  decorators: [
+    (Story) => {
+      seedView(0, null);
+      return <Story />;
+    },
+  ],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByTitle("次の自動更新まで")).toHaveTextContent("0s");
+  },
+};
+
+const pauseCases: ReadonlyArray<[string, AutoReloadPause, string]> = [
+  [
+    "非アクティブ",
+    { reason: "inactive" },
+    "一時停止中（アプリが非アクティブ）",
+  ],
+  ["最小化", { reason: "minimized" }, "一時停止中（最小化中）"],
+  ["非表示", { reason: "hidden" }, "一時停止中（画面に表示されていません）"],
+];
+
+function pausedStory(
+  name: string,
+  pause: AutoReloadPause,
+  title: string,
+  theme: "light" | "dark" = "light",
+): Story {
+  return {
+    name: `一時停止の表示（${name}・${theme === "light" ? "ライト" : "ダーク"}）`,
+    args: { column: countdownColumn },
+    decorators: [
+      (Story) => {
+        seedView(0, pause);
+        return (
+          <ThemeRoot theme={theme}>
+            <Story />
+          </ThemeRoot>
+        );
+      },
+    ],
+    play: async ({ canvasElement }) => {
+      const canvas = within(canvasElement);
+      await expect(canvas.getByTestId("auto-reload-paused")).toHaveAttribute(
+        "title",
+        title,
+      );
+      await expect(canvas.queryByTitle("次の自動更新まで")).toBeNull();
+    },
+  };
+}
+
+export const PausedInactive: Story = pausedStory(...pauseCases[0]);
+export const PausedMinimized: Story = pausedStory(...pauseCases[1]);
+export const PausedHiddenDark: Story = pausedStory(...pauseCases[2], "dark");
+
+export const PausedAutoStop: Story = {
+  name: "一時停止の表示（自動停止・再開予定時刻つき）",
+  args: { column: countdownColumn },
+  decorators: [
+    (Story) => {
+      seedView(0, {
+        reason: "autoStop",
+        until: new Date(2026, 11, 13, 9, 5).getTime(),
+      });
+      return <Story />;
+    },
+  ],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.getByTestId("auto-reload-paused").getAttribute("title"),
+    ).toContain("一時停止中（自動停止。");
   },
 };

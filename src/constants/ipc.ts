@@ -49,6 +49,7 @@ export const IPC_COMMANDS = {
 
   // APIレート制限
   REPORT_API_RATE_LIMIT: "report_api_rate_limit",
+  REPORT_TIMELINE_RESPONSE: "report_timeline_response",
 
   // キーボードショートカット
   REPORT_KEYBOARD_SHORTCUT: "report_keyboard_shortcut",
@@ -58,6 +59,9 @@ export const IPC_COMMANDS = {
 
   // 動画ダウンロード
   DOWNLOAD_VIDEO: "download_video",
+
+  // アプリの前面・最小化の観測（デスクトップのメインウィンドウだけ）
+  GET_APP_ACTIVITY: "get_app_activity",
 
   // メディアの拡大表示（デスクトップ。inject から呼ぶ）
   SHOW_MEDIA_PREVIEW: "show_media_preview",
@@ -112,6 +116,8 @@ export const IPC_EVENTS = {
   VIDEO_DOWNLOAD_PROGRESS: "video-download-progress",
   /** APIレート制限残量通知（inject script invoke → TS listen）{ label, bucketKey, limit, remaining, reset } */
   WEBVIEW_API_RATE_LIMIT: "webview-api-rate-limit",
+  /** タイムライン取得の応答通知（inject script invoke → TS listen）{ label, accountId, status, limit, remaining, reset } */
+  WEBVIEW_TIMELINE_RESPONSE: "webview-timeline-response",
   /** モバイルスワイプバーの遷移確定通知（Android JNI → TS listen）payload は "left" | "right" */
   MOBILE_SWIPE_NAVIGATE: "mobile-swipe-navigate",
   /** モバイルスワイプバーのスワイプ中進捗通知（Android JNI → TS listen）payload は "left" | "right" | "" */

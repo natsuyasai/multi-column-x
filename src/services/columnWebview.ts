@@ -14,6 +14,12 @@ import type { ColumnBounds } from "../lib/gridLayout";
 import { logError } from "../lib/log";
 import type { Column, GlobalSettings } from "../types";
 
+/** Tauri が返す「同じラベルの WebView が既にある」エラーか */
+function isWebviewAlreadyExists(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return /webview with label .* already exists/.test(message);
+}
+
 /**
  * カラム WebView を作成する。
  * 全体設定は Rust が永続化済みの settings.json から読むため、作成前に保存完了を待つ。
@@ -33,8 +39,13 @@ export async function createColumnWebview(
       args: { column, dataDirectory, ...bounds },
     });
   } catch (error) {
-    if (useAppStore.getState().isMobile) markColumnLost(column.id);
-    throw error;
+    // メイン UI だけが読み直されると、作成済みの記録は消えるが WebView は残る。
+    // 既にある WebView は作成済みとして記録し直す（記録が無いと自動更新が延期され続ける）
+    const mobile = useAppStore.getState().isMobile;
+    if (mobile || !isWebviewAlreadyExists(error)) {
+      if (mobile) markColumnLost(column.id);
+      throw error;
+    }
   }
   recordColumnBuild(
     column.id,

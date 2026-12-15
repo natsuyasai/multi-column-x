@@ -38,6 +38,10 @@ const baseGlobalSettings: GlobalSettings = {
   hideAdEnabled: true,
   hideGrokButtonEnabled: false,
   apiRateLimitMonitorEnabled: true,
+  autoReloadTiming: "jitter",
+  autoReloadSkipWhenInactive: false,
+  autoReloadSkipWhenMinimized: true,
+  autoReloadSkipHiddenColumns: false,
   columnScale: "default",
   uiScale: "auto",
   language: "auto",
@@ -74,7 +78,7 @@ describe("カテゴリの構成と表示条件", () => {
     expect(grouped(desktopWindows)).toEqual([
       {
         group: "general",
-        ids: ["display", "filter", "media", "columnDefaults"],
+        ids: ["display", "filter", "media", "autoReload", "columnDefaults"],
       },
       { group: "columns", ids: ["layout", "presets"] },
       { group: "dataExtensions", ids: ["extensions", "backup"] },
@@ -98,6 +102,13 @@ describe("カテゴリの構成と表示条件", () => {
     expect(dataExtensions?.ids).toContain("backup");
   });
 
+  it("自動更新カテゴリはメディアの後・カラム既定値の前に表示される", () => {
+    const general = grouped(desktopWindows).find((g) => g.group === "general");
+    const ids = general?.ids ?? [];
+    expect(ids.indexOf("autoReload")).toBe(ids.indexOf("media") + 1);
+    expect(ids.indexOf("columnDefaults")).toBe(ids.indexOf("autoReload") + 1);
+  });
+
   it("開いたときは表示カテゴリから始まり、入力エラーは閲覧・フィルタカテゴリに属する", () => {
     expect(INITIAL_CATEGORY).toBe("display");
     expect(VALIDATION_ERROR_CATEGORY).toBe("filter");
@@ -105,7 +116,7 @@ describe("カテゴリの構成と表示条件", () => {
 });
 
 describe("フッターの適用方法", () => {
-  it.each(["display", "filter", "media", "columnDefaults"])(
+  it.each(["display", "filter", "media", "autoReload", "columnDefaults"])(
     "下書き対象のカテゴリ（%s）ではフッターにキャンセルと適用が表示される",
     (id) => {
       expect(modeOf(desktopWindows, id)).toBe("draft");
@@ -167,6 +178,20 @@ describe("未適用の変更の判定", () => {
     const dirty = dirtyCategories(initial, changed);
     expect(dirty.has("filter")).toBe(true);
     expect(dirty.size).toBe(1);
+  });
+
+  it("自動更新の動作の設定を変えると自動更新カテゴリに印が付く", () => {
+    const changes = [
+      { autoReloadTiming: "strict" as const },
+      { autoReloadSkipWhenInactive: !initial.autoReloadSkipWhenInactive },
+      { autoReloadSkipWhenMinimized: !initial.autoReloadSkipWhenMinimized },
+      { autoReloadSkipHiddenColumns: !initial.autoReloadSkipHiddenColumns },
+    ];
+    for (const change of changes) {
+      const dirty = dirtyCategories(initial, { ...initial, ...change });
+      expect(dirty.has("autoReload")).toBe(true);
+      expect(dirty.size).toBe(1);
+    }
   });
 
   it("変更が無ければどのカテゴリにも印が付かない", () => {

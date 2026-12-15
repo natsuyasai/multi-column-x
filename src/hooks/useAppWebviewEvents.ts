@@ -10,6 +10,7 @@ import {
   useNewPostsNotification,
   useOfficialSettingsBroadcast,
   useOfficialSettingsPopupReload,
+  useTimelineResponseReports,
   useWebviewScrollRelay,
 } from "@/hooks/useWebviewEvents";
 
@@ -19,6 +20,7 @@ export function useAppWebviewEvents(
   columnsApi: ColumnsController,
 ): void {
   useApiRateLimitReports(store.setApiRateLimit);
+  useTimelineResponseReports();
   useColumnCrashRecovery(columnsApi.recreateColumnWebview);
   useColumnFocusClearsUnread(store.clearUnreadCount);
   useNewPostsNotification(store.setUnreadCount);

@@ -34,6 +34,10 @@ const baseGlobalSettings: GlobalSettings = {
   hideAdEnabled: true,
   hideGrokButtonEnabled: false,
   apiRateLimitMonitorEnabled: true,
+  autoReloadTiming: "jitter",
+  autoReloadSkipWhenInactive: false,
+  autoReloadSkipWhenMinimized: true,
+  autoReloadSkipHiddenColumns: false,
   columnScale: "default",
   uiScale: "auto",
   language: "auto",
@@ -84,6 +88,10 @@ describe("toGlobalSettingsPatch", () => {
       hideAdEnabled: true,
       hideGrokButtonEnabled: false,
       apiRateLimitMonitorEnabled: true,
+      autoReloadTiming: "jitter",
+      autoReloadSkipWhenInactive: false,
+      autoReloadSkipWhenMinimized: true,
+      autoReloadSkipHiddenColumns: false,
       language: "auto",
       useXAppForCompose: false,
       mobileSwipeAreaEnabled: true,
@@ -203,6 +211,75 @@ describe("toGlobalSettingsPatch", () => {
         undefined as unknown as GlobalSettings["mediaPreviewWhileInactive"],
     });
     expect(draft.mediaPreviewWhileInactive).toBe(false);
+  });
+
+  it("自動更新のタイミングが設定からドラフトを経てパッチへ往復する", () => {
+    for (const value of ["jitter", "strict"] as const) {
+      const draft = createSettingsDraft({
+        ...baseGlobalSettings,
+        autoReloadTiming: value,
+      });
+      expect(draft.autoReloadTiming).toBe(value);
+      const patch = toGlobalSettingsPatch(draft, {
+        ngWords: [],
+        repostHiddenUserIds: [],
+      });
+      expect(patch.autoReloadTiming).toBe(value);
+    }
+  });
+
+  it("未知の自動更新のタイミングが保存されていてもdraftでは揺らぎありに正規化される", () => {
+    for (const value of ["", "fast", 1, null, undefined]) {
+      const draft = createSettingsDraft({
+        ...baseGlobalSettings,
+        autoReloadTiming:
+          value as unknown as GlobalSettings["autoReloadTiming"],
+      });
+      expect(draft.autoReloadTiming).toBe("jitter");
+    }
+  });
+
+  it.each([
+    "autoReloadSkipWhenInactive",
+    "autoReloadSkipWhenMinimized",
+    "autoReloadSkipHiddenColumns",
+  ] as const)("%sが設定からドラフトを経てパッチへ往復する", (key) => {
+    for (const value of [true, false]) {
+      const draft = createSettingsDraft({
+        ...baseGlobalSettings,
+        [key]: value,
+      });
+      expect(draft[key]).toBe(value);
+      const patch = toGlobalSettingsPatch(draft, {
+        ngWords: [],
+        repostHiddenUserIds: [],
+      });
+      expect(patch[key]).toBe(value);
+    }
+  });
+
+  it("古い設定で自動更新の動作の設定が無い場合はdraftが既定値になる", () => {
+    const legacy = {
+      ...baseGlobalSettings,
+      autoReloadTiming: undefined,
+      autoReloadSkipWhenInactive: undefined,
+      autoReloadSkipWhenMinimized: undefined,
+      autoReloadSkipHiddenColumns: undefined,
+    } as unknown as GlobalSettings;
+    const draft = createSettingsDraft(legacy);
+    expect(draft.autoReloadTiming).toBe("jitter");
+    expect(draft.autoReloadSkipWhenInactive).toBe(false);
+    expect(draft.autoReloadSkipWhenMinimized).toBe(true);
+    expect(draft.autoReloadSkipHiddenColumns).toBe(false);
+  });
+
+  it("自動更新の動作の設定はカラムの既定値のパッチに含まれない", () => {
+    const draft = createSettingsDraft(baseGlobalSettings);
+    const defaults = toColumnDefaults(draft);
+    expect(defaults).not.toHaveProperty("autoReloadTiming");
+    expect(defaults).not.toHaveProperty("autoReloadSkipWhenInactive");
+    expect(defaults).not.toHaveProperty("autoReloadSkipWhenMinimized");
+    expect(defaults).not.toHaveProperty("autoReloadSkipHiddenColumns");
   });
 
   it("mediaPreviewSoundが設定からドラフトを経てパッチへ往復する", () => {

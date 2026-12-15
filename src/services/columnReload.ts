@@ -5,6 +5,7 @@
 import { isColumnBuildStale } from "@/lib/columnBuildRegistry";
 import { isColumnLost } from "@/lib/lostColumnRegistry";
 import { useAppStore } from "@/store/useAppStore";
+import { autoReloadScheduler } from "./autoReloadScheduler";
 import { evalInColumn } from "./columnWebview";
 
 /** 対象カラムの埋め込み設定が構築時から変わっているか（カラムが無ければ false） */
@@ -25,6 +26,8 @@ export async function reloadColumnOrRecreate(
   reloadScript: string,
   recreateColumnWebview?: (columnId: string) => Promise<void>,
 ): Promise<void> {
+  // 手動更新は自動更新の待ち時間を決め直す（自動更新の fire からは呼ばないこと）
+  autoReloadScheduler.resetColumn(columnId);
   if (
     recreateColumnWebview &&
     (isColumnLost(columnId) || isColumnStaleNow(columnId))

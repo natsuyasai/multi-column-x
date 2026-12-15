@@ -13,13 +13,10 @@ import {
 import { logError } from "../lib/log";
 import { rafThrottle } from "../lib/rafThrottle";
 import { serializeLatest } from "../lib/serializeLatest";
-import {
-  createColumnWebview,
-  resizeColumnWebview,
-} from "../services/columnWebview";
-import { resolveColumnDataDirectory } from "../services/externalColumn";
+import { resizeColumnWebview } from "../services/columnWebview";
 import { useAppStore } from "../store/useAppStore";
 import type { Column } from "../types";
+import { createDesktopColumnsSerially } from "./desktopColumnRestore";
 
 interface DesktopColumnsArgs {
   containerRef: React.RefObject<HTMLDivElement | null>;
@@ -69,6 +66,11 @@ export function useDesktopColumns({
     Record<string, ColumnBounds>
   >({});
 
+  // 起動時・一斉読み込みの復元中に、作成済みのカラム ID を持つ（復元中以外は null）。
+  // 復元は 1 件ずつ時間をかけて作るため、その間に再配置（リサイズ・スクロール）が走っても
+  // 未作成の WebView へ resize を投げないよう、作成済みのカラムだけを配置する。
+  const restoringRef = useRef<Set<string> | null>(null);
+
   // デスクトップの全カラム再配置（1 回分）。状態は実行開始時に読む。
   const recalculateDesktopBounds = useCallback(async () => {
     if (!containerRef.current) return;
@@ -85,12 +87,15 @@ export function useDesktopColumns({
 
     setColumnBounds(bounds);
 
+    const restoring = restoringRef.current;
     await Promise.all(
-      Object.entries(bounds).map(([columnId, b]) =>
-        resizeColumnWebview(columnId, b).catch(
-          logError("recalculateAllBounds:resizeColumnWebview"),
+      Object.entries(bounds)
+        .filter(([columnId]) => !restoring || restoring.has(columnId))
+        .map(([columnId, b]) =>
+          resizeColumnWebview(columnId, b).catch(
+            logError("recalculateAllBounds:resizeColumnWebview"),
+          ),
         ),
-      ),
     );
   }, [containerRef, scrollbarRef]);
 
@@ -137,24 +142,23 @@ export function useDesktopColumns({
 
       setColumnBounds(bounds);
 
-      for (const column of currentColumns) {
-        const b = bounds[column.id];
-        if (!b) continue;
-        const dataDirectory = await resolveColumnDataDirectory(
-          column,
-          currentAccounts,
-        );
-        if (dataDirectory === undefined) continue;
-        await createColumnWebview(column, dataDirectory, b).catch(
-          logError("restoreDesktopColumns:createColumnWebview"),
-        );
-      }
+      await createDesktopColumnsSerially({
+        columns: currentColumns,
+        accounts: currentAccounts,
+        bounds,
+        topBarHeight,
+        containerHeight,
+        isDialogOpen: () => dialogOpenRef.current,
+        recalculate: recalculateAllBounds,
+        restoringRef,
+      });
 
-      // Linux ではカラムを非表示で作成するため、全作成後に recalculateAllBounds で
-      // WM がウィンドウ位置を確定した後の正確な座標で配置・表示する。
+      // 最後に全カラムを再配置する（Linux では最後の 1 件もここで配置・表示する）。
+      // ダイアログ表示中は画面外のままにする（閉じたときの再配置で通常位置に並ぶ）。
+      if (dialogOpenRef.current) return;
       await recalculateAllBounds();
     },
-    [recalculateAllBounds],
+    [recalculateAllBounds, dialogOpenRef],
   );
 
   // ウィンドウリサイズ時に全カラムを再配置（ダイアログ表示中は仮想キーボード起因のリサイズを無視）

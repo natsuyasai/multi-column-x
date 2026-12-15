@@ -143,6 +143,8 @@
   color: var(--mcx-text-muted);
   margin-left: t.$space-1;
   flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
 }
 
 // ツイート作成・展開トグル・展開時のアクション群。大きな表示サイズで収まらないときは横スクロールにする

@@ -12,6 +12,7 @@ import { useAppKeyboardShortcuts } from "@/hooks/useAppKeyboardShortcuts";
 import { useAppSettingsHandlers } from "@/hooks/useAppSettingsHandlers";
 import { useAppStartup } from "@/hooks/useAppStartup";
 import { useAppWebviewEvents } from "@/hooks/useAppWebviewEvents";
+import { useAutoReloadRuntime } from "@/hooks/useAutoReloadRuntime";
 import styles from "./App.module.scss";
 import { AppUpdateDialogs } from "./components/AppUpdateDialogs/AppUpdateDialogs";
 import { ShortcutHelpDialog } from "./components/ShortcutHelpDialog/ShortcutHelpDialog";
@@ -47,6 +48,8 @@ const App: React.FC = () => {
   });
   // APIレート制限ポップオーバーの開閉状態（カラムWebView退避判定の anyDialogOpen に含めるため）
   const [apiRateLimitPopoverOpen, setApiRateLimitPopoverOpen] = useState(false);
+  const [autoReloadPausePopoverOpen, setAutoReloadPausePopoverOpen] =
+    useState(false);
 
   // 本体UIのテーマを data-theme 属性へ反映する。戻り値（解決済みテーマ）は
   // モバイルスワイプバーのネイティブオーバーレイ同期にも再利用する（matchMedia 購読の重複を避ける）。
@@ -55,6 +58,7 @@ const App: React.FC = () => {
   const { t } = useTranslation();
 
   useAppWebviewEvents(store, columnsApi);
+  useAutoReloadRuntime();
 
   // カラム削除の確認ダイアログ。id のみ保持し、対象カラムは都度 columns から導出する
   const columnRemoval = usePendingColumnRemoval(
@@ -80,6 +84,7 @@ const App: React.FC = () => {
     dialogOpen: dialogs.dialogOpen,
     columnRemovalOpen: !!columnRemoval.pendingColumnRemoval,
     apiRateLimitPopoverOpen,
+    autoReloadPausePopoverOpen,
     resolvedTheme,
   });
 
@@ -134,6 +139,7 @@ const App: React.FC = () => {
         onComposeTweet={popup.handleComposeTweet}
         onRequestColumnRemoval={columnRemoval.requestColumnRemoval}
         onApiRateLimitPopoverOpenChange={setApiRateLimitPopoverOpen}
+        onAutoReloadPausePopoverOpenChange={setAutoReloadPausePopoverOpen}
       />
       <AppColumnArea
         isMobile={isMobile}

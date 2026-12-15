@@ -3,7 +3,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { platform } from "@tauri-apps/plugin-os";
 import { renderHook, act } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { IPC_COMMANDS } from "../constants/ipc";
+import { IPC_COMMANDS, OFFSCREEN } from "../constants/ipc";
 import { setRootFontPx } from "../lib/uiScale";
 import { resolveColumnDataDirectory } from "../services/externalColumn";
 import { useAppStore } from "../store/useAppStore";
@@ -114,7 +114,7 @@ function renderDesktopColumns(opts?: {
         opts?.setActiveColumn ?? vi.fn().mockResolvedValue(undefined),
     }),
   );
-  return { ...rendered, scrollbarRef };
+  return { ...rendered, scrollbarRef, dialogOpenRef };
 }
 
 /** resize_column_webview の invoke を手動で resolve / reject できるようにする。 */
@@ -392,6 +392,7 @@ describe("useDesktopColumns", () => {
     mockResolveColumnDataDirectory.mockImplementation(async (column) =>
       column.id === "col-external" ? "/data/external/col-external" : undefined,
     );
+    useAppStore.setState({ columns: [externalColumn] });
     const { result } = renderDesktopColumns();
 
     await act(async () => {
@@ -412,6 +413,327 @@ describe("useDesktopColumns", () => {
       (createCall?.[1] as { args: { dataDirectory: string } }).args
         .dataDirectory,
     ).toBe("/data/external/col-external");
+  });
+});
+
+describe("useDesktopColumns（起動時・一斉読み込みの順次作成）", () => {
+  const columns = [1, 2, 3, 4].map((n) =>
+    makeColumn({ id: `col-${n}`, gridCol: n }),
+  );
+
+  interface Call {
+    cmd: string;
+    columnId: string;
+    x: number;
+    at: number;
+  }
+  let calls: Call[];
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.clearAllMocks();
+    calls = [];
+    mockPlatform.mockReturnValue("windows");
+    mockResolveColumnDataDirectory.mockImplementation(
+      async (column, accounts) =>
+        accounts.find((a) => a.id === column.accountId)?.dataDirectory,
+    );
+    mockInvoke.mockImplementation(async (cmd, args) => {
+      if (cmd === IPC_COMMANDS.CREATE_COLUMN_WEBVIEW) {
+        const a = (args as { args: { column: { id: string }; x: number } })
+          .args;
+        calls.push({ cmd, columnId: a.column.id, x: a.x, at: Date.now() });
+      }
+      if (cmd === IPC_COMMANDS.RESIZE_COLUMN_WEBVIEW) {
+        const b = (args as { bounds: { columnId: string; x: number } }).bounds;
+        calls.push({ cmd, columnId: b.columnId, x: b.x, at: Date.now() });
+      }
+    });
+    useAppStore.setState({
+      accounts: [account1],
+      columns,
+      globalSettings: { ...DEFAULT_GLOBAL_SETTINGS },
+      isLoaded: true,
+      isMobile: false,
+      topBarExpanded: false,
+    });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    mockPlatform.mockReturnValue("windows");
+  });
+
+  const creates = () =>
+    calls.filter((c) => c.cmd === IPC_COMMANDS.CREATE_COLUMN_WEBVIEW);
+  const resizes = () =>
+    calls.filter((c) => c.cmd === IPC_COMMANDS.RESIZE_COLUMN_WEBVIEW);
+
+  async function runRestore(
+    result: { current: ReturnType<typeof useDesktopColumns> },
+    ms = 10_000,
+  ) {
+    await act(async () => {
+      const restoring = result.current.restoreDesktopColumns(
+        columns,
+        [account1],
+        900,
+        0,
+        32,
+      );
+      await vi.advanceTimersByTimeAsync(ms);
+      await restoring;
+    });
+  }
+
+  it("起動時はカラムを1秒間隔で1件ずつ作成する", async () => {
+    const { result } = renderDesktopColumns();
+    const start = Date.now();
+
+    await runRestore(result);
+
+    expect(creates().map((c) => c.columnId)).toEqual([
+      "col-1",
+      "col-2",
+      "col-3",
+      "col-4",
+    ]);
+    expect(creates().map((c) => c.at - start)).toEqual([0, 1000, 2000, 3000]);
+  });
+
+  it("作成できなかったカラム（データフォルダ未解決）の分は待たずに次のカラムを作成する", async () => {
+    mockResolveColumnDataDirectory.mockImplementation(async (column) =>
+      column.id === "col-1" ? undefined : "/data/acc-1",
+    );
+    const { result } = renderDesktopColumns();
+    const start = Date.now();
+
+    await runRestore(result);
+
+    expect(creates().map((c) => [c.columnId, c.at - start])).toEqual([
+      ["col-2", 0],
+      ["col-3", 1000],
+      ["col-4", 2000],
+    ]);
+  });
+
+  it("起動中に削除されたカラムは作成せず待たずに次のカラムを作成する", async () => {
+    const { result } = renderDesktopColumns();
+    const start = Date.now();
+
+    await act(async () => {
+      const restoring = result.current.restoreDesktopColumns(
+        columns,
+        [account1],
+        900,
+        0,
+        32,
+      );
+      await vi.advanceTimersByTimeAsync(500);
+      // col-1 の作成後、順番が来る前に col-2 が削除された
+      useAppStore.setState({
+        columns: columns.filter((c) => c.id !== "col-2"),
+      });
+      await vi.advanceTimersByTimeAsync(10_000);
+      await restoring;
+    });
+
+    expect(creates().map((c) => [c.columnId, c.at - start])).toEqual([
+      ["col-1", 0],
+      ["col-3", 1000],
+      ["col-4", 2000],
+    ]);
+  });
+
+  it("Windowsでは復元中に配置されず最後の再配置で全カラムが配置される", async () => {
+    const { result } = renderDesktopColumns();
+
+    await runRestore(result);
+
+    const lastCreateAt = creates()[creates().length - 1].at;
+    expect(resizes().every((r) => r.at >= lastCreateAt)).toBe(true);
+    expect(new Set(resizes().map((r) => r.columnId))).toEqual(
+      new Set(["col-1", "col-2", "col-3", "col-4"]),
+    );
+  });
+
+  it("Linuxでは次のカラムを作る直前に作成済みのカラムだけを配置する", async () => {
+    mockPlatform.mockReturnValue("linux");
+    mockGetCurrentWindow.mockReturnValue({
+      onMoved: vi.fn().mockResolvedValue(() => {}),
+    } as unknown as ReturnType<typeof getCurrentWindow>);
+    const { result } = renderDesktopColumns();
+    const start = Date.now();
+
+    await runRestore(result);
+
+    // 2 件目の作成の直前（1 件目の作成から 1 秒後）に、1 件目だけが配置される
+    const beforeSecond = resizes().filter((r) => r.at - start === 1000);
+    expect(beforeSecond.map((r) => r.columnId)).toEqual(["col-1"]);
+    const secondCreate = creates()[1];
+    const idxResize = calls.findIndex(
+      (c) =>
+        c.cmd === IPC_COMMANDS.RESIZE_COLUMN_WEBVIEW && c.columnId === "col-1",
+    );
+    expect(idxResize).toBeLessThan(calls.indexOf(secondCreate));
+    // 作成前のカラムには配置を送らない
+    for (const [i, create] of creates().entries()) {
+      const before = calls.slice(0, calls.indexOf(create));
+      const notYetCreated = creates()
+        .slice(i)
+        .map((c) => c.columnId);
+      expect(
+        before.filter(
+          (c) =>
+            c.cmd === IPC_COMMANDS.RESIZE_COLUMN_WEBVIEW &&
+            notYetCreated.includes(c.columnId),
+        ),
+      ).toEqual([]);
+    }
+    // 最後は全カラムを配置する
+    const lastCreate = creates()[3];
+    const after = calls.slice(calls.indexOf(lastCreate) + 1);
+    expect(
+      new Set(
+        after
+          .filter((c) => c.cmd === IPC_COMMANDS.RESIZE_COLUMN_WEBVIEW)
+          .map((c) => c.columnId),
+      ),
+    ).toEqual(new Set(["col-1", "col-2", "col-3", "col-4"]));
+  });
+
+  it("復元中に別の再配置が走っても作成済みのカラムだけが配置される", async () => {
+    const { result } = renderDesktopColumns();
+    const restoring = { current: undefined as Promise<void> | undefined };
+
+    await act(async () => {
+      restoring.current = result.current.restoreDesktopColumns(
+        columns,
+        [account1],
+        900,
+        0,
+        32,
+      );
+      // col-1 のみ作成済み、col-2 は 1 秒後に作成される時点
+      await vi.advanceTimersByTimeAsync(500);
+      await result.current.recalculateAllBounds();
+    });
+
+    expect(resizes().map((r) => r.columnId)).toEqual(["col-1"]);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+      await restoring.current;
+    });
+  });
+
+  it("復元が例外で終わった後は全カラムが再配置の対象に戻る", async () => {
+    mockResolveColumnDataDirectory.mockImplementation(async (column) => {
+      if (column.id === "col-2") throw new Error("boom");
+      return "/data/acc-1";
+    });
+    const { result } = renderDesktopColumns();
+
+    await act(async () => {
+      const restoring = result.current
+        .restoreDesktopColumns(columns, [account1], 900, 0, 32)
+        .catch(() => {});
+      await vi.advanceTimersByTimeAsync(10_000);
+      await restoring;
+    });
+    calls.length = 0;
+    await act(async () => {
+      await result.current.recalculateAllBounds();
+    });
+
+    expect(new Set(resizes().map((r) => r.columnId))).toEqual(
+      new Set(["col-1", "col-2", "col-3", "col-4"]),
+    );
+  });
+
+  it("ダイアログ表示中の復元は画面外の座標でカラムを作成し通常の座標へは配置しない", async () => {
+    mockPlatform.mockReturnValue("linux");
+    mockGetCurrentWindow.mockReturnValue({
+      onMoved: vi.fn().mockResolvedValue(() => {}),
+    } as unknown as ReturnType<typeof getCurrentWindow>);
+    const { result } = renderDesktopColumns({ dialogOpen: true });
+
+    await runRestore(result);
+
+    expect(creates()).toHaveLength(4);
+    expect(creates().every((c) => c.x === OFFSCREEN.DESKTOP_X)).toBe(true);
+    // 途中（最後の作成より前）の配置は無い
+    const lastCreateAt = creates()[3].at;
+    expect(resizes().filter((r) => r.at < lastCreateAt)).toEqual([]);
+  });
+
+  it("ダイアログを開いたまま全カラムの作成が終わってもカラムは通常位置へ配置されない", async () => {
+    const { result, dialogOpenRef } = renderDesktopColumns();
+
+    await act(async () => {
+      const restoring = result.current.restoreDesktopColumns(
+        columns,
+        [account1],
+        900,
+        0,
+        32,
+      );
+      await vi.advanceTimersByTimeAsync(1500);
+      // 起動の途中でダイアログが開く（作成済みは col-1, col-2）
+      dialogOpenRef.current = true;
+      await vi.advanceTimersByTimeAsync(10_000);
+      await restoring;
+    });
+
+    const normalPlacements = resizes().filter(
+      (r) => r.x !== OFFSCREEN.DESKTOP_X,
+    );
+    expect(normalPlacements).toEqual([]);
+  });
+
+  it("カラムの作成中にダイアログが開いたら作成し終えたカラムを画面外へ退避する", async () => {
+    const { result, dialogOpenRef } = renderDesktopColumns();
+    const baseImpl = mockInvoke.getMockImplementation()!;
+    mockInvoke.mockImplementation(async (cmd, args) => {
+      const r = await baseImpl(cmd, args);
+      if (cmd === IPC_COMMANDS.CREATE_COLUMN_WEBVIEW) {
+        const id = (args as { args: { column: { id: string } } }).args.column
+          .id;
+        // col-2 の作成要求が処理されている最中にダイアログが開く
+        if (id === "col-2") dialogOpenRef.current = true;
+      }
+      return r;
+    });
+
+    await runRestore(result);
+
+    const col2Create = creates().find((c) => c.columnId === "col-2")!;
+    expect(col2Create.x).not.toBe(OFFSCREEN.DESKTOP_X);
+    const afterCreate = calls
+      .slice(calls.indexOf(col2Create) + 1)
+      .filter(
+        (c) =>
+          c.cmd === IPC_COMMANDS.RESIZE_COLUMN_WEBVIEW &&
+          c.columnId === "col-2",
+      );
+    expect(afterCreate.length).toBeGreaterThan(0);
+    expect(afterCreate.every((c) => c.x === OFFSCREEN.DESKTOP_X)).toBe(true);
+  });
+
+  it("ダイアログを開いたまま復元が終わった後に閉じると全カラムが通常位置へ並ぶ", async () => {
+    const { result, dialogOpenRef } = renderDesktopColumns({
+      dialogOpen: true,
+    });
+
+    await runRestore(result);
+    dialogOpenRef.current = false;
+    calls.length = 0;
+    await act(async () => {
+      await result.current.recalculateAllBounds();
+    });
+
+    expect(resizes()).toHaveLength(4);
+    expect(resizes().every((r) => r.x !== OFFSCREEN.DESKTOP_X)).toBe(true);
   });
 });
 

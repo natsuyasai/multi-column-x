@@ -6,8 +6,9 @@ import {
   waitFor,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import i18n from "@/i18n";
+import { useAutoReloadStore } from "@/store/useAutoReloadStore";
 import { expectAccessibleControls } from "@/test-utils/a11y";
 import { expectNoJapanese } from "@/test-utils/japanese";
 import type { Column, Account } from "../../types";
@@ -81,7 +82,19 @@ const defaultProps = {
   apiRateLimitMonitorEnabled: true,
   apiRateLimits: {},
   onApiRateLimitPopoverOpenChange: vi.fn(),
+  onAutoReloadPausePopoverOpenChange: vi.fn(),
 };
+
+beforeEach(() => {
+  useAutoReloadStore.setState(useAutoReloadStore.getInitialState());
+});
+
+const setColumnView = (
+  columnId: string,
+  view: Parameters<
+    ReturnType<typeof useAutoReloadStore.getState>["setSnapshot"]
+  >[0][string],
+) => useAutoReloadStore.getState().setSnapshot({ [columnId]: view }, {});
 
 describe("MobileTabBar", () => {
   it("各列のタブが表示される", () => {
@@ -172,6 +185,10 @@ describe("MobileTabBar", () => {
   });
 
   it("pageTypeがhomeでアクティブかつ自動更新有効な場合カウントダウンが表示される", () => {
+    setColumnView("col-1", {
+      remaining: baseSettings.autoReloadInterval,
+      pause: null,
+    });
     render(
       <MobileTabBar
         {...defaultProps}
@@ -184,8 +201,51 @@ describe("MobileTabBar", () => {
     ).toBeInTheDocument();
   });
 
+  it("選ばれているタブで自動停止中は残り秒数の代わりに一時停止が表示される", () => {
+    setColumnView("col-1", {
+      remaining: 0,
+      pause: {
+        reason: "autoStop",
+        until: new Date(2026, 11, 13, 9, 5).getTime(),
+      },
+    });
+    render(
+      <MobileTabBar
+        {...defaultProps}
+        columns={[col1]}
+        activeColumnId="col-1"
+      />,
+    );
+    expect(screen.getByTestId("auto-reload-paused")).toHaveAttribute(
+      "title",
+      expect.stringContaining("一時停止中（自動停止"),
+    );
+    expect(screen.queryByText("0s")).not.toBeInTheDocument();
+  });
+
+  it("カウントダウン表示がオフなら残り時間も一時停止も表示しない", () => {
+    setColumnView("col-1", { remaining: 0, pause: { reason: "minimized" } });
+    const noCountdown: Column = {
+      ...col1,
+      settings: { ...baseSettings, showCountdown: false },
+    };
+    render(
+      <MobileTabBar
+        {...defaultProps}
+        columns={[noCountdown]}
+        activeColumnId="col-1"
+      />,
+    );
+    expect(screen.queryByTestId("auto-reload-paused")).not.toBeInTheDocument();
+    expect(screen.queryByText("0s")).not.toBeInTheDocument();
+  });
+
   it("pageTypeがexternalの場合アクティブかつ自動更新有効でもカウントダウンが表示されない", () => {
     const externalCol: Column = { ...col1, pageType: "external" };
+    setColumnView("col-1", {
+      remaining: baseSettings.autoReloadInterval,
+      pause: null,
+    });
     render(
       <MobileTabBar
         {...defaultProps}
@@ -200,6 +260,10 @@ describe("MobileTabBar", () => {
 
   it("モバイルのタブバーでもリスト詳細カラムは自動更新されない", () => {
     const listCol: Column = { ...col1, pageType: "list" };
+    setColumnView("col-1", {
+      remaining: baseSettings.autoReloadInterval,
+      pause: null,
+    });
     render(
       <MobileTabBar
         {...defaultProps}
@@ -760,5 +824,34 @@ describe("MobileTabBar 表示言語", () => {
     expect(screen.getByText("Notifications")).toBeInTheDocument();
     expect(screen.getByLabelText("Compose post")).toBeInTheDocument();
     expect(screen.queryByText("通知")).not.toBeInTheDocument();
+  });
+
+  it("自動更新の停止中のアカウントが無いときは停止中の表示が出ない", () => {
+    render(<MobileTabBar {...defaultProps} columns={[]} />);
+    expect(
+      screen.queryByRole("button", { name: "自動更新の停止中の内容" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("自動停止中のアカウントがあるとメニューを展開しなくても停止中の表示が出て開閉が通知される", async () => {
+    useAutoReloadStore
+      .getState()
+      .setSnapshot(
+        {},
+        { "acc-1": { until: Date.now() + 60_000, reason: "denied" } },
+      );
+    const onAutoReloadPausePopoverOpenChange = vi.fn();
+    render(
+      <MobileTabBar
+        {...defaultProps}
+        columns={[]}
+        apiRateLimitMonitorEnabled={false}
+        onAutoReloadPausePopoverOpenChange={onAutoReloadPausePopoverOpenChange}
+      />,
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "自動更新の停止中の内容" }),
+    );
+    expect(onAutoReloadPausePopoverOpenChange).toHaveBeenCalledWith(true);
   });
 });

@@ -9,6 +9,7 @@ import RefreshIcon from "../../assets/icons/refresh.svg?react";
 import SettingsIcon from "../../assets/icons/settings.svg?react";
 import type { Account, ApiRateLimitBucket, Column } from "../../types";
 import { ApiRateLimitIndicator } from "../ApiRateLimitIndicator/ApiRateLimitIndicator";
+import { AutoReloadPauseIndicator } from "../AutoReloadPauseIndicator/AutoReloadPauseIndicator";
 import { SortableColumnGroups } from "./SortableColumnGroups";
 import styles from "./TopBar.module.scss";
 
@@ -20,6 +21,7 @@ interface ToolbarButtonProps {
   Icon: React.ComponentType<React.SVGProps<SVGSVGElement>>;
   iconTestId: string;
   label: string;
+  disabled?: boolean;
 }
 
 const ToolbarButton: React.FC<ToolbarButtonProps> = ({
@@ -30,11 +32,13 @@ const ToolbarButton: React.FC<ToolbarButtonProps> = ({
   Icon,
   iconTestId,
   label,
+  disabled,
 }) => (
   <button
     type="button"
     className={joinClassNames(baseClassName, expanded && styles.btnExpanded)}
     onClick={onClick}
+    disabled={disabled}
     // 展開時は見えているラベルが名前になる。折りたたみ時はアイコンだけなので title を名前にする
     aria-label={expanded ? undefined : title}
     title={title}
@@ -58,6 +62,8 @@ interface TopBarProps {
   onAccountManager: () => void;
   onAppSettings: () => void;
   onReloadAll: () => void;
+  /** 全カラム更新を受け付けない間（実行中・完了直後）は true */
+  reloadAllDisabled: boolean;
   onComposeTweet: () => void;
   onOpenLinkPopup: () => void;
   onJumpToColumn: (columnId: string) => void;
@@ -66,6 +72,7 @@ interface TopBarProps {
   apiRateLimitMonitorEnabled: boolean;
   apiRateLimits: Record<string, Record<string, ApiRateLimitBucket>>;
   onApiRateLimitPopoverOpenChange: (isOpen: boolean) => void;
+  onAutoReloadPausePopoverOpenChange: (isOpen: boolean) => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -77,6 +84,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onAccountManager,
   onAppSettings,
   onReloadAll,
+  reloadAllDisabled,
   onComposeTweet,
   onOpenLinkPopup,
   onJumpToColumn,
@@ -85,6 +93,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   apiRateLimitMonitorEnabled,
   apiRateLimits,
   onApiRateLimitPopoverOpenChange,
+  onAutoReloadPausePopoverOpenChange,
 }) => {
   const { t } = useTranslation();
   return (
@@ -143,7 +152,12 @@ export const TopBar: React.FC<TopBarProps> = ({
             baseClassName={styles.btn}
             expanded={expanded}
             onClick={onReloadAll}
-            title={t("topbar:reloadAll.title")}
+            disabled={reloadAllDisabled}
+            title={
+              reloadAllDisabled
+                ? t("topbar:reloadAll.waiting")
+                : t("topbar:reloadAll.title")
+            }
             Icon={RefreshIcon}
             iconTestId="icon-refresh"
             label={t("topbar:reloadAll.label")}
@@ -155,6 +169,10 @@ export const TopBar: React.FC<TopBarProps> = ({
               onOpenChange={onApiRateLimitPopoverOpenChange}
             />
           )}
+          <AutoReloadPauseIndicator
+            accounts={accounts}
+            onOpenChange={onAutoReloadPausePopoverOpenChange}
+          />
         </div>
 
         {!expanded && (
