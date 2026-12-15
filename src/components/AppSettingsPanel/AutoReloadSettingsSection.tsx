@@ -42,6 +42,7 @@ export const AutoReloadSettingsSection: React.FC<
       <p className={styles.hint}>
         {t(`settings:autoReload.timing.${draft.autoReloadTiming}Hint`)}
       </p>
+      <p className={styles.hint}>{t("settings:autoReload.timing.note")}</p>
       <p className={styles.hint}>{t("settings:autoReload.skip.legend")}</p>
       {!isMobile && (
         <label className={styles.checkLabel}>

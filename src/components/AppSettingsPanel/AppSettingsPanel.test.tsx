@@ -1237,7 +1237,7 @@ describe("AppSettingsPanel カラム既定値 - 更新周期欄の注意", () =>
     fireEvent.click(
       within(screen.getByRole("group", { name: "更新のタイミング" })).getByRole(
         "button",
-        { name: "揺らぎあり（おすすめ）" },
+        { name: "揺らぎあり" },
       ),
     );
     openCategory("カラム既定値");
@@ -1299,7 +1299,7 @@ describe("AppSettingsPanel 自動更新カテゴリ", () => {
 
     const group = timingGroup();
     expect(
-      within(group).getByRole("button", { name: "揺らぎあり（おすすめ）" }),
+      within(group).getByRole("button", { name: "揺らぎあり" }),
     ).toHaveAttribute("aria-pressed", "true");
     expect(within(group).getByRole("button", { name: "厳密" })).toHaveAttribute(
       "aria-pressed",
@@ -1355,6 +1355,41 @@ describe("AppSettingsPanel 自動更新カテゴリ", () => {
     expect(
       screen.getByText(/X に人間確認を求められることがあります/),
     ).toBeInTheDocument();
+  });
+
+  it("更新のタイミングに推奨の表記は無く効果を保証しない旨がどちらのモードでも表示される", () => {
+    render(<AppSettingsPanel {...defaultProps} />);
+    openCategory("自動更新");
+
+    const note =
+      /Bot 判定（人間確認）を受けにくくするための設定です。判定されなくなることを保証するものではありません。/;
+    const group = timingGroup();
+    expect(
+      within(group).getByRole("button", { name: "揺らぎあり" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/おすすめ/)).not.toBeInTheDocument();
+    expect(screen.getByText(note)).toBeInTheDocument();
+
+    fireEvent.click(within(group).getByRole("button", { name: "厳密" }));
+    expect(screen.getByText(note)).toBeInTheDocument();
+  });
+
+  it("英語表示でも更新のタイミングに推奨の表記は無く効果を保証しない旨が表示される", async () => {
+    render(<AppSettingsPanel {...defaultProps} />);
+    await act(() => i18n.changeLanguage("en"));
+    try {
+      openCategory("Auto-reload");
+      const group = screen.getByRole("group", { name: "Reload timing" });
+      expect(
+        within(group).getByRole("button", { name: "Randomized" }),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/recommended/i)).not.toBeInTheDocument();
+      expect(
+        screen.getByText(/does not guarantee that X will stop/),
+      ).toBeInTheDocument();
+    } finally {
+      await act(() => i18n.changeLanguage("ja"));
+    }
   });
 
   it("英語表示では自動更新の動作の項目に日本語が残らない", async () => {

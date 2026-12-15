@@ -9,8 +9,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::commands::settings::{
-    AccountData, AppSettingsData, AutoReloadTiming, ColumnData, ColumnPresetData, ColumnSettings,
-    GlobalSettingsData, MediaPreviewMaxSize, PopupWindowBoundsMode,
+    migrate_auto_reload_settings, AccountData, AppSettingsData, AutoReloadTiming, ColumnData,
+    ColumnPresetData, ColumnSettings, GlobalSettingsData, MediaPreviewMaxSize,
+    PopupWindowBoundsMode,
 };
 
 /// ファイル先頭の形式識別子。
@@ -662,7 +663,8 @@ pub fn parse_backup(bytes: &[u8]) -> Result<BackupFile, BackupError> {
         });
     }
 
-    let migrated = migrate_to_current(value, version)?;
+    let mut migrated = migrate_to_current(value, version)?;
+    migrate_auto_reload_settings(&mut migrated);
     let file: BackupFile =
         serde_json::from_value(migrated).map_err(|e| invalid("file", &e.to_string()))?;
 

@@ -377,10 +377,11 @@
     "title": "Auto-reload behavior",
     "timing": {
       "label": "Reload timing",
-      "jitter": "Randomized (recommended)",
+      "jitter": "Randomized",
       "strict": "Exact",
       "jitterHint": "Adds a ±20% variation to each interval and reloads columns that come due at the same time one after another with a gap.",
-      "strictHint": "Reloads exactly on the set interval, and columns that come due at the same time reload together. Requests can bunch up, which may make X ask you to verify you are human."
+      "strictHint": "Reloads exactly on the set interval, and columns that come due at the same time reload together. Requests can bunch up, which may make X ask you to verify you are human.",
+      "note": "Randomized timing is meant to make X's bot detection (human verification) less likely to trigger. It does not guarantee that X will stop asking you to verify."
     },
     "skip": {
       "legend": "Auto-reload is paused when any of the following applies.",

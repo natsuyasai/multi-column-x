@@ -630,24 +630,24 @@ fn バックアップに自動更新の動作の設定が含まれ復元で反�
 }
 
 #[test]
-fn 古いバックアップに自動更新の動作の設定が無ければ既定値になる() {
+fn 新しい設定項目の無い古いバックアップを復元すると厳密で見送る条件がすべてオフになる() {
     let mut v = envelope(vec![]);
     v["globalSettings"] = json!({ "theme": "dark" });
     let bytes = serde_json::to_vec(&v).unwrap();
     let parsed = parse_backup(&bytes).expect("読み込める");
 
     let current = GlobalSettingsData {
-        auto_reload_timing: AutoReloadTiming::Strict,
+        auto_reload_timing: AutoReloadTiming::Jitter,
         auto_reload_skip_when_inactive: true,
-        auto_reload_skip_when_minimized: false,
+        auto_reload_skip_when_minimized: true,
         auto_reload_skip_hidden_columns: true,
         ..GlobalSettingsData::default()
     };
     let restored = parsed.global_settings.apply_onto(&current);
 
-    assert_eq!(restored.auto_reload_timing, AutoReloadTiming::Jitter);
+    assert_eq!(restored.auto_reload_timing, AutoReloadTiming::Strict);
     assert!(!restored.auto_reload_skip_when_inactive);
-    assert!(restored.auto_reload_skip_when_minimized);
+    assert!(!restored.auto_reload_skip_when_minimized);
     assert!(!restored.auto_reload_skip_hidden_columns);
 }
 

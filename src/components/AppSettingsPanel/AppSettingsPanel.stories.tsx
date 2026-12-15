@@ -802,7 +802,7 @@ export const AutoReloadCategoryDesktop: Story = {
     await openCategory(canvas, "自動更新");
     const group = canvas.getByRole("group", { name: "更新のタイミング" });
     const jitter = within(group).getByRole("button", {
-      name: "揺らぎあり（おすすめ）",
+      name: "揺らぎあり",
     });
     const strict = within(group).getByRole("button", { name: "厳密" });
     await expect(jitter).toHaveAttribute("aria-pressed", "true");
