@@ -488,12 +488,45 @@ pub(crate) enum ParsedSettings {
     },
 }
 
+/// 保存値がウィンドウ位置だけ（`{"globalSettings":{"windowBounds":{x,y,width,height}}}`）ならその位置を返す。
+///
+/// 新規インストール後に何も操作せず閉じると、終了時の位置の保存だけが行われてこの形になる。
+/// 壊れた設定を誤って正常扱いしないよう、キーが 1 つでも多い・少ない・型が違う値は `None` にする。
+fn window_bounds_only(stored: &serde_json::Value) -> Option<WindowBounds> {
+    let global = sole_value(stored, "globalSettings")?;
+    let bounds = sole_value(global, "windowBounds")?;
+    if bounds.as_object()?.len() != 4 {
+        return None;
+    }
+    serde_json::from_value(bounds.clone()).ok()
+}
+
+/// オブジェクトが `key` だけを持つとき、その値を返す。
+fn sole_value<'a>(value: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
+    let object = value.as_object()?;
+    if object.len() != 1 {
+        return None;
+    }
+    object.get(key)
+}
+
 /// 保存済みの appSettings を解析する。マイグレーションは解析前に適用するが、
 /// 退避用に返す raw はマイグレーション前の値にする（手で復旧できるように）。
 pub(crate) fn parse_stored_settings(stored: Option<serde_json::Value>) -> ParsedSettings {
     let Some(raw) = stored else {
         return ParsedSettings::Missing;
     };
+
+    // 旧設定の移行・補完より前に判定する（新規インストールの既定値に、以前の版からの更新用の補完を混ぜないため）
+    if let Some(window_bounds) = window_bounds_only(&raw) {
+        return ParsedSettings::Loaded(Box::new(AppSettingsData {
+            global_settings: GlobalSettingsData {
+                window_bounds,
+                ..GlobalSettingsData::default()
+            },
+            ..AppSettingsData::default()
+        }));
+    }
 
     let mut migrated = raw.clone();
     migrate_area_remove_enabled(&mut migrated);
@@ -1462,6 +1495,49 @@ mod tests {
         });
         let result = parse_stored_settings(Some(json));
         assert!(matches!(result, ParsedSettings::Invalid { .. }));
+    }
+
+    #[test]
+    fn ウィンドウ位置だけの設定ではない不完全な設定のとき従来どおり読み込み失敗になる() {
+        let bounds = serde_json::json!({ "x": 1.0, "y": 2.0, "width": 800.0, "height": 600.0 });
+        let cases = [
+            ("空オブジェクト", serde_json::json!({})),
+            (
+                "globalSettingsが空",
+                serde_json::json!({ "globalSettings": {} }),
+            ),
+            (
+                "heightが無い",
+                serde_json::json!({ "globalSettings": { "windowBounds": { "x": 1.0, "y": 2.0, "width": 800.0 } } }),
+            ),
+            (
+                "xが文字列",
+                serde_json::json!({ "globalSettings": { "windowBounds": { "x": "1", "y": 2.0, "width": 800.0, "height": 600.0 } } }),
+            ),
+            (
+                "windowBoundsに余分なキーがある",
+                serde_json::json!({ "globalSettings": { "windowBounds": { "x": 1.0, "y": 2.0, "width": 800.0, "height": 600.0, "extra": 1 } } }),
+            ),
+            (
+                "globalSettingsにthemeも残っている",
+                serde_json::json!({ "globalSettings": { "theme": "dark", "windowBounds": bounds } }),
+            ),
+            (
+                "accountsはあるがcolumnsが無い",
+                serde_json::json!({ "accounts": [], "globalSettings": { "windowBounds": bounds } }),
+            ),
+            ("null", serde_json::Value::Null),
+        ];
+
+        for (name, json) in cases {
+            match parse_stored_settings(Some(json.clone())) {
+                ParsedSettings::Invalid { raw, .. } => {
+                    assert_eq!(*raw, json, "{name}: rawが元の値と一致しない");
+                }
+                ParsedSettings::Loaded(_) => panic!("{name}: Loaded になった"),
+                ParsedSettings::Missing => panic!("{name}: Missing になった"),
+            }
+        }
     }
 
     #[test]

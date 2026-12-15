@@ -123,23 +123,30 @@ fn restored_inner_size(width: f64, height: f64) -> (u32, u32) {
     (width.max(600.0) as u32, height.max(400.0) as u32)
 }
 
+/// 保存済みの設定から、復元するウィンドウ領域を取り出す純粋関数。未保存・解析不能なら `None`。
+#[cfg(desktop)]
+fn window_bounds_to_restore(
+    stored: Option<serde_json::Value>,
+) -> Option<crate::commands::settings::WindowBounds> {
+    use crate::commands::settings::{parse_stored_settings, ParsedSettings};
+
+    match parse_stored_settings(stored) {
+        ParsedSettings::Loaded(settings) => Some(settings.global_settings.window_bounds),
+        ParsedSettings::Missing | ParsedSettings::Invalid { .. } => None,
+    }
+}
+
 /// 保存済みのウィンドウ位置・サイズをメインウィンドウへ復元する。
 /// 設定が未保存・解析不能、またはメインウィンドウが無い場合は何もしない。
 #[cfg(desktop)]
 fn restore_window_bounds(app: &tauri::App) -> Result<(), String> {
-    use crate::commands::settings::AppSettingsData;
-
     let store = app.store(SETTINGS_FILE).map_err(|e| e.to_string())?;
-    let Some(settings) = store
-        .get(APP_SETTINGS_KEY)
-        .and_then(|v| serde_json::from_value::<AppSettingsData>(v).ok())
-    else {
+    let Some(wb) = window_bounds_to_restore(store.get(APP_SETTINGS_KEY)) else {
         return Ok(());
     };
     let Some(window) = app.get_webview_window(crate::ipc_constants::labels::MAIN) else {
         return Ok(());
     };
-    let wb = &settings.global_settings.window_bounds;
     let monitors: Vec<MonitorRect> = window
         .available_monitors()
         .unwrap_or_default()
@@ -446,6 +453,66 @@ mod tests {
             "width": 800.0,
             "height": 600.0,
         })
+    }
+
+    /// 新規インストール後に何も操作せず閉じたときに保存される設定（終了時の保存と同じ手順で作る）。
+    fn fresh_install_closed_settings() -> serde_json::Value {
+        let bounds =
+            window_bounds_to_save((10, 20), (800, 600), false).expect("通常状態では保存対象になる");
+        merge_window_bounds(serde_json::json!({}), bounds)
+    }
+
+    #[test]
+    fn 新規インストール後に操作せず閉じたとき次の起動では既定値と前回の位置で読み込まれる() {
+        use crate::commands::settings::{parse_stored_settings, AppSettingsData, ParsedSettings};
+
+        let settings = match parse_stored_settings(Some(fresh_install_closed_settings())) {
+            ParsedSettings::Loaded(settings) => settings,
+            ParsedSettings::Missing => panic!("Missing になった"),
+            ParsedSettings::Invalid { error, .. } => panic!("Invalid になった: {error}"),
+        };
+
+        let mut expected = serde_json::to_value(AppSettingsData::default()).unwrap();
+        expected["globalSettings"]["windowBounds"] = sample_bounds();
+        assert_eq!(serde_json::to_value(&*settings).unwrap(), expected);
+    }
+
+    #[test]
+    fn 新規インストール後に操作せず閉じたとき次の起動で位置とサイズが復元対象になる() {
+        let wb = window_bounds_to_restore(Some(fresh_install_closed_settings()))
+            .expect("復元対象になる");
+
+        assert_eq!(
+            (wb.x, wb.y, wb.width, wb.height),
+            (10.0, 20.0, 800.0, 600.0)
+        );
+    }
+
+    #[test]
+    fn 保存済みの設定があるときは保存した位置とサイズが復元対象になる() {
+        use crate::commands::settings::AppSettingsData;
+
+        let defaults = serde_json::to_value(AppSettingsData::default()).unwrap();
+        let stored = merge_window_bounds(defaults, sample_bounds());
+
+        let wb = window_bounds_to_restore(Some(stored)).expect("復元対象になる");
+
+        assert_eq!(
+            (wb.x, wb.y, wb.width, wb.height),
+            (10.0, 20.0, 800.0, 600.0)
+        );
+    }
+
+    #[test]
+    fn 読み込めない設定のとき位置とサイズは復元しない() {
+        let stored = serde_json::json!({ "accounts": "壊れた値", "columns": [] });
+
+        assert!(window_bounds_to_restore(Some(stored)).is_none());
+    }
+
+    #[test]
+    fn 保存済みの設定が無いとき位置とサイズは復元しない() {
+        assert!(window_bounds_to_restore(None).is_none());
     }
 
     #[test]
