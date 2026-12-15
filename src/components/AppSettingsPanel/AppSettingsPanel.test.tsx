@@ -1284,10 +1284,8 @@ describe("AppSettingsPanel 自動更新カテゴリ", () => {
     screen.queryByRole("checkbox", {
       name: "最小化している間は自動更新しない",
     });
-  const skipMinimizedMobile = () =>
-    screen.queryByRole("checkbox", {
-      name: "アプリが裏に回っている間は自動更新しない",
-    });
+  const backgroundNote = () =>
+    screen.queryByText("アプリが裏に回っている間は、常に自動更新を止めます。");
   const skipHidden = () =>
     screen.queryByRole("checkbox", {
       name: "画面に表示されていないカラムは自動更新しない",
@@ -1308,17 +1306,38 @@ describe("AppSettingsPanel 自動更新カテゴリ", () => {
     expect(skipInactive()).not.toBeChecked();
     expect(skipMinimized()).toBeChecked();
     expect(skipHidden()).not.toBeChecked();
+    expect(backgroundNote()).not.toBeInTheDocument();
   });
 
-  it("Androidでは非アクティブ時の項目が表示されず最小化時と非表示カラムは表示される", () => {
+  it("Androidでは非アクティブ時と最小化時の項目が表示されず裏に回っている間は止める旨の説明と非表示カラムの項目が表示される", () => {
     mockStoreState.isMobile = true;
     render(<AppSettingsPanel {...defaultProps} />);
     openCategory("自動更新");
 
     expect(skipInactive()).not.toBeInTheDocument();
     expect(skipMinimized()).not.toBeInTheDocument();
-    expect(skipMinimizedMobile()).toBeChecked();
+    expect(
+      screen.queryByRole("checkbox", {
+        name: "アプリが裏に回っている間は自動更新しない",
+      }),
+    ).not.toBeInTheDocument();
+    expect(backgroundNote()).toBeInTheDocument();
     expect(skipHidden()).toBeInTheDocument();
+  });
+
+  it("Androidでは裏に回っている間は止める旨の説明が見送る条件の見出しの前に並び非表示カラムの項目は後に並ぶ", () => {
+    mockStoreState.isMobile = true;
+    render(<AppSettingsPanel {...defaultProps} />);
+    openCategory("自動更新");
+
+    const follows = (a: Node, b: Node) =>
+      Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const note = backgroundNote()!;
+    const legend = screen.getByText(
+      "次の条件に当てはまるときは自動更新を止めます。",
+    );
+    expect(follows(note, legend)).toBe(true);
+    expect(follows(legend, skipHidden()!)).toBe(true);
   });
 
   it("更新タイミングと見送る条件を変えて適用すると設定に反映される", () => {
@@ -1405,6 +1424,33 @@ describe("AppSettingsPanel 自動更新カテゴリ", () => {
       expect(section).toBeInTheDocument();
       expectNoJapanese(section);
       expect(container).toBeInTheDocument();
+    } finally {
+      await act(() => i18n.changeLanguage("ja"));
+    }
+  });
+
+  it("英語表示のAndroidでも自動更新の動作の項目に日本語が残らず裏に回っている間は止める旨が表示される", async () => {
+    mockStoreState.isMobile = true;
+    render(<AppSettingsPanel {...defaultProps} />);
+    await act(() => i18n.changeLanguage("en"));
+    try {
+      openCategory("Auto-reload");
+      const heading = screen.getByRole("heading", {
+        level: 3,
+        name: "Auto-reload behavior",
+      });
+      const section = heading.closest("section") as HTMLElement;
+      expectNoJapanese(section);
+      expect(
+        within(section).getByText(
+          "Auto-reload is always paused while the app is in the background.",
+        ),
+      ).toBeInTheDocument();
+      expect(
+        within(section).queryByRole("checkbox", {
+          name: "Pause auto-reload while the app is in the background",
+        }),
+      ).not.toBeInTheDocument();
     } finally {
       await act(() => i18n.changeLanguage("ja"));
     }

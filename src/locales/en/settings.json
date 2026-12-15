@@ -386,10 +386,8 @@
     "skip": {
       "legend": "Auto-reload is paused when any of the following applies.",
       "inactive": "Pause auto-reload while none of the app's windows has focus",
-      "minimized": {
-        "desktop": "Pause auto-reload while the app is minimized",
-        "mobile": "Pause auto-reload while the app is in the background"
-      },
+      "minimized": "Pause auto-reload while the app is minimized",
+      "minimizedAlways": "Auto-reload is always paused while the app is in the background.",
       "hidden": "Pause auto-reload for columns that are not on screen",
       "hint": "When the condition no longer applies, a column that came due in the meantime is reloaded once."
     }

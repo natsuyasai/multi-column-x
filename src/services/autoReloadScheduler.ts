@@ -8,6 +8,7 @@ import {
   mergeAutoStop,
   pickNextDispatch,
   pruneStarts,
+  shouldSkipWhenMinimized,
   type AutoStop,
   type QueueEntry,
   type SkipInput,
@@ -306,13 +307,17 @@ function fire(columnId: string): void {
 }
 
 function getEnv(): SchedulerEnv {
-  const { globalSettings, restoreInProgress } = useAppStore.getState();
+  const { globalSettings, restoreInProgress, isMobile } =
+    useAppStore.getState();
   const { activity, visibleColumnIds } = useAutoReloadStore.getState();
   return {
     timing: normalizeAutoReloadTiming(globalSettings.autoReloadTiming),
     settings: {
       skipWhenInactive: globalSettings.autoReloadSkipWhenInactive,
-      skipWhenMinimized: globalSettings.autoReloadSkipWhenMinimized,
+      skipWhenMinimized: shouldSkipWhenMinimized(
+        globalSettings.autoReloadSkipWhenMinimized,
+        isMobile,
+      ),
       skipHidden: globalSettings.autoReloadSkipHiddenColumns,
     },
     activity,

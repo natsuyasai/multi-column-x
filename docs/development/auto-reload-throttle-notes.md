@@ -34,7 +34,7 @@
 
 ### 初期値の扱い（新規と更新で分ける）
 
-- 新規インストール（保存済みの設定が無い）は、揺らぎあり・最小化中だけ見送る・他は見送らない。Rust の `impl Default`・TS の `DEFAULT_GLOBAL_SETTINGS`・`contracts/default-settings.json` の既定値がこれで、変えていない。
+- 新規インストール（保存済みの設定が無い）は、揺らぎあり・最小化中だけ見送る・他は見送らない（Android は設定にかかわらず裏に回っている間は常に止める。後述）。Rust の `impl Default`・TS の `DEFAULT_GLOBAL_SETTINGS`・`contracts/default-settings.json` の既定値がこれで、変えていない。
 - 以前の版から更新した環境（保存済みの設定があり、新しいキーが無い）は、厳密・見送る条件はすべてオフで始める。アップデートで自動更新の動作を勝手に変えないため。補うのは `autoReloadTiming` / `autoReloadSkipWhenInactive` / `autoReloadSkipWhenMinimized` / `autoReloadSkipHiddenColumns` のうち、保存されていないキーだけ。保存済みのキーの値は変えない。`globalSettings` 自体が無い設定も、保存済みの設定として扱う。
 - 構造体の既定値（serde の `default`）は変えず、解析前の保存済み JSON を変換して補う（`src-tauri/src/commands/settings.rs` の `migrate_auto_reload_settings`。`parse_stored_settings` が `migrate_area_remove_enabled` と同じ段で呼ぶ）。構造体の既定値は「新規」と「キーが無い既存」を区別できず、揺らぎありを既定にすると既存環境の動作が変わってしまうため。補った値は次の保存で settings.json に書かれるので、起動時に書き戻さない。
 - 新しいキーを持たない古いバックアップの復元も同じ扱い（`parse_backup` が解析前に同じ変換を通す）。復元の `apply_onto` がバックアップ側の値で置き換えるので、補完が無いと揺らぎありに戻ってしまう。
@@ -60,6 +60,9 @@
   - メディアの拡大表示用の観測（`media_preview/activity.rs`）を、コマンド `get_app_activity` として再利用している。
   - スケジューラの tick と同じループの中で、tick の直前に await する。最小化した直後に、古い状態のまま更新しないようにするため。
   - 見送りの設定が両方オフのときは呼ばない。
+- **Android は裏に回っている間、常に止める**: 設定「アプリが裏に回っている間は自動更新しない」（`autoReloadSkipWhenMinimized`）の項目は Android では表示せず、保存済みの値にかかわらず見送る（`shouldSkipWhenMinimized`、`src/services/autoReloadScheduler.ts` の `getEnv` で適用）。保存済みの値は変えない（バックアップで PC へ移る場合があるため）。以前の版から更新して値が false で補われた環境でも止める。
+  - 理由: Android では裏に回すと約 1 分で OS にほぼ止められる（エミュレータ Android 16 で実測。凍結によるものという点は推定）。オフにしても裏で更新し続けられず、項目が誤解を招くため。WebView は裏に回っただけでは自動で止まらず、アプリが WebView の `onPause` 等を呼んだときに止まる。このアプリが呼ぶのは隠したカラムなど。
+  - 前面に戻ったら、時刻を過ぎたカラムを 1 回だけ更新する（上の見送りの扱いのまま）。「画面に表示されていないカラムは自動更新しない」は Android でも設定として残す。
 - **Android の最小化の判定**: アプリが裏に回ったかどうかは、`MainActivity` の `onPause` / `onResume` が `evaluateJavascript` で呼ぶ `window.__mcxSetAppForeground(bool)`（`MainPageForeground.kt` → `appActivity.ts`）を主信号にする。メイン UI の WebView は背面に回っても `document.visibilityState` が `visible` のままで `visibilitychange` が来ない（Pixel_9 / Android 16 のエミュレータで確認）ため、`visibilitychange` は補助で、どちらかが背面なら最小化とみなす（二重に通知されても冪等）。
 - **非表示カラムの判定**:
   - デスクトップは、`columnBounds` を使って横方向だけで判定する。

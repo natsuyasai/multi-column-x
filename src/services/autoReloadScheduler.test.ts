@@ -589,6 +589,7 @@ describe("自動更新スケジューラの実運用の起動", () => {
 
   afterEach(() => {
     autoReloadScheduler.setTargets([]);
+    useAppStore.setState({ isMobile: false });
     vi.restoreAllMocks();
     vi.useRealTimers();
   });
@@ -788,6 +789,37 @@ describe("自動更新スケジューラの実運用の起動", () => {
         appActive: true,
         minimized: false,
       });
+      stop();
+    });
+
+    it.each([true, false])(
+      "Androidでは最小化の見送り設定が%sでも裏に回っている間は更新せず前面へ戻ると1回だけ更新する",
+      async (skipWhenMinimized) => {
+        useAppStore.setState({ isMobile: true });
+        useAppStore.getState().updateGlobalSettings({
+          autoReloadSkipWhenMinimized: skipWhenMinimized,
+        });
+        const stop = startAutoReloadRuntime();
+        window.__mcxSetAppForeground?.(false);
+        await vi.advanceTimersByTimeAsync(200_000);
+        expect(evalCalls()).toHaveLength(0);
+
+        window.__mcxSetAppForeground?.(true);
+        await vi.advanceTimersByTimeAsync(2_000);
+        expect(evalCalls()).toHaveLength(1);
+        stop();
+      },
+    );
+
+    it("デスクトップでは最小化の見送り設定がオフなら最小化中も更新する", async () => {
+      mockActivity(true, true);
+      useAppStore.getState().updateGlobalSettings({
+        autoReloadSkipWhenInactive: true,
+        autoReloadSkipWhenMinimized: false,
+      });
+      const stop = startAutoReloadRuntime();
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(evalCalls().length).toBeGreaterThan(0);
       stop();
     });
 

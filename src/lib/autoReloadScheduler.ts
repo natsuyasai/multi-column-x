@@ -41,6 +41,17 @@ export interface SkipInput {
   autoStops: Readonly<Record<string, AutoStop>>;
 }
 
+/**
+ * 最小化（Android は背面）の間の見送りを有効にするか。Android は設定にかかわらず常に有効。
+ * 裏に回ると OS に約 1 分で止められ、オフにしても裏で更新し続けられないため。保存済みの値は変えない。
+ */
+export function shouldSkipWhenMinimized(
+  saved: boolean,
+  isMobile: boolean,
+): boolean {
+  return isMobile || saved;
+}
+
 /** 見送りの理由。複数あるときの優先順は 自動停止 > 最小化 > 非アクティブ > 非表示。無ければ null。 */
 export function evaluateSkip(input: SkipInput): SkipReason | null {
   const stop = input.autoStops[input.accountId];
