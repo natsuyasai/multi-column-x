@@ -70,6 +70,7 @@ class StringResourcesTest {
         "video_download_progress_file" to "ファイル %1\$d/%2\$d",
         "video_download_channel_name" to "動画ダウンロード",
         "video_download_channel_description" to "動画ダウンロードの進捗を表示します",
+        "video_download_completed_title" to "動画を保存しました",
         "video_download_failed_title" to "動画のダウンロードに失敗しました",
         "video_download_failed_text" to "もう一度お試しください。",
       )

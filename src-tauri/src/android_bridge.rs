@@ -808,27 +808,75 @@ pub fn is_webview_profile_supported() -> Result<bool, String> {
 
 // ── 動画ダウンロード（Android） ──────────────────────────────────────────
 
-/// MainActivity.saveDownloadedVideo(tempPath, suggestedFileName, mimeType) を呼び出す。
-/// Rust側でダウンロード済みの一時ファイルをKotlin側のSAF保存ダイアログでユーザー選択先へ
-/// コピーしてもらう（動画ダウンロード機能・Android）。
-pub fn save_downloaded_video(
+/// MainActivity.requestVideoNotificationPermission(requestId) を呼び出す。
+/// 通知の許可が必要なら許可の画面を出す（不要なら何も出さない）。結果は
+/// `onVideoDownloadReply`（status=permission）で通知される（動画ダウンロード機能・Android）。
+pub fn request_notification_permission(request_id: i64) -> Result<(), String> {
+    call_activity_method(|env, activity| {
+        env.call_method(
+            activity,
+            "requestVideoNotificationPermission",
+            "(J)V",
+            &[JValue::Long(request_id)],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    })
+}
+
+/// MainActivity.pickVideoDestination(requestId, fileName) を呼び出す。
+/// SAF の「名前を付けて保存」で保存先を 1 つ選んでもらう。結果は `onVideoDownloadReply`
+/// （picked / cancelled / aborted / error）で通知される。
+pub fn pick_video_destination(request_id: i64, file_name: &str) -> Result<(), String> {
+    call_activity_method(|env, activity| {
+        let j_file_name = new_jstring(env, file_name)?;
+        env.call_method(
+            activity,
+            "pickVideoDestination",
+            "(JLjava/lang/String;)V",
+            &[JValue::Long(request_id), JValue::Object(&*j_file_name)],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    })
+}
+
+/// MainActivity.writeVideoToDestination(requestId, tempPath, uri) を呼び出す。
+/// 一時ファイルを選ばれた保存先へ書き込んでもらう（書き込みは Kotlin 側で UI スレッド外）。
+/// 結果は `onVideoDownloadReply`（written / error）で通知される。
+pub fn write_video_to_destination(
+    request_id: i64,
     temp_path: &str,
-    suggested_file_name: &str,
-    mime_type: &str,
+    uri: &str,
 ) -> Result<(), String> {
     call_activity_method(|env, activity| {
         let j_temp_path = new_jstring(env, temp_path)?;
-        let j_suggested = new_jstring(env, suggested_file_name)?;
-        let j_mime = new_jstring(env, mime_type)?;
+        let j_uri = new_jstring(env, uri)?;
         env.call_method(
             activity,
-            "saveDownloadedVideo",
-            "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V",
+            "writeVideoToDestination",
+            "(JLjava/lang/String;Ljava/lang/String;)V",
             &[
+                JValue::Long(request_id),
                 JValue::Object(&*j_temp_path),
-                JValue::Object(&*j_suggested),
-                JValue::Object(&*j_mime),
+                JValue::Object(&*j_uri),
             ],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    })
+}
+
+/// MainActivity.deleteVideoDestination(uri) を呼び出す。
+/// 保存に失敗・中断したとき、作られた保存先の文書を削除してもらう（削除できなくても結果は返らない）。
+pub fn delete_video_destination(uri: &str) -> Result<(), String> {
+    call_activity_method(|env, activity| {
+        let j_uri = new_jstring(env, uri)?;
+        env.call_method(
+            activity,
+            "deleteVideoDestination",
+            "(Ljava/lang/String;)V",
+            &[JValue::Object(&*j_uri)],
         )
         .map_err(|e| e.to_string())?;
         Ok(())
@@ -890,6 +938,22 @@ pub fn notify_video_download_failed() -> Result<(), String> {
     })
 }
 
+/// MainActivity.notifyVideoDownloadCompleted(names) を呼び出す。
+/// 動画の保存がすべて終わったとき、保存したファイル名（", " 区切り）を入れた完了の通知を出させる。
+pub fn notify_video_download_completed(names: &str) -> Result<(), String> {
+    call_activity_method(|env, activity| {
+        let j_names = new_jstring(env, names)?;
+        env.call_method(
+            activity,
+            "notifyVideoDownloadCompleted",
+            "(Ljava/lang/String;)V",
+            &[JValue::Object(&*j_names)],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    })
+}
+
 /// AppBridge.onVideoDownloadRequest(payloadJson) から呼ばれるJNIエントリポイント。
 /// column WebView 内の video_long_press_menu.ts が
 /// window.__mcxVideoDownloadBridge 経由でダウンロード要求を送ってくる。
@@ -914,15 +978,26 @@ pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onVideoDownl
         return;
     };
     tauri::async_runtime::spawn(async move {
-        if let Err(e) = crate::commands::video_download::handle_android_video_download_request(
-            &app,
-            &payload_json,
-        )
-        .await
-        {
-            eprintln!("[AppBridge.onVideoDownloadRequest] {e}");
-        }
+        crate::commands::video_download::handle_android_video_download_request(&app, &payload_json)
+            .await;
     });
+}
+
+/// AppBridge.onVideoDownloadReply(requestId, status, detail) から呼ばれるJNIエントリポイント。
+/// 許可の確認・保存先の選択・保存先への書き込みの結果（permission / picked / cancelled /
+/// aborted / written / error）を、requestId で待っているダウンロード処理へ渡す。
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onVideoDownloadReply<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    request_id: jni::sys::jlong,
+    status: JString<'local>,
+    detail: JString<'local>,
+) {
+    let status = jstring_to_string(&mut env, &status).unwrap_or_default();
+    let detail = jstring_to_string(&mut env, &detail).unwrap_or_default();
+    crate::commands::video_download::deliver_reply(request_id, &status, &detail);
 }
 
 /// AppBridge.onMediaPreviewRequest(label, payload) から呼ばれる JNI エントリポイント。

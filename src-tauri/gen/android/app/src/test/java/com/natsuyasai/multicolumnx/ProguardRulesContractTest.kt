@@ -66,7 +66,7 @@ class ProguardRulesContractTest {
   @Test
   fun `Rustから呼ばれるMainActivityのメソッドはkeep対象と同じ名前と引数の数と戻り値で実在する`() {
     val kept = keptMainActivityMethods()
-    assertTrue("keep 対象のメソッドが 27 件見つかる想定（検出 ${kept.size}）", kept.size == 27)
+    assertTrue("keep 対象のメソッドが 31 件見つかる想定（検出 ${kept.size}）", kept.size == 31)
     val source = SourceText.mask(File("src/main/java/com/natsuyasai/multicolumnx/MainActivity.kt").readText())
     val kotlinType = mapOf("void" to "Unit", "boolean" to "Boolean", "java.lang.String" to "String")
     for (method in kept) {

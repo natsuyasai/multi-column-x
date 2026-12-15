@@ -83,7 +83,13 @@ class MainActivity : TauriActivity() {
       restoreOverlayOrder = { restoreOverlayOrder() },
     )
 
-  private val videoDownloadController = VideoDownloadController(this, this, uiThread)
+  private val videoDownloadController =
+    VideoDownloadController(
+      context = this,
+      caller = this,
+      uiThread = uiThread,
+      isAlive = { !isDestroyed && !isFinishing },
+    )
 
   private val fileChooserLauncher = FileChooserLauncher(this)
 
@@ -202,6 +208,8 @@ class MainActivity : TauriActivity() {
   // 先に表を空にしてから破棄する（途中で例外が出ても表に残さず、破棄済みの画面への要求にも使わせない）。
   override fun onDestroy() {
     try {
+      // 通知の許可や保存先の選択を待っている動画ダウンロードを中断し、Rust の待機を解放する
+      safelyForTeardown { videoDownloadController.onDestroy() }
       teardownWebViews()
     } catch (e: Exception) {
       Log.e(TAG, "onDestroy failed: $e")
@@ -367,16 +375,33 @@ class MainActivity : TauriActivity() {
     expectedSha256: String,
   ): String = apkInstaller.downloadAndInstallApk(url, expectedSha256)
 
-  // Rust 側で HTTP ダウンロード済みの一時ファイル（tempPath）を、SAF の保存ダイアログで
-  // ユーザーが選んだ場所へコピーする。動画ダウンロード機能（Android）で使う（本体は VideoDownloadController）。
-  // mimeType は CreateDocument("*/*") を使う現状は未使用だが、将来 MIME を絞り込む拡張に
-  // 備えて JNI 呼び出しシグネチャとして受け取っておく。
-  fun saveDownloadedVideo(
-    tempPath: String,
-    suggestedFileName: String,
-    @Suppress("UNUSED_PARAMETER") mimeType: String,
+  // 動画ダウンロード（Android）: 通知の許可が必要なら許可の画面を出す。結果は requestId 付きで Rust へ返る
+  // （本体は VideoDownloadController）。
+  fun requestVideoNotificationPermission(requestId: Long) {
+    videoDownloadController.requestNotificationPermission(requestId)
+  }
+
+  // 動画ダウンロード（Android）: SAF の保存ダイアログで保存先を 1 つ選んでもらう。結果は requestId 付きで Rust へ返る。
+  fun pickVideoDestination(
+    requestId: Long,
+    fileName: String,
   ) {
-    videoDownloadController.saveDownloadedVideo(tempPath, suggestedFileName)
+    videoDownloadController.pickDestination(requestId, fileName)
+  }
+
+  // 動画ダウンロード（Android）: Rust がダウンロード済みの一時ファイルを、選ばれた保存先へ書き込む。
+  // 書き込みは別スレッドで行い、結果は requestId 付きで Rust へ返る。
+  fun writeVideoToDestination(
+    requestId: Long,
+    tempPath: String,
+    uri: String,
+  ) {
+    videoDownloadController.writeToDestination(requestId, tempPath, uri)
+  }
+
+  // 動画ダウンロード（Android）: 保存に失敗・中断したとき、作られた保存先の文書を削除する。
+  fun deleteVideoDestination(uri: String) {
+    videoDownloadController.deleteDestination(uri)
   }
 
   // アカウントのプロファイルの CookieManager から twid Cookie を読み、X ユーザー ID を返す（本体は XUserIdDetector）。
@@ -416,6 +441,11 @@ class MainActivity : TauriActivity() {
   // 動画ダウンロードの Foreground Service を終了する（成功/失敗いずれでも呼ぶ）。
   fun notifyVideoDownloadFinished() {
     videoDownloadController.notifyFinished()
+  }
+
+  // 動画の保存がすべて終わったことを通知する。names は保存したファイル名（", " 区切り）。
+  fun notifyVideoDownloadCompleted(names: String) {
+    videoDownloadController.notifyCompleted(names)
   }
 
   // 動画ダウンロードの失敗を通知する。Rust 側で失敗したとき、notifyVideoDownloadFinished の前に呼ぶ。

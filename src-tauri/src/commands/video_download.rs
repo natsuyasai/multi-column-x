@@ -4,6 +4,16 @@
 
 use crate::video::{self, hls, http};
 
+#[cfg(any(target_os = "android", test))]
+mod android;
+#[cfg(target_os = "android")]
+mod android_port;
+#[cfg(any(target_os = "android", test))]
+mod replies;
+
+#[cfg(target_os = "android")]
+pub(crate) use replies::deliver_reply;
+
 #[cfg(desktop)]
 use tauri::Emitter;
 
@@ -273,7 +283,7 @@ async fn fetch_master_playlist(
 }
 
 /// HLS の保存ファイル数（映像のみなら 1、音声トラックもあれば 2）。
-#[cfg(any(desktop, target_os = "android", test))]
+#[cfg(any(desktop, test))]
 fn hls_file_count<T: From<u8>>(tracks: &hls::SelectedTracks) -> T {
     T::from(if tracks.audio_playlist_url.is_some() {
         2
@@ -446,139 +456,14 @@ async fn download_hls_track_with_progress(
 /// `Java_com_natsuyasai_multicolumnx_AppBridge_onVideoDownloadRequest`）から呼ばれる。
 /// `payload_json` は `{ variants, suggestedFileName }` 形式のJSON文字列。
 ///
-/// desktop版 `download_video` と異なり保存ダイアログはKotlin側（SAF）が担当するため、
-/// この関数は「ダウンロードしてアプリのキャッシュ領域に書き込み →
-/// `android_bridge::save_downloaded_video` でKotlin側へ保存を依頼する」までを行う。
-/// - mp4 progressive があれば1ファイルを保存依頼する。
-/// - mp4が無くHLSのみの場合は映像・音声を別ファイルとしてそれぞれ保存依頼する
-///   （音声トラックが無ければ映像のみ）。
-///
-/// 処理本体は内部の async ブロックに切り出し、その成否に関わらず必ず
-/// `notify_video_download_finished` を呼んでからその結果を返す
-/// （`?` による早期returnが複数あるため、素直に書くとFinished通知漏れが起きるのを防ぐ）。
-/// 失敗したときは、Finished の前に `notify_video_download_failed` で失敗の通知を依頼する
-/// （後始末は `finish_android_video_download`）。
+/// 通知の許可 → 保存先の選択（Kotlin側のSAF）→ ダウンロードと書き込み（1本ずつ）→ 完了/失敗の通知
+/// の順序は `android::DownloadCoordinator` が決める。ここでは要求ごとの port を作って渡すだけ。
 #[cfg(target_os = "android")]
-pub async fn handle_android_video_download_request(
-    app: &tauri::AppHandle,
-    payload_json: &str,
-) -> Result<(), String> {
-    use tauri::Manager;
+pub async fn handle_android_video_download_request(app: &tauri::AppHandle, payload_json: &str) {
+    static COORDINATOR: android::DownloadCoordinator = android::DownloadCoordinator::new();
 
-    let result: Result<(), String> = async {
-        let payload: AndroidVideoDownloadPayload = serde_json::from_str(payload_json)
-            .map_err(|e| format!("failed to parse video download payload: {e}"))?;
-
-        let plan = plan_download(&payload.variants)?;
-        let base_name = video::sanitize_filename(&payload.suggested_file_name);
-
-        // payload解析・plan_download成功後、実ダウンロード開始前にForeground Serviceを起動させる。
-        let _ = crate::android_bridge::notify_video_download_started();
-
-        let cache_dir = app.path().app_cache_dir().map_err(|e| e.to_string())?;
-        std::fs::create_dir_all(&cache_dir).map_err(|e| e.to_string())?;
-
-        let client = http::build_client()?;
-
-        match plan {
-            DownloadPlan::SingleMp4 { url } => {
-                video::validate_variant_url(&url)?;
-
-                let file_name = format!("{base_name}.mp4");
-                let temp_path = cache_dir.join(&file_name);
-                video::download_to_file_or_cleanup(&temp_path, |mut file| {
-                    let client = &client;
-                    async move {
-                        let mut notifier = AndroidProgressNotifier::new(1, 1);
-                        let mut on_progress = |current: u64, total: Option<u64>| {
-                            let is_last = total.is_some_and(|t| current >= t);
-                            notifier.update(current, total, is_last);
-                        };
-                        http::download_to_writer(client, &url, &mut file, &mut on_progress).await
-                    }
-                })
-                .await?;
-                crate::android_bridge::save_downloaded_video(
-                    &temp_path.to_string_lossy(),
-                    &file_name,
-                    "video/mp4",
-                )
-            }
-            DownloadPlan::HlsTracks {
-                master_playlist_url,
-            } => {
-                video::validate_variant_url(&master_playlist_url)?;
-
-                let master_text = fetch_master_playlist(&client, &master_playlist_url).await?;
-
-                let tracks = hls::select_best_tracks(&master_text, &master_playlist_url)?;
-                let file_count: i32 = hls_file_count(&tracks);
-
-                let video_file_name = format!("{base_name}_video.mp4");
-                let video_temp_path = cache_dir.join(&video_file_name);
-                download_hls_track_with_progress(
-                    &client,
-                    &tracks.video_playlist_url,
-                    &video_temp_path,
-                    1,
-                    file_count,
-                )
-                .await?;
-                crate::android_bridge::save_downloaded_video(
-                    &video_temp_path.to_string_lossy(),
-                    &video_file_name,
-                    "video/mp4",
-                )?;
-
-                if let Some(audio_url) = tracks.audio_playlist_url {
-                    let audio_file_name = format!("{base_name}_audio.m4a");
-                    let audio_temp_path = cache_dir.join(&audio_file_name);
-                    download_hls_track_with_progress(
-                        &client,
-                        &audio_url,
-                        &audio_temp_path,
-                        2,
-                        file_count,
-                    )
-                    .await?;
-                    crate::android_bridge::save_downloaded_video(
-                        &audio_temp_path.to_string_lossy(),
-                        &audio_file_name,
-                        "audio/mp4",
-                    )?;
-                }
-
-                Ok(())
-            }
-        }
-    }
-    .await;
-
-    finish_android_video_download(
-        &result,
-        || {
-            let _ = crate::android_bridge::notify_video_download_failed();
-        },
-        || {
-            let _ = crate::android_bridge::notify_video_download_finished();
-        },
-    );
-    result
-}
-
-/// Android のダウンロード処理の後始末。失敗なら失敗の通知を依頼してから、
-/// 成否に関わらず進捗の通知（Foreground Service）を終了させる。
-/// 失敗の通知を先に出すのは、進捗の通知が消えた後に何も残らない時間を作らないため。
-#[cfg(any(target_os = "android", test))]
-fn finish_android_video_download(
-    result: &Result<(), String>,
-    notify_failed: impl FnOnce(),
-    notify_finished: impl FnOnce(),
-) {
-    if result.is_err() {
-        notify_failed();
-    }
-    notify_finished();
+    let port = android_port::AndroidPort::new(app.clone(), payload_json.to_string());
+    COORDINATOR.run(&port).await;
 }
 
 #[cfg(all(test, not(target_os = "android")))]
@@ -857,53 +742,6 @@ mod tests {
             }"#;
             let payload: Result<AndroidVideoDownloadPayload, _> = serde_json::from_str(json);
             assert!(payload.is_err());
-        }
-    }
-
-    mod finish_android_video_download {
-        use super::*;
-        use std::cell::RefCell;
-
-        /// 後始末が呼んだ通知の順序を記録して返す。
-        fn run(result: Result<(), String>) -> Vec<&'static str> {
-            let calls = RefCell::new(Vec::new());
-            finish_android_video_download(
-                &result,
-                || calls.borrow_mut().push("failed"),
-                || calls.borrow_mut().push("finished"),
-            );
-            calls.into_inner()
-        }
-
-        #[test]
-        fn androidで動画のダウンロードが失敗すると失敗の通知を出す() {
-            let calls = run(Err("http error: 500".to_string()));
-
-            assert_eq!(calls, vec!["failed", "finished"]);
-        }
-
-        #[test]
-        fn androidでダウンロードを始める前に失敗したときも失敗の通知を出す() {
-            let plan_error = plan_download(&[]).unwrap_err();
-
-            let calls = run(Err(plan_error));
-
-            assert_eq!(calls, vec!["failed", "finished"]);
-        }
-
-        #[test]
-        fn hlsで映像の保存へ進んだ後に音声のダウンロードが失敗したときも失敗の通知を出す() {
-            let calls = run(Err("audio track download failed".to_string()));
-
-            assert!(calls.contains(&"failed"));
-            assert_eq!(calls.last(), Some(&"finished"));
-        }
-
-        #[test]
-        fn androidで動画のダウンロードが成功したときは失敗の通知を出さない() {
-            let calls = run(Ok(()));
-
-            assert_eq!(calls, vec!["finished"]);
         }
     }
 }
