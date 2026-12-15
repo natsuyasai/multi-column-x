@@ -36,14 +36,18 @@ Android でアプリ起動直後〜ページ読み込み中に kill すると、
 - **親ディレクトリの fsync は unix のみ best-effort**: `rename` 後に親ディレクトリを `sync_all` する（Android は unix 扱い）。失敗しても保存は成功扱い（`log::warn!` のみ）。Windows はディレクトリを開いて同期できないため cfg で除外。目的はプロセス kill への耐性で、電源断までの完全な耐性は目的外。
 - **`.prev` 復元は通知しない**: 直前世代からの復元（`Restored`）は `log::warn!` のみ。ユーザーのデータは直前の保存時点まで残っており、通知しても取れる行動が無いため。
 - **フロントの保存ガード**: `load_settings` の IPC 自体が例外を投げた場合、既定状態のまま進んで保存すると保存済みの設定を空で上書きしてしまう。`settingsSaveBlocked` を立てて保存を止め、通知を出す（再起動まで解除しない）。`loadFailed: true`（バックエンドが退避済み）は保存してよい。`saveSettings` は実行時点のフラグで判定する。
+- **ウィンドウ位置だけの `appSettings` は新規インストールとして読む**: デスクトップで新規インストール後に操作せず閉じると、終了時の `save_window_bounds` だけが走り、`{"globalSettings":{"windowBounds":{x,y,width,height}}}` だけが残る。`parse_stored_settings` はこの形を、旧設定の移行・補完より**前**に厳密に（キーが 1 つでも違えば対象外）判定し、`AppSettingsData::default()` に位置だけを入れて返す。移行・補完の後に判定すると、「保存済みの設定にキーが無い = 以前の版からの更新」とみなす補完が新規インストールに混ざる。それ以外の欠けた設定は従来どおり退避して通知する。
 
 ## 不採用案
 
 - `.bak` コピーのみで `fs::write` は残す案: 自動保存の書き込みが非アトミックのまま残り、壊れる頻度自体が下がらない。
+- 終了時に既定値の全体を保存する案（ウィンドウ位置だけの設定を作らない）: すでにこの形のファイルを持つ環境を直せない。その版の既定値が固定されて残り、後の版が新規インストールを「以前の版からの更新」と誤認するもとにもなる。
+- `AppSettingsData` の `accounts` / `columns` に serde の既定値を付ける案: 壊れて項目が欠けた設定まで読み込み成功になり、退避と通知が行われない。
 - プラグインを捨てて自前ストアへ全面移行する案: 読み出し側の変更範囲が大きく、目的に対して過剰。
 
 ## 落とし穴
 
+- 保存済みの `appSettings` を `AppSettingsData` へ変換するときは必ず `parse_stored_settings` を通す（直接変換すると、上記のウィンドウ位置だけの設定を扱えない）。
 - `StoreBuilder` の登録を `recover_settings_file` より前、または他の `app.store("settings.json")` より後にしない。
 - `store.set` の後は必ず `save_store_atomically` を呼ぶ（自動保存は無効）。
 - `save_store_atomically` の `store.entries()` を `SAVE_LOCK` の前へ戻さない（並行保存で別キーの変更が消える。上記「設計」参照）。
