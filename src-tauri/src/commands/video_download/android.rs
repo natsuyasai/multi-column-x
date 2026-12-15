@@ -107,6 +107,7 @@ impl DownloadCoordinator {
     pub(super) async fn run<P: DownloadPort>(&self, port: &P) {
         self.ask_notification_permission(port).await;
         let Ok(files) = port.resolve_files().await else {
+            log_failure("resolve");
             port.notify_failed();
             return;
         };
@@ -206,6 +207,7 @@ async fn pick_destinations<P: DownloadPort>(port: &P, files: Vec<DownloadFile>) 
                 return Picks::Silent;
             }
             Err(_) => {
+                log_failure("pick");
                 delete_destinations(port, &jobs);
                 return Picks::Failed;
             }
@@ -243,15 +245,23 @@ async fn save_one<P: DownloadPort>(
     index: i32,
     count: i32,
 ) -> Result<String, String> {
-    let temp = port.download(&job.file, index, count).await?;
+    let temp = port
+        .download(&job.file, index, count)
+        .await
+        .inspect_err(|_| log_failure("download"))?;
     let written = port.write(&temp, &job.destination).await;
     port.remove_temp(&temp);
-    let saved = written?;
+    let saved = written.inspect_err(|_| log_failure("write"))?;
     Ok(if saved.is_empty() {
         job.file.file_name.clone()
     } else {
         saved
     })
+}
+
+/// 失敗した段階だけを記録する。エラー文字列には動画の URL が含まれうるため出さない。
+fn log_failure(stage: &str) {
+    eprintln!("[video download] failed: {stage}");
 }
 
 fn delete_destinations<P: DownloadPort>(port: &P, jobs: &[Job]) {

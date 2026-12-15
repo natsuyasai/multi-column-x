@@ -46,10 +46,21 @@ class DestinationDeleterTest {
   }
 
   @Test
-  fun `権限の解放が例外になっても投げ直さず知らせる`() {
+  fun `削除に成功した後の解放が例外になっても投げ直さず削除の失敗として知らせない`() {
     deleter(release = { throw SecurityException("no grant") }).delete("content://x/1")
 
     assertEquals(listOf("delete:content://x/1"), calls)
-    assertTrue(failures.single() is SecurityException)
+    assertTrue(failures.isEmpty())
+  }
+
+  @Test
+  fun `削除に失敗して解放も例外になったときは削除の失敗を1回だけ知らせる`() {
+    deleter(
+      delete = { throw UnsupportedOperationException("not supported") },
+      release = { throw SecurityException("no grant") },
+    ).delete("content://x/1")
+
+    assertEquals(1, failures.size)
+    assertTrue(failures.single() is UnsupportedOperationException)
   }
 }
