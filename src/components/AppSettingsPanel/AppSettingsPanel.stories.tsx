@@ -828,7 +828,7 @@ export const AutoReloadCategoryDesktop: Story = {
 };
 
 export const AutoReloadCategoryMobile: Story = {
-  name: "自動更新: Android では非アクティブ時の項目が出ず最小化の文言が裏に回っている間になる",
+  name: "自動更新: Android では非アクティブ時と最小化時の項目が出ず裏に回っている間は止める旨の説明が出る",
   decorators: [
     (Story) => (
       <MobileRoot>
@@ -847,10 +847,13 @@ export const AutoReloadCategoryMobile: Story = {
       }),
     ).not.toBeInTheDocument();
     await expect(
-      canvas.getByRole("checkbox", {
-        name: "アプリが裏に回っている間は自動更新しない",
+      canvas.queryByRole("checkbox", {
+        name: "最小化している間は自動更新しない",
       }),
-    ).toBeChecked();
+    ).not.toBeInTheDocument();
+    await expect(
+      canvas.getByText("アプリが裏に回っている間は、常に自動更新を止めます。"),
+    ).toBeInTheDocument();
     await expect(
       canvas.getByRole("checkbox", {
         name: "画面に表示されていないカラムは自動更新しない",

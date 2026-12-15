@@ -43,29 +43,36 @@ export const AutoReloadSettingsSection: React.FC<
         {t(`settings:autoReload.timing.${draft.autoReloadTiming}Hint`)}
       </p>
       <p className={styles.hint}>{t("settings:autoReload.timing.note")}</p>
+      {isMobile && (
+        <p className={styles.hint}>
+          {t("settings:autoReload.skip.minimizedAlways")}
+        </p>
+      )}
       <p className={styles.hint}>{t("settings:autoReload.skip.legend")}</p>
       {!isMobile && (
-        <label className={styles.checkLabel}>
-          <input
-            type="checkbox"
-            checked={draft.autoReloadSkipWhenInactive}
-            onChange={(e) =>
-              set("autoReloadSkipWhenInactive", e.target.checked)
-            }
-          />
-          {t("settings:autoReload.skip.inactive")}
-        </label>
+        <>
+          <label className={styles.checkLabel}>
+            <input
+              type="checkbox"
+              checked={draft.autoReloadSkipWhenInactive}
+              onChange={(e) =>
+                set("autoReloadSkipWhenInactive", e.target.checked)
+              }
+            />
+            {t("settings:autoReload.skip.inactive")}
+          </label>
+          <label className={styles.checkLabel}>
+            <input
+              type="checkbox"
+              checked={draft.autoReloadSkipWhenMinimized}
+              onChange={(e) =>
+                set("autoReloadSkipWhenMinimized", e.target.checked)
+              }
+            />
+            {t("settings:autoReload.skip.minimized")}
+          </label>
+        </>
       )}
-      <label className={styles.checkLabel}>
-        <input
-          type="checkbox"
-          checked={draft.autoReloadSkipWhenMinimized}
-          onChange={(e) => set("autoReloadSkipWhenMinimized", e.target.checked)}
-        />
-        {t(
-          `settings:autoReload.skip.minimized.${isMobile ? "mobile" : "desktop"}`,
-        )}
-      </label>
       <label className={styles.checkLabel}>
         <input
           type="checkbox"

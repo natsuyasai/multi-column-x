@@ -87,7 +87,7 @@ Set how auto-reload behaves for the whole app (shared by all columns; the interv
 _Set the reload timing and the conditions under which auto-reload pauses. (The screenshot shows the Japanese UI.)_
 
 - **Reload timing** — Choose "Randomized" or "Exact". The initial value is "Randomized" on a new install and "Exact" if you update from an earlier version. Randomized timing is meant to make X's bot detection (human verification) less likely to trigger; it does not guarantee that X will stop asking you to verify.
-- **When to pause auto-reload** — While no app window has focus (desktop only), while minimized (on Android, while the app is in the background), and for columns that are not on screen. Turn each on to pause auto-reload under that condition. On a new install only "while minimized" is on; if you update from an earlier version, all of them are off.
+- **When to pause auto-reload** — While no app window has focus (desktop only), while minimized, and for columns that are not on screen. Turn each on to pause auto-reload under that condition. On a new install only "while minimized" is on; if you update from an earlier version, all of them are off. On Android the focus and minimized options are not shown: auto-reload is always paused while the app is in the background (Android stops the app within about a minute of going to the background).
 
 See [Columns → Auto-reload](./columns#auto-reload) for details.
 
