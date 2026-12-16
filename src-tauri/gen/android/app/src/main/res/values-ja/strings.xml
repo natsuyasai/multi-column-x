@@ -4,6 +4,7 @@
     <string name="video_download_progress_file">ファイル %1$d/%2$d</string>
     <string name="video_download_channel_name">動画ダウンロード</string>
     <string name="video_download_channel_description">動画ダウンロードの進捗を表示します</string>
+    <string name="video_download_completed_title">動画を保存しました</string>
     <string name="video_download_failed_title">動画のダウンロードに失敗しました</string>
     <string name="video_download_failed_text">もう一度お試しください。</string>
     <string name="main_renderer_gone_message">表示できなくなりました。アプリを開き直してください。</string>

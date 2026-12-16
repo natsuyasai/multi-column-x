@@ -43,6 +43,8 @@ fn main() {
             "download_and_enable_h264",
             "relaunch_app",
             "download_video",
+            "can_show_video_notifications",
+            "open_notification_settings",
             "get_app_activity",
             "show_media_preview",
             "close_media_preview",

@@ -59,6 +59,9 @@ export const IPC_COMMANDS = {
 
   // 動画ダウンロード
   DOWNLOAD_VIDEO: "download_video",
+  // 動画ダウンロードの通知の案内（アプリ設定。Android 以外は問い合わせない）
+  CAN_SHOW_VIDEO_NOTIFICATIONS: "can_show_video_notifications",
+  OPEN_NOTIFICATION_SETTINGS: "open_notification_settings",
 
   // アプリの前面・最小化の観測（デスクトップのメインウィンドウだけ）
   GET_APP_ACTIVITY: "get_app_activity",

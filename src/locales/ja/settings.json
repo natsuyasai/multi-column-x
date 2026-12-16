@@ -76,6 +76,9 @@
     "status": {
       "unapplied": "未適用の変更あり",
       "error": "入力エラーあり"
+    },
+    "notices": {
+      "notificationsOff": "通知オフ"
     }
   },
   "general": {
@@ -157,7 +160,11 @@
       "swipeHeight": "スワイプ領域の高さ(px)",
       "swipeOpacity": "スワイプ領域の透過度({{value}}%)",
       "multiColumn": "広い画面で複数カラム表示（タブレット・横向き）",
-      "columnCount": "同時表示する列数"
+      "columnCount": "同時表示する列数",
+      "notificationsTitle": "通知",
+      "notificationsOff": "通知がオフのため、動画ダウンロードの進捗と結果が表示されません。",
+      "openNotificationSettings": "通知の設定を開く",
+      "openNotificationSettingsFailed": "通知の設定を開けませんでした。端末の設定からこのアプリの通知をオンにしてください。"
     }
   },
   "display": {

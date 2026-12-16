@@ -690,6 +690,13 @@
   font-weight: 600;
 }
 
+// 一覧の行のラベルの横の注記（通知オフなど）。色だけに頼らず文字で伝える
+.categoryRowNotice {
+  font-size: t.$font-size-xs;
+  font-weight: 400;
+  color: var(--mcx-warning);
+}
+
 .categoryRowDesc {
   font-size: t.$font-size-xs;
   color: var(--mcx-text-muted);

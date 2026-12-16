@@ -89,29 +89,34 @@ Kotlin の版を上げるときは、release ビルドのログに上記の lint
 
 - 動画長押しメニュー（`video_long_press_menu.ts`）から Rust へダウンロード要求を送るため、column WebView にも popup と同様の `addJavascriptInterface` ブリッジ（`VideoDownloadRequestBridge`）を新設した。**column WebView には元々 Tauri IPC もこの種のブリッジも一切無かった**（モバイルタブバーの節参照）ため、column WebView に何らかの操作を Rust へ届けたくなった場合、popup 用ブリッジ（`PopupSessionBridge`）をそのまま転用することはできず、`ColumnWebViewManager.createColumnWebView` 内で個別に `addJavascriptInterface` を登録する対応が必要になる。今後同様のニーズが出た場合の前例として記録する。
 - 保存処理は SAF（Storage Access Framework、`ActivityResultContracts.CreateDocument`）を使用。`registerForActivityResult` は **Activity 生成完了前（`onCreate` より前）に登録する制約**があるため、`MainActivity` のプロパティ初期化子で生成するクラス（`VideoDownloadController` / `FileChooserLauncher` / `BackupLaunchers`）のプロパティ初期化子で `ActivityResultLauncher` を宣言する必要がある。`onCreate` 内で呼ぶと実行時エラーになる。
-- Rust 側でダウンロード → Kotlin 側で SAF 保存という非同期の往復があるため、launch と結果コールバックの間で「どの一時ファイルを保存対象にしているか」を保持する必要がある。保持は `VideoSaveQueue`（`VideoDownloadController` のプロパティ）で行い、要求順に 1 件ずつ保存ダイアログを出す。HLS の動画は映像と音声の保存要求が続けて届くため、当初のように保留中の要求を 1 件だけ持つ実装では後の音声の要求が映像の要求を上書きし、映像ファイルが 0B で作られて一時ファイルも残った。保存ダイアログの表示自体が失敗した要求は一時ファイルを削除して次へ進む（先頭で詰まると以降の保存がアプリ再起動までできなくなるため）。キューのロジックは JVM 単体テストできるよう Android 非依存の純粋クラスにしている（`VideoSaveQueueTest`）。この処理は Rust→Kotlin の一方向呼び出し（`downloadAndInstallApk` と同じパターン）であり、双方向の `@JavascriptInterface` ブリッジ（`PopupSessionBridge` パターン）とは異なる点に注意。混同すると不要なクラスを作ってしまう（保存処理は JS インターフェース用の新クラスではなく `VideoDownloadController` への追加が正しい設計）。
+- 順序の制御は Rust の `DownloadCoordinator`（`commands/video_download/android.rs`）に集約している: 通知の許可 → 保存先の選択（全ファイル）→ ダウンロードと書き込み（1 本ずつ）→ 完了・失敗の通知。Kotlin（`VideoDownloadController`）は 1 つずつの操作だけを行い、結果を requestId 付きで `AppBridge.onVideoDownloadReply` に返す。副作用を `DownloadPort` の裏に置いたので、順序と後始末は Windows の `cargo test` で検証できる。以前は「全部ダウンロードしてから保存先を聞く」順序で、動画が大きいほど保存先の選択画面が開くまで待たされた。
+- 許可と保存先のダイアログは全要求で直列にする（保存ダイアログは同時に 1 つしか扱えない）。ダウンロードは保存先が決まった順に 1 本ずつ行う。結果待ちに時間制限は無いため、**画面の破棄では `PendingVideoRequest.destroy` が必ず `aborted` を返すこと**（返さないと以後の保存先の選択がアプリ再起動まで開かない）。
+- SAF で得た URI の一時権限は、結果を受けた Activity が破棄されると失効する。保存先を選んでから書き込むまでに時間が空くため、選択時に `takePersistableUriPermission` で永続化し、書き込みの成功後か削除の後に解放する（永続権限はアプリごとに数の上限がある）。
+- 保存先の文書は選んだ時点で空のまま作られる。失敗・中断したら削除するが、削除に対応していない保存先やプロセスの強制終了では空・途中のファイルが残る（許容）。
 - X の動画がHLS配信のみ（mp4 progressiveが無い）場合、映像・音声が別々のHLSストリームに分離されている（fMP4/CMAF、`.m4s`セグメント）。ffmpeg等を同梱しない制約下では、映像・音声を1本の音声付き動画に多重化（mux）することはできず、別ファイルとして保存する設計にせざるを得ない。この制約は desktop 側にも共通する。
 
 ## 動画ダウンロード（進捗表示 + Foreground Serviceによるバックグラウンド中断対策）
 
-- ダウンロードがバックグラウンドで中断される問題への対策として `VideoDownloadForegroundService` を新設した。Android 14(API 34)以降は `AndroidManifest.xml` で `android:foregroundServiceType` の明示宣言が必須（今回は `dataSync`）。`FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_DATA_SYNC` 権限に加え、通知表示には Android 13(API 33)以降 `POST_NOTIFICATIONS` のランタイム許可も必要。**このプロジェクトでは許可リクエストUIをあえて作らず、「許可されていれば通知が出る、無ければ通知は出ないがダウンロード自体は成功する」という割り切りにしている**（`NotificationManagerCompat.notify` は権限が無くても何もしないだけでクラッシュしない）。同様の通知機能を追加する際はこの前例に倣ってよい。
+- ダウンロードがバックグラウンドで中断される問題への対策として `VideoDownloadForegroundService` を新設した。Android 14(API 34)以降は `AndroidManifest.xml` で `android:foregroundServiceType` の明示宣言が必須（今回は `dataSync`）。`FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_DATA_SYNC` 権限に加え、通知表示には Android 13(API 33)以降 `POST_NOTIFICATIONS` のランタイム許可も必要。許可はダウンロードの操作のたびに、未許可なら保存先の選択より前に求める（2 回拒否されると OS が画面を出さなくなり、そのまま続行する）。拒否されても通知が出ないだけで保存は最後まで行う。当初は許可を求めず「許可されていれば出る」割り切りだったが、初期状態では進捗も結果も一切表示されず、利用者が成否を判断できなかったため改めた。
 - 進捗通知の JNI は `total` を「不明なら 0 以下」のセンチネルで表し、Kotlin 側がその場合 indeterminate 表示にする（Option 型を JNI 越しに渡す煩雑さを避けるため）。JNI のメソッドシグネチャ文字列は手書きなので、引数を変えたら合わせる。
-- `handle_android_video_download_request`（Rust）は複数箇所で `?` による早期returnがあるため、そのまま素直に書くと「開始は呼んだが終了(finished)を呼ばずに関数を抜けるパス」が生まれ、Foreground Serviceの通知が消えないまま残ってしまう。**処理本体を `async { ... }` ブロックに包んで結果を一旦ローカル変数で受け、成否に関わらず必ず `notify_video_download_finished()` を呼んでから元の結果を返す**、という構造にして防いだ。早期returnが多い非同期関数で「必ず後始末する」処理を挟みたい場合の定石として記録する。
+- 進捗の通知と Service は 1 つを共有する。終了を送るのは進行中と順番待ちがすべて無くなったときだけで、`ActiveGuard` の drop で減らすため、早期 return やパニックでも送り漏れない。Service の停止は必ず `stopSelf(startId)` で行う。引数なしの `stopSelf()` は直後に届いた次の開始ごと止め、`startForeground` が呼ばれずにクラッシュしうる。
+- Android 12 以降は Foreground Service の通知の表示が遅らされることがあり、短いダウンロードでは何も表示されないまま終わりうる。`FOREGROUND_SERVICE_IMMEDIATE` を指定している。
 - 進捗表示自体（desktop側、`popup_toolbar.ts` の `window.__TAURI__.event.listen` でRustの `app.emit_to(window_label, event, payload)` を受信する経路）は、このプロジェクトで初めて使う経路だった（既存のinjectスクリプトは全て `invoke` による一方向通知のみ）。`src-tauri/capabilities/column-webview.json` が popup ウィンドウに許可している `core:default` パーミッションセットには `core:event:default` が含まれており（Tauri v2の `gen/schemas/desktop-schema.json` で確認可能）、追加のcapabilities設定変更なしに動作した。同様にRust→WebViewへイベントを送りたくなった場合、この経路をそのまま使ってよい。なお現在の宛先は `app.emit_to(webview.label(), …)`（呼び出し元 WebView のラベル）で、受け手の JS は `listen` に `{ target: 自ラベル }` を指定する必要がある（既定 target は宛先に関係なく全 emit を受け取るため）。Android は `download_video` を使わないため無関係。
-- 失敗の通知: Rust は失敗時に `notifyVideoDownloadFailed()` → `notifyVideoDownloadFinished()` の順に呼ぶ（`finish_android_video_download`。失敗の通知を先に出し、進捗の通知が消えた後に何も残らない時間を作らない）。失敗の通知は Service を経由せず `VideoDownloadController`（`MainActivity.notifyVideoDownloadFailed` から委譲）から直接出し、進捗とは別の ID（1002）、常駐させない（`ongoing=false` / `autoCancel=true`）。前回の失敗の通知は次のダウンロード開始時に消す。チャンネルは `IMPORTANCE_LOW` のままなのでヘッドアップ表示はしない。
+- 完了・失敗の通知: 進捗の通知を終える前に出し、何も表示されない時間を作らない。Service を経由せず `VideoDownloadController` から直接、動画ごとに別の ID と共通の tag で出す（常駐させない。`ongoing=false` / `autoCancel=true`）。進行中が無い状態で次のダウンロードが始まったときに、tag で絞って前回分をまとめて消す。チャンネルは `IMPORTANCE_LOW` のままなのでヘッドアップ表示はしない。完了は保存先への書き込みが終わってから出す。
+- 通知を表示できるかの判定は、`areNotificationsEnabled()`（Android 13 以降の未許可も含む）と、チャンネルの重要度が `IMPORTANCE_NONE` でないことの両方で行う。チャンネルは最初のダウンロードまで作られないため、未作成は「表示できる」とみなす。2 回拒否されると許可の画面が出なくなるので、復旧の入口としてアプリ設定に案内を置いている（`settings-panel-navigation-notes.md`「通知がオフのときの案内」）。
 - 通知チャンネルの作成は `VideoDownloadNotifications.kt` に共通化した。ダウンロードが開始前（payload 解析・計画の失敗など）に失敗すると Service が一度も起動せずチャンネルが作られておらず、チャンネルの無い通知は捨てられて何も出ないため、失敗の通知側でも作成を保証する必要がある。
 - Service に FAIL アクションを足さなかったのは、`ACTION_FINISH` で `stopSelf` した後の `startService` はバックグラウンドからの起動制限で失敗しうるため（失敗の通知は Service の寿命に依存させない）。
 - ポップアップの「動画をダウンロード」ボタン（`popup_toolbar.ts`）は、Android では `__mcxPopupBridge` に `downloadVideo` を送り、`PopupSessionBridge` → `AppBridge.onVideoDownloadRequest` で長押しメニューと同じ Rust 処理に渡る。ブリッジも Tauri IPC も無い（届ける手段が無い）ポップアップではボタンを出さない。以前は desktop 専用コマンド `download_video` を呼んでいたため、Android では押しても無反応だった。
 
 ### 既知の挙動: 同名で再保存すると「(1)」が付き、保存直後に一時 0B に見える（OS 仕様・記録のみ）
 
-- 保存は SAF `ActivityResultContracts.CreateDocument("*/*")`（`VideoDownloadController.saveVideoLauncher`）で文書を作成し、その後 `openOutputStream` + `copyTo`（`VideoDownloadController` が `VideoSaveQueue` に渡す `write`）で一時ファイルの中身を書き込む。
-- 同じ名前の動画を再保存すると、保存先に同名があるため名前の末尾に「(1)」が付く。また、文書の作成からコピー完了までの間は 0B のファイルとして見える。どちらも OS（DocumentsUI / ドキュメントプロバイダ）の仕様で、アプリは介入できない。`IS_PENDING` は MediaStore へ直接書く場合専用で、SAF には使えない。
-- 別件の注意（今回は対象外）: コピーは SAF のコールバック（`saveVideoLauncher` → `VideoSaveQueue.onResult`）の中、つまり UI スレッド上で行われる。大きなファイルでは ANR のリスクがある。必要なら別課題として扱う。
+- 保存は SAF `ActivityResultContracts.CreateDocument("*/*")`（`VideoDownloadController.createDocumentLauncher`）で文書を作成し、ダウンロードの後に `openOutputStream` + `copyTo`（`writeToDestination`）で一時ファイルの中身を書き込む。
+- 同じ名前の動画を再保存すると、保存先に同名があるため名前の末尾に「(1)」が付く。また、文書の作成からダウンロードとコピーの完了までの間は 0B のファイルとして見える。どちらも OS（DocumentsUI / ドキュメントプロバイダ）の仕様で、アプリは介入できない。`IS_PENDING` は MediaStore へ直接書く場合専用で、SAF には使えない。
+- コピーは UI スレッドの外で行う（大きいファイルで画面が固まるのを防ぐ）。
 
 ## 文字列リソース（多言語）
 
-- 利用者に見えるネイティブ文言は `app/src/main/res/values/strings.xml`（既定＝英語）と `res/values-ja/strings.xml`（日本語）で管理する。**端末の言語に従い、アプリ内の `language` 設定とは独立**（現状は動画ダウンロードの通知文言のみ。進捗の通知＝`VideoDownloadForegroundService` と失敗の通知＝`VideoDownloadNotifications.kt`）。`app_name` / `main_activity_title` は既定のみ。
+- 利用者に見えるネイティブ文言は `app/src/main/res/values/strings.xml`（既定＝英語）と `res/values-ja/strings.xml`（日本語）で管理する。**端末の言語に従い、アプリ内の `language` 設定とは独立**（動画ダウンロードの進捗の通知＝`VideoDownloadForegroundService`、完了・失敗の通知＝`VideoDownloadNotifications.kt` など）。`app_name` / `main_activity_title` は既定のみ。
 - 追加手順: ①両方の `strings.xml` に同じキーを追加（書式付きは `%1$d` の位置指定子を揃える。`%` 自体は `%%`）②コードは `getString(R.string.…)` で参照し、日本語・英語を直書きしない ③日本語側の文言一覧は `StringResourcesTest` の期待表にも追加する。R クラスのリソース ID は ProGuard の keep 不要。
 - `StringResourcesTest`（キー集合・書式指定子の一致、既定側に日本語なし、日本語の現行文言、通知サービスへの日本語直書きなし）と `VideoDownloadProgressTextTest`（`buildProgressText`）が検証する。注意: テストは `strings.xml` を `File` で読むため Gradle の入力に含まれず、リソースだけ変えると `testUniversalDebugUnitTest` が UP-TO-DATE になる。手元で確認するときは `:app:cleanTestUniversalDebugUnitTest` を併用する。
 

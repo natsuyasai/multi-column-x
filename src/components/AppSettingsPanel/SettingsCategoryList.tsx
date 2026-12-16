@@ -14,6 +14,8 @@ interface SettingsCategoryListProps {
   dirty: ReadonlySet<DraftCategoryId>;
   errorCategory: SettingsCategoryId | null;
   onOpen: (id: SettingsCategoryId) => void;
+  /** カテゴリの行のラベルの横に出す注記（例: 通知オフ）。一覧は注記の意味を知らない */
+  notices?: Partial<Record<SettingsCategoryId, string>>;
 }
 
 /** Android 用のカテゴリ一覧。分類ごとに、内容の説明つきで並べる */
@@ -22,6 +24,7 @@ export const SettingsCategoryList: React.FC<SettingsCategoryListProps> = ({
   dirty,
   errorCategory,
   onOpen,
+  notices,
 }) => {
   const { t } = useTranslation();
   return (
@@ -49,6 +52,11 @@ export const SettingsCategoryList: React.FC<SettingsCategoryListProps> = ({
                         error={errorCategory === c.id}
                         unapplied={dirty.has(c.id as DraftCategoryId)}
                       />
+                      {notices?.[c.id] && (
+                        <span className={styles.categoryRowNotice}>
+                          {notices[c.id]}
+                        </span>
+                      )}
                     </span>
                     <span className={styles.categoryRowDesc}>
                       {t(`settings:panel.categories.${c.id}.desc`)}
