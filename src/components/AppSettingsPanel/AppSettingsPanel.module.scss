@@ -333,6 +333,8 @@
   display: inline-flex;
   align-items: center;
   padding: t.$space-1;
+  // 押せる範囲は広げたまま、文字の左端を上下の説明文（.hint）に揃える
+  margin-left: calc(-1 * #{t.$space-1});
   border-radius: t.$radius-sm;
   color: var(--mcx-accent);
   text-decoration: underline;
