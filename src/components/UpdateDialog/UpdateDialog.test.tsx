@@ -15,6 +15,8 @@ describe("UpdateDialog", () => {
         installing={false}
         onInstall={vi.fn()}
         onLater={vi.fn()}
+        onSnooze={vi.fn()}
+        onSkip={vi.fn()}
       />,
     );
     expect(screen.getByText(/1\.2\.0/)).toBeInTheDocument();
@@ -28,6 +30,8 @@ describe("UpdateDialog", () => {
         installing={false}
         onInstall={vi.fn()}
         onLater={vi.fn()}
+        onSnooze={vi.fn()}
+        onSkip={vi.fn()}
       />,
     );
     expect(screen.getByRole("dialog")).toBeInTheDocument();
@@ -41,6 +45,8 @@ describe("UpdateDialog", () => {
         installing={false}
         onInstall={onInstall}
         onLater={vi.fn()}
+        onSnooze={vi.fn()}
+        onSkip={vi.fn()}
       />,
     );
     fireEvent.click(screen.getByRole("button", { name: "更新する" }));
@@ -55,10 +61,77 @@ describe("UpdateDialog", () => {
         installing={false}
         onInstall={vi.fn()}
         onLater={onLater}
+        onSnooze={vi.fn()}
+        onSkip={vi.fn()}
       />,
     );
     fireEvent.click(screen.getByRole("button", { name: "後で" }));
     expect(onLater).toHaveBeenCalledOnce();
+  });
+
+  it("更新があるとき4つの選択肢が表示される", () => {
+    render(
+      <UpdateDialog
+        update={update}
+        installing={false}
+        onInstall={vi.fn()}
+        onLater={vi.fn()}
+        onSnooze={vi.fn()}
+        onSkip={vi.fn()}
+      />,
+    );
+    for (const name of [
+      "更新する",
+      "後で",
+      "しばらく表示しない（3日間）",
+      "このバージョンをスキップ",
+    ]) {
+      expect(screen.getByRole("button", { name })).toBeEnabled();
+    }
+  });
+
+  it("しばらく表示しないを押すとonSnoozeだけを呼ぶ", () => {
+    const onSnooze = vi.fn();
+    const onSkip = vi.fn();
+    const onLater = vi.fn();
+    render(
+      <UpdateDialog
+        update={update}
+        installing={false}
+        onInstall={vi.fn()}
+        onLater={onLater}
+        onSnooze={onSnooze}
+        onSkip={onSkip}
+      />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "しばらく表示しない（3日間）" }),
+    );
+    expect(onSnooze).toHaveBeenCalledOnce();
+    expect(onSkip).not.toHaveBeenCalled();
+    expect(onLater).not.toHaveBeenCalled();
+  });
+
+  it("このバージョンをスキップを押すとonSkipだけを呼ぶ", () => {
+    const onSnooze = vi.fn();
+    const onSkip = vi.fn();
+    const onLater = vi.fn();
+    render(
+      <UpdateDialog
+        update={update}
+        installing={false}
+        onInstall={vi.fn()}
+        onLater={onLater}
+        onSnooze={onSnooze}
+        onSkip={onSkip}
+      />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "このバージョンをスキップ" }),
+    );
+    expect(onSkip).toHaveBeenCalledOnce();
+    expect(onSnooze).not.toHaveBeenCalled();
+    expect(onLater).not.toHaveBeenCalled();
   });
 
   it("installing中は更新ボタンを無効化する", () => {
@@ -68,6 +141,8 @@ describe("UpdateDialog", () => {
         installing={true}
         onInstall={vi.fn()}
         onLater={vi.fn()}
+        onSnooze={vi.fn()}
+        onSkip={vi.fn()}
       />,
     );
     expect(screen.getByRole("button", { name: /更新/ })).toBeDisabled();
@@ -81,6 +156,8 @@ describe("UpdateDialog", () => {
         progress={{ phase: "downloading", downloaded: 500, total: 1000 }}
         onInstall={vi.fn()}
         onLater={vi.fn()}
+        onSnooze={vi.fn()}
+        onSkip={vi.fn()}
       />,
     );
     expect(screen.getByText(/ダウンロード中.*50%/)).toBeInTheDocument();
@@ -96,6 +173,8 @@ describe("UpdateDialog", () => {
         progress={{ phase: "downloading", downloaded: 0, total: null }}
         onInstall={vi.fn()}
         onLater={vi.fn()}
+        onSnooze={vi.fn()}
+        onSkip={vi.fn()}
       />,
     );
     expect(screen.getByText(/ダウンロード中/)).toBeInTheDocument();
@@ -111,6 +190,8 @@ describe("UpdateDialog", () => {
         progress={{ phase: "installing" }}
         onInstall={vi.fn()}
         onLater={vi.fn()}
+        onSnooze={vi.fn()}
+        onSkip={vi.fn()}
       />,
     );
     expect(screen.getByText(/インストール中/)).toBeInTheDocument();
@@ -124,6 +205,8 @@ describe("UpdateDialog", () => {
         progress={{ phase: "restarting" }}
         onInstall={vi.fn()}
         onLater={vi.fn()}
+        onSnooze={vi.fn()}
+        onSkip={vi.fn()}
       />,
     );
     expect(screen.getByText(/再起動中/)).toBeInTheDocument();
@@ -138,6 +221,8 @@ describe("UpdateDialog", () => {
         installError="更新のインストールに失敗しました。時間をおいて再度お試しください。"
         onInstall={onInstall}
         onLater={vi.fn()}
+        onSnooze={vi.fn()}
+        onSkip={vi.fn()}
       />,
     );
     expect(screen.getByRole("alert")).toHaveTextContent(
@@ -157,6 +242,8 @@ describe("UpdateDialog", () => {
         progress={{ phase: "awaitingInstall" }}
         onInstall={vi.fn()}
         onLater={vi.fn()}
+        onSnooze={vi.fn()}
+        onSkip={vi.fn()}
       />,
     );
     expect(
@@ -171,6 +258,8 @@ describe("UpdateDialog", () => {
         installError: string;
         onInstall: () => void;
         onLater: () => void;
+        onSnooze: () => void;
+        onSkip: () => void;
       }> = {},
     ) =>
       render(
@@ -180,6 +269,8 @@ describe("UpdateDialog", () => {
           installError={props.installError}
           onInstall={props.onInstall ?? vi.fn()}
           onLater={props.onLater ?? vi.fn()}
+          onSnooze={props.onSnooze ?? vi.fn()}
+          onSkip={props.onSkip ?? vi.fn()}
         />,
       );
 
@@ -201,7 +292,13 @@ describe("UpdateDialog", () => {
     });
 
     it("インストールが始まるとボタンから外れたフォーカスがダイアログ本体に移る", () => {
-      const props = { update, onInstall: vi.fn(), onLater: vi.fn() };
+      const props = {
+        update,
+        onInstall: vi.fn(),
+        onLater: vi.fn(),
+        onSnooze: vi.fn(),
+        onSkip: vi.fn(),
+      };
       const { rerender } = render(
         <UpdateDialog {...props} installing={false} />,
       );
@@ -258,6 +355,8 @@ describe("UpdateDialog", () => {
           progress={{ phase: "installing" }}
           onInstall={vi.fn()}
           onLater={vi.fn()}
+          onSnooze={vi.fn()}
+          onSkip={vi.fn()}
         />,
       );
       expectAccessibleControls(container);
@@ -286,20 +385,30 @@ describe("UpdateDialog", () => {
       expect(alert.querySelector('[aria-hidden="true"]')).not.toBeNull();
     });
 
-    it("更新中は両方のボタンが無効でクリックしてもコールバックが呼ばれない", () => {
+    it("更新中は4つの選択肢が押せずEscでも閉じない", () => {
       const onInstall = vi.fn();
       const onLater = vi.fn();
-      renderDialog({ installing: true, onInstall, onLater });
+      const onSnooze = vi.fn();
+      const onSkip = vi.fn();
+      renderDialog({ installing: true, onInstall, onLater, onSnooze, onSkip });
 
-      const later = screen.getByRole("button", { name: "後で" });
-      const install = screen.getByRole("button", { name: "更新中..." });
-      expect(later).toBeDisabled();
-      expect(install).toBeDisabled();
-      fireEvent.click(later);
-      fireEvent.click(install);
+      const buttons = [
+        screen.getByRole("button", { name: "このバージョンをスキップ" }),
+        screen.getByRole("button", { name: "しばらく表示しない（3日間）" }),
+        screen.getByRole("button", { name: "後で" }),
+        screen.getByRole("button", { name: "更新中..." }),
+      ];
+      for (const button of buttons) {
+        expect(button).toBeDisabled();
+        fireEvent.click(button);
+      }
+      fireEvent.keyDown(document.activeElement as Element, { key: "Escape" });
 
+      expect(onSkip).not.toHaveBeenCalled();
+      expect(onSnooze).not.toHaveBeenCalled();
       expect(onLater).not.toHaveBeenCalled();
       expect(onInstall).not.toHaveBeenCalled();
+      expect(screen.getByRole("dialog")).toHaveAttribute("open");
     });
   });
 
@@ -318,6 +427,8 @@ describe("UpdateDialog", () => {
           installing={false}
           onInstall={vi.fn()}
           onLater={vi.fn()}
+          onSnooze={vi.fn()}
+          onSkip={vi.fn()}
         />,
       );
       expectNoJapanese(container);
@@ -336,12 +447,37 @@ describe("UpdateDialog", () => {
           installing={true}
           onInstall={vi.fn()}
           onLater={vi.fn()}
+          onSnooze={vi.fn()}
+          onSkip={vi.fn()}
         />,
       );
       expectNoJapanese(container);
       expect(
         screen.getByRole("button", { name: "Updating..." }),
       ).toBeDisabled();
+    });
+
+    it("表示言語が英語のとき4つの選択肢が英語で表示される", async () => {
+      await i18n.changeLanguage("en");
+      const { container } = render(
+        <UpdateDialog
+          update={englishUpdate}
+          installing={false}
+          onInstall={vi.fn()}
+          onLater={vi.fn()}
+          onSnooze={vi.fn()}
+          onSkip={vi.fn()}
+        />,
+      );
+      expectNoJapanese(container);
+      for (const name of [
+        "Update",
+        "Later",
+        "Don't show for 3 days",
+        "Skip this version",
+      ]) {
+        expect(screen.getByRole("button", { name })).toBeInTheDocument();
+      }
     });
 
     it("表示言語が英語のとき更新ダイアログの進捗表示に日本語の文言が表示されない", async () => {
@@ -371,6 +507,8 @@ describe("UpdateDialog", () => {
             installError="Install failed."
             onInstall={vi.fn()}
             onLater={vi.fn()}
+            onSnooze={vi.fn()}
+            onSkip={vi.fn()}
           />,
         );
         expectNoJapanese(container);
@@ -390,6 +528,8 @@ describe("UpdateDialog", () => {
           progress={{ phase: "installing" }}
           onInstall={vi.fn()}
           onLater={vi.fn()}
+          onSnooze={vi.fn()}
+          onSkip={vi.fn()}
         />,
       );
       expect(

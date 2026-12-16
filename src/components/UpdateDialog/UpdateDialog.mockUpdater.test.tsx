@@ -18,6 +18,8 @@ const Harness: React.FC = () => {
       installError={u.installError}
       onInstall={u.install}
       onLater={u.dismiss}
+      onSnooze={u.snooze}
+      onSkip={u.skip}
     />
   );
 };
