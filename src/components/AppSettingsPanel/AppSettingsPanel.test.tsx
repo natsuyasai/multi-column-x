@@ -1842,6 +1842,7 @@ describe("AppSettingsPanel 設定パッチの全項目反映", () => {
       autoReloadSkipWhenInactive: true,
       autoReloadSkipWhenMinimized: false,
       autoReloadSkipHiddenColumns: true,
+      autoReloadAccountMaxStarts: 4,
       language: "auto",
       useXAppForCompose: true,
       mobileSwipeAreaEnabled: false,

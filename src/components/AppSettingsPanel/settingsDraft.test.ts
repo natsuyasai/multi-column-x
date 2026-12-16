@@ -93,6 +93,7 @@ describe("toGlobalSettingsPatch", () => {
       autoReloadSkipWhenInactive: false,
       autoReloadSkipWhenMinimized: true,
       autoReloadSkipHiddenColumns: false,
+      autoReloadAccountMaxStarts: 4,
       language: "auto",
       useXAppForCompose: false,
       mobileSwipeAreaEnabled: true,
@@ -274,6 +275,54 @@ describe("toGlobalSettingsPatch", () => {
     expect(draft.autoReloadSkipHiddenColumns).toBe(false);
   });
 
+  it.each([
+    { stored: 0, expected: 1 },
+    { stored: 13, expected: 12 },
+    { stored: -2, expected: 1 },
+    { stored: 3.4, expected: 3 },
+    { stored: 3.6, expected: 4 },
+    { stored: 12.6, expected: 12 },
+    { stored: "文字列", expected: 4 },
+    { stored: null, expected: 4 },
+    { stored: 8, expected: 8 },
+  ])(
+    "範囲外や不正な回数は補正される（保存値 $stored は $expected として扱われる）",
+    ({ stored, expected }) => {
+      const draft = createSettingsDraft({
+        ...baseGlobalSettings,
+        autoReloadAccountMaxStarts: stored as unknown as number,
+      });
+      expect(draft.autoReloadAccountMaxStarts).toBe(expected);
+      const patch = toGlobalSettingsPatch(
+        { ...draft, autoReloadAccountMaxStarts: stored as unknown as number },
+        { ngWords: [], repostHiddenUserIds: [] },
+      );
+      expect(patch.autoReloadAccountMaxStarts).toBe(expected);
+    },
+  );
+
+  it("回数が無い保存済みの設定からドラフトを作ると4になる", () => {
+    const { autoReloadAccountMaxStarts: _omitted, ...legacy } =
+      baseGlobalSettings;
+    void _omitted;
+    const draft = createSettingsDraft(legacy as GlobalSettings);
+    expect(draft.autoReloadAccountMaxStarts).toBe(4);
+  });
+
+  it("厳密のドラフトでも回数はパッチに含まれて保持される", () => {
+    const draft = createSettingsDraft({
+      ...baseGlobalSettings,
+      autoReloadTiming: "strict",
+      autoReloadAccountMaxStarts: 8,
+    });
+    const patch = toGlobalSettingsPatch(draft, {
+      ngWords: [],
+      repostHiddenUserIds: [],
+    });
+    expect(patch.autoReloadTiming).toBe("strict");
+    expect(patch.autoReloadAccountMaxStarts).toBe(8);
+  });
+
   it("自動更新の動作の設定はカラムの既定値のパッチに含まれない", () => {
     const draft = createSettingsDraft(baseGlobalSettings);
     const defaults = toColumnDefaults(draft);
@@ -281,6 +330,7 @@ describe("toGlobalSettingsPatch", () => {
     expect(defaults).not.toHaveProperty("autoReloadSkipWhenInactive");
     expect(defaults).not.toHaveProperty("autoReloadSkipWhenMinimized");
     expect(defaults).not.toHaveProperty("autoReloadSkipHiddenColumns");
+    expect(defaults).not.toHaveProperty("autoReloadAccountMaxStarts");
   });
 
   it("mediaPreviewSoundが設定からドラフトを経てパッチへ往復する", () => {

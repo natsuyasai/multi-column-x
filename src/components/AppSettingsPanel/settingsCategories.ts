@@ -91,6 +91,7 @@ export const DRAFT_KEY_CATEGORY: Record<keyof SettingsDraft, DraftCategoryId> =
     autoReloadSkipWhenInactive: "autoReload",
     autoReloadSkipWhenMinimized: "autoReload",
     autoReloadSkipHiddenColumns: "autoReload",
+    autoReloadAccountMaxStarts: "autoReload",
     globalNgWordsText: "filter",
     globalRepostHiddenUserIdsText: "filter",
     hideAdEnabled: "filter",

@@ -6,6 +6,7 @@ import {
   enqueueOnce,
   evaluateSkip,
   mergeAutoStop,
+  normalizeAutoReloadAccountMaxStarts,
   pickNextDispatch,
   pruneStarts,
   type AutoStop,
@@ -38,6 +39,8 @@ interface TargetSpec {
 
 interface SchedulerEnv {
   timing: AutoReloadTiming;
+  /** 同じアカウントの 60 秒あたりの自動更新の回数（正規化済み）。毎 tick 読む */
+  accountMaxStarts: number;
   settings: SkipInput["settings"];
   activity: SkipInput["activity"];
   visibleColumnIds: ReadonlySet<string> | null;
@@ -161,6 +164,7 @@ export function createAutoReloadScheduler(deps: SchedulerDeps) {
       now,
       lastStartAt,
       startsByAccount,
+      accountMaxStarts: env.accountMaxStarts,
       isEligible: (q) => {
         const entry = entries.get(q.columnId);
         return (
@@ -310,6 +314,9 @@ function getEnv(): SchedulerEnv {
   const { activity, visibleColumnIds } = useAutoReloadStore.getState();
   return {
     timing: normalizeAutoReloadTiming(globalSettings.autoReloadTiming),
+    accountMaxStarts: normalizeAutoReloadAccountMaxStarts(
+      globalSettings.autoReloadAccountMaxStarts,
+    ),
     settings: {
       skipWhenInactive: globalSettings.autoReloadSkipWhenInactive,
       skipWhenMinimized: globalSettings.autoReloadSkipWhenMinimized,
@@ -344,6 +351,8 @@ function toTargets(): TargetSpec[] {
     }));
 }
 
+// 回数（accountMaxStarts）はここに入れない。入れると変更のたびに resetAll が走り、
+// 全カラムの待ち時間が振り直され順番待ちも空になる。回数は毎 tick getEnv で読むだけで次の判定から効く。
 function settingsKey(): string {
   const g = useAppStore.getState().globalSettings;
   return [

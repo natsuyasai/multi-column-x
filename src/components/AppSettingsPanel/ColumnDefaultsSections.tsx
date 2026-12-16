@@ -52,6 +52,7 @@ const AutoReloadSection: React.FC<
     intervalSec: draft.defaultAutoReloadInterval,
     targetCount: countTargetColumns(columns),
     sameAccountCount: maxTargetColumnsPerAccount(columns),
+    accountMaxStarts: draft.autoReloadAccountMaxStarts,
   });
   return (
     <section className={styles.section}>

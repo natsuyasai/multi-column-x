@@ -683,6 +683,20 @@ describe("SettingsPanel 更新周期欄の注意", () => {
     expect(screen.queryByRole("note")).not.toBeInTheDocument();
   });
 
+  it("設定した回数を増やすと同じアカウントの5つでは注意が表示されない", () => {
+    const columns = fiveSameAccount();
+    seedStore("jitter", columns);
+    useAppStore.setState({
+      globalSettings: {
+        ...DEFAULT_GLOBAL_SETTINGS,
+        autoReloadTiming: "jitter",
+        autoReloadAccountMaxStarts: 5,
+      },
+    });
+    render(<SettingsPanel {...defaultProps} column={columns[0]} />);
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+  });
+
   it("厳密では注意が表示されない", () => {
     const columns = fiveSameAccount();
     seedStore("strict", columns);
