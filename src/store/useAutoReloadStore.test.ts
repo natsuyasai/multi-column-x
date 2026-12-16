@@ -10,12 +10,13 @@ describe("useAutoReloadStore", () => {
     useAutoReloadStore
       .getState()
       .setSnapshot(
-        { c1: { remaining: 5, pause: null } },
+        { c1: { remaining: 5, pause: null, queued: false } },
         { a1: { until: 1000, reason: "denied" } },
       );
     expect(useAutoReloadStore.getState().view.c1).toEqual({
       remaining: 5,
       pause: null,
+      queued: false,
     });
     expect(useAutoReloadStore.getState().autoStops.a1.until).toBe(1000);
   });
@@ -23,12 +24,12 @@ describe("useAutoReloadStore", () => {
   it("内容が同じスナップショットではstateの参照が変わらない", () => {
     const { setSnapshot } = useAutoReloadStore.getState();
     setSnapshot(
-      { c1: { remaining: 5, pause: { reason: "hidden" } } },
+      { c1: { remaining: 5, pause: { reason: "hidden" }, queued: false } },
       { a1: { until: 1000, reason: "denied" } },
     );
     const before = useAutoReloadStore.getState();
     setSnapshot(
-      { c1: { remaining: 5, pause: { reason: "hidden" } } },
+      { c1: { remaining: 5, pause: { reason: "hidden" }, queued: false } },
       { a1: { until: 1000, reason: "denied" } },
     );
     const after = useAutoReloadStore.getState();
@@ -39,12 +40,18 @@ describe("useAutoReloadStore", () => {
   it("残り秒数が変わったカラムだけビューの参照が変わる", () => {
     const { setSnapshot } = useAutoReloadStore.getState();
     setSnapshot(
-      { c1: { remaining: 5, pause: null }, c2: { remaining: 9, pause: null } },
+      {
+        c1: { remaining: 5, pause: null, queued: false },
+        c2: { remaining: 9, pause: null, queued: false },
+      },
       {},
     );
     const before = useAutoReloadStore.getState().view;
     setSnapshot(
-      { c1: { remaining: 4, pause: null }, c2: { remaining: 9, pause: null } },
+      {
+        c1: { remaining: 4, pause: null, queued: false },
+        c2: { remaining: 9, pause: null, queued: false },
+      },
       {},
     );
     const after = useAutoReloadStore.getState().view;
@@ -52,14 +59,38 @@ describe("useAutoReloadStore", () => {
     expect(after.c2).toBe(before.c2);
   });
 
+  it("順番待ちかどうかだけが変わったカラムはビューの参照が変わる", () => {
+    const { setSnapshot } = useAutoReloadStore.getState();
+    setSnapshot({ c1: { remaining: 0, pause: null, queued: false } }, {});
+    const before = useAutoReloadStore.getState().view;
+
+    setSnapshot({ c1: { remaining: 0, pause: null, queued: true } }, {});
+    const after = useAutoReloadStore.getState().view;
+
+    expect(after.c1).not.toBe(before.c1);
+    expect(after.c1.queued).toBe(true);
+  });
+
   it("一時停止の理由や再開予定時刻が変わるとビューが更新される", () => {
     const { setSnapshot } = useAutoReloadStore.getState();
     setSnapshot(
-      { c1: { remaining: 0, pause: { reason: "autoStop", until: 10 } } },
+      {
+        c1: {
+          remaining: 0,
+          pause: { reason: "autoStop", until: 10 },
+          queued: false,
+        },
+      },
       {},
     );
     setSnapshot(
-      { c1: { remaining: 0, pause: { reason: "autoStop", until: 20 } } },
+      {
+        c1: {
+          remaining: 0,
+          pause: { reason: "autoStop", until: 20 },
+          queued: false,
+        },
+      },
       {},
     );
     expect(useAutoReloadStore.getState().view.c1.pause).toEqual({
@@ -70,7 +101,7 @@ describe("useAutoReloadStore", () => {
 
   it("対象から外れたカラムのビューは消える", () => {
     const { setSnapshot } = useAutoReloadStore.getState();
-    setSnapshot({ c1: { remaining: 5, pause: null } }, {});
+    setSnapshot({ c1: { remaining: 5, pause: null, queued: false } }, {});
     setSnapshot({}, {});
     expect(useAutoReloadStore.getState().view.c1).toBeUndefined();
   });

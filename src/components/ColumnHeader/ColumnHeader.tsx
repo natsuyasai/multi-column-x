@@ -5,13 +5,12 @@ import { isAutoReloadSupported } from "@/lib/autoReloadTarget";
 import { isExternalColumn } from "@/lib/columnKind";
 import ChevronsUpIcon from "../../assets/icons/chevrons-up.svg?react";
 import CloseIcon from "../../assets/icons/close.svg?react";
-import PauseIcon from "../../assets/icons/pause.svg?react";
 import SettingsIcon from "../../assets/icons/settings.svg?react";
 import { useAutoReload } from "../../hooks/useAutoReload";
 import type { Account, Column } from "../../types";
 import { getPageTypeLabel } from "../../types";
+import { AutoReloadCountdown } from "../AutoReloadCountdown/AutoReloadCountdown";
 import styles from "./ColumnHeader.module.scss";
-import { pauseTitle } from "./pauseTitle";
 
 function resolveHeaderLabel(
   column: Column,
@@ -49,10 +48,10 @@ export const ColumnHeader: React.FC<ColumnHeaderProps> = ({
   unreadCount = 0,
   onClearUnread,
 }) => {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const isExternal = isExternalColumn(column);
   const label = resolveHeaderLabel(column, account, t);
-  const { remaining, pause } = useAutoReload({
+  const { remaining, pause, queued } = useAutoReload({
     columnId: column.id,
     enabled: column.settings.autoReloadEnabled && isAutoReloadSupported(column),
     intervalSec: column.settings.autoReloadInterval,
@@ -83,25 +82,15 @@ export const ColumnHeader: React.FC<ColumnHeaderProps> = ({
           aria-label={t("columns:header.unread")}
         />
       )}
-      {showCountdown &&
-        (pause ? (
-          <span
-            className={styles.countdown}
-            role="img"
-            title={pauseTitle(pause, t, i18n.language)}
-            aria-label={pauseTitle(pause, t, i18n.language)}
-            data-testid="auto-reload-paused"
-          >
-            <PauseIcon width={12} height={12} />
-          </span>
-        ) : (
-          <span
-            className={styles.countdown}
-            title={t("columns:header.nextReload")}
-          >
-            {remaining}s
-          </span>
-        ))}
+      {showCountdown && (
+        <AutoReloadCountdown
+          remaining={remaining}
+          pause={pause}
+          queued={queued}
+          className={styles.countdown}
+          showNextReloadTitle
+        />
+      )}
       <div className={styles.actions}>
         {!isExternal && (
           <button
