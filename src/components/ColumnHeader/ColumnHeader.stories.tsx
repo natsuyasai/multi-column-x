@@ -198,10 +198,14 @@ const countdownColumn: Column = {
   settings: { ...settings, autoReloadEnabled: true, showCountdown: true },
 };
 
-function seedView(remaining: number, pause: AutoReloadPause | null) {
+function seedView(
+  remaining: number,
+  pause: AutoReloadPause | null,
+  queued = false,
+) {
   useAutoReloadStore
     .getState()
-    .setSnapshot({ [countdownColumn.id]: { remaining, pause } }, {});
+    .setSnapshot({ [countdownColumn.id]: { remaining, pause, queued } }, {});
 }
 
 export const QueuedShowsZeroSeconds: Story = {

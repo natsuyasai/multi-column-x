@@ -601,12 +601,16 @@ export const SelectedTabPausedShowsIcon: Story = {
   },
   decorators: [
     (Story) => {
-      useAutoReloadStore
-        .getState()
-        .setSnapshot(
-          { "col-1": { remaining: 0, pause: { reason: "hidden" } } },
-          {},
-        );
+      useAutoReloadStore.getState().setSnapshot(
+        {
+          "col-1": {
+            remaining: 0,
+            pause: { reason: "hidden" },
+            queued: false,
+          },
+        },
+        {},
+      );
       return <Story />;
     },
   ],

@@ -188,6 +188,7 @@ describe("MobileTabBar", () => {
     setColumnView("col-1", {
       remaining: baseSettings.autoReloadInterval,
       pause: null,
+      queued: false,
     });
     render(
       <MobileTabBar
@@ -208,6 +209,7 @@ describe("MobileTabBar", () => {
         reason: "autoStop",
         until: new Date(2026, 11, 13, 9, 5).getTime(),
       },
+      queued: false,
     });
     render(
       <MobileTabBar
@@ -224,7 +226,11 @@ describe("MobileTabBar", () => {
   });
 
   it("カウントダウン表示がオフなら残り時間も一時停止も表示しない", () => {
-    setColumnView("col-1", { remaining: 0, pause: { reason: "minimized" } });
+    setColumnView("col-1", {
+      remaining: 0,
+      pause: { reason: "minimized" },
+      queued: false,
+    });
     const noCountdown: Column = {
       ...col1,
       settings: { ...baseSettings, showCountdown: false },
@@ -245,6 +251,7 @@ describe("MobileTabBar", () => {
     setColumnView("col-1", {
       remaining: baseSettings.autoReloadInterval,
       pause: null,
+      queued: false,
     });
     render(
       <MobileTabBar
@@ -263,6 +270,7 @@ describe("MobileTabBar", () => {
     setColumnView("col-1", {
       remaining: baseSettings.autoReloadInterval,
       pause: null,
+      queued: false,
     });
     render(
       <MobileTabBar

@@ -292,23 +292,23 @@ describe("ColumnHeader 自動更新の対象カラム", () => {
   });
 
   it("リスト詳細カラムではカウントダウンが表示されない", () => {
-    useAutoReloadStore
-      .getState()
-      .setSnapshot(
-        { [listDetailColumn.id]: { remaining: 30, pause: null } },
-        {},
-      );
+    useAutoReloadStore.getState().setSnapshot(
+      {
+        [listDetailColumn.id]: { remaining: 30, pause: null, queued: false },
+      },
+      {},
+    );
     render(<ColumnHeader {...defaultProps} column={listDetailColumn} />);
     expect(screen.queryByTitle("次の自動更新まで")).not.toBeInTheDocument();
   });
 
   it("ホームのリストタブのカラムでは自動更新のカウントダウンが従来どおり表示される", () => {
-    useAutoReloadStore
-      .getState()
-      .setSnapshot(
-        { [homeListTabColumn.id]: { remaining: 30, pause: null } },
-        {},
-      );
+    useAutoReloadStore.getState().setSnapshot(
+      {
+        [homeListTabColumn.id]: { remaining: 30, pause: null, queued: false },
+      },
+      {},
+    );
     render(<ColumnHeader {...defaultProps} column={homeListTabColumn} />);
     expect(screen.getByTitle("次の自動更新まで")).toHaveTextContent("30s");
   });
@@ -318,7 +318,11 @@ describe("ColumnHeader 外部カラムでのカウントダウン非表示", () 
   it("外部カラムでは自動更新のカウントダウンを表示しない", () => {
     // isAutoReloadSupported が external を弾くため remaining は本来 null になるが、
     // ここではフックを差し替えて remaining を強制し、isExternal 側の条件だけを検証する
-    mockUseAutoReload.mockReturnValueOnce({ remaining: 5, pause: null });
+    mockUseAutoReload.mockReturnValueOnce({
+      remaining: 5,
+      pause: null,
+      queued: false,
+    });
     const externalColumn: Column = {
       ...mockColumn,
       pageType: "external",
@@ -347,15 +351,16 @@ describe("ColumnHeader 自動更新の残り時間と一時停止の表示", () 
   const setView = (view: {
     remaining: number;
     pause: AutoReloadPause | null;
+    queued?: boolean;
   }) =>
     act(() => {
       useAutoReloadStore
         .getState()
-        .setSnapshot({ [autoReloadColumn.id]: view }, {});
+        .setSnapshot({ [autoReloadColumn.id]: { queued: false, ...view } }, {});
     });
 
   it("順番待ちの間は残り時間が0sのまま表示される", () => {
-    setView({ remaining: 0, pause: null });
+    setView({ remaining: 0, pause: null, queued: false });
     render(<ColumnHeader {...defaultProps} column={autoReloadColumn} />);
     expect(screen.getByTitle("次の自動更新まで")).toHaveTextContent("0s");
   });
@@ -379,7 +384,11 @@ describe("ColumnHeader 自動更新の残り時間と一時停止の表示", () 
 
   it("自動停止中は再開予定時刻つきの理由がtitleに出る", () => {
     const until = new Date(2026, 11, 13, 9, 5).getTime();
-    setView({ remaining: 0, pause: { reason: "autoStop", until } });
+    setView({
+      remaining: 0,
+      pause: { reason: "autoStop", until },
+      queued: false,
+    });
     render(<ColumnHeader {...defaultProps} column={autoReloadColumn} />);
     const time = new Date(until).toLocaleTimeString("ja", {
       hour: "2-digit",
@@ -392,7 +401,7 @@ describe("ColumnHeader 自動更新の残り時間と一時停止の表示", () 
   });
 
   it("カウントダウン表示がオフなら残り時間も一時停止も表示しない", () => {
-    setView({ remaining: 12, pause: { reason: "minimized" } });
+    setView({ remaining: 12, pause: { reason: "minimized" }, queued: false });
     const column: Column = {
       ...autoReloadColumn,
       settings: { ...autoReloadColumn.settings, showCountdown: false },
@@ -404,7 +413,7 @@ describe("ColumnHeader 自動更新の残り時間と一時停止の表示", () 
 
   it("表示言語が英語のとき一時停止の表示に日本語の文言が表示されない", async () => {
     await i18n.changeLanguage("en");
-    setView({ remaining: 12, pause: { reason: "hidden" } });
+    setView({ remaining: 12, pause: { reason: "hidden" }, queued: false });
     const { container } = render(
       <ColumnHeader
         {...defaultProps}
@@ -427,7 +436,11 @@ describe("ColumnHeader 表示言語", () => {
   it("表示言語が英語のときカラムヘッダーに日本語の文言が表示されない", async () => {
     await i18n.changeLanguage("en");
     const column: Column = { ...mockColumn, homeTabName: "Following" };
-    mockUseAutoReload.mockReturnValueOnce({ remaining: 5, pause: null });
+    mockUseAutoReload.mockReturnValueOnce({
+      remaining: 5,
+      pause: null,
+      queued: false,
+    });
     const { container } = render(
       <ColumnHeader
         {...defaultProps}
