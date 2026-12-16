@@ -111,6 +111,8 @@ export interface GlobalSettings {
   autoReloadSkipWhenMinimized: boolean;
   /** true のとき、画面に一部も表示されていないカラムの自動更新を見送る。ON = 見送る */
   autoReloadSkipHiddenColumns: boolean;
+  /** 揺らぎありのとき、同じアカウントの自動更新を 60 秒あたり何回まで始めるか（1〜12） */
+  autoReloadAccountMaxStarts: number;
   columnScale: ColumnScale;
   /** アプリ自身のUIの表示サイズ（auto は端末の設定に追従） */
   uiScale: UiScale;
@@ -265,6 +267,7 @@ export const DEFAULT_GLOBAL_SETTINGS: GlobalSettings = {
   autoReloadSkipWhenInactive: false,
   autoReloadSkipWhenMinimized: true,
   autoReloadSkipHiddenColumns: false,
+  autoReloadAccountMaxStarts: 4,
   columnScale: "default",
   uiScale: "auto",
   language: "auto",

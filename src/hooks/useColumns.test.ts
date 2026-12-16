@@ -194,6 +194,7 @@ describe("useColumns mobile", () => {
         autoReloadSkipWhenInactive: false,
         autoReloadSkipWhenMinimized: true,
         autoReloadSkipHiddenColumns: false,
+        autoReloadAccountMaxStarts: 4,
         columnScale: "default",
         uiScale: "auto",
         language: "auto",
