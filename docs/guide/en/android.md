@@ -90,7 +90,7 @@ See [Media preview](./settings#media-preview) for details.
 
 You can save a video from its long-press menu or from **"Download video"** at the top of a popup. You choose where to save it first, and then the download starts.
 
-- **Notification permission** — On Android 13 and later, the app asks for notification permission when you download a video. Progress, completion, and failure are shown as device notifications. You can still save videos without it, but no status is shown. To change this later, allow notifications for this app in your device settings.
+- **Notification permission** — On Android 13 and later, the app asks for notification permission when you download a video. Progress, completion, and failure are shown as device notifications. You can still save videos without it, but no status is shown. To turn them on later, go to App settings → "Android" → **"Open notification settings"** and turn on notifications for this app in your device settings (this is shown only while notifications are off).
 - **Downloading several videos** — If you pick another video during a download, you can choose its save location right away. Videos are downloaded one at a time, in order.
 - **Videos with separate video and audio** — The video and audio are saved as separate files. You choose the location for the video first, then the audio. If you cancel only one of them, only the other is saved.
 

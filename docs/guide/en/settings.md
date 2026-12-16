@@ -99,7 +99,7 @@ Set the initial values for newly added columns. The headings are the same as in 
 
 ### Android
 
-Shown only on Android. It includes items such as "Launch the X app with the post button", "Enable swiping to switch columns", and "Show multiple columns on wide screens (tablet / landscape)" ([Using on Android](./android)).
+Shown only on Android. It includes items such as "Launch the X app with the post button", "Enable swiping to switch columns", and "Show multiple columns on wide screens (tablet / landscape)" ([Using on Android](./android)). When notifications are off on your device, the category list shows "Notifications off", and an **"Open notification settings"** button appears at the top of this category.
 
 ### Maintenance
 
