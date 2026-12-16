@@ -11,7 +11,7 @@ _Use the tab bar at the bottom of the screen to switch columns (tabs) and use th
 You operate the app with the **tab bar** at the bottom of the screen.
 
 - Each **tab** is one column. Tap it to switch to that column.
-- Tabs are colored with the account's color, and the active column shows the auto-reload countdown.
+- Tabs are colored with the account's color, and the active column shows the auto-reload countdown. While the column is waiting its turn because refreshes overlap, it shows "Wait" instead, and refreshes automatically when its turn comes.
 - The **✏️** (compose post) button is always shown.
 - Opening and closing the menu with the **« / »** button reveals the following action buttons.
   - 🔗 Open URL in popup

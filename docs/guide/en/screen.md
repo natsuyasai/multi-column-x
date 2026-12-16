@@ -51,7 +51,7 @@ Each column has a header at the top that shows the following information and con
 - The colored dot at the left edge / the colored line on the top edge … the color of the account used by that column
 - The column name (account name + page type, or the label you set)
 - Unread badge … a dot shown when there are unread posts. Click it to clear
-- Countdown (`NNs`) … the number of seconds until the next auto-refresh
+- Countdown (`NNs`) … the number of seconds until the next auto-refresh. While the column is waiting its turn because refreshes overlap, it shows "Wait" instead, and refreshes automatically when its turn comes
 - **Scroll to top** (upward chevron icon) / **↺** (Refresh) / **⟳** (Reload page) / **Settings** (gear) / **Close column** (✕) buttons
 
 ![Column header](../images/column-header.png)
