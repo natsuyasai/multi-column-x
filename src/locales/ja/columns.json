@@ -36,6 +36,8 @@
     "clearUnread": "未読をクリア",
     "unread": "未読あり",
     "nextReload": "次の自動更新まで",
+    "queued": "待機",
+    "queuedTitle": "順番待ち（まもなく自動更新します）",
     "scrollTop": "先頭までスクロール",
     "paused": {
       "inactive": "一時停止中（アプリが非アクティブ）",

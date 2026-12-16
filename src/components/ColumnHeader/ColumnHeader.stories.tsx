@@ -208,20 +208,35 @@ function seedView(
     .setSnapshot({ [countdownColumn.id]: { remaining, pause, queued } }, {});
 }
 
-export const QueuedShowsZeroSeconds: Story = {
-  name: "順番待ちの間は残り時間が0sのまま表示される",
-  args: { column: countdownColumn },
-  decorators: [
-    (Story) => {
-      seedView(0, null);
-      return <Story />;
+function queuedStory(theme: "light" | "dark"): Story {
+  return {
+    name: `順番待ちの間は待機と表示される（${theme === "light" ? "ライト" : "ダーク"}）`,
+    args: { column: countdownColumn },
+    decorators: [
+      (Story) => {
+        seedView(0, null, true);
+        return (
+          <ThemeRoot theme={theme}>
+            <Story />
+          </ThemeRoot>
+        );
+      },
+    ],
+    play: async ({ canvasElement }) => {
+      const canvas = within(canvasElement);
+      const queued = canvas.getByTestId("auto-reload-queued");
+      await expect(queued).toHaveTextContent("待機");
+      await expect(queued).toHaveAttribute(
+        "title",
+        "順番待ち（まもなく自動更新します）",
+      );
+      await expect(canvas.queryByTitle("次の自動更新まで")).toBeNull();
     },
-  ],
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByTitle("次の自動更新まで")).toHaveTextContent("0s");
-  },
-};
+  };
+}
+
+export const Queued: Story = queuedStory("light");
+export const QueuedDark: Story = queuedStory("dark");
 
 const pauseCases: ReadonlyArray<[string, AutoReloadPause, string]> = [
   [

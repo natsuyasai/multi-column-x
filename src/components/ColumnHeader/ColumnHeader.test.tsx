@@ -359,10 +359,56 @@ describe("ColumnHeader 自動更新の残り時間と一時停止の表示", () 
         .setSnapshot({ [autoReloadColumn.id]: { queued: false, ...view } }, {});
     });
 
-  it("順番待ちの間は残り時間が0sのまま表示される", () => {
-    setView({ remaining: 0, pause: null, queued: false });
+  it("順番待ちの間はカラムヘッダーに待機と説明が表示される", () => {
+    setView({ remaining: 0, pause: null, queued: true });
     render(<ColumnHeader {...defaultProps} column={autoReloadColumn} />);
-    expect(screen.getByTitle("次の自動更新まで")).toHaveTextContent("0s");
+    const queued = screen.getByTestId("auto-reload-queued");
+    expect(queued).toHaveTextContent("待機");
+    expect(queued).toHaveAttribute(
+      "title",
+      "順番待ち（まもなく自動更新します）",
+    );
+    expect(screen.queryByTitle("次の自動更新まで")).not.toBeInTheDocument();
+    expect(screen.queryByText("0s")).not.toBeInTheDocument();
+  });
+
+  it("英語表示では順番待ちの間はWaitと英語の説明が表示される", async () => {
+    await i18n.changeLanguage("en");
+    setView({ remaining: 0, pause: null, queued: true });
+    const { container } = render(
+      <ColumnHeader
+        {...defaultProps}
+        column={{ ...autoReloadColumn, homeTabName: "Following" }}
+        account={{ ...mockAccount, label: "Main account" }}
+      />,
+    );
+    const queued = screen.getByTestId("auto-reload-queued");
+    expect(queued).toHaveTextContent("Wait");
+    expect(queued).toHaveAttribute(
+      "title",
+      "Queued (will auto-reload shortly)",
+    );
+    expectNoJapanese(container);
+    await i18n.changeLanguage("ja");
+  });
+
+  it("一時停止中は待機ではなく一時停止の印が表示される", () => {
+    setView({ remaining: 0, pause: { reason: "minimized" }, queued: true });
+    render(<ColumnHeader {...defaultProps} column={autoReloadColumn} />);
+    expect(screen.getByTestId("auto-reload-paused")).toBeInTheDocument();
+    expect(screen.queryByTestId("auto-reload-queued")).not.toBeInTheDocument();
+    expect(screen.queryByText("待機")).not.toBeInTheDocument();
+  });
+
+  it("カウントダウン表示が無効なら順番待ちでも待機は表示されない", () => {
+    setView({ remaining: 0, pause: null, queued: true });
+    const column: Column = {
+      ...autoReloadColumn,
+      settings: { ...autoReloadColumn.settings, showCountdown: false },
+    };
+    render(<ColumnHeader {...defaultProps} column={column} />);
+    expect(screen.queryByTestId("auto-reload-queued")).not.toBeInTheDocument();
+    expect(screen.queryByText("待機")).not.toBeInTheDocument();
   });
 
   it.each([

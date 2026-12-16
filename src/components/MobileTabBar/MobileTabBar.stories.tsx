@@ -583,6 +583,45 @@ export const SelectedTabIsMarked: Story = {
   },
 };
 
+export const SelectedTabQueuedShowsWait: Story = {
+  name: "選ばれているタブで順番待ちの間は待機が表示される",
+  args: {
+    columns: columns.map((c, i) =>
+      i === 0
+        ? {
+            ...c,
+            settings: {
+              ...c.settings,
+              autoReloadEnabled: true,
+              showCountdown: true,
+            },
+          }
+        : c,
+    ),
+  },
+  decorators: [
+    (Story) => {
+      useAutoReloadStore
+        .getState()
+        .setSnapshot(
+          { "col-1": { remaining: 0, pause: null, queued: true } },
+          {},
+        );
+      return <Story />;
+    },
+  ],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const queued = canvas.getByTestId("auto-reload-queued");
+    await expect(queued).toHaveTextContent("待機");
+    await expect(queued).toHaveAttribute(
+      "title",
+      "順番待ち（まもなく自動更新します）",
+    );
+    await expect(canvas.queryByText("0s")).toBeNull();
+  },
+};
+
 export const SelectedTabPausedShowsIcon: Story = {
   name: "選ばれているタブで止まっている間は一時停止が表示される",
   args: {

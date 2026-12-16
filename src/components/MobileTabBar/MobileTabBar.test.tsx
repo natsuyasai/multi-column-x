@@ -225,6 +225,59 @@ describe("MobileTabBar", () => {
     expect(screen.queryByText("0s")).not.toBeInTheDocument();
   });
 
+  it("順番待ちの間は選択中のタブに待機と説明が表示される", () => {
+    setColumnView("col-1", { remaining: 0, pause: null, queued: true });
+    render(
+      <MobileTabBar
+        {...defaultProps}
+        columns={[col1]}
+        activeColumnId="col-1"
+      />,
+    );
+    const queued = screen.getByTestId("auto-reload-queued");
+    expect(queued).toHaveTextContent("待機");
+    expect(queued).toHaveAttribute(
+      "title",
+      "順番待ち（まもなく自動更新します）",
+    );
+    expect(screen.queryByText("0s")).not.toBeInTheDocument();
+  });
+
+  it("一時停止中は待機ではなく一時停止の印が表示される", () => {
+    setColumnView("col-1", {
+      remaining: 0,
+      pause: { reason: "minimized" },
+      queued: true,
+    });
+    render(
+      <MobileTabBar
+        {...defaultProps}
+        columns={[col1]}
+        activeColumnId="col-1"
+      />,
+    );
+    expect(screen.getByTestId("auto-reload-paused")).toBeInTheDocument();
+    expect(screen.queryByTestId("auto-reload-queued")).not.toBeInTheDocument();
+    expect(screen.queryByText("待機")).not.toBeInTheDocument();
+  });
+
+  it("カウントダウン表示が無効なら順番待ちでも待機は表示されない", () => {
+    setColumnView("col-1", { remaining: 0, pause: null, queued: true });
+    const noCountdown: Column = {
+      ...col1,
+      settings: { ...baseSettings, showCountdown: false },
+    };
+    render(
+      <MobileTabBar
+        {...defaultProps}
+        columns={[noCountdown]}
+        activeColumnId="col-1"
+      />,
+    );
+    expect(screen.queryByTestId("auto-reload-queued")).not.toBeInTheDocument();
+    expect(screen.queryByText("待機")).not.toBeInTheDocument();
+  });
+
   it("カウントダウン表示がオフなら残り時間も一時停止も表示しない", () => {
     setColumnView("col-1", {
       remaining: 0,
