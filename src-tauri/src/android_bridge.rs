@@ -776,11 +776,10 @@ pub fn set_account_cookies(account_id: &str) -> Result<(), String> {
     })
 }
 
-/// MainActivity.isWebViewProfileSupported() を呼び出し、Profile API 対応可否を返す。
-/// 取得失敗時は Err（呼び出し側で false にフォールバックする）。
-/// 注意: `call_activity_method` ヘルパーは戻り値 `()` 固定のため使えず、
-/// bool 戻り値を受け取るために attach ロジックをここで直接書く。
-pub fn is_webview_profile_supported() -> Result<bool, String> {
+/// MainActivity の引数なし・戻り値 boolean のメソッドを呼び出して結果を返す。
+/// `call_activity_method` は戻り値 `()` 固定のため使えず、bool を受け取るために attach を直接行う。
+/// 取得失敗は Err（呼び出し側が「false」と取り違えないよう、そのまま返すこと）。
+fn call_activity_bool(method: &str) -> Result<bool, String> {
     let guard = MAIN_ACTIVITY
         .lock()
         .map_err(|e| format!("mutex lock: {e}"))?;
@@ -792,18 +791,31 @@ pub fn is_webview_profile_supported() -> Result<bool, String> {
         let _ = env.exception_clear();
     }
     let result = env
-        .call_method(
-            activity_ref.as_obj(),
-            "isWebViewProfileSupported",
-            "()Z",
-            &[],
-        )
+        .call_method(activity_ref.as_obj(), method, "()Z", &[])
         .and_then(|v| v.z())
         .map_err(|e| e.to_string());
     if env.exception_check().unwrap_or(false) {
         let _ = env.exception_clear();
     }
     result
+}
+
+/// MainActivity.isWebViewProfileSupported() を呼び出し、Profile API 対応可否を返す。
+/// 取得失敗時は Err（呼び出し側で false にフォールバックする）。
+pub fn is_webview_profile_supported() -> Result<bool, String> {
+    call_activity_bool("isWebViewProfileSupported")
+}
+
+/// MainActivity.canShowVideoNotifications() を呼び出し、動画ダウンロードの通知を表示できるかを返す。
+/// 取得失敗は Err（失敗を「通知オフ」に見せないため、呼び出し側でそのまま扱う）。
+pub fn can_show_video_notifications() -> Result<bool, String> {
+    call_activity_bool("canShowVideoNotifications")
+}
+
+/// MainActivity.openNotificationSettings() を呼び出し、このアプリの通知の設定画面を開く。
+/// 開けたら true、開けなかったら false。
+pub fn open_notification_settings() -> Result<bool, String> {
+    call_activity_bool("openNotificationSettings")
 }
 
 // ── 動画ダウンロード（Android） ──────────────────────────────────────────

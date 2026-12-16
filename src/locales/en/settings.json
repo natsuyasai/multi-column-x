@@ -76,6 +76,9 @@
     "status": {
       "unapplied": "Unapplied changes",
       "error": "Has input errors"
+    },
+    "notices": {
+      "notificationsOff": "Notifications off"
     }
   },
   "general": {
@@ -157,7 +160,11 @@
       "swipeHeight": "Swipe area height (px)",
       "swipeOpacity": "Swipe area opacity ({{value}}%)",
       "multiColumn": "Show multiple columns on wide screens (tablet / landscape)",
-      "columnCount": "Number of columns shown at once"
+      "columnCount": "Number of columns shown at once",
+      "notificationsTitle": "Notifications",
+      "notificationsOff": "Notifications are off, so the progress and results of video downloads are not shown.",
+      "openNotificationSettings": "Open notification settings",
+      "openNotificationSettingsFailed": "Could not open the notification settings. Turn on notifications for this app in your device settings."
     }
   },
   "display": {

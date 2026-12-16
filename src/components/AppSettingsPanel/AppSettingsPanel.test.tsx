@@ -33,6 +33,16 @@ vi.mock("@/services/extensions", () => ({
   openExtensionPage: vi.fn(),
 }));
 
+const notifications = vi.hoisted(() => ({
+  canShow: vi.fn<() => Promise<boolean>>(),
+  open: vi.fn<() => Promise<void>>(),
+}));
+
+vi.mock("@/services/videoNotifications", () => ({
+  canShowVideoNotifications: notifications.canShow,
+  openNotificationSettings: notifications.open,
+}));
+
 const mockStoreState = {
   isMobile: false,
   accounts: [] as Account[],
@@ -167,6 +177,10 @@ const defaultProps = {
 beforeEach(() => {
   mockStoreState.isMobile = false;
   mockPlatform.mockReturnValue("windows");
+  notifications.canShow.mockReset();
+  notifications.canShow.mockResolvedValue(true);
+  notifications.open.mockReset();
+  notifications.open.mockResolvedValue(undefined);
 });
 
 /** サイドナビ（デスクトップ）またはカテゴリ一覧（モバイル）のカテゴリ項目。名前は印の文言で末尾が変わるため前方一致で引く */
@@ -4420,6 +4434,134 @@ describe("AppSettingsPanel 拡大表示の動画の音の設定", () => {
 
       expect(
         screen.getByRole("checkbox", { name: "Play sound in video previews" }),
+      ).toBeInTheDocument();
+    } finally {
+      await i18n.changeLanguage("ja");
+    }
+  });
+});
+
+describe("AppSettingsPanel 通知がオフのときの案内", () => {
+  const guideButton = () =>
+    screen.findByRole("button", { name: "通知の設定を開く" });
+
+  beforeEach(() => {
+    mockStoreState.isMobile = true;
+  });
+
+  it("通知がオフのときはAndroid専用の先頭に説明と通知の設定を開くボタンが出る", async () => {
+    notifications.canShow.mockResolvedValue(false);
+    render(<AppSettingsPanel {...defaultProps} />);
+    openCategory("Android専用");
+
+    const button = await guideButton();
+    expect(
+      screen.getByText(
+        "通知がオフのため、動画ダウンロードの進捗と結果が表示されません。",
+      ),
+    ).toBeInTheDocument();
+    expect(button).toHaveAttribute("type", "button");
+    const sections = screen.getAllByRole("heading", { level: 3 });
+    expect(sections[0]).toHaveTextContent("通知");
+  });
+
+  it("通知がオンのときは案内も一覧の通知オフも出ない", async () => {
+    render(<AppSettingsPanel {...defaultProps} />);
+    await waitFor(() => expect(notifications.canShow).toHaveBeenCalled());
+    expect(screen.queryByText("通知オフ")).toBeNull();
+
+    openCategory("Android専用");
+
+    expect(
+      screen.queryByRole("button", { name: "通知の設定を開く" }),
+    ).toBeNull();
+    expect(screen.queryByText(/通知がオフのため/)).toBeNull();
+  });
+
+  it("通知がオフのときはカテゴリ一覧のAndroid専用の行だけに通知オフと出る", async () => {
+    notifications.canShow.mockResolvedValue(false);
+    render(<AppSettingsPanel {...defaultProps} />);
+
+    const notice = await screen.findByText("通知オフ");
+    expect(categoryItem("Android専用")).toContainElement(notice);
+    expect(screen.getAllByText("通知オフ")).toHaveLength(1);
+  });
+
+  it("通知の状態を確認できないときは案内も一覧の通知オフも出ない", async () => {
+    notifications.canShow.mockRejectedValue(new Error("android context"));
+    render(<AppSettingsPanel {...defaultProps} />);
+    await waitFor(() => expect(notifications.canShow).toHaveBeenCalled());
+
+    expect(screen.queryByText("通知オフ")).toBeNull();
+    openCategory("Android専用");
+    expect(
+      screen.queryByRole("button", { name: "通知の設定を開く" }),
+    ).toBeNull();
+  });
+
+  it("ボタンを押すと通知の設定を開く要求が1回行われ、未適用の印も適用も起きない", async () => {
+    notifications.canShow.mockResolvedValue(false);
+    const onApply = vi.fn();
+    render(<AppSettingsPanel {...defaultProps} onApply={onApply} />);
+    openCategory("Android専用");
+
+    fireEvent.click(await guideButton());
+
+    expect(notifications.open).toHaveBeenCalledTimes(1);
+    expect(onApply).not.toHaveBeenCalled();
+    backToList();
+    expect(screen.queryByText("未適用の変更あり")).toBeNull();
+    expect(screen.queryByRole("button", { name: "適用" })).toBeNull();
+  });
+
+  it("設定画面を開けないときは案内の中に開けなかったことが出る", async () => {
+    notifications.canShow.mockResolvedValue(false);
+    notifications.open.mockRejectedValue(new Error("no activity"));
+    render(<AppSettingsPanel {...defaultProps} />);
+    openCategory("Android専用");
+
+    fireEvent.click(await guideButton());
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("通知の設定を開けませんでした");
+  });
+
+  it("一覧から詳細へ移っても通知の状態を問い合わせ直さない", async () => {
+    notifications.canShow.mockResolvedValue(false);
+    render(<AppSettingsPanel {...defaultProps} />);
+    await screen.findByText("通知オフ");
+
+    openCategory("Android専用");
+    await guideButton();
+
+    expect(notifications.canShow).toHaveBeenCalledTimes(1);
+  });
+
+  it("デスクトップでは案内が出ず通知の状態も問い合わせない", async () => {
+    mockStoreState.isMobile = false;
+    notifications.canShow.mockResolvedValue(false);
+    render(<AppSettingsPanel {...defaultProps} />);
+    await act(async () => {});
+
+    expect(notifications.canShow).not.toHaveBeenCalled();
+    expect(screen.queryByText("通知オフ")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "通知の設定を開く" }),
+    ).toBeNull();
+  });
+
+  it("英語表示では案内も英語で出る", async () => {
+    await i18n.changeLanguage("en");
+    try {
+      notifications.canShow.mockResolvedValue(false);
+      render(<AppSettingsPanel {...defaultProps} />);
+      expect(await screen.findByText("Notifications off")).toBeInTheDocument();
+      openCategory("Android");
+
+      expect(
+        await screen.findByRole("button", {
+          name: "Open notification settings",
+        }),
       ).toBeInTheDocument();
     } finally {
       await i18n.changeLanguage("ja");

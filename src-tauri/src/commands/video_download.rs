@@ -367,6 +367,49 @@ pub async fn download_video(
     }
 }
 
+/// 動画ダウンロードの通知を表示できるか（アプリ設定の通知の案内用。メインウィンドウだけが呼べる）。
+/// Android 以外は通知の案内が無いため常に true。Android で状態を確認できなかったときは Err
+/// （失敗を「通知オフ」に見せないため、`false` にはしない）。
+#[tauri::command]
+pub async fn can_show_video_notifications(caller: tauri::Webview) -> Result<bool, String> {
+    crate::commands::require_main_caller(&caller)?;
+    notification_state()
+}
+
+/// このアプリの通知の設定画面を開く（メインウィンドウだけが呼べる）。
+/// Android で開けなかったときは Err。Android 以外は何もしない。
+#[tauri::command]
+pub async fn open_notification_settings(caller: tauri::Webview) -> Result<(), String> {
+    crate::commands::require_main_caller(&caller)?;
+    open_settings()
+}
+
+#[cfg(target_os = "android")]
+fn notification_state() -> Result<bool, String> {
+    crate::android_bridge::can_show_video_notifications()
+}
+
+#[cfg(not(target_os = "android"))]
+#[allow(clippy::unnecessary_wraps)]
+fn notification_state() -> Result<bool, String> {
+    Ok(true)
+}
+
+#[cfg(target_os = "android")]
+fn open_settings() -> Result<(), String> {
+    if crate::android_bridge::open_notification_settings()? {
+        Ok(())
+    } else {
+        Err("failed to open notification settings".to_string())
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+#[allow(clippy::unnecessary_wraps)]
+fn open_settings() -> Result<(), String> {
+    Ok(())
+}
+
 // ── Android版ダウンロード実行 ────────────────────────────────────────────
 
 /// Android から `handle_android_video_download_request` へ渡されるペイロード。
@@ -658,6 +701,20 @@ mod tests {
             let file_path = tauri_plugin_dialog::FilePath::from(url);
             let result = resolve_saved_path(Some(file_path));
             assert!(result.is_err());
+        }
+    }
+
+    mod 通知の案内のテスト {
+        use super::*;
+
+        #[test]
+        fn android以外では通知を表示できる状態として扱う() {
+            assert_eq!(notification_state(), Ok(true));
+        }
+
+        #[test]
+        fn android以外では通知の設定を開く操作は何もせず成功する() {
+            assert_eq!(open_settings(), Ok(()));
         }
     }
 

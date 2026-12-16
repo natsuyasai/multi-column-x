@@ -12,11 +12,13 @@ import {
 import { POPUP_WINDOW_BOUNDS_MODES } from "@/lib/popupWindowBoundsMode";
 import { HelpPopover } from "../HelpPopover/HelpPopover";
 import styles from "./AppSettingsPanel.module.scss";
+import { NotificationGuideSection } from "./NotificationGuideSection";
 import {
   clampSwipeAreaHeight,
   type SettingsDraft,
   type SetSettingsDraft,
 } from "./settingsDraft";
+import type { VideoNotificationGuide } from "./useVideoNotificationGuide";
 
 const MOBILE_COLUMN_COUNT_OPTIONS = Array.from(
   { length: MOBILE_COLUMN_COUNT_MAX - MOBILE_COLUMN_COUNT_MIN + 1 },
@@ -359,13 +361,21 @@ export const FilterSettingsSections: React.FC<FilterSettingsSectionsProps> = ({
 );
 
 /** Android 専用設定セクション群（ツイート・モバイル: スワイプ切替）。表示条件は呼び出し側で制御する */
-export const AndroidSettingsSections: React.FC<SectionProps> = ({
-  draft,
-  set,
-}) => {
+export const AndroidSettingsSections: React.FC<
+  SectionProps & {
+    /** 通知がオフのときの案内の状態。無ければ（または通知を表示できるなら）案内は出さない */
+    notificationGuide?: VideoNotificationGuide;
+  }
+> = ({ draft, set, notificationGuide }) => {
   const { t } = useTranslation();
   return (
     <>
+      {notificationGuide?.blocked && (
+        <NotificationGuideSection
+          openFailed={notificationGuide.openFailed}
+          onOpenSettings={notificationGuide.openSettings}
+        />
+      )}
       <section className={styles.section}>
         <h3 className={styles.sectionTitle}>
           {t("settings:general.android.tweetTitle")}

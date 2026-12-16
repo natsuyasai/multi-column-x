@@ -1,6 +1,7 @@
 package com.natsuyasai.multicolumnx.videodownload
 
 import android.Manifest
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -8,10 +9,12 @@ import android.net.Uri
 import android.os.Build
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import android.provider.Settings
 import android.util.Log
 import androidx.activity.result.ActivityResultCaller
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.natsuyasai.multicolumnx.AppBridge
 import com.natsuyasai.multicolumnx.util.UiThread
@@ -166,6 +169,34 @@ class VideoDownloadController(
     } catch (e: Exception) {
       ""
     }
+
+  // 動画ダウンロードの通知を表示できるか。許可の有無・アプリの通知・「動画ダウンロード」の通知の種類を見る。
+  // 状態を確認できないときは例外のまま投げる（Rust 側が失敗として扱い、誤って「オフ」と案内しないため）。
+  fun canShowNotifications(): Boolean {
+    val enabled = NotificationManagerCompat.from(context).areNotificationsEnabled()
+    val importance =
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        context.getSystemService(NotificationManager::class.java)?.getNotificationChannel(VIDEO_DOWNLOAD_CHANNEL_ID)?.importance
+      } else {
+        null
+      }
+    return canShowVideoDownloadNotifications(enabled, importance)
+  }
+
+  // このアプリの通知の設定画面を開く。開けたら true。JNI スレッドから直接呼ぶ（結果を返すため UI スレッドへ投げない）。
+  fun openNotificationSettings(): Boolean {
+    val spec = notificationSettingsIntentSpec(Build.VERSION.SDK_INT, context.packageName)
+    val intent = Intent(spec.action)
+    spec.extraAppPackage?.let { intent.putExtra(Settings.EXTRA_APP_PACKAGE, it) }
+    spec.dataUri?.let { intent.data = Uri.parse(it) }
+    return try {
+      context.startActivity(intent)
+      true
+    } catch (e: Exception) {
+      Log.w(TAG, "openNotificationSettings failed: ${e.javaClass.simpleName}")
+      false
+    }
+  }
 
   // 動画ダウンロード（Android）の Foreground Service を起動する。
   // アプリがバックグラウンドに回ってもOSにプロセスをkillされにくくするため、

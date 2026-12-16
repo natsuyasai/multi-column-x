@@ -381,6 +381,12 @@ class MainActivity : TauriActivity() {
     videoDownloadController.requestNotificationPermission(requestId)
   }
 
+  // 動画ダウンロードの通知を表示できるか（アプリ設定の通知の案内用。本体は VideoDownloadController）。
+  fun canShowVideoNotifications(): Boolean = videoDownloadController.canShowNotifications()
+
+  // このアプリの通知の設定画面を開く。開けたら true。
+  fun openNotificationSettings(): Boolean = videoDownloadController.openNotificationSettings()
+
   // 動画ダウンロード（Android）: SAF の保存ダイアログで保存先を 1 つ選んでもらう。結果は requestId 付きで Rust へ返る。
   fun pickVideoDestination(
     requestId: Long,

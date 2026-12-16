@@ -54,6 +54,8 @@
     public void pickVideoDestination(long, java.lang.String);
     public void writeVideoToDestination(long, java.lang.String, java.lang.String);
     public void deleteVideoDestination(java.lang.String);
+    public boolean canShowVideoNotifications();
+    public boolean openNotificationSettings();
     public void notifyVideoDownloadStarted();
     public void notifyVideoDownloadProgress(int, int, long, long);
     public void notifyVideoDownloadFinished();

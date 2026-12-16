@@ -1,8 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import type { ReactNode } from "react";
 import { useEffect, useLayoutEffect, useState } from "react";
 import { expect, fn, userEvent, within } from "storybook/test";
 import { AppSettingsPanel } from "@/components/AppSettingsPanel/AppSettingsPanel";
+import { IPC_COMMANDS } from "@/constants/ipc";
 import i18n from "@/i18n";
 import { useAppStore } from "@/store/useAppStore";
 import { installThemeTokens } from "@/test-utils/storyTheme";
@@ -1501,3 +1503,76 @@ export const IntervalNoticeShown: Story = {
     await expect(canvas.queryByRole("note")).not.toBeInTheDocument();
   },
 };
+
+// 通知を表示できない端末を再現する（通知の状態の問い合わせにだけ false を返す）
+function NotificationsOffRoot({ children }: { children: ReactNode }) {
+  useState(() => {
+    mockIPC((cmd) =>
+      cmd === IPC_COMMANDS.CAN_SHOW_VIDEO_NOTIFICATIONS ? false : undefined,
+    );
+  });
+  useEffect(() => () => clearMocks(), []);
+  return <>{children}</>;
+}
+
+function notificationsOffStory(
+  theme: "light" | "dark",
+  detail: boolean,
+): Story {
+  return {
+    name: `Android・通知オフ（${detail ? "Android専用の詳細" : "カテゴリ一覧"}・${theme === "light" ? "ライト" : "ダーク"}）`,
+    decorators: [
+      (Story) => (
+        <NotificationsOffRoot>
+          <MobileRoot>
+            <AndroidRoot>
+              <ThemeRoot theme={theme}>
+                <Story />
+              </ThemeRoot>
+            </AndroidRoot>
+          </MobileRoot>
+        </NotificationsOffRoot>
+      ),
+    ],
+    play: async ({ canvasElement }) => {
+      const restorePlatform = setPlatform("android");
+      const restoreViewport = await narrowViewport(360, 640);
+      try {
+        const canvas = within(canvasElement);
+        const notice = await canvas.findByText("通知オフ");
+        await expect(canvas.getAllByText("通知オフ")).toHaveLength(1);
+        await expect(
+          canvas.getByRole("button", { name: /^Android専用/ }),
+        ).toContainElement(notice);
+        if (detail) {
+          await openCategory(canvas, "Android専用");
+          await expect(
+            await canvas.findByRole("button", { name: "通知の設定を開く" }),
+          ).toBeInTheDocument();
+        }
+        await expectTapTargets(canvasElement, 44);
+        await expectAdjacentGap(canvasElement, 8);
+      } finally {
+        await restoreViewport();
+        restorePlatform();
+      }
+    },
+  };
+}
+
+export const NotificationsOffListLight: Story = notificationsOffStory(
+  "light",
+  false,
+);
+export const NotificationsOffListDark: Story = notificationsOffStory(
+  "dark",
+  false,
+);
+export const NotificationsOffDetailLight: Story = notificationsOffStory(
+  "light",
+  true,
+);
+export const NotificationsOffDetailDark: Story = notificationsOffStory(
+  "dark",
+  true,
+);

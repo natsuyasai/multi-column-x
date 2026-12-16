@@ -414,6 +414,8 @@ pub fn run() {
             commands::relaunch::relaunch_app,
             #[cfg(desktop)]
             commands::video_download::download_video,
+            commands::video_download::can_show_video_notifications,
+            commands::video_download::open_notification_settings,
             #[cfg(desktop)]
             commands::app_activity::get_app_activity,
             #[cfg(desktop)]

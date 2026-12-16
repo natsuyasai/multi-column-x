@@ -36,6 +36,8 @@
     "allow-download-and-enable-h264",
     "allow-relaunch-app",
     "allow-get-app-activity",
+    "allow-can-show-video-notifications",
+    "allow-open-notification-settings",
     "allow-list-extensions",
     "allow-detect-chrome-extensions",
     "allow-pick-extension-folder",
