@@ -252,8 +252,10 @@ export const OFFSCREEN = {
 export const STORAGE_KEYS = {
   /** モバイルのアクティブカラム ID（バックグラウンド復帰後の復元用） */
   ACTIVE_COLUMN_ID: "mcx_activeColumnId",
-  /** 「後で」で見送った更新バージョン（再通知抑制用） */
-  DISMISSED_UPDATE_VERSION: "mcx_dismissedUpdateVersion",
+  /** 「このバージョンをスキップ」で見送った更新バージョン（再通知抑制用）。旧版の「後で」の記録を引き継ぐためキー名は変えない */
+  SKIPPED_UPDATE_VERSION: "mcx_dismissedUpdateVersion",
+  /** 「しばらく表示しない」の終了時刻（エポックミリ秒） */
+  UPDATE_SNOOZE_UNTIL: "mcx_updateSnoozeUntil",
   /** 最後に What's New を表示した（=起動した）アプリバージョン */
   LAST_SEEN_VERSION: "mcx_lastSeenVersion",
 } as const;

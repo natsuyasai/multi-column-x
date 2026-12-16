@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useId, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { ModalDialog } from "@/components/ModalDialog/ModalDialog";
 import type { AppTFunction } from "@/i18n/types";
+import { UPDATE_SNOOZE_DAYS } from "@/lib/updatePrompt";
 import type { AppUpdate, UpdateProgress } from "../../services/updater";
 import styles from "./UpdateDialog.module.scss";
 
@@ -12,6 +13,8 @@ interface Props {
   installError?: string | null;
   onInstall: () => void;
   onLater: () => void;
+  onSnooze: () => void;
+  onSkip: () => void;
 }
 
 /** 進捗のフェーズから表示文言とパーセント（不確定なら null）を導出する。 */
@@ -55,15 +58,17 @@ export const UpdateDialog: React.FC<Props> = ({
   installError,
   onInstall,
   onLater,
+  onSnooze,
+  onSkip,
 }) => {
   const { t } = useTranslation();
   const titleId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
-  // 更新中は「後で」が無効なので、Esc でも閉じない
+  // 更新中は4つの選択肢がすべて無効なので、Esc でも閉じない
   const handleEscape = useCallback(() => {
     if (!installing) onLater();
   }, [installing, onLater]);
-  // インストールを始めると両ボタンが disabled になりフォーカスが body へ落ちるので、ダイアログ本体へ戻す
+  // インストールを始めると全ボタンが disabled になりフォーカスが body へ落ちるので、ダイアログ本体へ戻す
   useEffect(() => {
     if (installing) dialogRef.current?.focus();
   }, [installing]);
@@ -123,7 +128,23 @@ export const UpdateDialog: React.FC<Props> = ({
         <div className={styles.actions}>
           <button
             type="button"
-            className={styles.laterBtn}
+            className={`${styles.secondaryBtn} ${styles.fullRowBtn}`}
+            onClick={onSkip}
+            disabled={installing}
+          >
+            {t("dialogs:update.skip")}
+          </button>
+          <button
+            type="button"
+            className={`${styles.secondaryBtn} ${styles.fullRowBtn}`}
+            onClick={onSnooze}
+            disabled={installing}
+          >
+            {t("dialogs:update.snooze", { days: UPDATE_SNOOZE_DAYS })}
+          </button>
+          <button
+            type="button"
+            className={styles.secondaryBtn}
             onClick={onLater}
             disabled={installing}
           >

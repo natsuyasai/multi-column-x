@@ -26,6 +26,8 @@
     "installing": "Installing...",
     "restarting": "Restarting...",
     "awaitingInstall": "Downloading. The installer will appear when it finishes.",
+    "skip": "Skip this version",
+    "snooze": "Don't show for {{days}} days",
     "later": "Later",
     "install": "Update",
     "installingButton": "Updating...",

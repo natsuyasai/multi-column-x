@@ -26,6 +26,8 @@
     "installing": "インストール中...",
     "restarting": "再起動中...",
     "awaitingInstall": "ダウンロード中です。完了後にインストール画面が表示されます。",
+    "skip": "このバージョンをスキップ",
+    "snooze": "しばらく表示しない（{{days}}日間）",
     "later": "後で",
     "install": "更新する",
     "installingButton": "更新中...",

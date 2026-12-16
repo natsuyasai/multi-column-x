@@ -31,6 +31,8 @@ export const AppUpdateDialogs: React.FC<Props> = ({
         installError={updater.installError}
         onInstall={updater.install}
         onLater={updater.dismiss}
+        onSnooze={updater.snooze}
+        onSkip={updater.skip}
       />
     )}
 
