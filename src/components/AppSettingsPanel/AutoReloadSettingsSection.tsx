@@ -1,8 +1,22 @@
-import React from "react";
+import React, { useId } from "react";
 import { useTranslation } from "react-i18next";
+import {
+  AUTO_RELOAD_ACCOUNT_MAX_STARTS_MAX,
+  AUTO_RELOAD_ACCOUNT_MAX_STARTS_MIN,
+} from "@/lib/autoReloadScheduler";
 import { AUTO_RELOAD_TIMINGS } from "@/lib/autoReloadTiming";
 import styles from "./AppSettingsPanel.module.scss";
 import type { SettingsDraft, SetSettingsDraft } from "./settingsDraft";
+
+const ACCOUNT_MAX_STARTS_OPTIONS = Array.from(
+  {
+    length:
+      AUTO_RELOAD_ACCOUNT_MAX_STARTS_MAX -
+      AUTO_RELOAD_ACCOUNT_MAX_STARTS_MIN +
+      1,
+  },
+  (_, i) => AUTO_RELOAD_ACCOUNT_MAX_STARTS_MIN + i,
+);
 
 interface SectionProps {
   draft: SettingsDraft;
@@ -14,6 +28,7 @@ export const AutoReloadSettingsSection: React.FC<
   SectionProps & { isMobile: boolean }
 > = ({ draft, set, isMobile }) => {
   const { t } = useTranslation();
+  const accountMaxStartsHintId = useId();
   return (
     <section className={styles.section}>
       <h3 className={styles.sectionTitle}>{t("settings:autoReload.title")}</h3>
@@ -43,6 +58,32 @@ export const AutoReloadSettingsSection: React.FC<
         {t(`settings:autoReload.timing.${draft.autoReloadTiming}Hint`)}
       </p>
       <p className={styles.hint}>{t("settings:autoReload.timing.note")}</p>
+      {draft.autoReloadTiming === "jitter" && (
+        <>
+          <label className={styles.fieldLabel}>
+            {t("settings:autoReload.accountMaxStarts.label")}
+            <select
+              className={styles.selectInput}
+              value={draft.autoReloadAccountMaxStarts}
+              aria-describedby={accountMaxStartsHintId}
+              onChange={(e) =>
+                set("autoReloadAccountMaxStarts", Number(e.target.value))
+              }
+            >
+              {ACCOUNT_MAX_STARTS_OPTIONS.map((n) => (
+                <option key={n} value={n}>
+                  {t("settings:autoReload.accountMaxStarts.option", {
+                    count: n,
+                  })}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p id={accountMaxStartsHintId} className={styles.hint}>
+            {t("settings:autoReload.accountMaxStarts.hint")}
+          </p>
+        </>
+      )}
       <p className={styles.hint}>{t("settings:autoReload.skip.legend")}</p>
       {!isMobile && (
         <label className={styles.checkLabel}>
