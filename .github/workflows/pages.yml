@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "docs/**"
+      - "src/lib/**"
       - ".github/workflows/pages.yml"
       - "package.json"
       - "pnpm-lock.yaml"

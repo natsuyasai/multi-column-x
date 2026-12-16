@@ -1,3 +1,4 @@
+// 利用ガイドの図（src/lib/autoReloadTimingSimulation.ts）もこのファイルを import する。react / tauri / store に依存する値の import を足さないこと（型の import は可）。
 import { getRateLimitSeverity } from "@/lib/apiRateLimit";
 import { isAutoReloadTarget } from "@/lib/autoReloadTarget";
 import type { AutoReloadTiming } from "@/lib/autoReloadTiming";
