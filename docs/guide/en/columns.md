@@ -57,6 +57,8 @@ If timeline requests run low on their rate limit or are refused, auto-reload for
 
 When many columns load at once, such as at startup, they load one by one, one second apart.
 
+You can see how "Randomized" and "Exact" differ in an interactive chart. → [Auto-reload timing](./auto-reload-timing)
+
 ## Grid layout (advanced)
 
 You can place columns on a grid of rows and columns. On desktop, edit it from
