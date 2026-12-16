@@ -5,6 +5,9 @@ import {
   AUTO_RELOAD_ACCOUNT_MAX_STARTS_MIN,
 } from "@/lib/autoReloadScheduler";
 import { AUTO_RELOAD_TIMINGS } from "@/lib/autoReloadTiming";
+import { logError } from "@/lib/log";
+import { autoReloadTimingGuideUrl } from "@/lib/userGuide";
+import { openAutoReloadTimingGuide } from "@/services/userGuidePage";
 import styles from "./AppSettingsPanel.module.scss";
 import type { SettingsDraft, SetSettingsDraft } from "./settingsDraft";
 
@@ -27,7 +30,7 @@ interface SectionProps {
 export const AutoReloadSettingsSection: React.FC<
   SectionProps & { isMobile: boolean }
 > = ({ draft, set, isMobile }) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const accountMaxStartsHintId = useId();
   return (
     <section className={styles.section}>
@@ -58,6 +61,21 @@ export const AutoReloadSettingsSection: React.FC<
         {t(`settings:autoReload.timing.${draft.autoReloadTiming}Hint`)}
       </p>
       <p className={styles.hint}>{t("settings:autoReload.timing.note")}</p>
+      <p className={styles.hintLinkRow}>
+        <a
+          className={styles.hintLink}
+          href={autoReloadTimingGuideUrl(i18n.language)}
+          onClick={(e) => {
+            // WebView 内での遷移を防ぎ、既定ブラウザで開く（設定画面と未適用の変更はそのまま）
+            e.preventDefault();
+            openAutoReloadTimingGuide(i18n.language).catch(
+              logError("AutoReloadSettings:openGuide"),
+            );
+          }}
+        >
+          {t("settings:autoReload.timing.guideLink")}
+        </a>
+      </p>
       {draft.autoReloadTiming === "jitter" && (
         <>
           <label className={styles.fieldLabel}>

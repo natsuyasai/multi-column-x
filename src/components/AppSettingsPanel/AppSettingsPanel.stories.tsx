@@ -839,6 +839,14 @@ export const AutoReloadCategoryDesktop: Story = {
     await expect(strict).toHaveAttribute("aria-pressed", "true");
     await expect(jitter).toHaveAttribute("aria-pressed", "false");
     await expect(
+      canvas.getByRole("link", {
+        name: "動きを図で見る（ブラウザで開きます）",
+      }),
+    ).toHaveAttribute(
+      "href",
+      "https://natsuyasai.github.io/multi-column-x/auto-reload-timing",
+    );
+    await expect(
       canvas.getByRole("checkbox", {
         name: "アプリのどのウィンドウにもフォーカスが無い間は自動更新しない",
       }),

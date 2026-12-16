@@ -55,6 +55,7 @@
 | 設定／適用／キャンセル／閉じる／削除／保存 | Settings／Apply／Cancel／Close／Delete／Save |
 | NGワード                                   | Muted words                                  |
 | 自動更新                                   | Auto-reload                                  |
+| 揺らぎあり／厳密／待機                     | Randomized／Exact／Wait                      |
 | ポップアップ                               | Popup                                        |
 | 拡張機能                                   | Extensions                                   |
 | バックアップ／復元                         | Backup／Restore                              |

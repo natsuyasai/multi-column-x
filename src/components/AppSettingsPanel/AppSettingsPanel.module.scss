@@ -323,6 +323,38 @@
   margin: 0;
 }
 
+.hintLinkRow {
+  margin: 0;
+  font-size: t.$font-size-xs;
+}
+
+// 設定の説明から利用ガイドを開くリンク
+.hintLink {
+  display: inline-flex;
+  align-items: center;
+  padding: t.$space-1;
+  border-radius: t.$radius-sm;
+  color: var(--mcx-accent);
+  text-decoration: underline;
+  cursor: pointer;
+  @include m.transition-base(background-color);
+  @include m.android-tap-target;
+
+  @include m.hover-capable {
+    &:hover {
+      background: var(--mcx-accent-bg);
+    }
+  }
+
+  &:active {
+    background: var(--mcx-accent-bg-strong);
+  }
+
+  &:focus-visible {
+    @include m.focus-ring;
+  }
+}
+
 // 親の設定（「メディアの拡大表示を有効にする」）に従う子の設定を、左に縦線を付けて字下げしてまとめる
 .childSettings {
   display: flex;

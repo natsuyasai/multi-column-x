@@ -386,8 +386,9 @@
       "label": "Reload timing",
       "jitter": "Randomized",
       "strict": "Exact",
-      "jitterHint": "Adds a ±20% variation to each interval and reloads columns that come due at the same time one after another with a gap.",
-      "strictHint": "Reloads exactly on the set interval, and columns that come due at the same time reload together. Requests can bunch up, which may make X ask you to verify you are human.",
+      "jitterHint": "Spreads reloads out: each interval varies by up to ±20%, and columns reload one at a time, at least 5 seconds apart. A column waiting its turn shows \"Wait\".",
+      "strictHint": "Reloads exactly on the set interval. Columns that come due together all reload at once, which may make X ask you to verify you are human.",
+      "guideLink": "See how it works (opens in your browser)",
       "note": "Randomized timing is meant to make X's bot detection (human verification) less likely to trigger. It does not guarantee that X will stop asking you to verify."
     },
     "accountMaxStarts": {

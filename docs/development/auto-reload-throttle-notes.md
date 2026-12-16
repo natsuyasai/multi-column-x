@@ -106,3 +106,7 @@
 - **フックごとの `setInterval` を残す案**: カラムをまたいだ順番待ちができないため。
 - **Android に専用のブリッジメッセージ型を足す案**: Kotlin と ProGuard の変更が必要になるため。
 - **カラムごとのモードや、回数以外の数値（5 秒・60 秒・揺らぎの幅など）を設定画面で変えられるようにする案**: 設定項目が増えすぎ、誤った値で判定を受けやすくなるため。なお、同じアカウントの 60 秒あたりの回数だけは、利用者の要望により採用に変えた（上記）。
+
+## 図解ページとの関係
+
+利用ガイドの「自動更新のタイミング」ページ（`docs/guide/auto-reload-timing.md`）の図は、`src/lib/autoReloadTimingSimulation.ts` で計算している。`decideWaitMs` / `pickNextDispatch` などの純関数と定数（5 秒・60 秒・回数）はこのファイルの `src/lib/autoReloadScheduler.ts` を共有するので、数値を変えれば図も変わる（Pages は `src/lib/**` の変更でも更新される）。一方、1 秒ごとの判定の手順（`tick` → `handleDue` → `dispatch`）は `src/services/autoReloadScheduler.ts` と図の計算の 2 か所で持つ。手順を変えたら両方を直すこと（同じ乱数列でアプリのスケジューラと比べるテストが食い違いを検出する）。`src/lib/autoReloadScheduler.ts` にはガイドのビルドに混ざる重い依存（react / tauri / store の値の import）を足さない。
