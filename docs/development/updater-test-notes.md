@@ -10,7 +10,7 @@
 
 ## 仕組みの概要
 
-- **(A) UI モック**: ビルド時の環境変数 `VITE_UPDATER_MOCK` を付けると、`createUpdater`（`src/services/updater.ts`）が偽の Updater（`src/services/mockUpdater.ts`）を返す。デスクトップ・Android 共通。差し替えるのは Updater 実装だけで、ネットワーク・署名検証・インストールは行わない。未設定・未知の値では本物の更新処理が使われ、未設定ビルドではモック分岐ごとバンドルから除去される（`dist/` に目印文字列 `mcx-updater-mock` が含まれないことを確認済み）。「後で」を押したバージョン（9.9.9）は `localStorage` に見送り記録され、次回起動時は表示されない（手動チェックは見送り記録を無視する）。
+- **(A) UI モック**: ビルド時の環境変数 `VITE_UPDATER_MOCK` を付けると、`createUpdater`（`src/services/updater.ts`）が偽の Updater（`src/services/mockUpdater.ts`）を返す。デスクトップ・Android 共通。差し替えるのは Updater 実装だけで、ネットワーク・署名検証・インストールは行わない。未設定・未知の値では本物の更新処理が使われ、未設定ビルドではモック分岐ごとバンドルから除去される（`dist/` に目印文字列 `mcx-updater-mock` が含まれないことを確認済み）。「このバージョンをスキップ」（9.9.9 を記録）と「しばらく表示しない（3日間）」（終了時刻を記録）は `localStorage` に残り、次回起動時は表示されない（手動チェックは記録を無視する）。「後で」は何も記録しないので次回起動時にまた表示される。記録を消すには、メイン UI の `localStorage` から `mcx_dismissedUpdateVersion` / `mcx_updateSnoozeUntil` を削除する。
 - **(B) ローカル配信**: `scripts/updater-test/` の Node スクリプト（依存追加なし）が、試験用ビルドと配信を行う。本物のままなのは更新処理（取得・署名/ハッシュ検証・インストール・再起動）で、差し替えるのは取得先・公開鍵・CSP・（Android の）リリース情報取得先だけ。作業データはすべて `tmp/updater-test/`（git 管理外）に置く。
 - **試験後は正式版へ戻す**: 試験用ビルドは本番と同じ `identifier`（`com.natsuyasai.multicolumnx`）で、普段使いのインストールを上書きし、設定・アカウントのデータも共有する。更新後のアプリは取得先が `localhost:8787`・公開鍵が試験用のままなので、GitHub からは二度と更新されない。重ね設定で `identifier` を変えないのは、Android ではパッケージ名が変わってしまう（Kotlin のパッケージは固定）ため。Android の debug 署名の APK はリリース署名でインストール済みのアプリに上書きできず、正式版が入っている端末では先にアンインストールが必要（データは失われる）。
 

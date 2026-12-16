@@ -9,7 +9,7 @@ When a new version is available, the **"A new version is available"** dialog app
 
 ![Update dialog](../images/update-dialog.png)
 
-_The new version number and release notes are shown, and you can choose "Update" or "Later"._
+_The new version number and release notes are shown, and you can choose whether to update now or later._
 
 ![Update dialog while downloading](../images/update-dialog-downloading.png)
 
@@ -19,7 +19,11 @@ _When you click "Update", the download progress is shown._
   - Windows / Linux (AppImage) … Installs after the download finishes, and the app restarts.
   - Linux (deb) … In-app updates aren't supported. Download the new `.deb` from Assets on the [latest release page](https://github.com/natsuyasai/multi-column-x/releases/latest) and install it over the existing one with `sudo apt install ./MultiColumnX_*.deb` ([Installation](./install#linux)).
   - Android … Downloads the latest APK and launches the installer. Follow the on-screen instructions to install it.
-- **Later** — Skips the update this time. A version you dismissed won't be announced again; you'll be notified again when the next new version is released, or when you manually click "Check for updates".
+- **Later** — Doesn't update this time. You'll be notified again the next time you start the app.
+- **Don't show for 3 days** — You won't be notified at startup for 3 days (72 hours) after you click it, even if a newer version is released in the meantime.
+- **Skip this version** — You won't be notified about this version at startup again. You'll be notified when the next new version is released.
+
+Even after choosing "Don't show for 3 days" or "Skip this version", you can update at any time by clicking "Check for updates".
 
 On the first launch after an update, the **"The app has been updated"** dialog shows what changed since the previous launch. Close it with **"Close"**.
 
