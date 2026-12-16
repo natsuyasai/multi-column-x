@@ -43,7 +43,7 @@ const text = {
     interval: "更新周期",
     seconds: (n: number) => `${n} 秒`,
     limit: "同じアカウントの上限（60 秒あたり）",
-    limitNote: "「揺らぎあり」の図だけに効きます",
+    limitNote: "同じアカウントの上限は「揺らぎあり」の図だけに効きます",
     times: (n: number) => `${n} 回`,
     another: "別の揺らぎで試す",
     legendReload: "更新した時点",
@@ -72,7 +72,7 @@ const text = {
     interval: "Reload interval",
     seconds: (n: number) => `${n} s`,
     limit: "Limit per account (per 60 seconds)",
-    limitNote: "Affects the Randomized chart only",
+    limitNote: "The limit per account affects the Randomized chart only",
     times: (n: number) => `${n}`,
     another: "Try another pattern",
     legendReload: "A reload",
@@ -368,11 +368,13 @@ onBeforeUnmount(stop);
             {{ tx.times(n) }}
           </option>
         </select>
-        <span id="arl-limit-note" class="arl-note">{{ tx.limitNote }}</span>
       </label>
       <button type="button" class="arl-button" @click="anotherPattern">
         {{ tx.another }}
       </button>
+      <p id="arl-limit-note" class="arl-note arl-limit-note">
+        {{ tx.limitNote }}
+      </p>
     </div>
   </div>
 </template>
@@ -567,6 +569,20 @@ onBeforeUnmount(stop);
   background: var(--vp-c-bg);
   border: 1px solid var(--vp-c-border);
   border-radius: 6px;
+  /* VitePress の既定が appearance を消すので、開閉の山形を CSS で描く（ライト・ダークとも文字色の変数に追従） */
+  appearance: none;
+  padding-right: 2rem;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--vp-c-text-2) 50%),
+    linear-gradient(135deg, var(--vp-c-text-2) 50%, transparent 50%);
+  background-position:
+    calc(100% - 1.125rem) 50%,
+    calc(100% - 0.75rem) 50%;
+  background-size: 0.375rem 0.375rem;
+  background-repeat: no-repeat;
+}
+.arl-limit-note {
+  flex-basis: 100%;
 }
 .arl-button {
   min-height: 2.75rem;

@@ -37,7 +37,7 @@ Because of waiting, the actual interval between reloads can be longer than the o
 ## About the example in the charts
 
 - The charts show a case where all columns belong to the same account and start counting at the same time. This is when reloads overlap the most, such as after the app has been minimized for a long time and then brought back.
-- When the app starts, it loads columns one second apart. So even with Exact timing, reloads overlap less than in the chart.
+- When the app starts, it loads columns one second apart. So with Exact timing the reloads are not perfectly simultaneous, but they still follow one another about a second apart.
 - The Randomized chart is calculated with the same rules as the app.
 
 ## Which to choose
