@@ -922,6 +922,26 @@ describe("useAppStore", () => {
     );
   });
 
+  it("setPendingDataDirectoryDeletionsに関数を渡すと更新時点の一覧から計算される", async () => {
+    const { result } = renderHook(() => useAppStore());
+    act(() => {
+      result.current.addPendingDataDirectoryDeletion("/data/a");
+      result.current.addPendingDataDirectoryDeletion("/data/b");
+      result.current.setPendingDataDirectoryDeletions((current) =>
+        current.filter((d) => d !== "/data/a"),
+      );
+    });
+    expect(result.current.globalSettings.pendingDataDirectoryDeletions).toEqual(
+      ["/data/b"],
+    );
+    await waitFor(() =>
+      expect(mockInvoke).toHaveBeenCalledWith(
+        "save_settings",
+        expect.anything(),
+      ),
+    );
+  });
+
   it("updateGlobalSettingsはpendingDataDirectoryDeletionsを含まないpatchで巻き戻さない（設定パネル保存時の回帰確認）", () => {
     const { result } = renderHook(() => useAppStore());
     act(() => {
