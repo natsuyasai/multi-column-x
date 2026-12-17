@@ -92,6 +92,8 @@ _Set the reload timing and the conditions under which auto-reload pauses. (The s
 
 See [Columns → Auto-reload](./columns#auto-reload) for details.
 
+You can see how "Randomized" and "Exact" differ in an interactive chart. → [Auto-reload timing](./auto-reload-timing)
+
 ### Column defaults
 
 Set the initial values for newly added columns. The headings are the same as in the column settings (auto-reload, display, images, image blur, and custom CSS). "Auto-reload" here is the default interval and countdown display of each column; the app-wide behavior such as reload timing is set in the "Auto-reload" category.

@@ -369,7 +369,7 @@ mod tests {
     }
 
     #[test]
-    fn メインウィンドウのopener許可はリリース一覧のurlだけに限定されている() {
+    fn 開くことを許可する外部ページはリリース一覧と図解ページだけである() {
         let json: serde_json::Value =
             serde_json::from_str(include_str!("../capabilities/default.json"))
                 .expect("default.json のパースに失敗した");
@@ -396,15 +396,30 @@ mod tests {
         let allow = scoped["allow"]
             .as_array()
             .expect("opener:allow-open-url に allow 配列が無い");
-        assert_eq!(allow.len(), 1, "許可 URL は 1 件だけでなければならない");
+        let expected = [
+            "https://github.com/natsuyasai/multi-column-x/releases",
+            "https://natsuyasai.github.io/multi-column-x/auto-reload-timing",
+            "https://natsuyasai.github.io/multi-column-x/en/auto-reload-timing",
+        ];
         assert_eq!(
-            allow[0],
-            serde_json::json!({ "url": "https://github.com/natsuyasai/multi-column-x/releases" }),
-            "許可 URL はリリース一覧ページのみでなければならない"
+            allow.len(),
+            expected.len(),
+            "許可 URL は 3 件だけでなければならない"
         );
+        for (entry, url) in allow.iter().zip(expected) {
+            assert_eq!(
+                *entry,
+                serde_json::json!({ "url": url }),
+                "許可 URL はリリース一覧と図解ページ（日本語版・英語版）の完全一致のみでなければならない"
+            );
+            assert!(
+                !url.contains(['*', '?', '[', '{']),
+                "許可 URL にワイルドカードを含めない: {url}"
+            );
+        }
         assert!(
             scoped.get("deny").is_none(),
-            "スコープに deny が混ざっていない（単純な許可 1 件のみ）"
+            "スコープに deny が混ざっていない（単純な許可のみ）"
         );
     }
 

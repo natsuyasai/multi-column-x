@@ -1,3 +1,4 @@
+import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   act,
   render,
@@ -20,6 +21,10 @@ const mockPlatform = vi.hoisted(() => vi.fn(() => "windows"));
 
 vi.mock("@tauri-apps/plugin-os", () => ({
   platform: mockPlatform,
+}));
+
+vi.mock("@tauri-apps/plugin-opener", () => ({
+  openUrl: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock("@/services/extensions", () => ({
@@ -1499,13 +1504,122 @@ describe("AppSettingsPanel 自動更新カテゴリ", () => {
     render(<AppSettingsPanel {...defaultProps} />);
     openCategory("自動更新");
 
-    expect(screen.getByText(/周期に ±20% の揺らぎを入れ/)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "更新が一度に集中しないように、間隔を毎回 ±20% の範囲でずらし、1 カラムずつ 5 秒以上空けて更新します。順番を待つ間、カラムには「待機」と表示されます。",
+      ),
+    ).toBeInTheDocument();
     fireEvent.click(
       within(timingGroup()).getByRole("button", { name: "厳密" }),
     );
     expect(
-      screen.getByText(/X に人間確認を求められることがあります/),
+      screen.getByText(
+        "設定した間隔ちょうどで更新します。時刻が重なったカラムは一斉に更新するため、X に人間確認を求められることがあります。",
+      ),
     ).toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      "日本語",
+      "ja",
+      "https://natsuyasai.github.io/multi-column-x/auto-reload-timing",
+      "動きを図で見る（ブラウザで開きます）",
+      "自動更新",
+      "更新のタイミング",
+      "厳密",
+    ],
+    [
+      "英語",
+      "en",
+      "https://natsuyasai.github.io/multi-column-x/en/auto-reload-timing",
+      "See how it works (opens in your browser)",
+      "Auto-reload",
+      "Reload timing",
+      "Exact",
+    ],
+  ])(
+    "表示言語に合わせたページを既定のブラウザで開く（%s）",
+    async (_name, lang, url, linkText, category, groupName, strictLabel) => {
+      const onApply = vi.fn();
+      render(<AppSettingsPanel {...defaultProps} onApply={onApply} />);
+      await act(() => i18n.changeLanguage(lang));
+      try {
+        openCategory(category);
+        // 未適用の変更を作る
+        fireEvent.click(
+          within(screen.getByRole("group", { name: groupName })).getByRole(
+            "button",
+            { name: strictLabel },
+          ),
+        );
+        // WebView 内の遷移を防いでいる（既定の動作を止めている）
+        expect(
+          fireEvent.click(screen.getByRole("link", { name: linkText })),
+        ).toBe(false);
+
+        await waitFor(() => expect(openUrl).toHaveBeenCalledTimes(1));
+        expect(vi.mocked(openUrl).mock.calls[0]).toEqual([url]);
+        // 設定画面は開いたままで、未適用の変更が残っている
+        expect(
+          within(screen.getByRole("group", { name: groupName })).getByRole(
+            "button",
+            { name: strictLabel },
+          ),
+        ).toHaveAttribute("aria-pressed", "true");
+        fireEvent.click(
+          screen.getByRole("button", {
+            name: lang === "ja" ? "適用" : "Apply",
+          }),
+        );
+        expect(onApply).toHaveBeenCalledWith(
+          expect.objectContaining({ autoReloadTiming: "strict" }),
+        );
+      } finally {
+        await act(() => i18n.changeLanguage("ja"));
+      }
+    },
+  );
+
+  it("図へのリンクは揺らぎありでも厳密でも表示される", () => {
+    render(<AppSettingsPanel {...defaultProps} />);
+    openCategory("自動更新");
+    const linkName = "動きを図で見る（ブラウザで開きます）";
+
+    expect(screen.getByRole("link", { name: linkName })).toBeInTheDocument();
+    fireEvent.click(
+      within(timingGroup()).getByRole("button", { name: "厳密" }),
+    );
+    expect(screen.getByRole("link", { name: linkName })).toBeInTheDocument();
+    fireEvent.click(
+      within(timingGroup()).getByRole("button", { name: "揺らぎあり" }),
+    );
+    expect(screen.getByRole("link", { name: linkName })).toBeInTheDocument();
+  });
+
+  it("英語表示では図へのリンクと説明の文が要求どおりの英語で表示される", async () => {
+    render(<AppSettingsPanel {...defaultProps} />);
+    await act(() => i18n.changeLanguage("en"));
+    try {
+      openCategory("Auto-reload");
+      const group = screen.getByRole("group", { name: "Reload timing" });
+      const link = "See how it works (opens in your browser)";
+      expect(screen.getByRole("link", { name: link })).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          'Spreads reloads out: each interval varies by up to ±20%, and columns reload one at a time, at least 5 seconds apart. A column waiting its turn shows "Wait".',
+        ),
+      ).toBeInTheDocument();
+      fireEvent.click(within(group).getByRole("button", { name: "Exact" }));
+      expect(screen.getByRole("link", { name: link })).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          "Reloads exactly on the set interval. Columns that come due together all reload at once, which may make X ask you to verify you are human.",
+        ),
+      ).toBeInTheDocument();
+    } finally {
+      await act(() => i18n.changeLanguage("ja"));
+    }
   });
 
   it("更新のタイミングに推奨の表記は無く効果を保証しない旨がどちらのモードでも表示される", () => {
