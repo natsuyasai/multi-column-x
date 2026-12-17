@@ -197,6 +197,38 @@ impl<'de> Deserialize<'de> for AutoReloadTiming {
     }
 }
 
+/// 同じアカウントの自動更新の 60 秒あたりの回数の最小・最大・既定。
+/// TypeScript 側の対応定義: src/lib/autoReloadScheduler.ts の AUTO_RELOAD_ACCOUNT_MAX_STARTS_*
+pub const AUTO_RELOAD_ACCOUNT_MAX_STARTS_MIN: u8 = 1;
+pub const AUTO_RELOAD_ACCOUNT_MAX_STARTS_MAX: u8 = 12;
+pub const AUTO_RELOAD_ACCOUNT_MAX_STARTS_DEFAULT: u8 = 4;
+
+/// 保存値から回数を作る。有限の数値は四捨五入して 1〜12 に収め、それ以外（キー無し・文字列・null・真偽値・配列）は既定の 4。
+/// TypeScript 側の normalizeAutoReloadAccountMaxStarts と同じ結果にすること。
+pub fn normalize_auto_reload_account_max_starts(value: Option<&serde_json::Value>) -> u8 {
+    let number = value
+        .and_then(serde_json::Value::as_f64)
+        .filter(|n| n.is_finite());
+    match number {
+        // 範囲内に収めた値だけを u8 にするので、切り詰めは起きない
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        Some(n) => n.round().clamp(
+            f64::from(AUTO_RELOAD_ACCOUNT_MAX_STARTS_MIN),
+            f64::from(AUTO_RELOAD_ACCOUNT_MAX_STARTS_MAX),
+        ) as u8,
+        None => AUTO_RELOAD_ACCOUNT_MAX_STARTS_DEFAULT,
+    }
+}
+
+/// 回数の寛容な読み込み。不正な値でも設定全体の読み込みを失敗させず、補正した値にする
+/// （素の整数型だと、小数・負数・文字列・null で AppSettingsData 全体の解析が失敗し、全設定が既定値に戻ってしまう）。
+pub fn deserialize_auto_reload_account_max_starts<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<u8, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(normalize_auto_reload_account_max_starts(Some(&value)))
+}
+
 // デシリアライズ時のデフォルト値ヘルパー関数。
 // ColumnData / GlobalSettingsData の一部フィールドで個別に参照する。
 fn default_height_mode() -> String {
@@ -261,6 +293,7 @@ impl Default for GlobalSettingsData {
             auto_reload_skip_when_inactive: false,
             auto_reload_skip_when_minimized: true,
             auto_reload_skip_hidden_columns: false,
+            auto_reload_account_max_starts: AUTO_RELOAD_ACCOUNT_MAX_STARTS_DEFAULT,
             column_scale: default_column_scale(),
             ui_scale: default_ui_scale(),
             language: default_language(),
@@ -411,6 +444,13 @@ pub struct GlobalSettingsData {
     /// 自動更新を、画面に一部も表示されていないカラムでは見送る。既定は false
     #[serde(rename = "autoReloadSkipHiddenColumns")]
     pub auto_reload_skip_hidden_columns: bool,
+    /// 揺らぎありのとき、同じアカウントの自動更新を 60 秒あたり何回まで始めるか（1〜12。既定 4）。
+    /// 不正な値でも設定全体の読み込みを失敗させず補正する。
+    #[serde(
+        rename = "autoReloadAccountMaxStarts",
+        deserialize_with = "deserialize_auto_reload_account_max_starts"
+    )]
+    pub auto_reload_account_max_starts: u8,
     #[serde(rename = "columnScale")]
     pub column_scale: String,
     #[serde(rename = "uiScale")]
@@ -1098,6 +1138,62 @@ mod tests {
         assert_eq!(json["autoReloadSkipWhenInactive"], false);
         assert_eq!(json["autoReloadSkipWhenMinimized"], true);
         assert_eq!(json["autoReloadSkipHiddenColumns"], false);
+    }
+
+    #[test]
+    fn 保存済みの設定に回数が無いと4回になる() {
+        let gs = loaded_global(stored_settings_without(&["autoReloadAccountMaxStarts"]));
+        assert_eq!(gs.auto_reload_account_max_starts, 4);
+    }
+
+    #[test]
+    fn 保存済みの設定の回数はキー名で保存され往復しても変わらない() {
+        let mut json = stored_settings_without(&[]);
+        json["globalSettings"]["autoReloadAccountMaxStarts"] = serde_json::json!(8);
+        let gs = loaded_global(json);
+        assert_eq!(gs.auto_reload_account_max_starts, 8);
+        let saved = serde_json::to_value(&gs).unwrap();
+        assert_eq!(saved["autoReloadAccountMaxStarts"], 8);
+    }
+
+    #[test]
+    fn 範囲外や不正な回数は補正される() {
+        let cases = [
+            (serde_json::json!(0), 1),
+            (serde_json::json!(13), 12),
+            (serde_json::json!(-2), 1),
+            (serde_json::json!(3.4), 3),
+            (serde_json::json!(3.6), 4),
+            (serde_json::json!(12.6), 12),
+            (serde_json::json!("文字列"), 4),
+            (serde_json::Value::Null, 4),
+            (serde_json::json!(true), 4),
+            (serde_json::json!([8]), 4),
+            (serde_json::json!(1e30), 12),
+        ];
+        for (stored, expected) in cases {
+            let mut json = stored_settings_without(&[]);
+            json["globalSettings"]["autoReloadAccountMaxStarts"] = stored.clone();
+            let gs = loaded_global(json);
+            assert_eq!(gs.auto_reload_account_max_starts, expected, "{stored}");
+        }
+    }
+
+    #[test]
+    fn 回数が不正でも他の設定は保存されていた値のまま読み込まれる() {
+        let mut json = stored_settings_without(&[]);
+        let global = &mut json["globalSettings"];
+        global["autoReloadAccountMaxStarts"] = serde_json::json!("文字列");
+        global["theme"] = serde_json::json!("dark");
+        global["defaultAutoReloadInterval"] = serde_json::json!(300);
+        global["autoReloadTiming"] = serde_json::json!("strict");
+        global["ngWords"] = serde_json::json!(["foo"]);
+        let gs = loaded_global(json);
+        assert_eq!(gs.auto_reload_account_max_starts, 4);
+        assert_eq!(gs.theme, "dark");
+        assert_eq!(gs.default_auto_reload_interval, 300);
+        assert_eq!(gs.auto_reload_timing, AutoReloadTiming::Strict);
+        assert_eq!(gs.ng_words, vec!["foo".to_string()]);
     }
 
     #[test]

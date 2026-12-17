@@ -9,9 +9,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::commands::settings::{
-    migrate_auto_reload_settings, AccountData, AppSettingsData, AutoReloadTiming, ColumnData,
-    ColumnPresetData, ColumnSettings, GlobalSettingsData, MediaPreviewMaxSize,
-    PopupWindowBoundsMode,
+    deserialize_auto_reload_account_max_starts, migrate_auto_reload_settings, AccountData,
+    AppSettingsData, AutoReloadTiming, ColumnData, ColumnPresetData, ColumnSettings,
+    GlobalSettingsData, MediaPreviewMaxSize, PopupWindowBoundsMode,
 };
 
 /// ファイル先頭の形式識別子。
@@ -297,6 +297,12 @@ pub struct BackupGlobalSettings {
     pub auto_reload_skip_when_minimized: bool,
     #[serde(rename = "autoReloadSkipHiddenColumns")]
     pub auto_reload_skip_hidden_columns: bool,
+    /// 不正な値のバックアップでも復元を拒否せず、設定本体と同じ規則で補正する。
+    #[serde(
+        rename = "autoReloadAccountMaxStarts",
+        deserialize_with = "deserialize_auto_reload_account_max_starts"
+    )]
+    pub auto_reload_account_max_starts: u8,
     #[serde(rename = "columnScale")]
     pub column_scale: String,
     #[serde(rename = "useXAppForCompose")]
@@ -359,6 +365,7 @@ impl From<&GlobalSettingsData> for BackupGlobalSettings {
             auto_reload_skip_when_inactive: g.auto_reload_skip_when_inactive,
             auto_reload_skip_when_minimized: g.auto_reload_skip_when_minimized,
             auto_reload_skip_hidden_columns: g.auto_reload_skip_hidden_columns,
+            auto_reload_account_max_starts: g.auto_reload_account_max_starts,
             column_scale: g.column_scale.clone(),
             use_x_app_for_compose: g.use_x_app_for_compose,
             mobile_swipe_area_enabled: g.mobile_swipe_area_enabled,
@@ -420,6 +427,7 @@ impl BackupGlobalSettings {
             auto_reload_skip_when_inactive: self.auto_reload_skip_when_inactive,
             auto_reload_skip_when_minimized: self.auto_reload_skip_when_minimized,
             auto_reload_skip_hidden_columns: self.auto_reload_skip_hidden_columns,
+            auto_reload_account_max_starts: self.auto_reload_account_max_starts,
             column_scale: self.column_scale,
             use_x_app_for_compose: self.use_x_app_for_compose,
             mobile_swipe_area_enabled: self.mobile_swipe_area_enabled,

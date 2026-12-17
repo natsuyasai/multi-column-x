@@ -102,6 +102,7 @@ describe("useAppStore", () => {
         autoReloadSkipWhenInactive: false,
         autoReloadSkipWhenMinimized: true,
         autoReloadSkipHiddenColumns: false,
+        autoReloadAccountMaxStarts: 4,
         columnScale: "default",
         uiScale: "auto",
         language: "auto",
@@ -515,6 +516,27 @@ describe("useAppStore", () => {
     expect(gs.autoReloadSkipWhenInactive).toBe(false);
     expect(gs.autoReloadSkipWhenMinimized).toBe(true);
     expect(gs.autoReloadSkipHiddenColumns).toBe(false);
+  });
+
+  it("保存済みの設定に回数が無いと4回になる", async () => {
+    const { autoReloadAccountMaxStarts: _a, ...withoutCount } =
+      DEFAULT_GLOBAL_SETTINGS;
+    void _a;
+    mockInvoke.mockResolvedValueOnce({
+      settings: {
+        accounts: [],
+        columns: [],
+        globalSettings: { ...withoutCount, theme: "dark" },
+      },
+      loadFailed: false,
+      backupPath: null,
+    });
+    const { result } = renderHook(() => useAppStore());
+    await act(async () => {
+      await result.current.loadSettings();
+    });
+    expect(result.current.globalSettings.autoReloadAccountMaxStarts).toBe(4);
+    expect(result.current.globalSettings.theme).toBe("dark");
   });
 
   it("保存済みの全体設定のリポスト元ユーザーIDは読み込み時にそのまま保持される", async () => {

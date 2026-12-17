@@ -42,6 +42,7 @@ const baseGlobalSettings: GlobalSettings = {
   autoReloadSkipWhenInactive: false,
   autoReloadSkipWhenMinimized: true,
   autoReloadSkipHiddenColumns: false,
+  autoReloadAccountMaxStarts: 4,
   columnScale: "default",
   uiScale: "auto",
   language: "auto",
@@ -186,6 +187,7 @@ describe("未適用の変更の判定", () => {
       { autoReloadSkipWhenInactive: !initial.autoReloadSkipWhenInactive },
       { autoReloadSkipWhenMinimized: !initial.autoReloadSkipWhenMinimized },
       { autoReloadSkipHiddenColumns: !initial.autoReloadSkipHiddenColumns },
+      { autoReloadAccountMaxStarts: 8 },
     ];
     for (const change of changes) {
       const dirty = dirtyCategories(initial, { ...initial, ...change });

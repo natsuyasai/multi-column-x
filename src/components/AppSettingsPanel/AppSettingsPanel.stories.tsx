@@ -68,6 +68,7 @@ const globalSettings: GlobalSettings = {
   autoReloadSkipWhenInactive: false,
   autoReloadSkipWhenMinimized: true,
   autoReloadSkipHiddenColumns: false,
+  autoReloadAccountMaxStarts: 4,
   columnScale: "default",
   uiScale: "auto",
   language: "auto",
@@ -302,6 +303,32 @@ export const WithRepostHiddenUserIds: Story = {
     await expect(args.onApply).toHaveBeenCalledWith(
       expect.objectContaining({ repostHiddenUserIds: ["user_a", "user_b"] }),
     );
+  },
+};
+
+export const AutoReloadAccountMaxStarts: Story = {
+  name: "揺らぎありでは同じアカウントの自動更新の回数を選べ厳密では欄が隠れる",
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await openCategory(canvas, "自動更新");
+    const select = canvas.getByRole("combobox", {
+      name: /同じアカウントの自動更新の上限（60秒あたり）/,
+    });
+    await expect(select).toHaveValue("4");
+    await expect(
+      canvas.getByText(/人間確認を求められやすくなります/),
+    ).toBeInTheDocument();
+    await userEvent.selectOptions(select, "8");
+    await userEvent.click(canvas.getByRole("button", { name: "適用" }));
+    await expect(args.onApply).toHaveBeenCalledWith(
+      expect.objectContaining({ autoReloadAccountMaxStarts: 8 }),
+    );
+    await userEvent.click(canvas.getByRole("button", { name: "厳密" }));
+    await expect(
+      canvas.queryByRole("combobox", {
+        name: /同じアカウントの自動更新の上限（60秒あたり）/,
+      }),
+    ).not.toBeInTheDocument();
   },
 };
 

@@ -2,12 +2,14 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
-  AUTO_RELOAD_ACCOUNT_MAX_STARTS,
+  AUTO_RELOAD_ACCOUNT_MAX_STARTS_MAX,
+  AUTO_RELOAD_ACCOUNT_MAX_STARTS_MIN,
   AUTO_RELOAD_ACCOUNT_WINDOW_MS,
   AUTO_RELOAD_MIN_START_GAP_MS,
   decideWaitMs,
   enqueueOnce,
   mergeAutoStop,
+  normalizeAutoReloadAccountMaxStarts,
   pickNextDispatch,
   pruneStarts,
   shouldShowIntervalNotice,
@@ -53,6 +55,11 @@ describe("decideWaitMs プロパティ", () => {
   });
 });
 
+const accountMaxStartsArb = fc.integer({
+  min: AUTO_RELOAD_ACCOUNT_MAX_STARTS_MIN,
+  max: AUTO_RELOAD_ACCOUNT_MAX_STARTS_MAX,
+});
+
 describe("順番待ちの不変条件プロパティ", () => {
   const scenario = fc.record({
     accounts: fc.array(fc.integer({ min: 0, max: 3 }), {
@@ -69,66 +76,90 @@ describe("順番待ちの不変条件プロパティ", () => {
     ),
   });
 
-  it("開始間隔は常に5秒以上でアカウントごとの60秒窓は4回以下で順番待ちに同一カラムは2件入らない", () => {
+  it("開始間隔は常に5秒以上でアカウントごとの60秒窓は設定した回数以下で順番待ちに同一カラムは2件入らない", () => {
     fc.assert(
-      fc.property(scenario, ({ accounts, ticks }) => {
-        let queue: QueueEntry[] = [];
-        let now = 1_000_000;
-        let lastStartAt: number | null = null;
-        const startsByAccount: Record<string, number[]> = {};
-        const allStarts: number[] = [];
-        const log: { accountId: string; at: number }[] = [];
+      fc.property(
+        scenario,
+        accountMaxStartsArb,
+        ({ accounts, ticks }, accountMaxStarts) => {
+          let queue: QueueEntry[] = [];
+          let now = 1_000_000;
+          let lastStartAt: number | null = null;
+          const startsByAccount: Record<string, number[]> = {};
+          const allStarts: number[] = [];
+          const log: { accountId: string; at: number }[] = [];
 
-        for (const tick of ticks) {
-          now += tick.elapsed;
-          for (const index of tick.due) {
-            const columnId = `c${index % accounts.length}`;
-            const accountId = `a${accounts[index % accounts.length]}`;
-            queue = enqueueOnce(queue, {
-              columnId,
-              accountId,
-              enqueuedAt: now,
-            });
-          }
-          const ids = queue.map((e) => e.columnId);
-          expect(new Set(ids).size).toBe(ids.length);
+          for (const tick of ticks) {
+            now += tick.elapsed;
+            for (const index of tick.due) {
+              const columnId = `c${index % accounts.length}`;
+              const accountId = `a${accounts[index % accounts.length]}`;
+              queue = enqueueOnce(queue, {
+                columnId,
+                accountId,
+                enqueuedAt: now,
+              });
+            }
+            const ids = queue.map((e) => e.columnId);
+            expect(new Set(ids).size).toBe(ids.length);
 
-          const result = pickNextDispatch({
-            queue,
-            now,
-            lastStartAt,
-            startsByAccount,
-            isEligible: () => true,
-          });
-          queue = result.remaining;
-          if (result.next !== null) {
-            const { accountId } = result.next;
-            lastStartAt = now;
-            allStarts.push(now);
-            log.push({ accountId, at: now });
-            startsByAccount[accountId] = [
-              ...pruneStarts(startsByAccount[accountId] ?? [], now),
+            const result = pickNextDispatch({
+              queue,
               now,
-            ];
+              lastStartAt,
+              startsByAccount,
+              accountMaxStarts,
+              isEligible: () => true,
+            });
+            queue = result.remaining;
+            if (result.next !== null) {
+              const { accountId } = result.next;
+              lastStartAt = now;
+              allStarts.push(now);
+              log.push({ accountId, at: now });
+              startsByAccount[accountId] = [
+                ...pruneStarts(startsByAccount[accountId] ?? [], now),
+                now,
+              ];
+            }
           }
-        }
 
-        for (let i = 1; i < allStarts.length; i += 1) {
-          expect(allStarts[i] - allStarts[i - 1]).toBeGreaterThanOrEqual(
-            AUTO_RELOAD_MIN_START_GAP_MS,
-          );
-        }
-        for (const { accountId, at } of log) {
-          const inWindow = log.filter(
-            (l) =>
-              l.accountId === accountId &&
-              l.at <= at &&
-              at - l.at < AUTO_RELOAD_ACCOUNT_WINDOW_MS,
-          );
-          expect(inWindow.length).toBeLessThanOrEqual(
-            AUTO_RELOAD_ACCOUNT_MAX_STARTS,
-          );
-        }
+          for (let i = 1; i < allStarts.length; i += 1) {
+            expect(allStarts[i] - allStarts[i - 1]).toBeGreaterThanOrEqual(
+              AUTO_RELOAD_MIN_START_GAP_MS,
+            );
+          }
+          for (const { accountId, at } of log) {
+            const inWindow = log.filter(
+              (l) =>
+                l.accountId === accountId &&
+                l.at <= at &&
+                at - l.at < AUTO_RELOAD_ACCOUNT_WINDOW_MS,
+            );
+            expect(inWindow.length).toBeLessThanOrEqual(accountMaxStarts);
+          }
+        },
+      ),
+    );
+  });
+});
+
+describe("normalizeAutoReloadAccountMaxStarts プロパティ", () => {
+  it("どんな値でも結果は範囲内の整数で、範囲内の整数はそのまま返り、再適用しても変わらない", () => {
+    fc.assert(
+      fc.property(fc.anything(), (value) => {
+        const result = normalizeAutoReloadAccountMaxStarts(value);
+        expect(Number.isInteger(result)).toBe(true);
+        expect(result).toBeGreaterThanOrEqual(
+          AUTO_RELOAD_ACCOUNT_MAX_STARTS_MIN,
+        );
+        expect(result).toBeLessThanOrEqual(AUTO_RELOAD_ACCOUNT_MAX_STARTS_MAX);
+        expect(normalizeAutoReloadAccountMaxStarts(result)).toBe(result);
+      }),
+    );
+    fc.assert(
+      fc.property(accountMaxStartsArb, (n) => {
+        expect(normalizeAutoReloadAccountMaxStarts(n)).toBe(n);
       }),
     );
   });
@@ -162,6 +193,36 @@ describe("mergeAutoStop プロパティ", () => {
 });
 
 describe("shouldShowIntervalNotice プロパティ", () => {
+  it("回数を増やすと注意は出ている状態から出ない状態にしか変わらない", () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 10, max: 400 }),
+        fc.integer({ min: 0, max: 100 }),
+        fc.integer({ min: 0, max: 100 }),
+        accountMaxStartsArb,
+        accountMaxStartsArb,
+        (intervalSec, targetCount, sameAccountCount, a, b) => {
+          const [fewer, more] = a <= b ? [a, b] : [b, a];
+          const base = {
+            timing: "jitter" as const,
+            intervalSec,
+            targetCount,
+            sameAccountCount,
+          };
+          const withFewer = shouldShowIntervalNotice({
+            ...base,
+            accountMaxStarts: fewer,
+          });
+          const withMore = shouldShowIntervalNotice({
+            ...base,
+            accountMaxStarts: more,
+          });
+          expect(!withFewer && withMore).toBe(false);
+        },
+      ),
+    );
+  });
+
   it("周期を延ばすと注意は出ている状態から出ない状態にしか変わらない", () => {
     fc.assert(
       fc.property(
@@ -174,6 +235,7 @@ describe("shouldShowIntervalNotice プロパティ", () => {
             timing: "jitter" as const,
             targetCount,
             sameAccountCount,
+            accountMaxStarts: 4,
           };
           const shorter = shouldShowIntervalNotice({
             ...base,

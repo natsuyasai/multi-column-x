@@ -35,6 +35,7 @@ function setup(envOverride: Partial<Env> = {}) {
   let allBuilt = true;
   const env: Env = {
     timing: "jitter",
+    accountMaxStarts: 4,
     settings: {
       skipWhenInactive: false,
       skipWhenMinimized: false,
@@ -143,6 +144,74 @@ describe("自動更新スケジューラ（揺らぎあり）", () => {
     h.tickAt(120);
     expect(h.firedIds()).toEqual(["c1", "c2", "c3", "c4", "c5"]);
     expect(h.fires[4].at - T0).toBe(120_000);
+  });
+
+  it.each([
+    { count: 1, columns: 2 },
+    { count: 4, columns: 5 },
+    { count: 8, columns: 9 },
+  ])(
+    "同じアカウントの自動更新は設定した回数までで次は順番待ちになる（回数$count カラム数$columns）",
+    ({ count, columns }) => {
+      const h = setup({ accountMaxStarts: count });
+      h.scheduler.setTargets(
+        Array.from({ length: columns }, (_, i) => spec(`c${i + 1}`, "a1")),
+      );
+
+      // 最初の開始（60 秒）から 60 秒経つ直前まで
+      h.tickEachSecond(0, 119);
+
+      expect(h.fires).toHaveLength(count);
+      expect(h.view()[`c${columns}`].remaining).toBe(0);
+    },
+  );
+
+  it("回数を12にすると5秒間隔だけで順に更新される", () => {
+    const h = setup({ accountMaxStarts: 12 });
+    h.scheduler.setTargets(
+      Array.from({ length: 12 }, (_, i) => spec(`c${i + 1}`, "a1")),
+    );
+
+    h.tickEachSecond(0, 119);
+
+    expect(h.fires).toHaveLength(12);
+    for (let i = 1; i < h.fires.length; i += 1) {
+      expect(h.fires[i].at - h.fires[i - 1].at).toBeGreaterThanOrEqual(5000);
+    }
+  });
+
+  it("回数を増やすと順番待ちのカラムが再起動なしで更新される", () => {
+    const h = setup({ accountMaxStarts: 4 });
+    h.scheduler.setTargets(
+      ["c1", "c2", "c3", "c4", "c5"].map((id) => spec(id, "a1")),
+    );
+    h.tickEachSecond(0, 100);
+    expect(h.firedIds()).toEqual(["c1", "c2", "c3", "c4"]);
+
+    h.env.accountMaxStarts = 5;
+    h.tickAt(101);
+
+    expect(h.firedIds()).toEqual(["c1", "c2", "c3", "c4", "c5"]);
+  });
+
+  it("回数を減らすと直近60秒の開始が新しい回数を下回るまで更新が始まらない", () => {
+    const h = setup({ accountMaxStarts: 4 });
+    h.scheduler.setTargets([
+      spec("c1", "a1", 60),
+      spec("c2", "a1", 60),
+      spec("c3", "a1", 60),
+      spec("c4", "a1", 100),
+    ]);
+    h.tickEachSecond(0, 71);
+    expect(h.firedIds()).toEqual(["c1", "c2", "c3"]);
+
+    h.env.accountMaxStarts = 2;
+    // c4 は 100 秒に時刻になる。直近 60 秒の開始（60・65・70 秒）が 2 回を下回るのは 65 秒の開始が窓から落ちる 125 秒
+    h.tickEachSecond(72, 124);
+    expect(h.firedIds()).not.toContain("c4");
+
+    h.tickAt(125);
+    expect(h.firedIds()).toContain("c4");
   });
 
   it("同じカラムは順番待ちに2件入らず1回だけ更新される", () => {
@@ -689,8 +758,14 @@ describe("自動更新スケジューラの実運用の起動", () => {
   const evalCalls = () =>
     vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === "eval_in_webview");
 
+  // スケジューラはモジュール内の単一インスタンスで、直前の開始時刻を持ち越す。
+  // テストごとに時刻を 1 日ずつ進め、前のテストの開始時刻に引っかからないようにする
+  let testSeq = 0;
+
   beforeEach(() => {
     vi.useFakeTimers();
+    vi.setSystemTime(Date.UTC(2030, 0, 1) + testSeq * 86_400_000);
+    testSeq += 1;
     vi.mocked(invoke).mockClear();
     resetColumnBuildRegistry();
     useAutoReloadStore.setState(useAutoReloadStore.getInitialState());
@@ -768,6 +843,69 @@ describe("自動更新スケジューラの実運用の起動", () => {
     vi.advanceTimersByTime(30_000);
     useAppStore.getState().updateColumn("c1", { label: "変更" });
     vi.advanceTimersByTime(30_000);
+    expect(evalCalls()).toHaveLength(1);
+    stop();
+  });
+
+  it("保存された回数がスケジューラの判定に使われる", () => {
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+    useAppStore.setState({
+      columns: ["c1", "c2", "c3", "c4", "c5"].map((id) => column(id, "a1")),
+      globalSettings: {
+        ...DEFAULT_GLOBAL_SETTINGS,
+        autoReloadTiming: "jitter",
+        autoReloadSkipWhenMinimized: false,
+        autoReloadAccountMaxStarts: 5,
+      },
+    });
+    ["c2", "c3", "c4", "c5"].forEach((id) => recordColumnBuild(id, "sig"));
+    const stop = startAutoReloadRuntime();
+
+    vi.advanceTimersByTime(110_000);
+
+    expect(evalCalls()).toHaveLength(5);
+    stop();
+  });
+
+  it("保存された回数が不正なときは4回として判定される", () => {
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+    useAppStore.setState({
+      columns: ["c1", "c2", "c3", "c4", "c5"].map((id) => column(id, "a1")),
+      globalSettings: {
+        ...DEFAULT_GLOBAL_SETTINGS,
+        autoReloadTiming: "jitter",
+        autoReloadSkipWhenMinimized: false,
+        autoReloadAccountMaxStarts: "文字列" as unknown as number,
+      },
+    });
+    ["c2", "c3", "c4", "c5"].forEach((id) => recordColumnBuild(id, "sig"));
+    const stop = startAutoReloadRuntime();
+
+    vi.advanceTimersByTime(110_000);
+
+    expect(evalCalls()).toHaveLength(4);
+    stop();
+  });
+
+  it("回数を変えても次の更新までの待ち時間は変わらない", () => {
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+    useAppStore.setState({
+      globalSettings: {
+        ...DEFAULT_GLOBAL_SETTINGS,
+        autoReloadTiming: "jitter",
+        autoReloadSkipWhenMinimized: false,
+      },
+    });
+    const stop = startAutoReloadRuntime();
+    vi.advanceTimersByTime(30_000);
+
+    useAppStore
+      .getState()
+      .updateGlobalSettings({ autoReloadAccountMaxStarts: 8 });
+
+    vi.advanceTimersByTime(29_000);
+    expect(evalCalls()).toHaveLength(0);
+    vi.advanceTimersByTime(1_000);
     expect(evalCalls()).toHaveLength(1);
     stop();
   });

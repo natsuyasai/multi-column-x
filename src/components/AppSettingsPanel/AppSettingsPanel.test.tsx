@@ -90,6 +90,7 @@ const baseGlobalSettings: GlobalSettings = {
   autoReloadSkipWhenInactive: false,
   autoReloadSkipWhenMinimized: true,
   autoReloadSkipHiddenColumns: false,
+  autoReloadAccountMaxStarts: 4,
   columnScale: "default",
   uiScale: "auto",
   language: "auto",
@@ -1258,6 +1259,29 @@ describe("AppSettingsPanel カラム既定値 - 更新周期欄の注意", () =>
     expect(screen.getByRole("note")).toBeInTheDocument();
   });
 
+  it("カラム既定値の間隔の注意は未適用の回数で判定される", () => {
+    render(
+      <AppSettingsPanel
+        {...defaultProps}
+        settings={{ ...baseGlobalSettings, defaultAutoReloadInterval: 60 }}
+        columns={fiveSameAccount}
+      />,
+    );
+    openCategory("カラム既定値");
+    expect(screen.getByRole("note")).toBeInTheDocument();
+
+    openCategory("自動更新");
+    fireEvent.change(
+      screen.getByRole("combobox", {
+        name: /同じアカウントの自動更新の上限（60秒あたり）/,
+      }),
+      { target: { value: "8" } },
+    );
+    openCategory("カラム既定値");
+
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+  });
+
   it("アカウントが別々でも全体の対象数が多ければ注意が表示される", () => {
     // 全体 13 個（5 秒 × 13 = 65 秒 > 60 秒）
     const thirteen = Array.from({ length: 13 }, (_, i) =>
@@ -1356,6 +1380,119 @@ describe("AppSettingsPanel 自動更新カテゴリ", () => {
         autoReloadSkipHiddenColumns: true,
       }),
     );
+  });
+
+  const accountMaxStartsSelect = () =>
+    screen.queryByRole("combobox", {
+      name: /同じアカウントの自動更新の上限（60秒あたり）/,
+    });
+
+  it("揺らぎありでは回数の欄と注意書きが表示され選んだ値が適用される", () => {
+    const onApply = vi.fn();
+    render(<AppSettingsPanel {...defaultProps} onApply={onApply} />);
+    openCategory("自動更新");
+
+    fireEvent.change(accountMaxStartsSelect()!, { target: { value: "8" } });
+    fireEvent.click(screen.getByRole("button", { name: "適用" }));
+
+    expect(onApply).toHaveBeenCalledWith(
+      expect.objectContaining({
+        autoReloadTiming: "jitter",
+        autoReloadAccountMaxStarts: 8,
+      }),
+    );
+    const hint = screen.getByText(/人間確認を求められやすくなります/);
+    expect(hint.textContent).toContain("5 秒以上空けて更新する制限");
+    expect(accountMaxStartsSelect()).toHaveAccessibleDescription(
+      hint.textContent!,
+    );
+  });
+
+  it("回数の欄では1から12までを選べる", () => {
+    render(<AppSettingsPanel {...defaultProps} />);
+    openCategory("自動更新");
+
+    const options = within(accountMaxStartsSelect()!).getAllByRole("option");
+    expect(options.map((o) => o.textContent)).toEqual(
+      Array.from({ length: 12 }, (_, i) => `${i + 1}回`),
+    );
+  });
+
+  it("回数の欄の選択肢は英語表示で1 timeと2 timesのように表示される", async () => {
+    render(<AppSettingsPanel {...defaultProps} />);
+    await act(() => i18n.changeLanguage("en"));
+    try {
+      openCategory("Auto-reload");
+      const select = screen.getByRole("combobox", {
+        name: /Auto-reload limit per account \(per 60 seconds\)/,
+      });
+      const labels = within(select)
+        .getAllByRole("option")
+        .map((o) => o.textContent);
+      expect(labels[0]).toBe("1 time");
+      expect(labels[1]).toBe("2 times");
+      expect(labels[11]).toBe("12 times");
+    } finally {
+      await act(() => i18n.changeLanguage("ja"));
+    }
+  });
+
+  it("厳密を選ぶと回数の欄が表示されない", () => {
+    render(<AppSettingsPanel {...defaultProps} />);
+    openCategory("自動更新");
+    expect(accountMaxStartsSelect()).toBeInTheDocument();
+
+    fireEvent.click(
+      within(timingGroup()).getByRole("button", { name: "厳密" }),
+    );
+
+    expect(accountMaxStartsSelect()).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/人間確認を求められやすくなります/),
+    ).not.toBeInTheDocument();
+  });
+
+  it("厳密に切り替えて適用しても選んでいた回数は保持される", () => {
+    const onApply = vi.fn();
+    render(
+      <AppSettingsPanel
+        {...defaultProps}
+        onApply={onApply}
+        settings={{ ...baseGlobalSettings, autoReloadAccountMaxStarts: 8 }}
+      />,
+    );
+    openCategory("自動更新");
+    expect(accountMaxStartsSelect()).toHaveValue("8");
+
+    fireEvent.click(
+      within(timingGroup()).getByRole("button", { name: "厳密" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "適用" }));
+
+    expect(onApply).toHaveBeenCalledWith(
+      expect.objectContaining({
+        autoReloadTiming: "strict",
+        autoReloadAccountMaxStarts: 8,
+      }),
+    );
+  });
+
+  it("厳密から揺らぎありへ戻すと保持していた回数が欄に表示される", () => {
+    render(
+      <AppSettingsPanel
+        {...defaultProps}
+        settings={{ ...baseGlobalSettings, autoReloadAccountMaxStarts: 8 }}
+      />,
+    );
+    openCategory("自動更新");
+    fireEvent.click(
+      within(timingGroup()).getByRole("button", { name: "厳密" }),
+    );
+    fireEvent.click(
+      within(timingGroup()).getByRole("button", { name: "揺らぎあり" }),
+    );
+
+    expect(accountMaxStartsSelect()).toHaveValue("8");
   });
 
   it("選んだ更新タイミングの説明文が表示される", () => {
@@ -1841,6 +1978,7 @@ describe("AppSettingsPanel 設定パッチの全項目反映", () => {
       autoReloadSkipWhenInactive: true,
       autoReloadSkipWhenMinimized: false,
       autoReloadSkipHiddenColumns: true,
+      autoReloadAccountMaxStarts: 4,
       language: "auto",
       useXAppForCompose: true,
       mobileSwipeAreaEnabled: false,

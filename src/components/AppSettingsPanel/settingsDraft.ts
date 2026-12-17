@@ -1,3 +1,4 @@
+import { normalizeAutoReloadAccountMaxStarts } from "@/lib/autoReloadScheduler";
 import {
   normalizeAutoReloadTiming,
   type AutoReloadTiming,
@@ -60,6 +61,7 @@ export interface SettingsDraft {
   autoReloadSkipWhenInactive: boolean;
   autoReloadSkipWhenMinimized: boolean;
   autoReloadSkipHiddenColumns: boolean;
+  autoReloadAccountMaxStarts: number;
   columnScale: ColumnScale;
   uiScale: UiScale;
   language: LanguageSetting;
@@ -128,6 +130,9 @@ export function createSettingsDraft(settings: GlobalSettings): SettingsDraft {
     autoReloadSkipWhenInactive: settings.autoReloadSkipWhenInactive ?? false,
     autoReloadSkipWhenMinimized: settings.autoReloadSkipWhenMinimized ?? true,
     autoReloadSkipHiddenColumns: settings.autoReloadSkipHiddenColumns ?? false,
+    autoReloadAccountMaxStarts: normalizeAutoReloadAccountMaxStarts(
+      settings.autoReloadAccountMaxStarts,
+    ),
     columnScale: settings.columnScale ?? "default",
     uiScale: settings.uiScale ?? "auto",
     language: normalizeLanguageSetting(settings.language),
@@ -193,6 +198,9 @@ export function toGlobalSettingsPatch(
     autoReloadSkipWhenInactive: draft.autoReloadSkipWhenInactive,
     autoReloadSkipWhenMinimized: draft.autoReloadSkipWhenMinimized,
     autoReloadSkipHiddenColumns: draft.autoReloadSkipHiddenColumns,
+    autoReloadAccountMaxStarts: normalizeAutoReloadAccountMaxStarts(
+      draft.autoReloadAccountMaxStarts,
+    ),
     language: draft.language,
     useXAppForCompose: draft.useXAppForCompose,
     mobileSwipeAreaEnabled: draft.mobileSwipeAreaEnabled,

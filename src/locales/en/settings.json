@@ -390,6 +390,12 @@
       "strictHint": "Reloads exactly on the set interval, and columns that come due at the same time reload together. Requests can bunch up, which may make X ask you to verify you are human.",
       "note": "Randomized timing is meant to make X's bot detection (human verification) less likely to trigger. It does not guarantee that X will stop asking you to verify."
     },
+    "accountMaxStarts": {
+      "label": "Auto-reload limit per account (per 60 seconds)",
+      "option_one": "{{count}} time",
+      "option_other": "{{count}} times",
+      "hint": "The higher the limit, the more likely X is to ask for human verification. Columns still reload at least 5 seconds apart regardless of this setting."
+    },
     "skip": {
       "legend": "Auto-reload is paused when any of the following applies.",
       "inactive": "Pause auto-reload while none of the app's windows has focus",

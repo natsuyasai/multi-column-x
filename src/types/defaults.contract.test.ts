@@ -73,6 +73,11 @@ describe("TS/Rust デフォルト設定の契約", () => {
     expect(fixture.globalSettings.autoReloadSkipHiddenColumns).toBe(false);
   });
 
+  it("同じアカウントの自動更新の回数の既定値はどの定義でも4回である", () => {
+    expect(DEFAULT_GLOBAL_SETTINGS.autoReloadAccountMaxStarts).toBe(4);
+    expect(fixture.globalSettings.autoReloadAccountMaxStarts).toBe(4);
+  });
+
   it("fixtureのaccounts/columnsは空配列である", () => {
     expect(fixture.accounts).toEqual([]);
     expect(fixture.columns).toEqual([]);

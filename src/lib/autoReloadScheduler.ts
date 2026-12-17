@@ -79,7 +79,25 @@ export function enqueueOnce(
 
 export const AUTO_RELOAD_MIN_START_GAP_MS = 5_000;
 export const AUTO_RELOAD_ACCOUNT_WINDOW_MS = 60_000;
-export const AUTO_RELOAD_ACCOUNT_MAX_STARTS = 4;
+/** 同じアカウントの 60 秒あたりの自動更新の回数。既定・最小・最大（上限 12 は、5 秒以上空ける制限で 60 秒に 12 回より多くは始められないため）。
+ * Rust の AUTO_RELOAD_ACCOUNT_MAX_STARTS_*（src-tauri/src/commands/settings.rs）と同じ値にすること。 */
+const AUTO_RELOAD_ACCOUNT_MAX_STARTS_DEFAULT = 4;
+export const AUTO_RELOAD_ACCOUNT_MAX_STARTS_MIN = 1;
+export const AUTO_RELOAD_ACCOUNT_MAX_STARTS_MAX = 12;
+
+/**
+ * 保存値などの不明な値を回数として正規化する。有限の数値は四捨五入して 1〜12 に収め、
+ * それ以外（文字列・null・真偽値・配列・NaN・無限大）は既定の 4。Rust の normalize_auto_reload_account_max_starts と同じ結果にすること。
+ */
+export function normalizeAutoReloadAccountMaxStarts(value: unknown): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    return AUTO_RELOAD_ACCOUNT_MAX_STARTS_DEFAULT;
+  }
+  return Math.min(
+    AUTO_RELOAD_ACCOUNT_MAX_STARTS_MAX,
+    Math.max(AUTO_RELOAD_ACCOUNT_MAX_STARTS_MIN, Math.round(value)),
+  );
+}
 /** 揺らぎあり: 全カラム更新の開始間隔 */
 export const RELOAD_ALL_START_GAP_MS = 2_000;
 /** 揺らぎあり: 全カラム更新の完了後に受け付けない時間 */
@@ -102,6 +120,7 @@ function isOverAccountQuota(
   args: {
     now: number;
     startsByAccount: Readonly<Record<string, readonly number[]>>;
+    accountMaxStarts: number;
   },
   entry: QueueEntry,
 ): boolean {
@@ -109,20 +128,22 @@ function isOverAccountQuota(
     args.startsByAccount[entry.accountId] ?? [],
     args.now,
   );
-  return recent.length >= AUTO_RELOAD_ACCOUNT_MAX_STARTS;
+  return recent.length >= args.accountMaxStarts;
 }
 
 /**
  * キューの先頭から順に見て、最初に実行できる 1 件を選ぶ。
  * - 直前の開始から 5 秒未満なら何も選ばない。
  * - isEligible が false の要求は捨てる（dropped。カラム削除・見送り中・未作成など。条件が戻れば tick が入れ直す）。
- * - そのアカウントの直近 60 秒の開始が 4 回以上なら飛ばして順番待ちのまま残す（他アカウントは先へ進める）。
+ * - そのアカウントの直近 60 秒の開始が accountMaxStarts 回以上なら飛ばして順番待ちのまま残す（他アカウントは先へ進める）。
  */
 export function pickNextDispatch(args: {
   queue: readonly QueueEntry[];
   now: number;
   lastStartAt: number | null;
   startsByAccount: Readonly<Record<string, readonly number[]>>;
+  /** 同じアカウントの 60 秒あたりの回数（設定値。呼び出し側で正規化済み） */
+  accountMaxStarts: number;
   isEligible: (entry: QueueEntry) => boolean;
 }): DispatchResult {
   if (
@@ -201,19 +222,21 @@ export function mergeAutoStop(
 
 /**
  * 揺らぎありのとき、順番待ちや回数制限のために実際の更新間隔が設定の周期より延びうるか。
- * 全体の開始間隔（最低 5 秒 × 対象数）か、同じアカウントの回数制限（窓あたり 4 回）のどちらかが周期を超えると真。
+ * 全体の開始間隔（最低 5 秒 × 対象数）か、同じアカウントの回数制限（窓あたり accountMaxStarts 回）のどちらかが周期を超えると真。
  */
 export function shouldShowIntervalNotice(args: {
   timing: AutoReloadTiming;
   intervalSec: number;
   targetCount: number;
   sameAccountCount: number;
+  /** 同じアカウントの 60 秒あたりの回数（設定値） */
+  accountMaxStarts: number;
 }): boolean {
   if (args.timing !== "jitter" || args.intervalSec <= 0) return false;
   const byGap =
     (AUTO_RELOAD_MIN_START_GAP_MS / 1000) * args.targetCount > args.intervalSec;
   const byQuota =
-    (args.sameAccountCount / AUTO_RELOAD_ACCOUNT_MAX_STARTS) *
+    (args.sameAccountCount / args.accountMaxStarts) *
       (AUTO_RELOAD_ACCOUNT_WINDOW_MS / 1000) >
     args.intervalSec;
   return byGap || byQuota;

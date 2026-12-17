@@ -7,6 +7,7 @@ import {
   countTargetColumns,
   evaluateSkip,
   maxTargetColumnsPerAccount,
+  normalizeAutoReloadAccountMaxStarts,
   pickNextDispatch,
   pruneStarts,
   mergeAutoStop,
@@ -230,6 +231,7 @@ describe("pickNextDispatch", () => {
     now: 100_000,
     lastStartAt: null as number | null,
     startsByAccount: {} as Record<string, number[]>,
+    accountMaxStarts: 4,
     isEligible: () => true,
   };
 
@@ -300,6 +302,36 @@ describe("pickNextDispatch", () => {
     });
     expect(result.next).toBeNull();
     expect(result.remaining).toEqual([q("c1", "a1"), q("c2", "a1")]);
+  });
+
+  it("回数を8にすると同じアカウントの直近60秒の開始が7回までなら選び8回なら飛ばす", () => {
+    const starts = (n: number) =>
+      Array.from({ length: n }, (_, i) => 45_000 + i * 5_000);
+    const seven = pickNextDispatch({
+      ...base,
+      accountMaxStarts: 8,
+      queue: [q("c1", "a1")],
+      startsByAccount: { a1: starts(7) },
+    });
+    expect(seven.next).toEqual(q("c1", "a1"));
+    const eight = pickNextDispatch({
+      ...base,
+      accountMaxStarts: 8,
+      queue: [q("c1", "a1")],
+      startsByAccount: { a1: starts(8) },
+    });
+    expect(eight.next).toBeNull();
+    expect(eight.remaining).toEqual([q("c1", "a1")]);
+  });
+
+  it("回数を1にすると同じアカウントの直近60秒の開始が1回あれば飛ばす", () => {
+    const result = pickNextDispatch({
+      ...base,
+      accountMaxStarts: 1,
+      queue: [q("c1", "a1")],
+      startsByAccount: { a1: [70_000] },
+    });
+    expect(result.next).toBeNull();
   });
 
   it("窓の外の開始は回数に数えず3回までなら選ぶ", () => {
@@ -463,6 +495,7 @@ describe("shouldShowIntervalNotice", () => {
           intervalSec: interval,
           targetCount: total,
           sameAccountCount: same,
+          accountMaxStarts: 4,
         }),
       ).toBe(expected);
     },
@@ -475,6 +508,7 @@ describe("shouldShowIntervalNotice", () => {
         intervalSec,
         targetCount: 10,
         sameAccountCount: 10,
+        accountMaxStarts: 4,
       }),
     ).toBe(false);
   });
@@ -486,9 +520,50 @@ describe("shouldShowIntervalNotice", () => {
         intervalSec: 60,
         targetCount: 10,
         sameAccountCount: 10,
+        accountMaxStarts: 4,
       }),
     ).toBe(false);
   });
+
+  it("間隔の注意は設定した回数で出るかどうかが決まる", () => {
+    const args = {
+      timing: "jitter",
+      intervalSec: 60,
+      targetCount: 5,
+      sameAccountCount: 5,
+    } as const;
+    expect(shouldShowIntervalNotice({ ...args, accountMaxStarts: 4 })).toBe(
+      true,
+    );
+    expect(shouldShowIntervalNotice({ ...args, accountMaxStarts: 5 })).toBe(
+      false,
+    );
+  });
+});
+
+describe("normalizeAutoReloadAccountMaxStarts", () => {
+  it.each([
+    { stored: 0, expected: 1 },
+    { stored: 13, expected: 12 },
+    { stored: -2, expected: 1 },
+    { stored: 3.4, expected: 3 },
+    { stored: 3.6, expected: 4 },
+    { stored: 12.6, expected: 12 },
+    { stored: "文字列", expected: 4 },
+    { stored: null, expected: 4 },
+    { stored: undefined, expected: 4 },
+    { stored: true, expected: 4 },
+    { stored: [8], expected: 4 },
+    { stored: Number.NaN, expected: 4 },
+    { stored: Number.POSITIVE_INFINITY, expected: 4 },
+    { stored: 1, expected: 1 },
+    { stored: 12, expected: 12 },
+  ])(
+    "範囲外や不正な回数は補正される（保存値 $stored は $expected として扱われる）",
+    ({ stored, expected }) => {
+      expect(normalizeAutoReloadAccountMaxStarts(stored)).toBe(expected);
+    },
+  );
 });
 
 describe("countTargetColumns", () => {

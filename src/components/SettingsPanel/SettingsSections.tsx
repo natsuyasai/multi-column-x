@@ -5,6 +5,7 @@ import { IntervalNotice } from "@/components/IntervalNotice/IntervalNotice";
 import { StatusMark } from "@/components/StatusMark/StatusMark";
 import {
   countTargetColumns,
+  normalizeAutoReloadAccountMaxStarts,
   shouldShowIntervalNotice,
 } from "@/lib/autoReloadScheduler";
 import { useAppStore } from "@/store/useAppStore";
@@ -62,6 +63,11 @@ function useIntervalNoticeVisible(
   intervalSec: number,
 ): boolean {
   const timing = useAppStore((s) => s.globalSettings.autoReloadTiming);
+  const accountMaxStarts = useAppStore((s) =>
+    normalizeAutoReloadAccountMaxStarts(
+      s.globalSettings.autoReloadAccountMaxStarts,
+    ),
+  );
   const othersTotal = useAppStore((s) =>
     countTargetColumns(s.columns.filter((c) => c.id !== column.id)),
   );
@@ -76,6 +82,7 @@ function useIntervalNoticeVisible(
     intervalSec,
     targetCount: othersTotal + 1,
     sameAccountCount: othersSameAccount + 1,
+    accountMaxStarts,
   });
 }
 
