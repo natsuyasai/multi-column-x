@@ -88,7 +88,9 @@ interface AppStore {
   removeColumn: (id: string) => void;
   removeColumnsByAccount: (accountId: string) => void;
   addPendingDataDirectoryDeletion: (dir: string) => void;
-  setPendingDataDirectoryDeletions: (dirs: string[]) => void;
+  setPendingDataDirectoryDeletions: (
+    dirs: string[] | ((current: string[]) => string[]),
+  ) => void;
   updateColumn: (id: string, patch: Partial<Column>) => void;
   updateGlobalSettings: (patch: Partial<GlobalSettings>) => void;
   replaceColumns: (columns: Column[]) => void;
@@ -298,11 +300,16 @@ function createGlobalSettingsActions(set: SetState, get: GetState) {
       get().saveSettings();
     },
 
-    setPendingDataDirectoryDeletions: (dirs: string[]) => {
+    setPendingDataDirectoryDeletions: (
+      dirs: string[] | ((current: string[]) => string[]),
+    ) => {
       set((state) => ({
         globalSettings: {
           ...state.globalSettings,
-          pendingDataDirectoryDeletions: dirs,
+          pendingDataDirectoryDeletions:
+            typeof dirs === "function"
+              ? dirs(state.globalSettings.pendingDataDirectoryDeletions)
+              : dirs,
         },
       }));
       get().saveSettings();
