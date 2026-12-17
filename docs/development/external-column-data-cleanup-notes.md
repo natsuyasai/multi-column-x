@@ -36,3 +36,7 @@ Windows の WebView2 は WebView 破棄直後もブラウザプロセスがデ�
 
 - Windows の大文字小文字・UNC 表記差で `parent()` 比較が一致しないパスは削除されず保留に残る（安全側）。
 - 復元中（`restoreInProgress`）は起動時削除を実行しない。
+
+## 形式検証
+
+削除予定の再実行・使用中ガード・起動時削除を Quint で検証している。手順・記録済みの指摘（再実行中に追加された削除予定が一覧の置き換えで消える、`ready` の時点で復元中だと起動時削除が走らない）は `.claude/skills/verify-restore-cleanup` を参照。

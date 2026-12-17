@@ -60,3 +60,7 @@
 - `ColumnData` は必須項目が多く serde の既定値が無いので、読み込みには専用の `BackupColumn`（欠落を既定値で補う）を使う。`ColumnData` に `#[serde(default)]` を足すと起動時の読み込み契約が変わるので足さない。
 - 本機能は設定項目を持たない（`contracts/default-settings.json` の 3 箇所同期の対象外）。`GlobalSettingsData` に項目を足すときは上記ホワイトリストのテストが取捨を強制する。
 - Android Auto Backup（`MultiColumnXBackupAgent` / `BackupFileSelector`）は本機能と別物。
+
+## 形式検証
+
+復元の排他（`restoreInProgress`・保存チェーン・アカウント追加／再認証）を Quint、復元内容の組み立てと Rust の再検証の契約を Alloy で検証している。手順・記録済みの指摘（復元中に完了したアカウント追加が保存されない）は `.claude/skills/verify-restore-cleanup` を参照。
