@@ -167,4 +167,87 @@ describe("usePendingDataDirectoryCleanup", () => {
     expect(deleteCalls()).toHaveLength(0);
     expect(pending()).toEqual([EXTERNAL_DIR]);
   });
+
+  it("カラム復元の完了時点でバックアップ復元中なら、復元の終了後に1回だけ再実行する", async () => {
+    setPending([EXTERNAL_DIR]);
+    act(() => {
+      useAppStore.setState({ restoreInProgress: true });
+    });
+    const { rerender } = renderCleanup(false);
+    rerender({ ready: true });
+    await act(async () => {});
+    expect(deleteCalls()).toHaveLength(0);
+
+    act(() => {
+      useAppStore.setState({ restoreInProgress: false });
+    });
+    await act(async () => {});
+
+    expect(deleteCalls()).toHaveLength(1);
+    expect(pending()).toEqual([]);
+  });
+
+  it("起動時の再実行が済んだ後にバックアップ復元を行っても再実行は繰り返さない", async () => {
+    setPending([EXTERNAL_DIR]);
+    renderCleanup(true);
+    await act(async () => {});
+    expect(deleteCalls()).toHaveLength(1);
+
+    setPending([ACCOUNT_DIR]);
+    act(() => {
+      useAppStore.setState({ restoreInProgress: true });
+    });
+    act(() => {
+      useAppStore.setState({ restoreInProgress: false });
+    });
+    await act(async () => {});
+
+    expect(deleteCalls()).toHaveLength(1);
+  });
+
+  it("復元中に起動準備が整い、復元終了後にもう一度復元しても再実行は1回だけ", async () => {
+    setPending([EXTERNAL_DIR]);
+    act(() => {
+      useAppStore.setState({ restoreInProgress: true });
+    });
+    const { rerender } = renderCleanup(false);
+    rerender({ ready: true });
+    await act(async () => {});
+
+    act(() => {
+      useAppStore.setState({ restoreInProgress: false });
+    });
+    await act(async () => {});
+    expect(deleteCalls()).toHaveLength(1);
+
+    setPending([ACCOUNT_DIR]);
+    act(() => {
+      useAppStore.setState({ restoreInProgress: true });
+    });
+    act(() => {
+      useAppStore.setState({ restoreInProgress: false });
+    });
+    await act(async () => {});
+
+    expect(deleteCalls()).toHaveLength(1);
+  });
+
+  it("カラム復元の完了前にバックアップ復元が終わった場合は、カラム復元の完了時に再実行する", async () => {
+    setPending([EXTERNAL_DIR]);
+    act(() => {
+      useAppStore.setState({ restoreInProgress: true });
+    });
+    const { rerender } = renderCleanup(false);
+    act(() => {
+      useAppStore.setState({ restoreInProgress: false });
+    });
+    await act(async () => {});
+    expect(deleteCalls()).toHaveLength(0);
+
+    rerender({ ready: true });
+    await act(async () => {});
+
+    expect(deleteCalls()).toHaveLength(1);
+    expect(pending()).toEqual([]);
+  });
 });

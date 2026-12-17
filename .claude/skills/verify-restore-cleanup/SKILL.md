@@ -14,20 +14,20 @@ description: バックアップ復元の排他（restoreInProgress と保存チ�
 
 ## 守りたい約束
 
-| ID  | 道具  | 性質                          | 約束                                                                                                                                    | 破れたときの害                                                 | 現状     |
-| --- | ----- | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- | -------- |
-| R1  | Quint | `R1_RestoreNotOverwritten`    | 復元前に積まれた保存が、`apply_restore` の書いた内容を古い内容で上書きしない                                                            | 復元したはずの設定が古い設定に戻る                             | 成立     |
-| R2  | Quint | `R2_NoSilentDrop`             | 復元の直前に要求された保存が、黙って捨てられない                                                                                        | 復元前の最後の変更が消える                                     | 成立     |
-| R3  | Quint | `R3_QuiescentConsistent`      | 復元・保存・アカウント操作がすべて終わったら、ディスクとメモリが一致する                                                                | アカウントの追加・再認証の結果が次の起動で消える               | **違反** |
-| R4  | Quint | `R4_FlagReleased`             | 復元していなければ `restoreInProgress` は立っていない                                                                                   | 以後の保存・自動更新・アカウント追加がすべて止まる             | 成立     |
-| D1  | Quint | `D1_NeverDeleteActive`        | 削除予定の再実行は、使用中のフォルダを削除しない                                                                                        | 生きているアカウント・外部カラムのログイン情報が消える         | 成立     |
-| D2  | Quint | `D2_NoLostPending`            | 持ち主を消したのにディスクに残るフォルダは、削除予定に必ず載っている                                                                    | Cookie を含むフォルダが二度と削除されない                      | 成立\*   |
-| D3  | Quint | `D3_StartupCleanupRuns`       | 起動の準備ができ、復元中でなければ、起動時の削除は済んでいる                                                                            | 削除予定がその起動では処理されない                             | **違反** |
-| A1  | Alloy | `A1_PayloadAcceptedByRust`    | TS が組み立てた復元内容は、Rust の再検証（`check_column_reference`）を必ず通る（`newId` が新しい id を返す前提）                        | 正しい復元が拒否される                                         | 成立     |
-| A2  | Alloy | `A2_CellsUnique`              | 同じ列（本体・各プリセット）の中で `(gridCol, gridRow)` が重ならない                                                                    | 2 つのカラムが同じセルに重なる                                 | 成立     |
-| A3  | Alloy | `A3_Dense`                    | `gridCol` は 1..k、各 `gridCol` の中の `gridRow` は 1..m の連番                                                                         | `buildGroups` から落ちて表示されないカラムが出る、空き列が残る | 成立     |
-| A4  | Alloy | `A4_ExternalDataDirNotShared` | Rust の再検証を通った復元内容なら、外部カラムのデータフォルダ（`column-<id>`）を出力どうしでも既存カラムとも共有しない（id は縛らない） | 別のカラムとログイン状態を共有する                             | 成立     |
-| A5  | Alloy | `A5_RelativeOrderKept`        | 入力での左右・上下の関係を保つ                                                                                                          | 復元後のカラムの並びが崩れる                                   | 成立     |
+| ID  | 道具  | 性質                          | 約束                                                                                                                                    | 破れたときの害                                                 | 現状   |
+| --- | ----- | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- | ------ |
+| R1  | Quint | `R1_RestoreNotOverwritten`    | 復元前に積まれた保存が、`apply_restore` の書いた内容を古い内容で上書きしない                                                            | 復元したはずの設定が古い設定に戻る                             | 成立   |
+| R2  | Quint | `R2_NoSilentDrop`             | 復元の直前に要求された保存が、黙って捨てられない                                                                                        | 復元前の最後の変更が消える                                     | 成立   |
+| R3  | Quint | `R3_QuiescentConsistent`      | 復元・保存・アカウント操作がすべて終わったら、ディスクとメモリが一致する                                                                | アカウントの追加・再認証の結果が次の起動で消える               | 成立   |
+| R4  | Quint | `R4_FlagReleased`             | 復元していなければ `restoreInProgress` は立っていない                                                                                   | 以後の保存・自動更新・アカウント追加がすべて止まる             | 成立   |
+| D1  | Quint | `D1_NeverDeleteActive`        | 削除予定の再実行は、使用中のフォルダを削除しない                                                                                        | 生きているアカウント・外部カラムのログイン情報が消える         | 成立   |
+| D2  | Quint | `D2_NoLostPending`            | 持ち主を消したのにディスクに残るフォルダは、削除予定に必ず載っている                                                                    | Cookie を含むフォルダが二度と削除されない                      | 成立\* |
+| D3  | Quint | `D3_StartupCleanupRuns`       | 起動の準備ができ、復元中でなければ、起動時の削除は済んでいる                                                                            | 削除予定がその起動では処理されない                             | 成立   |
+| A1  | Alloy | `A1_PayloadAcceptedByRust`    | TS が組み立てた復元内容は、Rust の再検証（`check_column_reference`）を必ず通る（`newId` が新しい id を返す前提）                        | 正しい復元が拒否される                                         | 成立   |
+| A2  | Alloy | `A2_CellsUnique`              | 同じ列（本体・各プリセット）の中で `(gridCol, gridRow)` が重ならない                                                                    | 2 つのカラムが同じセルに重なる                                 | 成立   |
+| A3  | Alloy | `A3_Dense`                    | `gridCol` は 1..k、各 `gridCol` の中の `gridRow` は 1..m の連番                                                                         | `buildGroups` から落ちて表示されないカラムが出る、空き列が残る | 成立   |
+| A4  | Alloy | `A4_ExternalDataDirNotShared` | Rust の再検証を通った復元内容なら、外部カラムのデータフォルダ（`column-<id>`）を出力どうしでも既存カラムとも共有しない（id は縛らない） | 別のカラムとログイン状態を共有する                             | 成立   |
+| A5  | Alloy | `A5_RelativeOrderKept`        | 入力での左右・上下の関係を保つ                                                                                                          | 復元後のカラムの並びが崩れる                                   | 成立   |
 
 \* D2 は、起動時に読んだ予定に使用中のフォルダが紛れ込まない場合（`currentNoStray`）に成立する。紛れ込みがある場合の隙は「記録済みの指摘」の 2 を参照。
 
@@ -54,7 +54,7 @@ Apalache はポート 8822 でサーバーを開くので、`check.mjs`（や `q
 | 2          | 実行できない（Java・ダウンロード・モデルの文法）           |
 | 3          | 記録どおりだが `STALE`。対象コードが変わったので確認が必要 |
 
-**終了コード 0 は「コードが正しい」ではない。** R3・D3 は破れたままである。違反の手順は `check.mjs` が「状態ごとに変わった変数」の列で出す。
+**終了コード 0 は「コードが正しい」ではない。** D2 は、起動時に読んだ予定に使用中のフォルダが紛れ込んでいる場合だけ破れが残る（下記）。違反の手順は `check.mjs` が「状態ごとに変わった変数」の列で出す。
 
 ## 自分の変更が対象か
 
@@ -72,7 +72,7 @@ Apalache はポート 8822 でサーバーを開くので、`check.mjs`（や `q
 
 | コード（関数）                                                                                                                                             | アクション                                         |
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
-| `useAppStore.ts` `saveSettings` の要求時点の `restoreInProgress` 判定                                                                                      | `requestSave`                                      |
+| `useAppStore.ts` `saveSettings` の要求時点の `restoreInProgress` 判定（立っていれば積まずに、抑止したことを記録する）                                      | `requestSave`（`deferred`）                        |
 | 同 `saveChain.then` の中の `get()`（写し）と `invoke(SAVE_SETTINGS)`。チェーンが空なら要求と同じ手で始まり、次の保存は前の invoke が返った手で続けて始まる | `requestSave` / `SaveFinish`                       |
 | カラム・全体設定の変更（`updateColumn` / `updateGlobalSettings` など）                                                                                     | `UserEdit`（設定画面がモーダルなので復元中は無し） |
 | `useAccountAddition.ts` `startAddAccount` / `useAccounts.ts` `startReauth` の開始時ガード                                                                  | `AccountOpStart`                                   |
@@ -81,6 +81,7 @@ Apalache はポート 8822 でサーバーを開くので、`check.mjs`（や `q
 | 同 `await flushPendingSaves()`（実際は最後の保存が返った直後に続くが、モデルでは間に他の操作が入ることを許す。許す側なので成立の結論は弱まらない）         | `FlushDone`                                        |
 | `backup/mod.rs` `apply_restore`（accounts はディスクの現行値を保つ）                                                                                       | `ApplyRestoreOk` / `ApplyRestoreRejected`          |
 | `replaceColumnsAndRecreate(apply)` の `applyRestoredSettings` と `finally` の `finishRestore`                                                              | `RecreateAndFinish`                                |
+| `finishRestore` の、`restoreInProgress` 解除後に抑止した保存を 1 回やり直す `saveSettings`（拒否の経路も同じ）                                             | `finishSave`                                       |
 
 ### `model/Cleanup.qnt`（D1〜D3）
 
@@ -90,7 +91,9 @@ Apalache はポート 8822 でサーバーを開くので、`check.mjs`（や `q
 | 同 失敗時の `addPendingDataDirectoryDeletion` と、続く同期の `removeColumn` / `removeAccount`                                                                     | `RemoveOwnerFinish`                                                             |
 | `useAccountRemoval.ts` `retryPendingDataDirectoryDeletions` の `getState()` と、最初の await までの同期の周（使用中で飛ばす周を含む）                             | `startRetry`（`ManualRetry`）。待つ削除が無ければその手で一覧を書き換えて終わる |
 | 同 削除の `await invoke(DELETE_ACCOUNT_DATA)` が返る手と、次の await までの同期の周。待つ削除が残っていなければ続く `setPendingDataDirectoryDeletions(cur=>next)` | `RetryStep`                                                                     |
-| `usePendingDataDirectoryCleanup.ts` の effect（依存は `ready` だけ）                                                                                              | `Ready`                                                                         |
+| `usePendingDataDirectoryCleanup.ts` の effect の本体（`ranRef` を立てる側）                                                                                       | `startupEffect`                                                                 |
+| 同 `ready` が true になる時の評価（復元中なら `ranRef` を立てずに return）                                                                                        | `Ready`                                                                         |
+| `backup.ts` `performRestore` の `beginRestore` / `finally` の `finishRestore`（依存の `restoreInProgress` が変わり effect が再評価される）                        | `RestoreBegin` / `RestoreFinish`                                                |
 | `dataDirectoryGuard.ts` `isActiveDataDirectory`                                                                                                                   | `startRetry` の `waits`（使用中を除く）                                         |
 
 ### `model/RestorePayload.als`（A1〜A5）
@@ -106,9 +109,10 @@ Apalache はポート 8822 でサーバーを開くので、`check.mjs`（や `q
 
 ## 記録済みの指摘
 
-順序はモデル上で到達できることを示したもの。作成時に一時テストで順序を手で固定して実コード（実際のストア・フック。`invoke` だけを差し替え）を動かし、3 件とも再現した。実機では再現しておらず、起きる頻度も測っていない。D2 は直した（下記）。
+順序はモデル上で到達できることを示したもの。作成時に一時テストで順序を手で固定して実コード（実際のストア・フック。`invoke` だけを差し替え）を動かし、3 件とも再現した。実機では再現しておらず、起きる頻度も測っていない。R3・D2・D3 は直した（下記）。
 
-1. **違反 / R3 / 復元中に完了したアカウント追加・再認証が保存されない**（`finding-account-op-during-restore`）
+1. **修正済み / R3 / 復元中に完了したアカウント追加・再認証が保存されない**（`finding-account-op-during-restore`。今は成立）
+   修正: `saveSettings` が復元中に保存を抑止したら記録し、`finishRestore` が `restoreInProgress` を解除した後に 1 回だけ保存をやり直す（抑止が無ければ保存を足さない）。どの経路も `finally` の `finishRestore` を通り、その時点でメモリは最終状態（成功・recreateFailed は反映済み、拒否は未変更）なので、全経路を覆う。やり直しを外すと R3 が破れることを `mutation-no-deferred-save` で確かめている。復元中にクラッシュした場合（デスクトップ再認証なら旧フォルダの削除は済んでいる）は扱わない。以下は修正前の記録。
    アカウント追加（または再認証）を始める → ログイン画面が開いている間にメイン画面で復元を始める → 復元中にログインが完了し `addAccount` / `updateAccount` が呼ばれる → `saveSettings` は復元中なので何も積まない → `apply_restore` はディスクの accounts（操作前）を保つ（復元が拒否された場合も、ディスクはそのまま）→ 復元が終わるとメモリにだけ結果が残る。次に何かを保存するまでディスクに無く、その前にアプリを終了すると結果が消える。ガード（`startAddAccount` / `startReauth`）が開始時にしか `restoreInProgress` を見ないことが原因。最短の反例は復元が拒否される経路で、成功する経路でも同じことが起きる。
    - 到達しやすいのは**デスクトップの再認証**: 完了すると `applyDesktopReauthResult`（`accountWindowFlows.ts`）がそのまま `updateAccount({ dataDirectory: 新 })` → `reloadAllWebviews` → 旧フォルダの削除まで進む。ディスクには削除済みの旧フォルダを指す accounts が残り、次の起動でそのアカウントはログインし直しになり、新しいフォルダは孤立する（モデル外。コードを読んで導いた帰結で、テストでは確かめていない）
    - アカウント追加は、完了の前にメイン画面の名前入力ダイアログを通るので、復元中に完了しうるかは再認証より不確か。Android は追加・再認証の間 JS が止まるので起こりにくい
@@ -117,8 +121,8 @@ Apalache はポート 8822 でサーバーを開くので、`check.mjs`（や `q
    削除予定の再実行（起動時または設定画面）が `getState()` で一覧を読み、1 件ずつ削除を await する → その await の間に外部カラムやアカウントの削除が失敗して `addPendingDataDirectoryDeletion` で一覧に足される → 再実行の終わりの `setPendingDataDirectoryDeletions(remaining)` が一覧を丸ごと置き換え、足された分が消える。Cookie を含むフォルダが予定から外れ、二度と削除されない。削除の再試行は 1 件あたり最大で約 1 秒かかるので窓は実在する。
    - 直し方: 再実行の終わりを関数形の更新にし、更新時点の一覧から開始時に読んだ分（使用中ガードで飛ばした分を含む）を外し、失敗した分を足す。`finding-lost-pending`（紛れ込みなしの `currentNoStray`）で D2 が成立し、直す前の置き換えに戻す壊し `mutation-replace-all` で違反が出る
    - 残る隙（紛れ込みありの `current` でだけ起こる）: 予定に紛れ込んだ使用中のフォルダをガードが飛ばし、その await の間に持ち主の削除が失敗すると、`addPendingDataDirectoryDeletion` は既に載っているので何もせず、再実行の終わりに開始時に読んだ分として外れる。`current` で D2 を調べると 4 手でこの反例が出る（記録用のシナリオには入れていない）。紛れ込みが起きる経路は確認していない
-3. **違反 / D3 / ready の時点で復元中だと、起動時の削除が走らない**（`finding-startup-skipped`）
-   effect は `ranRef` を立てずに return するが、依存が `[ready]` だけなので復元が終わっても再評価されない（コメントの「復元完了後の再評価に任せる」は起きない）。ただし起動直後（カラム復元の完了前）に復元を始められるかは確認していない。届かないなら害は無い。
+3. **直した / D3 / ready の時点で復元中だと、起動時の削除が走らない**（`finding-startup-skipped`）
+   effect は `ranRef` を立てずに return するが、依存が `[ready]` だけだったので復元が終わっても再評価されなかった。設定画面は `isLoaded` 以降は押せ、`ready`（`columnsRestored`）はカラム復元の一巡後に立つので、起動直後（Android は 1 秒間隔でカラムを作る間）に復元を始めれば届く。`restoreInProgress` を購読して依存に加え（`ranRef` で 1 回に限る）、今は成立する。`mutation-ready-only-deps`（`stepReadyOnlyDeps`: 復元の終了で effect が走らない、直す前のコード）で違反が出ることを毎回確かめる。
 
 関連（別スキルの領域）: `verify-settings-persistence` の P4（`save_window_bounds` が `appSettings` を読んで書き戻す）は、`apply_restore` の書いた `appSettings` も同じ形で巻き戻しうる。ここでは扱わない。
 
@@ -138,6 +142,7 @@ Apalache はポート 8822 でサーバーを開くので、`check.mjs`（や `q
 | `mutation-skip-flush`        | `performRestore` の `await flushPendingSaves()`         | R1   |
 | `mutation-check-in-chain`    | `saveSettings` の要求時点の判定（チェーン内で判定する） | R2   |
 | `mutation-no-finally`        | 拒否の経路の `finishRestore`                            | R4   |
+| `mutation-no-deferred-save`  | `finishRestore` で抑止した保存をやり直す処理            | R3   |
 | `mutation-no-guard`          | 再実行の `isActiveDataDirectory`                        | D1   |
 | `mutation-replace-all`       | 再実行の終わりの関数形の更新（失敗した分で置き換える）  | D2   |
 | `Mut_NoRowTiebreak_A2`       | gridRow が同値のときの入力順（安定ソート）              | A2   |

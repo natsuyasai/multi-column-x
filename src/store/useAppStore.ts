@@ -55,7 +55,7 @@ interface AppStore {
   /** バックアップ復元の実行中。true の間は自動保存を発行しない */
   restoreInProgress: boolean;
   beginRestore: () => void;
-  /** 全カラム再読み込みの通知用カウンタ（永続化しない一時状態） */
+  /** 復元を終える。復元中に抑止した保存があれば1回発行する */
   finishRestore: () => void;
   /** 復元結果をメモリへ反映する（保存は発行しない。ディスクは apply_restore が更新済み）。accounts は置き換えない */
   applyRestoredSettings: (settings: AppSettings) => void;
@@ -103,6 +103,8 @@ interface AppStore {
 // 前の保存が完了(成功/失敗いずれも)してから次の保存を実行することで、
 // 最後に要求された保存が最後に書き込まれることを保証する。
 let saveChain: Promise<void> = Promise.resolve();
+// 復元中に抑止した保存の要求があったか。finishRestore で1回だけやり直す。
+let saveDeferredDuringRestore = false;
 
 type SetState = StoreApi<AppStore>["setState"];
 type GetState = StoreApi<AppStore>["getState"];
@@ -142,11 +144,20 @@ function createUiSlice(set: SetState) {
 }
 
 /** バックアップ復元の開始・終了と、復元結果のメモリ反映 */
-function createRestoreSlice(set: SetState) {
+function createRestoreSlice(set: SetState, get: GetState) {
   return {
     restoreInProgress: false,
-    beginRestore: () => set({ restoreInProgress: true }),
-    finishRestore: () => set({ restoreInProgress: false }),
+    beginRestore: () => {
+      saveDeferredDuringRestore = false;
+      set({ restoreInProgress: true });
+    },
+    finishRestore: () => {
+      // 解除してから保存する（順序を逆にすると保存がまた捨てられる）
+      set({ restoreInProgress: false });
+      if (!saveDeferredDuringRestore) return;
+      saveDeferredDuringRestore = false;
+      void get().saveSettings();
+    },
     applyRestoredSettings: (settings: AppSettings) =>
       set({
         columns: sortByOrder(settings.columns.map(migrateColumn)),
@@ -192,8 +203,12 @@ function createPersistenceSlice(set: SetState, get: GetState) {
 
     saveSettings: () => {
       // 復元中は保存を発行しない（要求時点で判定する）。復元前に積まれた保存は
-      // 復元開始前に flushPendingSaves で完了させ、復元後の内容はディスクが既に持っている。
-      if (get().restoreInProgress) return saveChain;
+      // 復元開始前に flushPendingSaves で完了させる。復元中に抑止した保存は
+      // 記録しておき、finishRestore で解除後に1回やり直す。
+      if (get().restoreInProgress) {
+        saveDeferredDuringRestore = true;
+        return saveChain;
+      }
       // 前の保存の完了を待ってから実行する。状態は実行時点(get())で読むため、
       // 連続して呼ばれても最後に書き込まれるのは最新の状態になる。
       saveChain = saveChain.then(async () => {
@@ -366,7 +381,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
   ...createColumnActions(set, get),
   ...createGlobalSettingsActions(set, get),
   ...createPersistenceSlice(set, get),
-  ...createRestoreSlice(set),
+  ...createRestoreSlice(set, get),
   ...createUiSlice(set),
   ...createPresetActions(set, get),
 }));
