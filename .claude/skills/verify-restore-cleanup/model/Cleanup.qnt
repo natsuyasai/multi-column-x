@@ -32,7 +32,7 @@ module Cleanup {
   var released: Set[str]
   // 持ち主の削除が進行中のフォルダ（WebView を破棄し、削除を await している。ストアにはまだ持ち主がいる）
   var removing: Set[str]
-  // 再実行の状態: 実行中か / 未処理 / 失敗して残す分 / 開始時に読んだ使用中のフォルダ / 開始時に読んだ予定
+  // 再実行の状態: 実行中か / 削除を待つフォルダ / 失敗して残す分 / 開始時に読んだ使用中のフォルダ / 開始時に読んだ予定
   var retryRunning: bool
   var todo: Set[str]
   var remaining: Set[str]
@@ -98,53 +98,54 @@ module Cleanup {
   }
 
   // ---- 再実行 ----
-  // getState() で予定・アカウント・カラムを読んで始める（設定画面の手動実行、または起動時の effect）
-  action startRetry(extraReady: bool, extraDone: bool): bool = all {
-    not(retryRunning),
-    retryRunning' = true,
-    todo' = pending,
-    pendingSnap' = pending,
-    remaining' = Set(),
-    activeSnap' = active,
-    ready' = extraReady,
-    startupEffectDone' = extraDone,
-    onDisk' = onDisk, active' = active, pending' = pending, released' = released,
-    removing' = removing, restoreInProgress' = restoreInProgress, deletedActive' = deletedActive,
+  // retryPendingDataDirectoryDeletions は、getState() のあと for ... of の各周で
+  // isActiveDataDirectory を見て、使用中でなければ削除を await する。別の操作が割り込めるのは
+  // この await の間だけで、使用中で飛ばす周・最後の await のあとの setPendingDataDirectoryDeletions は
+  // 同期で続く。そのため「削除を待つフォルダ」だけを todo に持ち、待ちが無くなった手で一覧を書き換える。
+
+  // 再実行の終わりの setPendingDataDirectoryDeletions(remaining) が書く一覧
+  def finishedPending(rem: Set[str]): Set[str] =
+    if (FIX_MERGE) pending.exclude(pendingSnap).union(rem) else rem
+
+  // 開始: getState() で予定・アカウント・カラムを読む（設定画面の手動実行、または起動時の effect）
+  action startRetry(extraReady: bool, extraDone: bool): bool = {
+    val waits = pending.filter(d => MUT_NO_GUARD or not(active.contains(d)))
+    all {
+      not(retryRunning),
+      pendingSnap' = pending,
+      remaining' = Set(),
+      activeSnap' = active,
+      todo' = waits,
+      // 削除を待つフォルダが無ければ、その場で（同期で）一覧を書き換えて終わる
+      retryRunning' = waits != Set(),
+      pending' = if (waits == Set()) Set() else pending,
+      ready' = extraReady,
+      startupEffectDone' = extraDone,
+      onDisk' = onDisk, active' = active, released' = released,
+      removing' = removing, restoreInProgress' = restoreInProgress, deletedActive' = deletedActive,
+    }
   }
 
   action ManualRetry = startRetry(ready, startupEffectDone)
 
-  // 1 件を処理する（for ... of の 1 周。削除は await）
+  // 1 件の削除の await が返る。待つフォルダが残っていなければ、続けて同期で一覧を書き換える
   action RetryStep = {
     nondet d = todo.oneOf()
     nondet ok = Set(true, false).oneOf()
-    val guarded = not(MUT_NO_GUARD) and activeSnap.contains(d)
+    val rem = if (ok) remaining else remaining.union(Set(d))
+    val rest = todo.exclude(Set(d))
     all {
       retryRunning,
-      todo' = todo.exclude(Set(d)),
-      if (guarded) all {
-        onDisk' = onDisk, remaining' = remaining, deletedActive' = deletedActive,
-      } else all {
-        onDisk' = if (ok) onDisk.exclude(Set(d)) else onDisk,
-        remaining' = if (ok) remaining else remaining.union(Set(d)),
-        deletedActive' = (deletedActive or (ok and active.contains(d))),
-      },
-      retryRunning' = retryRunning, active' = active, pending' = pending, released' = released,
+      todo' = rest,
+      onDisk' = if (ok) onDisk.exclude(Set(d)) else onDisk,
+      remaining' = rem,
+      deletedActive' = (deletedActive or (ok and active.contains(d))),
+      retryRunning' = rest != Set(),
+      pending' = if (rest == Set()) finishedPending(rem) else pending,
+      active' = active, released' = released,
       removing' = removing, activeSnap' = activeSnap, pendingSnap' = pendingSnap, ready' = ready,
       startupEffectDone' = startupEffectDone, restoreInProgress' = restoreInProgress,
     }
-  }
-
-  // setPendingDataDirectoryDeletions(remaining)
-  action RetryFinish = all {
-    retryRunning,
-    todo == Set(),
-    retryRunning' = false,
-    pending' = if (FIX_MERGE) pending.exclude(pendingSnap).union(remaining) else remaining,
-    onDisk' = onDisk, active' = active, released' = released, removing' = removing, todo' = todo,
-    remaining' = remaining, activeSnap' = activeSnap, pendingSnap' = pendingSnap, ready' = ready,
-    startupEffectDone' = startupEffectDone, restoreInProgress' = restoreInProgress,
-    deletedActive' = deletedActive,
   }
 
   // ---- 起動時の effect（依存は ready だけ。ready が true になった 1 回だけ走る）----
@@ -191,7 +192,6 @@ module Cleanup {
     all { removing != Set(), RemoveOwnerFinish },
     ManualRetry,
     all { todo != Set(), RetryStep },
-    RetryFinish,
     Ready,
     RestoreBegin,
     RestoreFinish,

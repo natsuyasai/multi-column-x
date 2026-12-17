@@ -129,7 +129,7 @@ const QUINT = [
   },
 ];
 
-// Alloy の check: "UNSAT" = 反例なし、"SAT" = 反例あり
+// Alloy の check: "UNSAT" = 反例なし、"SAT" = 反例あり（run は "SAT" = 例がある）
 const ALLOY = [
   {
     name: "payload",
@@ -143,6 +143,10 @@ const ALLOY = [
       Mut_NoRowTiebreak_A2: "SAT",
       Mut_KeepExternalAccount_A1: "SAT",
       Mut_SkipColCompaction_A3: "SAT",
+      Mut_RowDescending_A5: "SAT",
+      Mut_NoForbiddenCheck_A4: "SAT",
+      // 前提が矛盾せず、成立が自明でないこと（run は SAT = 例がある）
+      NonEmpty: "SAT",
     },
   },
 ];
@@ -168,9 +172,21 @@ function ensureQuint() {
       `installing @informalsystems/quint@${QUINT_VERSION} into ${dir}`,
     );
     fs.mkdirSync(dir, { recursive: true });
+    // Node に同梱の npm を node で直接動かす（Windows の npm.cmd はシェル経由でしか起動できないため）
+    const npmCli = path.join(
+      path.dirname(process.execPath),
+      "node_modules",
+      "npm",
+      "bin",
+      "npm-cli.js",
+    );
+    const [command, prefix] = fs.existsSync(npmCli)
+      ? [process.execPath, [npmCli]]
+      : ["npm", []];
     const npm = spawnSync(
-      process.platform === "win32" ? "npm.cmd" : "npm",
+      command,
       [
+        ...prefix,
         "install",
         "--prefix",
         dir,
@@ -178,7 +194,7 @@ function ensureQuint() {
         "--ignore-scripts",
         `@informalsystems/quint@${QUINT_VERSION}`,
       ],
-      { stdio: "inherit", shell: process.platform === "win32" },
+      { stdio: "inherit" },
     );
     if (npm.status !== 0 || !fs.existsSync(cli)) fail("quint install failed");
   }
@@ -287,7 +303,7 @@ function runAlloy(jar, scenario, work) {
     const out = `${run.stdout}${run.stderr}`;
     // 結果の表の行: "00. check <名前>  0  UNSAT" / 反例ありは "00. check <名前>  0  1/1  SAT"
     const m = out.match(
-      new RegExp(`check ${command}\\s.*?\\b(UNSAT|SAT)\\s*$`, "m"),
+      new RegExp(`(?:check|run)\\s+${command}\\s.*?\\b(UNSAT|SAT)\\s*$`, "m"),
     );
     if (run.status !== 0 || !m) {
       console.error(out);
@@ -339,7 +355,14 @@ if (alloySel.length) {
     )) {
       const ok = got === expect;
       if (!ok) mismatch = true;
-      const label = got === "UNSAT" ? "no counterexample" : "counterexample";
+      const label =
+        command === "NonEmpty"
+          ? got === "SAT"
+            ? "instance found"
+            : "no instance"
+          : got === "UNSAT"
+            ? "no counterexample"
+            : "counterexample";
       console.log(
         `${ok ? "OK        " : "UNEXPECTED"} alloy ${scenario.name}/${command}: ${label} (expect ${expect})`,
       );

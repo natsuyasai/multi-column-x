@@ -59,35 +59,36 @@ module Restore {
     edits' = 0,
   }
 
-  // saveSettings の要求。今のコードは要求時点で restoreInProgress を見て、立っていれば何も積まない
-  def requestSave: int =
-    if (not(MUT_CHECK_IN_CHAIN) and restoreInProgress) queued else queued + 1
+  // saveSettings の要求（newMem は set 直後のメモリ）。
+  // 今のコードは要求時点で restoreInProgress を見て、立っていれば何も積まない。
+  // チェーンが空なら .then の中身はすぐ（同じタスクのマイクロタスクで）走り、写しを取って invoke する
+  action requestSave(newMem: Snap): bool =
+    if (not(MUT_CHECK_IN_CHAIN) and restoreInProgress)
+      all { queued' = queued, inflight' = inflight, dropped' = dropped }
+    else if (inflight.none and queued == 0)
+      if (MUT_CHECK_IN_CHAIN and restoreInProgress)
+        // チェーンの中で判定すると、ここで黙って捨てられる
+        all { queued' = queued, inflight' = inflight, dropped' = true }
+      else
+        all { queued' = queued, inflight' = { none: false, snap: newMem }, dropped' = dropped }
+    else
+      all { queued' = queued + 1, inflight' = inflight, dropped' = dropped }
 
   // ---- 保存チェーン ----
-  // チェーン先頭の保存が始まる: settingsSaveBlocked の判定ののち get() で写しを取り invoke する
-  action SaveStart = all {
-    queued > 0,
-    inflight.none,
-    queued' = queued - 1,
-    if (MUT_CHECK_IN_CHAIN and restoreInProgress) all {
-      // チェーンの中で判定すると、ここで黙って捨てられる
-      inflight' = inflight,
-      dropped' = true,
-    } else all {
-      inflight' = { none: false, snap: mem },
-      dropped' = dropped,
-    },
-    mem' = mem, disk' = disk, restoreInProgress' = restoreInProgress, phase' = phase,
-    accOpRunning' = accOpRunning, accOps' = accOps, edits' = edits,
-  }
-
-  // Rust の save_settings が写しをディスクへ書く
+  // Rust の save_settings が写しをディスクへ書き、invoke が返る。
+  // 待っている次の保存は、同じタスクのマイクロタスクで続けて始まる（間に別の操作は入らない）
   action SaveFinish = all {
     not(inflight.none),
     disk' = inflight.snap,
-    inflight' = { none: true, snap: inflight.snap },
-    mem' = mem, restoreInProgress' = restoreInProgress, phase' = phase, queued' = queued,
-    dropped' = dropped, accOpRunning' = accOpRunning, accOps' = accOps, edits' = edits,
+    if (queued == 0)
+      all { queued' = 0, inflight' = { none: true, snap: inflight.snap }, dropped' = dropped }
+    else if (MUT_CHECK_IN_CHAIN and restoreInProgress)
+      // 待っていた保存はすべてチェーンの中の判定で捨てられる
+      all { queued' = 0, inflight' = { none: true, snap: inflight.snap }, dropped' = true }
+    else
+      all { queued' = queued - 1, inflight' = { none: false, snap: mem }, dropped' = dropped },
+    mem' = mem, restoreInProgress' = restoreInProgress, phase' = phase,
+    accOpRunning' = accOpRunning, accOps' = accOps, edits' = edits,
   }
 
   // ---- 利用者の操作 ----
@@ -97,9 +98,9 @@ module Restore {
     edits < MAX_EDITS,
     edits' = edits + 1,
     mem' = { ...mem, cfg: mem.cfg + 1 },
-    queued' = requestSave,
-    disk' = disk, restoreInProgress' = restoreInProgress, phase' = phase, inflight' = inflight,
-    dropped' = dropped, accOpRunning' = accOpRunning, accOps' = accOps,
+    requestSave({ ...mem, cfg: mem.cfg + 1 }),
+    disk' = disk, restoreInProgress' = restoreInProgress, phase' = phase,
+    accOpRunning' = accOpRunning, accOps' = accOps,
   }
 
   // アカウントの追加・再認証の開始。開始時だけ restoreInProgress を見る
@@ -119,9 +120,9 @@ module Restore {
     accOpRunning,
     accOpRunning' = false,
     mem' = { ...mem, acc: mem.acc + 1 },
-    queued' = requestSave,
-    disk' = disk, restoreInProgress' = restoreInProgress, phase' = phase, inflight' = inflight,
-    dropped' = dropped, accOps' = accOps, edits' = edits,
+    requestSave({ ...mem, acc: mem.acc + 1 }),
+    disk' = disk, restoreInProgress' = restoreInProgress, phase' = phase,
+    accOps' = accOps, edits' = edits,
   }
 
   // ---- performRestore ----
@@ -174,7 +175,7 @@ module Restore {
   }
 
   action step = any {
-    SaveStart, SaveFinish, UserEdit, AccountOpStart, AccountOpComplete,
+    SaveFinish, UserEdit, AccountOpStart, AccountOpComplete,
     BeginRestore, FlushDone, ApplyRestoreOk, ApplyRestoreRejected, RecreateAndFinish,
   }
 
