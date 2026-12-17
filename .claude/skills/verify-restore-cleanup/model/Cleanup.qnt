@@ -5,7 +5,7 @@
 //   src/hooks/useColumnRemoval.ts   deleteExternalColumnDataOf（外部カラムの削除 → 失敗なら予定へ）
 //   src/store/useAppStore.ts        addPendingDataDirectoryDeletion / setPendingDataDirectoryDeletions
 //   src/lib/dataDirectoryGuard.ts   isActiveDataDirectory
-//   src/hooks/usePendingDataDirectoryCleanup.ts  起動時に 1 回だけ再実行する effect
+//   src/hooks/usePendingDataDirectoryCleanup.ts  起動時に 1 回だけ再実行する effect（依存は ready と restoreInProgress）
 //
 // 抽象化:
 //   - フォルダは DIRS の要素。active = 登録中のアカウント・現存する外部カラムが使うフォルダ。
@@ -108,7 +108,8 @@ module Cleanup {
     if (FIX_MERGE) pending.exclude(pendingSnap).union(rem) else rem
 
   // 開始: getState() で予定・アカウント・カラムを読む（設定画面の手動実行、または起動時の effect）
-  action startRetry(extraReady: bool, extraDone: bool): bool = {
+  // restoreAfter: この手の後の restoreInProgress（復元の終了と同じ手で起動時の effect が走る場合に false）
+  action startRetry(extraReady: bool, extraDone: bool, restoreAfter: bool): bool = {
     val waits = pending.filter(d => MUT_NO_GUARD or not(active.contains(d)))
     all {
       not(retryRunning),
@@ -122,11 +123,11 @@ module Cleanup {
       ready' = extraReady,
       startupEffectDone' = extraDone,
       onDisk' = onDisk, active' = active, released' = released,
-      removing' = removing, restoreInProgress' = restoreInProgress, deletedActive' = deletedActive,
+      removing' = removing, restoreInProgress' = restoreAfter, deletedActive' = deletedActive,
     }
   }
 
-  action ManualRetry = startRetry(ready, startupEffectDone)
+  action ManualRetry = startRetry(ready, startupEffectDone, restoreInProgress)
 
   // 1 件の削除の await が返る。待つフォルダが残っていなければ、続けて同期で一覧を書き換える
   action RetryStep = {
@@ -148,27 +149,32 @@ module Cleanup {
     }
   }
 
-  // ---- 起動時の effect（依存は ready だけ。ready が true になった 1 回だけ走る）----
+  // ---- 起動時の effect（依存は ready と restoreInProgress。ranRef で 1 回に限る）----
+  // effect の本体（ranRef を立てる側）。予定が空か再実行中なら何もしない。restoreAfter はこの手の後の restoreInProgress
+  action startupEffect(restoreAfter: bool): bool =
+    if (pending == Set() or retryRunning) all {
+      ready' = true,
+      startupEffectDone' = true,
+      restoreInProgress' = restoreAfter,
+      retryRunning' = retryRunning, todo' = todo, remaining' = remaining, activeSnap' = activeSnap,
+      pendingSnap' = pendingSnap, onDisk' = onDisk, active' = active, pending' = pending,
+      released' = released, removing' = removing, deletedActive' = deletedActive,
+    } else startRetry(true, true, restoreAfter)
+
+  // ready が true になる。復元中なら ranRef を立てずに return する（復元の終了で再評価される）
   action Ready = all {
     not(ready),
     if (restoreInProgress) all {
-      // 復元中は ranRef を立てずに return する。effect は再実行されない
       ready' = true,
       startupEffectDone' = false,
       retryRunning' = retryRunning, todo' = todo, remaining' = remaining, activeSnap' = activeSnap,
       pendingSnap' = pendingSnap, onDisk' = onDisk, active' = active, pending' = pending,
       released' = released, removing' = removing, restoreInProgress' = restoreInProgress,
       deletedActive' = deletedActive,
-    } else if (pending == Set() or retryRunning) all {
-      ready' = true,
-      startupEffectDone' = true,
-      retryRunning' = retryRunning, todo' = todo, remaining' = remaining, activeSnap' = activeSnap,
-      pendingSnap' = pendingSnap, onDisk' = onDisk, active' = active, pending' = pending,
-      released' = released, removing' = removing, restoreInProgress' = restoreInProgress,
-      deletedActive' = deletedActive,
-    } else startRetry(true, true),
+    } else startupEffect(false),
   }
 
+  // 復元の開始でも effect は再評価されるが、復元中なので return するだけ（何も変わらない）
   action RestoreBegin = all {
     not(restoreInProgress),
     restoreInProgress' = true,
@@ -178,8 +184,17 @@ module Cleanup {
     startupEffectDone' = startupEffectDone, deletedActive' = deletedActive,
   }
 
+  // finishRestore（performRestore の finally）。ready の時点で復元中だった（effect が未実行）なら、
+  // restoreInProgress の変化で effect が再評価されて走る。effect の本体は ManualRetry と同じく
+  // いつ割り込んでもよい再実行の開始なので、終了と同じ手にまとめても D1・D2 で調べる順序は減らない
   action RestoreFinish = all {
     restoreInProgress,
+    if (ready and not(startupEffectDone)) startupEffect(false)
+    else RestoreFinishOnly,
+  }
+
+  // 復元の終了だけ（effect は走らない）
+  action RestoreFinishOnly = all {
     restoreInProgress' = false,
     onDisk' = onDisk, active' = active, pending' = pending, released' = released,
     removing' = removing, retryRunning' = retryRunning, todo' = todo, remaining' = remaining,
@@ -195,6 +210,17 @@ module Cleanup {
     Ready,
     RestoreBegin,
     RestoreFinish,
+  }
+
+  // 壊し: effect の依存が ready だけ（直す前のコード）。復元が終わっても effect は再評価されない
+  action stepReadyOnlyDeps = any {
+    all { active.exclude(removing) != Set(), RemoveOwnerStart },
+    all { removing != Set(), RemoveOwnerFinish },
+    ManualRetry,
+    all { todo != Set(), RetryStep },
+    Ready,
+    RestoreBegin,
+    all { restoreInProgress, RestoreFinishOnly },
   }
 
   // ---- 性質 ----

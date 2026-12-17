@@ -37,6 +37,7 @@ const D2 = "D2_NoLostPending";
 const D3 = "D3_StartupCleanupRuns";
 
 // expect: null = 違反なし。性質名 = その違反が出る（記録済みの指摘、または壊しの検出）
+// step: 次の状態を作るアクション（省略時は step。壊しを別のアクションで表すときに使う）
 // steps: Apalache が調べる手数の上限（この手数以内のすべての順序で成立 / 違反を調べる）
 const QUINT = [
   {
@@ -107,6 +108,15 @@ const QUINT = [
     name: "finding-startup-skipped",
     file: "Cleanup.qnt",
     main: "current",
+    inv: [D3],
+    steps: 10,
+    expect: null,
+  },
+  {
+    name: "mutation-ready-only-deps",
+    file: "Cleanup.qnt",
+    main: "current",
+    step: "stepReadyOnlyDeps",
     inv: [D3],
     steps: 10,
     expect: D3,
@@ -257,6 +267,7 @@ function runQuint(cli, scenario, work) {
       cli,
       "verify",
       `--main=${scenario.main}`,
+      ...(scenario.step ? [`--step=${scenario.step}`] : []),
       `--invariant=${scenario.inv.join(",")}`,
       `--max-steps=${scenario.steps}`,
       path.join(modelDir, scenario.file),
