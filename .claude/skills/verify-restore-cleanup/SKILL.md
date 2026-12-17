@@ -22,7 +22,7 @@ description: バックアップ復元の排他（restoreInProgress と保存チ�
 | R4  | Quint | `R4_FlagReleased`             | 復元していなければ `restoreInProgress` は立っていない                                                                                   | 以後の保存・自動更新・アカウント追加がすべて止まる             | 成立     |
 | D1  | Quint | `D1_NeverDeleteActive`        | 削除予定の再実行は、使用中のフォルダを削除しない                                                                                        | 生きているアカウント・外部カラムのログイン情報が消える         | 成立     |
 | D2  | Quint | `D2_NoLostPending`            | 持ち主を消したのにディスクに残るフォルダは、削除予定に必ず載っている                                                                    | Cookie を含むフォルダが二度と削除されない                      | **違反** |
-| D3  | Quint | `D3_StartupCleanupRuns`       | 起動の準備ができ、復元中でなければ、起動時の削除は済んでいる                                                                            | 削除予定がその起動では処理されない                             | **違反** |
+| D3  | Quint | `D3_StartupCleanupRuns`       | 起動の準備ができ、復元中でなければ、起動時の削除は済んでいる                                                                            | 削除予定がその起動では処理されない                             | 成立     |
 | A1  | Alloy | `A1_PayloadAcceptedByRust`    | TS が組み立てた復元内容は、Rust の再検証（`check_column_reference`）を必ず通る（`newId` が新しい id を返す前提）                        | 正しい復元が拒否される                                         | 成立     |
 | A2  | Alloy | `A2_CellsUnique`              | 同じ列（本体・各プリセット）の中で `(gridCol, gridRow)` が重ならない                                                                    | 2 つのカラムが同じセルに重なる                                 | 成立     |
 | A3  | Alloy | `A3_Dense`                    | `gridCol` は 1..k、各 `gridCol` の中の `gridRow` は 1..m の連番                                                                         | `buildGroups` から落ちて表示されないカラムが出る、空き列が残る | 成立     |
@@ -52,7 +52,7 @@ Apalache はポート 8822 でサーバーを開くので、`check.mjs`（や `q
 | 2          | 実行できない（Java・ダウンロード・モデルの文法）           |
 | 3          | 記録どおりだが `STALE`。対象コードが変わったので確認が必要 |
 
-**終了コード 0 は「コードが正しい」ではない。** D2・D3 は破れたままである。違反の手順は `check.mjs` が「状態ごとに変わった変数」の列で出す。
+**終了コード 0 は「コードが正しい」ではない。** D2 は破れたままである。違反の手順は `check.mjs` が「状態ごとに変わった変数」の列で出す。
 
 ## 自分の変更が対象か
 
@@ -89,7 +89,9 @@ Apalache はポート 8822 でサーバーを開くので、`check.mjs`（や `q
 | 同 失敗時の `addPendingDataDirectoryDeletion` と、続く同期の `removeColumn` / `removeAccount`                                                                     | `RemoveOwnerFinish`                                                             |
 | `useAccountRemoval.ts` `retryPendingDataDirectoryDeletions` の `getState()` と、最初の await までの同期の周（使用中で飛ばす周を含む）                             | `startRetry`（`ManualRetry`）。待つ削除が無ければその手で一覧を書き換えて終わる |
 | 同 削除の `await invoke(DELETE_ACCOUNT_DATA)` が返る手と、次の await までの同期の周。待つ削除が残っていなければ続く `setPendingDataDirectoryDeletions(remaining)` | `RetryStep`                                                                     |
-| `usePendingDataDirectoryCleanup.ts` の effect（依存は `ready` だけ）                                                                                              | `Ready`                                                                         |
+| `usePendingDataDirectoryCleanup.ts` の effect の本体（`ranRef` を立てる側）                                                                                       | `startupEffect`                                                                 |
+| 同 `ready` が true になる時の評価（復元中なら `ranRef` を立てずに return）                                                                                        | `Ready`                                                                         |
+| `backup.ts` `performRestore` の `beginRestore` / `finally` の `finishRestore`（依存の `restoreInProgress` が変わり effect が再評価される）                        | `RestoreBegin` / `RestoreFinish`                                                |
 | `dataDirectoryGuard.ts` `isActiveDataDirectory`                                                                                                                   | `startRetry` の `waits`（使用中を除く）                                         |
 
 ### `model/RestorePayload.als`（A1〜A5）
@@ -105,7 +107,7 @@ Apalache はポート 8822 でサーバーを開くので、`check.mjs`（や `q
 
 ## 記録済みの指摘
 
-順序はモデル上で到達できることを示したもの。作成時に一時テストで順序を手で固定して実コード（実際のストア・フック。`invoke` だけを差し替え）を動かし、3 件とも再現した。実機では再現しておらず、起きる頻度も測っていない。
+順序はモデル上で到達できることを示したもの。作成時に一時テストで順序を手で固定して実コード（実際のストア・フック。`invoke` だけを差し替え）を動かし、3 件とも再現した。実機では再現しておらず、起きる頻度も測っていない。R3・D3 は直した（下記）。
 
 1. **修正済み / R3 / 復元中に完了したアカウント追加・再認証が保存されない**（`finding-account-op-during-restore`。今は成立）
    修正: `saveSettings` が復元中に保存を抑止したら記録し、`finishRestore` が `restoreInProgress` を解除した後に 1 回だけ保存をやり直す（抑止が無ければ保存を足さない）。どの経路も `finally` の `finishRestore` を通り、その時点でメモリは最終状態（成功・recreateFailed は反映済み、拒否は未変更）なので、全経路を覆う。やり直しを外すと R3 が破れることを `mutation-no-deferred-save` で確かめている。復元中にクラッシュした場合（デスクトップ再認証なら旧フォルダの削除は済んでいる）は扱わない。以下は修正前の記録。
@@ -115,8 +117,8 @@ Apalache はポート 8822 でサーバーを開くので、`check.mjs`（や `q
    - `restore-no-account-ops` は、アカウント操作が無ければ R1〜R4 がすべて成立することを示す
 2. **違反 / D2 / 再実行中に追加された削除予定が消える**（`finding-lost-pending`）
    削除予定の再実行（起動時または設定画面）が `getState()` で一覧を読み、1 件ずつ削除を await する → その await の間に外部カラムやアカウントの削除が失敗して `addPendingDataDirectoryDeletion` で一覧に足される → 再実行の終わりの `setPendingDataDirectoryDeletions(remaining)` が一覧を丸ごと置き換え、足された分が消える。Cookie を含むフォルダが予定から外れ、二度と削除されない。削除の再試行は 1 件あたり最大で約 1 秒かかるので窓は実在する。`hypothetical-fix-merge`（終わりに「読んだ分だけを外し、失敗した分を足す」）で D2 が成立することを確かめた。
-3. **違反 / D3 / ready の時点で復元中だと、起動時の削除が走らない**（`finding-startup-skipped`）
-   effect は `ranRef` を立てずに return するが、依存が `[ready]` だけなので復元が終わっても再評価されない（コメントの「復元完了後の再評価に任せる」は起きない）。ただし起動直後（カラム復元の完了前）に復元を始められるかは確認していない。届かないなら害は無い。
+3. **直した / D3 / ready の時点で復元中だと、起動時の削除が走らない**（`finding-startup-skipped`）
+   effect は `ranRef` を立てずに return するが、依存が `[ready]` だけだったので復元が終わっても再評価されなかった。設定画面は `isLoaded` 以降は押せ、`ready`（`columnsRestored`）はカラム復元の一巡後に立つので、起動直後（Android は 1 秒間隔でカラムを作る間）に復元を始めれば届く。`restoreInProgress` を購読して依存に加え（`ranRef` で 1 回に限る）、今は成立する。`mutation-ready-only-deps`（`stepReadyOnlyDeps`: 復元の終了で effect が走らない、直す前のコード）で違反が出ることを毎回確かめる。
 
 関連（別スキルの領域）: `verify-settings-persistence` の P4（`save_window_bounds` が `appSettings` を読んで書き戻す）は、`apply_restore` の書いた `appSettings` も同じ形で巻き戻しうる。ここでは扱わない。
 

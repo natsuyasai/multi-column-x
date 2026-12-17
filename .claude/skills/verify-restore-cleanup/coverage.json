@@ -1,5 +1,5 @@
 {
-  "syncCommit": "db14629b8f94038b8d2c11d6ea80979300d6f68b",
+  "syncCommit": "c7561573d1b6cb6c19c4082e7ad072f3c1919606",
   "files": [
     "src/store/useAppStore.ts",
     "src/services/backup.ts",
