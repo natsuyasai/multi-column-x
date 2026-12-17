@@ -1,0 +1,17 @@
+{
+  "syncCommit": "34ba3775d02afb7712e7205f3721d99d47cc054d",
+  "files": [
+    "src/store/useAppStore.ts",
+    "src/services/backup.ts",
+    "src/hooks/useAccountAddition.ts",
+    "src/hooks/useAccounts.ts",
+    "src/hooks/useAccountRemoval.ts",
+    "src/hooks/useColumnRemoval.ts",
+    "src/hooks/usePendingDataDirectoryCleanup.ts",
+    "src/lib/dataDirectoryGuard.ts",
+    "src/lib/backupRestore.ts",
+    "src/lib/columnOrder.ts",
+    "src-tauri/src/commands/backup/mod.rs",
+    "src-tauri/src/commands/backup/restore.rs"
+  ]
+}
