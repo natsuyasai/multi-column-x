@@ -79,10 +79,13 @@ function skipInputFor(
   };
 }
 
-/** 表示用のビュー。順番待ち・時刻超過は残り 0、見送り中は時刻前でも一時停止を出す */
+/**
+ * 表示用のビュー。時刻超過は残り 0、見送り中は時刻前でも一時停止を出す。
+ * 順番待ち（queued）は「揺らぎありで時刻を過ぎ、見送りも無い」カラム。キューの在否では判定しない
+ * （周期変更で時刻が未来に決め直されたカラムはキューに要求が残っていても捨てられるため）
+ */
 function buildView(
   entries: ReadonlyMap<string, Entry>,
-  queue: readonly QueueEntry[],
   autoStops: Readonly<Record<string, AutoStop>>,
   now: number,
   env: SchedulerEnv,
@@ -97,13 +100,13 @@ function buildView(
           ? { reason, until: autoStops[entry.spec.accountId]?.until }
           : { reason };
     }
+    const overdue = entry.dueAt !== null && entry.dueAt <= now;
     let remaining = entry.spec.intervalSec;
     if (entry.dueAt !== null) {
-      const waiting =
-        queue.some((q) => q.columnId === columnId) || entry.dueAt <= now;
-      remaining = waiting ? 0 : Math.ceil((entry.dueAt - now) / 1000);
+      remaining = overdue ? 0 : Math.ceil((entry.dueAt - now) / 1000);
     }
-    view[columnId] = { remaining, pause };
+    const queued = overdue && pause === null && env.timing === "jitter";
+    view[columnId] = { remaining, pause, queued };
   }
   return view;
 }
@@ -145,10 +148,9 @@ export function createAutoReloadScheduler(deps: SchedulerDeps) {
     deps.now() + decideWaitMs(spec.intervalSec, timing, deps.random);
 
   function publish(): void {
-    deps.publish(
-      buildView(entries, queue, autoStops, deps.now(), deps.getEnv()),
-      { ...autoStops },
-    );
+    deps.publish(buildView(entries, autoStops, deps.now(), deps.getEnv()), {
+      ...autoStops,
+    });
   }
 
   function removeFromQueue(columnId: string): void {
@@ -291,7 +293,7 @@ export function createAutoReloadScheduler(deps: SchedulerDeps) {
       } else {
         queue = [];
       }
-      deps.publish(buildView(entries, queue, autoStops, now, env), {
+      deps.publish(buildView(entries, autoStops, now, env), {
         ...autoStops,
       });
     },

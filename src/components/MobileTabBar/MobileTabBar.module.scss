@@ -143,6 +143,7 @@
   color: var(--mcx-text-muted);
   margin-left: t.$space-1;
   flex-shrink: 0;
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
 }

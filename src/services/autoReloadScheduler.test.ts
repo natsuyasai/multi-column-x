@@ -164,6 +164,7 @@ describe("自動更新スケジューラ（揺らぎあり）", () => {
 
     expect(h.view().c1.remaining).toBe(58);
     expect(h.view().c2.remaining).toBe(0);
+    expect(h.view().c2.queued).toBe(true);
   });
 
   it("手動更新はキューの同じカラムの要求を取り除く", () => {
@@ -192,6 +193,125 @@ describe("自動更新スケジューラ（揺らぎあり）", () => {
     expect(h.fires).toHaveLength(0);
     h.tickAt(10 + 48);
     expect(h.firedIds()).toEqual(["c1"]);
+  });
+});
+
+describe("自動更新スケジューラ（順番待ちの扱い）", () => {
+  const minimizedSettings = {
+    skipWhenInactive: false,
+    skipWhenMinimized: true,
+    skipHidden: false,
+  };
+
+  /** c1 が更新された直後で、c2 が順番待ちになっている状態（62 秒時点） */
+  function setupQueued(envOverride: Partial<Env> = {}) {
+    const h = setup(envOverride);
+    h.scheduler.setTargets([spec("c1", "a1"), spec("c2", "a2")]);
+    h.tickEachSecond(0, 62);
+    expect(h.view().c2.queued).toBe(true);
+    return h;
+  }
+
+  it("更新時刻が重なり順番待ちになったカラムは順番待ちとして扱われる", () => {
+    const h = setup();
+    h.scheduler.setTargets([spec("c1", "a1"), spec("c2", "a2")]);
+
+    h.tickEachSecond(0, 60);
+
+    expect(h.firedIds()).toEqual(["c1"]);
+    expect(h.view().c1).toMatchObject({ remaining: 60, queued: false });
+    expect(h.view().c2).toMatchObject({ remaining: 0, queued: true });
+  });
+
+  it("同じアカウントの回数制限で待つカラムは更新が始まるまで順番待ちとして扱われ続ける", () => {
+    const h = setup();
+    h.scheduler.setTargets(
+      ["c1", "c2", "c3", "c4", "c5"].map((id) => spec(id, "a1")),
+    );
+
+    h.tickEachSecond(0, 119);
+    expect(h.firedIds()).toEqual(["c1", "c2", "c3", "c4"]);
+    expect(h.view().c5.queued).toBe(true);
+
+    h.tickAt(120);
+    expect(h.firedIds()).toContain("c5");
+    expect(h.view().c5).toMatchObject({ remaining: 60, queued: false });
+  });
+
+  it("順番待ちの間に更新周期を変えると順番待ちではなく新しい残り秒数になる", () => {
+    const h = setupQueued();
+
+    h.setNow(63);
+    h.scheduler.setTargets([spec("c1", "a1"), spec("c2", "a2", 120)]);
+
+    expect(h.view().c2).toMatchObject({ remaining: 120, queued: false });
+  });
+
+  it("枠が空いていてすぐ更新されるカラムは順番待ちにならない", () => {
+    const h = setup();
+    h.scheduler.setTargets([spec("c1", "a1")]);
+
+    h.tickEachSecond(0, 59);
+    expect(h.view().c1.queued).toBe(false);
+    h.tickAt(60);
+
+    expect(h.firedIds()).toEqual(["c1"]);
+    expect(h.view().c1).toMatchObject({ remaining: 60, queued: false });
+  });
+
+  it("順番待ちのカラムの自動更新が始まると順番待ちでなくなる", () => {
+    const h = setupQueued();
+
+    h.tickEachSecond(63, 65);
+
+    expect(h.firedIds()).toEqual(["c1", "c2"]);
+    expect(h.view().c2).toMatchObject({ remaining: 60, queued: false });
+  });
+
+  it("順番待ちのカラムを手動で更新すると順番待ちでなくなる", () => {
+    const h = setupQueued();
+
+    h.setNow(63);
+    h.scheduler.resetColumn("c2");
+
+    expect(h.view().c2).toMatchObject({ remaining: 60, queued: false });
+  });
+
+  it("順番待ちの間に更新を見送る条件に当てはまると一時停止として扱われ順番待ちではなくなる", () => {
+    const h = setupQueued({ settings: minimizedSettings });
+
+    h.env.activity = { appActive: true, minimized: true };
+    h.tickAt(63);
+
+    expect(h.view().c2.pause).toEqual({ reason: "minimized" });
+    expect(h.view().c2.queued).toBe(false);
+  });
+
+  it("順番待ちの間に自動停止になると一時停止として扱われ順番待ちではなくなる", () => {
+    const h = setupQueued();
+
+    h.setNow(63);
+    h.scheduler.ingestTimelineResponse("a2", { status: 429 });
+    h.tickAt(63);
+
+    expect(h.view().c2.pause?.reason).toBe("autoStop");
+    expect(h.view().c2.queued).toBe(false);
+  });
+
+  it("厳密では更新時刻が重なっても順番待ちにならない", () => {
+    const h = setup({ timing: "strict" });
+    h.scheduler.setTargets([spec("c1", "a1"), spec("c2", "a1")]);
+
+    h.setNow(60);
+    h.scheduler.ingestTimelineResponse("x", { status: 429 });
+    expect(h.view().c1.queued).toBe(false);
+    expect(h.view().c2.queued).toBe(false);
+
+    h.tickAt(60);
+
+    expect(h.firedIds()).toEqual(["c1", "c2"]);
+    expect(h.view().c1.queued).toBe(false);
+    expect(h.view().c2.queued).toBe(false);
   });
 });
 

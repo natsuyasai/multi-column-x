@@ -9,6 +9,8 @@ export interface AutoReloadPause {
 export interface ColumnView {
   remaining: number;
   pause: AutoReloadPause | null;
+  /** 順番待ち（揺らぎありで時刻を過ぎ、見送りも無いのにまだ始まっていない） */
+  queued: boolean;
 }
 type ReloadAllPhase = "idle" | "running" | "cooldown";
 
@@ -58,6 +60,7 @@ function reuseView(
     if (
       prev !== undefined &&
       prev.remaining === cur.remaining &&
+      prev.queued === cur.queued &&
       samePause(prev.pause, cur.pause)
     ) {
       merged[id] = prev;
