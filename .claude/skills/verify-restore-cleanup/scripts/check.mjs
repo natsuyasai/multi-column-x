@@ -62,6 +62,14 @@ const QUINT = [
     main: "current",
     inv: [R3],
     steps: 14,
+    expect: null,
+  },
+  {
+    name: "mutation-no-deferred-save",
+    file: "Restore.qnt",
+    main: "mutNoDeferredSave",
+    inv: [R3],
+    steps: 14,
     expect: R3,
   },
   {
