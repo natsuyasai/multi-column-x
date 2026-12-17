@@ -101,7 +101,7 @@ const QUINT = [
     main: "currentNoStray",
     inv: [D2],
     steps: 10,
-    expect: D2,
+    expect: null,
   },
   {
     name: "finding-startup-skipped",
@@ -112,12 +112,12 @@ const QUINT = [
     expect: D3,
   },
   {
-    name: "hypothetical-fix-merge",
+    name: "mutation-replace-all",
     file: "Cleanup.qnt",
-    main: "fixMerge",
+    main: "mutReplaceAll",
     inv: [D2],
-    steps: 8,
-    expect: null,
+    steps: 10,
+    expect: D2,
   },
   {
     name: "mutation-no-guard",

@@ -14,10 +14,11 @@
 //   - 起動時に読んだ予定には、使用中のフォルダが紛れ込んでいてもよい（ガードはこれへの備え）。
 //   - 復元（restoreInProgress）は開始と終了だけを写す。
 module Cleanup {
-  // ---- 壊しの切り替え（すべて false が今のコード）----
+  // ---- 壊しの切り替え（MUT_NO_GUARD = false, FIX_MERGE = true が今のコード）----
   // 再実行で使用中ガード（isActiveDataDirectory）を見ない
   const MUT_NO_GUARD: bool
-  // 修正案: 再実行の終わりに一覧を丸ごと置き換えず、処理した分だけを外す
+  // 再実行の終わりに、更新時点の一覧から開始時に読んだ分を外し、失敗した分を足す（今のコード）。
+  // false は直す前の「失敗した分で一覧を丸ごと置き換える」（壊し）
   const FIX_MERGE: bool
   // 起動時に読んだ予定に、使用中のフォルダが紛れ込んでいる場合を含めるか（D1 のガードはこれへの備え）
   const STRAY: bool
@@ -103,7 +104,7 @@ module Cleanup {
   // この await の間だけで、使用中で飛ばす周・最後の await のあとの setPendingDataDirectoryDeletions は
   // 同期で続く。そのため「削除を待つフォルダ」だけを todo に持ち、待ちが無くなった手で一覧を書き換える。
 
-  // 再実行の終わりの setPendingDataDirectoryDeletions(remaining) が書く一覧
+  // 再実行の終わりの setPendingDataDirectoryDeletions((current) => [...current から開始時に読んだ分を除く, ...remaining]) が書く一覧
   def finishedPending(rem: Set[str]): Set[str] =
     if (FIX_MERGE) pending.exclude(pendingSnap).union(rem) else rem
 
@@ -211,9 +212,9 @@ module Cleanup {
 }
 
 // 今のコード（予定に使用中のフォルダが紛れ込む場合を含む / 含まない）
-module current { import Cleanup(MUT_NO_GUARD = false, FIX_MERGE = false, STRAY = true).* }
-module currentNoStray { import Cleanup(MUT_NO_GUARD = false, FIX_MERGE = false, STRAY = false).* }
+module current { import Cleanup(MUT_NO_GUARD = false, FIX_MERGE = true, STRAY = true).* }
+module currentNoStray { import Cleanup(MUT_NO_GUARD = false, FIX_MERGE = true, STRAY = false).* }
 // 壊し: 使用中ガードを外す
-module mutNoGuard { import Cleanup(MUT_NO_GUARD = true, FIX_MERGE = false, STRAY = true).* }
-// 修正案: 再実行の終わりに、処理した分だけを外す
-module fixMerge { import Cleanup(MUT_NO_GUARD = false, FIX_MERGE = true, STRAY = false).* }
+module mutNoGuard { import Cleanup(MUT_NO_GUARD = true, FIX_MERGE = true, STRAY = true).* }
+// 壊し: 再実行の終わりに、失敗した分で一覧を丸ごと置き換える（直す前のコード）
+module mutReplaceAll { import Cleanup(MUT_NO_GUARD = false, FIX_MERGE = false, STRAY = false).* }
