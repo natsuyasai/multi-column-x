@@ -20,7 +20,9 @@ interface AccountRemovalDeps {
   removeAccount: (id: string) => void;
   removeColumnsByAccount: (accountId: string) => void;
   addPendingDataDirectoryDeletion: (dir: string) => void;
-  setPendingDataDirectoryDeletions: (dirs: string[]) => void;
+  setPendingDataDirectoryDeletions: (
+    dirs: string[] | ((current: string[]) => string[]),
+  ) => void;
 }
 
 /** 個別の破棄失敗はログのみに留め、後続の処理は続行する */
@@ -99,7 +101,8 @@ export function useAccountRemoval({
 
   /**
    * アプリ設定画面から呼ばれる、削除保留中のデータフォルダの再実行。
-   * 各パスへ DELETE_ACCOUNT_DATA を実行し、成功したものを再実行対象から外す。
+   * 各パスへ DELETE_ACCOUNT_DATA を実行し、成功したものを再実行対象から外し、失敗したものを残す。
+   * 再実行中に他の操作で追加された削除予定は残す（一覧は更新時点の最新から計算する）。
    * 安全策として、現在登録中のいずれかのアカウントの dataDirectory と一致するパスは
    * （誤って生きているアカウント・外部カラムのデータを消さないよう）削除を実行せず、対象からのみ外す。
    */
@@ -111,8 +114,9 @@ export function useAccountRemoval({
       accounts: currentAccounts,
       columns: currentColumns,
     } = useAppStore.getState();
+    const attempted = globalSettings.pendingDataDirectoryDeletions;
     const remaining: string[] = [];
-    for (const dir of globalSettings.pendingDataDirectoryDeletions) {
+    for (const dir of attempted) {
       if (isActiveDataDirectory(dir, currentAccounts, currentColumns)) {
         continue;
       }
@@ -123,7 +127,10 @@ export function useAccountRemoval({
         remaining.push(dir);
       }
     }
-    setPendingDataDirectoryDeletions(remaining);
+    setPendingDataDirectoryDeletions((current) => [
+      ...current.filter((dir) => !attempted.includes(dir)),
+      ...remaining,
+    ]);
     return { remaining: remaining.length };
   }, [setPendingDataDirectoryDeletions]);
 
