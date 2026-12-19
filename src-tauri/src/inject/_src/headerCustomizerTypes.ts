@@ -18,6 +18,9 @@ export const NAV_VISIBLE_KEY = "multi-column-x-nav-visible";
 export const TWEET_INPUT_HIDE_STYLE_ID =
   "multi-column-x-tweet-input-hide-style";
 export const HEADER_HIDE_STYLE_ID = "multi-column-x-header-hide-style";
+// 新 DOM で隠す対象に付ける印（useHeaderCustomizer が DOM の変化ごとに差分で付け外しする）。
+export const HIDE_HEADER_ATTR = "data-mcx-hide-header";
+export const HIDE_TWEET_INPUT_ATTR = "data-mcx-hide-tweet-input";
 export const BOTTOM_BAR_NAVIGATION_SELECTOR =
   '[data-testid="BottomBar"] [role="navigation"]';
 
@@ -61,6 +64,15 @@ export const DEFAULT_NAV_LINKS: Record<string, NavLink> = {
     labelKey: "header.link.messages",
     get label(): string {
       return navLabel("header.link.messages");
+    },
+    svgContent: `<svg viewBox="0 0 24 24" aria-hidden="true"><g><path d="M1.998 5.5c0-1.381 1.119-2.5 2.5-2.5h15c1.381 0 2.5 1.119 2.5 2.5v13c0 1.381-1.119 2.5-2.5 2.5h-15c-1.381 0-2.5-1.119-2.5-2.5v-13zm2.5-.5c-.276 0-.5.224-.5.5v2.764l8 3.638 8-3.636V5.5c0-.276-.224-.5-.5-.5h-15zm15.5 5.463l-8 3.636-8-3.638V18.5c0 .276.224.5.5.5h15c.276 0 .5-.224.5-.5v-8.037z"></path></g></svg>`,
+  },
+  チャット: {
+    href: "/i/chat",
+    ariaLabel: "チャット",
+    labelKey: "header.link.chat",
+    get label(): string {
+      return navLabel("header.link.chat");
     },
     svgContent: `<svg viewBox="0 0 24 24" aria-hidden="true"><g><path d="M1.998 5.5c0-1.381 1.119-2.5 2.5-2.5h15c1.381 0 2.5 1.119 2.5 2.5v13c0 1.381-1.119 2.5-2.5 2.5h-15c-1.381 0-2.5-1.119-2.5-2.5v-13zm2.5-.5c-.276 0-.5.224-.5.5v2.764l8 3.638 8-3.636V5.5c0-.276-.224-.5-.5-.5h-15zm15.5 5.463l-8 3.636-8-3.638V18.5c0 .276.224.5.5.5h15c.276 0 .5-.224.5-.5v-8.037z"></path></g></svg>`,
   },
@@ -125,3 +137,26 @@ export const DEFAULT_NAV_LINKS: Record<string, NavLink> = {
     svgContent: `<svg viewBox="0 0 24 24" aria-hidden="true"><g><path d="M23 3c-6.62-.1-10.38 2.421-13.05 6.03C7.29 12.61 6 17.331 6 22h2c0-1.007.07-2.012.19-3H12c4.1 0 7.48-3.082 7.94-7.054C22.79 10.147 23.17 6.359 23 3zm-7 8h-1.5v2H16c.63-.016 1.2-.08 1.72-.188C16.95 15.24 14.68 17 12 17H8.55c.57-2.512 1.57-4.851 3-6.78 2.16-2.912 5.29-4.911 9.45-5.187C20.95 8.079 19.9 11 16 11zM4 9V6H1V4h3V1h2v3h3v2H6v3H4z"></path></g></svg>`,
   },
 };
+
+const MESSAGES_HREF = "/messages";
+const CHAT_HREF = "/i/chat";
+
+/**
+ * 同じリンクを指す別名（旧「ダイレクトメッセージ」と新「チャット」）を 1 つの名前にそろえる。
+ * 既定リンクの href で対応づけるので、ここに画面文言は書かない。
+ */
+export function canonicalLinkLabel(label: string): string {
+  if (DEFAULT_NAV_LINKS[label]?.href !== CHAT_HREF) return label;
+  return (
+    Object.keys(DEFAULT_NAV_LINKS).find(
+      (key) => DEFAULT_NAV_LINKS[key].href === MESSAGES_HREF,
+    ) ?? label
+  );
+}
+
+/** 投稿ボタンの既定リンク（visibleLinks が空のとき、新しいナビには無いので補う）。 */
+export function defaultComposeLink(): NavLink | undefined {
+  return Object.values(DEFAULT_NAV_LINKS).find(
+    (link) => link.href === "/compose/post",
+  );
+}
