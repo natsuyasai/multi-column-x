@@ -6,14 +6,18 @@
 // 確認ダイアログが発生しない。
 //
 // 投稿フォームの特定（locale 非依存）:
-//   ホームタイムラインのコンテナ = 直接の子の一方が投稿フォーム（tweetTextarea_0 を含む）、
-//   別の子がタイムライン（cellInnerDiv を含む）である要素。その投稿フォーム側の子を
-//   "keep" ノードとする。
+//   ホームタイムラインのコンテナ = 直接の子の一方が投稿フォーム（表示されている textarea を含む）、
+//   別の子がタイムライン（セルを含む）である要素。その投稿フォーム側の子を "keep" ノードとする。
+//   textarea は旧 DOM が tweetTextarea_0、新 DOM が main 内の form と投稿画面の dialog 内の form。
+//   幅が狭いと新 DOM ではインライン投稿の form が DOM に残ったまま非表示になるため、
+//   「表示されている（getClientRects が空でない）」ものだけを対象にする。
 // スポットライト:
 //   keep ノードから <body> までの各階層で、経路外の兄弟を非表示化する。
 //   これによりサイドバー・ヘッダー・タイムライン・右カラム等が自然に隠れる。
 // 例外（whitelist）:
-//   投稿完了トースト [data-testid="toast"] を含む枝は隠さない（投稿成功フィードバックを残す）。
+//   投稿完了トーストを含む枝は隠さない（投稿成功フィードバックを残す）。旧 DOM は [data-testid="toast"]、
+//   新 DOM は未観測のため main を含む枝の外にある [role=alert] / [role=status] を候補にする
+//   （タイムラインの section の中の新着ピルなど、main の中の role=status は保護しない）。
 // 狭幅フォールバック（モバイル）:
 //   モバイル狭幅レイアウトでは /home にインライン投稿フォームが存在しない。
 //   その場合はコンポーズFAB（FAB_SELECTOR）を自動タップし、/compose/post への
@@ -24,9 +28,16 @@
 (function () {
   const HIDDEN_ATTR = "data-mcx-compose-hidden";
   const STYLE_ID = "mcx-compose-only";
-  const TEXTAREA_SELECTOR = '[data-testid="tweetTextarea_0"]';
-  const TIMELINE_CELL_SELECTOR = '[data-testid="cellInnerDiv"]';
+  // 旧: tweetTextarea_0。新: 投稿画面の dialog 内、main 内の form の textarea（この順に表示されているものを探す）
+  const TEXTAREA_SELECTORS = [
+    '[data-testid="tweetTextarea_0"]',
+    '[role="dialog"] form textarea',
+    "main form textarea",
+  ];
+  const LEGACY_TIMELINE_CELL_SELECTOR = '[data-testid="cellInnerDiv"]';
   const TOAST_SELECTOR = '[data-testid="toast"]';
+  // 新 DOM の投稿完了通知の候補（未観測）
+  const NEW_TOAST_SELECTOR = '[role="alert"], [role="status"]';
   const FAB_SELECTOR = '[data-testid="FloatingActionButtons_Tweet_Button"]';
   const COMPOSE_POST_PATH = "/compose/post";
   // MutationObserver の再適用スロットル（X の連続DOM変異での過剰再適用を抑制）。
@@ -60,6 +71,30 @@
     (document.head || document.documentElement).appendChild(style);
   }
 
+  // 表示されている要素か。祖先の display:none も反映される。表示判定はここに 1 つだけ持つ
+  // （jsdom のテストでは getClientRects をスタブにして切り替える）。
+  function isShown(el: Element): boolean {
+    return el.getClientRects().length > 0;
+  }
+
+  // 表示されている投稿欄の textarea（無ければ null）。
+  function findTextarea(): Element | null {
+    for (const selector of TEXTAREA_SELECTORS) {
+      const shown = Array.from(document.querySelectorAll(selector)).find(
+        isShown,
+      );
+      if (shown) return shown;
+    }
+    return null;
+  }
+
+  // タイムラインのセルを含むか（新: section ul > li[data-index]、旧: cellInnerDiv）。
+  function hasTimelineCell(el: Element): boolean {
+    return window.__mcxXDom
+      ? window.__mcxXDom.cellsIn(el).length > 0
+      : el.querySelector(LEGACY_TIMELINE_CELL_SELECTOR) !== null;
+  }
+
   // 投稿フォーム領域（keep ノード）を特定する。見つからなければ null。
   function findKeepNode(textarea: Element): Element | null {
     let node: Element = textarea;
@@ -67,9 +102,7 @@
       const parent = node.parentElement;
       const kids = Array.from(parent.children);
       const composerKid = kids.find((k) => k.contains(textarea));
-      const timelineKid = kids.find((k) =>
-        k.querySelector(TIMELINE_CELL_SELECTOR),
-      );
+      const timelineKid = kids.find(hasTimelineCell);
       if (composerKid && timelineKid && composerKid !== timelineKid) {
         return composerKid;
       }
@@ -78,9 +111,22 @@
     return null;
   }
 
+  // 新 DOM のトースト候補を含む枝か。main の中（タイムラインの section の新着ピルなど）と
+  // main を含む枝は対象外で、main の外の枝だけを保護する。
+  function hasNewToast(el: Element): boolean {
+    if (el.closest("main") || el.querySelector("main")) return false;
+    return (
+      el.matches(NEW_TOAST_SELECTOR) || !!el.querySelector(NEW_TOAST_SELECTOR)
+    );
+  }
+
   // トースト（投稿完了通知）を含む枝は隠さない。
   function isProtected(el: Element): boolean {
-    return el.matches(TOAST_SELECTOR) || !!el.querySelector(TOAST_SELECTOR);
+    return (
+      el.matches(TOAST_SELECTOR) ||
+      !!el.querySelector(TOAST_SELECTOR) ||
+      hasNewToast(el)
+    );
   }
 
   // 非表示にすべき兄弟要素の集合を算出する（keep パス上の各階層の、経路外・
@@ -119,13 +165,26 @@
   // 状態で再タップしてしまわないよう何もしない。
   function tryNavigateToComposePost(): void {
     if (location.pathname === COMPOSE_POST_PATH) return;
-    const fab = document.querySelector<HTMLElement>(FAB_SELECTOR);
-    fab?.click();
+    findFab()?.click();
+  }
+
+  // 旧: FloatingActionButtons_Tweet_Button。新: 下部の枝（main を含む兄弟より後ろ）の FAB（button）。
+  function findFab(): HTMLElement | null {
+    const legacy = document.querySelector<HTMLElement>(FAB_SELECTOR);
+    if (legacy) return legacy;
+    const hub = window.__mcxXDom;
+    if (!hub) return null;
+    for (const branch of hub.navBranches()) {
+      if (!hub.isBottomNavBranch(branch)) continue;
+      const fab = hub.fabIn(branch);
+      if (fab) return fab;
+    }
+    return null;
   }
 
   // スポットライトを（再）適用する。テストからも呼べるよう公開する。
   function applyComposeOnly(): void {
-    const textarea = document.querySelector(TEXTAREA_SELECTOR);
+    const textarea = findTextarea();
     if (!textarea) {
       tryNavigateToComposePost();
       return;
