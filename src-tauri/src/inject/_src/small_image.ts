@@ -11,6 +11,29 @@
     return getImageRoot(element.parentElement);
   }
 
+  // 新しい X の画面: 投稿の -attachments の直下の子のうち、写真のリンクを含むものが carousel の外枠。
+  // 引用の入れ物（中の写真は縮めない）は対象にしない。リンクカードは写真のリンクを持たないので対象外になる
+  function isPhotoBlock(child: Element): boolean {
+    const hub = window.__mcxXDom;
+    if (!hub) return false;
+    return (
+      hub.quoteContainerOf(child) !== child &&
+      hub.photoLinksIn(child).length > 0
+    );
+  }
+
+  function setPhotoBlockWidth(): void {
+    document.body
+      .querySelectorAll('[id$="-attachments"]')
+      .forEach((attachments) => {
+        Array.from(attachments.children)
+          .filter(isPhotoBlock)
+          .forEach((block) => {
+            (block as HTMLElement).style.width = IMAGE_WIDTH;
+          });
+      });
+  }
+
   function setSmallImage(): void {
     const images = document.body.querySelectorAll(
       "div[data-testid='tweetPhoto']",
@@ -20,6 +43,7 @@
       if (root === null) return;
       (root as HTMLElement).style.width = IMAGE_WIDTH;
     });
+    setPhotoBlockWidth();
   }
 
   function observeDOMChanges(): void {
