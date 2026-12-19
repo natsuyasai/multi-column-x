@@ -494,10 +494,16 @@
   }
 
   // 写真のリンク: /<user>/status/<id>/photo/<n>（プロフィール画像の /<user>/photo は含めない）
+  function isPhotoLink(el: Element): boolean {
+    return (
+      el.tagName === "A" && PHOTO_HREF_RE.test(el.getAttribute("href") ?? "")
+    );
+  }
+
   function photoLinksIn(root: ParentNode): HTMLAnchorElement[] {
     return Array.from(
       root.querySelectorAll<HTMLAnchorElement>('a[href*="/photo/"]'),
-    ).filter((a) => PHOTO_HREF_RE.test(a.getAttribute("href") ?? ""));
+    ).filter(isPhotoLink);
   }
 
   function photoIndexOf(link: Element): number {
@@ -808,6 +814,10 @@
     return toVideoInfo(found);
   }
 
+  function isCardImage(el: Element): boolean {
+    return el.matches(CARD_IMAGE_SELECTOR);
+  }
+
   function cardImagesIn(root: ParentNode): HTMLImageElement[] {
     return Array.from(
       root.querySelectorAll<HTMLImageElement>(CARD_IMAGE_SELECTOR),
@@ -828,6 +838,7 @@
   }
 
   const part: McxXDomMedia = {
+    isPhotoLink,
     photoLinksIn,
     photoIndexOf,
     videoPlayerOf,
@@ -843,6 +854,7 @@
     statusPathFor,
     mediaIndexOf,
     videoInfoOf,
+    isCardImage,
     cardImagesIn,
     isInDock,
   };

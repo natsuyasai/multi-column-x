@@ -75,6 +75,7 @@ describe("inject/x_dom ハブの公開", () => {
       "inlineComposers",
       "rightSidebar",
       "primaryColumn",
+      "isPhotoLink",
       "photoLinksIn",
       "photoIndexOf",
       "videoPlayerOf",
@@ -90,6 +91,7 @@ describe("inject/x_dom ハブの公開", () => {
       "statusPathFor",
       "mediaIndexOf",
       "videoInfoOf",
+      "isCardImage",
       "cardImagesIn",
       "isInDock",
     ];

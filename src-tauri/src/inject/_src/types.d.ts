@@ -212,6 +212,7 @@ declare global {
   }
 
   interface McxXDomMedia {
+    isPhotoLink: (el: Element) => boolean;
     photoLinksIn: (root: ParentNode) => HTMLAnchorElement[];
     photoIndexOf: (link: Element) => number;
     videoPlayerOf: (node: Element) => HTMLElement | null;
@@ -227,6 +228,7 @@ declare global {
     statusPathFor: (el: Element) => string | null;
     mediaIndexOf: (el: Element) => number;
     videoInfoOf: (start: Element) => McxVideoInfo | null;
+    isCardImage: (el: Element) => boolean;
     cardImagesIn: (root: ParentNode) => HTMLImageElement[];
     isInDock: (node: Element) => boolean;
   }

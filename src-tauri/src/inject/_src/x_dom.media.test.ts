@@ -58,6 +58,8 @@ describe("inject/x_dom メディア: 写真", () => {
 
     expect(links).toHaveLength(2);
     expect(links.map(hub.photoIndexOf)).toEqual([1, 2]);
+    expect(links.every(hub.isPhotoLink)).toBe(true);
+    expect(hub.isPhotoLink(profile)).toBe(false);
   });
 
   it("リンクカードの画像だけを列挙する", () => {
@@ -67,6 +69,10 @@ describe("inject/x_dom メディア: 写真", () => {
 
     expect(images).toHaveLength(1);
     expect(images[0].getAttribute("src")).toContain("/card_img/");
+    expect(hub.isCardImage(images[0])).toBe(true);
+    expect(hub.isCardImage(post.querySelector("img[src*='/media/']")!)).toBe(
+      false,
+    );
   });
 });
 
