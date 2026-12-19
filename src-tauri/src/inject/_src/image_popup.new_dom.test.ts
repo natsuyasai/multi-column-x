@@ -37,20 +37,21 @@ function mount(post: HTMLElement): HTMLElement {
   return post;
 }
 
+function overlayOf(root: ParentNode, index: number): Element {
+  return Array.from(root.querySelectorAll("video"))[index]
+    .nextElementSibling as Element;
+}
+
 function playButtonIn(root: ParentNode, index = 0): HTMLElement {
-  return root
-    .querySelectorAll("video")
-    [index].nextElementSibling!.querySelector(
-      'button:not([tabindex="-1"])',
-    ) as HTMLElement;
+  return overlayOf(root, index).querySelector(
+    'button:not([tabindex="-1"])',
+  ) as HTMLElement;
 }
 
 function overlayButtonIn(root: ParentNode, index = 0): HTMLElement {
-  return root
-    .querySelectorAll("video")
-    [index].nextElementSibling!.querySelector(
-      'button[tabindex="-1"]',
-    ) as HTMLElement;
+  return overlayOf(root, index).querySelector(
+    'button[tabindex="-1"]',
+  ) as HTMLElement;
 }
 
 function lastBridgeMessage(): unknown {
