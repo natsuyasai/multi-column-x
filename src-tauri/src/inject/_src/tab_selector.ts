@@ -21,13 +21,11 @@
     return null;
   }
 
+  // タブ名は tabLabel で取る（新しい画面はラベルが二重の span で描かれ textContent が二重になる）
   function selectTab(tabName: string): boolean {
-    const tabs = document.querySelectorAll<HTMLElement>(
-      'div[role="tablist"] div[role="tab"]',
-    );
-    for (const tab of tabs) {
-      const span = tab.querySelector("span");
-      if (span && span.textContent === tabName) {
+    const xdom = window.__mcxXDom as McxXDom;
+    for (const tab of xdom.tabsIn()) {
+      if (xdom.tabLabel(tab) === tabName) {
         tab.click();
         return true;
       }

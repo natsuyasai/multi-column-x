@@ -6,6 +6,8 @@
 // URL 変化検知（MutationObserver）が担う。そのため各テストは
 // 「特定の URL で import したときの副作用」として検証する（vi.resetModules）。
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import "./x_dom";
+import { buildTabList } from "./x_dom_test_dom";
 
 // tab_selector.ts は「URL 変更を検知し続ける」ための MutationObserver を
 // import のたびに新規登録し、それ自身を disconnect する手段を公開しない
@@ -97,5 +99,48 @@ describe("inject/tab_selector", () => {
     await importTabSelector();
 
     expect(clickSpy).not.toHaveBeenCalled();
+  });
+
+  describe("新しい X の画面", () => {
+    // ラベルが二重の span で描かれ、タブは button[role=tab]（通知は a）
+    function mountTabs(
+      labels: string[],
+      tag: "button" | "a" = "button",
+    ): HTMLElement[] {
+      const list = buildTabList(labels, { tag });
+      document.body.appendChild(list);
+      return Array.from(list.querySelectorAll<HTMLElement>('[role="tab"]'));
+    }
+
+    it("二重描画のラベルでも名前が一致するタブをクリックする", async () => {
+      history.pushState({}, "", "/home?" + encodeURIComponent("フォロー中"));
+      const [forYou, following] = mountTabs(["おすすめ", "フォロー中"]);
+      const forYouClick = vi.fn();
+      const followingClick = vi.fn();
+      forYou.addEventListener("click", forYouClick);
+      following.addEventListener("click", followingClick);
+
+      await importTabSelector();
+
+      expect(followingClick).toHaveBeenCalledTimes(1);
+      expect(forYouClick).not.toHaveBeenCalled();
+    });
+
+    it("後からタブ列が描画されても名前が一致するタブをクリックする", async () => {
+      vi.useFakeTimers();
+      try {
+        history.pushState({}, "", "/home?" + encodeURIComponent("おすすめ"));
+        await importTabSelector();
+        const [forYou] = mountTabs(["おすすめ", "フォロー中"]);
+        const click = vi.fn();
+        forYou.addEventListener("click", click);
+
+        vi.advanceTimersByTime(300);
+
+        expect(click).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 });
