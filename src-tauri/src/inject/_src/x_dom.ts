@@ -521,7 +521,12 @@
   // 動画プレイヤーのルート: video を直下に持つ最寄りの祖先（video 自身から始めると親）。
   // 動画・GIF・メディアビューアで共通に「video + 操作の重ね表示（兄弟）」の形になる
   function videoPlayerOf(node: Element): HTMLElement | null {
-    for (let cur: Element | null = node; cur; cur = cur.parentElement) {
+    const body = node.ownerDocument.body;
+    for (
+      let cur: Element | null = node;
+      cur && cur !== body;
+      cur = cur.parentElement
+    ) {
       if (videoOf(cur)) return cur as HTMLElement;
     }
     return null;
