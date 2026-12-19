@@ -469,3 +469,382 @@
   };
   window.__mcxXDom = Object.assign(window.__mcxXDom ?? {}, part) as McxXDom;
 })();
+
+// ---------------------------------------------------------------------------
+// メディア（写真・動画プレイヤー・引用・fiber・ドック）
+// ---------------------------------------------------------------------------
+(function () {
+  if (window.__mcxXDom?.videoPlayerOf) return;
+
+  const PHOTO_HREF_RE = /\/status\/\d+\/photo\/(\d+)/;
+  const STATUS_PATH_RE = /(\/[^/?#]+\/status\/\d+)/;
+  const STATUS_ID_RE = /\/status\/(\d+)/;
+  const STATUS_LOCATION_RE = /^(\/[^/]+\/status\/\d+)(?:\/|$)/;
+  // 引用の入れ物。通知カードやメディアタブの項目（aria-labelledby を持つ）とは区別する
+  const QUOTE_SELECTOR = 'div[role="link"][tabindex="0"][data-href]';
+  // 操作部の要素。全面の透明ボタン（tabindex=-1）は映像全体を覆うので含めない
+  const CONTROL_SELECTOR =
+    'button:not([tabindex="-1"]), [role="slider"], [role="progressbar"], [role="menu"], input';
+  const CARD_IMAGE_SELECTOR = 'a[href^="https://t.co/"] img[src*="/card_img/"]';
+  const FIBER_DEPTH = 80;
+  const MP4_TYPE = "video/mp4";
+
+  function hub(): McxXDom {
+    return window.__mcxXDom as McxXDom;
+  }
+
+  // 写真のリンク: /<user>/status/<id>/photo/<n>（プロフィール画像の /<user>/photo は含めない）
+  function photoLinksIn(root: ParentNode): HTMLAnchorElement[] {
+    return Array.from(
+      root.querySelectorAll<HTMLAnchorElement>('a[href*="/photo/"]'),
+    ).filter((a) => PHOTO_HREF_RE.test(a.getAttribute("href") ?? ""));
+  }
+
+  function photoIndexOf(link: Element): number {
+    const index = PHOTO_HREF_RE.exec(link.getAttribute("href") ?? "")?.[1];
+    return index === undefined ? 1 : Number(index);
+  }
+
+  function videoOf(player: Element): HTMLVideoElement | null {
+    const video = Array.from(player.children).find(
+      (c) => c.tagName === "VIDEO",
+    );
+    return (video as HTMLVideoElement | undefined) ?? null;
+  }
+
+  // 動画プレイヤーのルート: video を直下に持つ最寄りの祖先（video 自身から始めると親）。
+  // 動画・GIF・メディアビューアで共通に「video + 操作の重ね表示（兄弟）」の形になる
+  function videoPlayerOf(node: Element): HTMLElement | null {
+    for (let cur: Element | null = node; cur; cur = cur.parentElement) {
+      if (videoOf(cur)) return cur as HTMLElement;
+    }
+    return null;
+  }
+
+  function overlayOf(video: Element): Element | null {
+    return video.nextElementSibling;
+  }
+
+  // 再生位置のバー（role=slider）から上へ辿り、映像を含まずボタンを含む最初の祖先 = 操作の帯
+  function controlBandOf(slider: Element, player: Element): Element | null {
+    let current = slider.parentElement;
+    while (current && current !== player && !current.querySelector("video")) {
+      if (current.querySelector("button")) return current;
+      current = current.parentElement;
+    }
+    return null;
+  }
+
+  function controlBandsOf(video: Element): Element[] {
+    const overlay = overlayOf(video);
+    const player = video.parentElement;
+    if (!overlay || !player) return [];
+    return Array.from(overlay.querySelectorAll('[role="slider"]'))
+      .map((slider) => controlBandOf(slider, player))
+      .filter((band): band is Element => band !== null);
+  }
+
+  // 再生ボタン: video の次の兄弟の中で、操作の帯の外にある button:not([tabindex="-1"])。
+  // 再生中の一時停止・ミュート・設定・全画面は帯の中にあるので含めない
+  function playButtonOf(video: Element): HTMLButtonElement | null {
+    const overlay = overlayOf(video);
+    if (!overlay) return null;
+    const bands = controlBandsOf(video);
+    const buttons = overlay.querySelectorAll<HTMLButtonElement>(
+      'button:not([tabindex="-1"])',
+    );
+    return (
+      Array.from(buttons).find(
+        (b) => !bands.some((band) => band.contains(b)),
+      ) ?? null
+    );
+  }
+
+  // 全面の透明ボタン（tabindex=-1）。Android のサムネイルのタップ判定に使う
+  function overlayButtonOf(video: Element): HTMLButtonElement | null {
+    return (
+      overlayOf(video)?.querySelector<HTMLButtonElement>(
+        'button[tabindex="-1"]',
+      ) ?? null
+    );
+  }
+
+  // 再生前か: 再生ボタンがあり、再生位置のバー（role=slider）がまだ無い
+  function isPrePlay(video: Element): boolean {
+    return (
+      playButtonOf(video) !== null &&
+      overlayOf(video)?.querySelector('[role="slider"]') === null
+    );
+  }
+
+  // node が動画の再生ボタンそのもの（またはその中）なら、その button
+  function playButtonFromTarget(node: Element): HTMLButtonElement | null {
+    const button = node.closest("button");
+    if (!button) return null;
+    const player = videoPlayerOf(button);
+    const video = player ? videoOf(player) : null;
+    return video && playButtonOf(video) === button ? button : null;
+  }
+
+  // Android のサムネイルのタップ: 再生前の動画の映像・全面ボタン・サムネイルを押したとき、その動画の再生ボタンを返す
+  function playButtonForTap(node: Element): HTMLButtonElement | null {
+    const player = videoPlayerOf(node);
+    const video = player ? videoOf(player) : null;
+    if (!video || !isPrePlay(video)) return null;
+    return playButtonOf(video);
+  }
+
+  // 動画の操作部の上か（再生ボタン・再生位置のバー・操作の帯）。全面の透明ボタンは含めない
+  function isOnPlayerControl(node: Element): boolean {
+    const player = videoPlayerOf(node);
+    const video = player ? videoOf(player) : null;
+    const overlay = video ? overlayOf(video) : null;
+    if (!video || !overlay || !overlay.contains(node)) return false;
+    const control = node.closest(CONTROL_SELECTOR);
+    if (
+      control &&
+      overlay.contains(control) &&
+      !control.querySelector("video")
+    ) {
+      return true;
+    }
+    return controlBandsOf(video).some((band) => band.contains(node));
+  }
+
+  function isMediaViewerVideo(video: Element): boolean {
+    return (
+      hub().isMediaViewerPathname(window.location.pathname) &&
+      video.closest('[role="dialog"]') !== null
+    );
+  }
+
+  // 引用の入れ物（div[role=link][tabindex=0][data-href]。aria-labelledby を持たない）
+  function quoteContainerOf(el: Element): HTMLElement | null {
+    for (
+      let cur = el.closest<HTMLElement>(QUOTE_SELECTOR);
+      cur;
+      cur = cur.parentElement?.closest<HTMLElement>(QUOTE_SELECTOR) ?? null
+    ) {
+      if (!cur.hasAttribute("aria-labelledby")) return cur;
+    }
+    return null;
+  }
+
+  // 引用元の status リンク: data-href、無ければ中の a[tabindex="-1"][href*="/status/"]
+  function quoteLinkOf(container: Element): string | null {
+    const sources = [
+      container.getAttribute("data-href"),
+      container
+        .querySelector('a[tabindex="-1"][href*="/status/"]')
+        ?.getAttribute("href"),
+    ];
+    return sources.find((s) => s && STATUS_ID_RE.test(s)) ?? null;
+  }
+
+  function quotedStatusIdOf(container: Element): string | null {
+    const link = quoteLinkOf(container);
+    return link ? (STATUS_ID_RE.exec(link)?.[1] ?? null) : null;
+  }
+
+  // el が属する投稿の /<user>/status/<id>。引用の中は引用元、投稿詳細の対象投稿
+  // （role の無い article。data-href も無い）は現在の URL から取る
+  function statusPathFor(el: Element): string | null {
+    const quote = quoteContainerOf(el);
+    if (quote) {
+      const link = quoteLinkOf(quote);
+      return link ? (STATUS_PATH_RE.exec(link)?.[1] ?? null) : null;
+    }
+    const post = hub().postOf(el);
+    if (post) return hub().statusPathOf(post);
+    if (el.closest("article")) {
+      return STATUS_LOCATION_RE.exec(window.location.pathname)?.[1] ?? null;
+    }
+    return null;
+  }
+
+  // 投稿（引用の中なら引用）の中のメディアの並び: 写真のリンクと動画プレイヤーを文書順に。
+  // 外側の投稿の数え方には、引用の中のメディアを含めない
+  function mediaItemsIn(container: Element): Element[] {
+    const quote = quoteContainerOf(container);
+    const items = [
+      ...photoLinksIn(container),
+      ...Array.from(container.querySelectorAll("video")).flatMap((v) =>
+        v.parentElement ? [v.parentElement] : [],
+      ),
+    ];
+    return items
+      .filter((item) => quoteContainerOf(item) === quote)
+      .sort((a, b) =>
+        a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING
+          ? -1
+          : 1,
+      );
+  }
+
+  // el を含むメディア項目の 1 始まりの番号（/photo/N・/video/N の N）。取れなければ 1
+  function mediaIndexOf(el: Element): number {
+    const container =
+      quoteContainerOf(el) ?? hub().postOf(el) ?? el.closest("article");
+    const item = el.closest('a[href*="/photo/"]') ?? videoPlayerOf(el);
+    if (!container || !item) return 1;
+    const index = mediaItemsIn(container).indexOf(item);
+    return index >= 0 ? index + 1 : 1;
+  }
+
+  interface Fiber {
+    memoizedProps?: unknown;
+    return?: Fiber | null;
+  }
+
+  function fiberOf(el: Element): Fiber | null {
+    const key = Object.keys(el).find((k) => k.startsWith("__reactFiber$"));
+    return key ? ((el as unknown as Record<string, Fiber>)[key] ?? null) : null;
+  }
+
+  function dig(value: unknown, ...path: string[]): unknown {
+    return path.reduce<unknown>(
+      (current, name) =>
+        typeof current === "object" && current !== null
+          ? (current as Record<string, unknown>)[name]
+          : undefined,
+      value,
+    );
+  }
+
+  function str(value: unknown): string | null {
+    return typeof value === "string" && value !== "" ? value : null;
+  }
+
+  function toVariants(raw: unknown): McxVideoVariant[] {
+    if (!Array.isArray(raw)) return [];
+    return raw.flatMap((item) => {
+      const contentType = dig(item, "content_type") ?? dig(item, "type");
+      const url = dig(item, "url") ?? dig(item, "src");
+      const bitrate = dig(item, "bitrate");
+      if (typeof contentType !== "string" || typeof url !== "string") return [];
+      const variant: McxVideoVariant = { contentType, url };
+      if (typeof bitrate === "number") variant.bitrate = bitrate;
+      return [variant];
+    });
+  }
+
+  interface VideoFound {
+    permalink: string | null;
+    tweetId: string | null;
+    progressiveSrc: string | null;
+    downloadUrl: string | null;
+    poster: string | null;
+    variants: McxVideoVariant[];
+  }
+
+  // 1 つの props（fiber の props と、その children.props）から、まだ見つかっていないものを拾う
+  function pickVideoProps(props: unknown, found: VideoFound): void {
+    found.permalink ??= str(dig(props, "mediaPermalink"));
+    found.tweetId ??= str(dig(props, "content", "tweetId"));
+    found.progressiveSrc ??= str(dig(props, "progressiveSrc"));
+    found.downloadUrl ??= str(dig(props, "downloadUrl"));
+    found.poster ??= str(dig(props, "poster"));
+    if (found.variants.length === 0) {
+      found.variants = toVariants(
+        dig(
+          props,
+          "controlBarTopContent",
+          "props",
+          "media",
+          "video_info",
+          "variants",
+        ) ?? dig(props, "media", "video_info", "variants"),
+      );
+    }
+  }
+
+  function walkVideoFibers(start: Element, found: VideoFound): void {
+    let fiber = fiberOf(start);
+    for (let depth = 0; fiber && depth < FIBER_DEPTH; depth++) {
+      const props = fiber.memoizedProps;
+      pickVideoProps(props, found);
+      pickVideoProps(dig(props, "children", "props"), found);
+      if (found.permalink && found.variants.length > 0) return;
+      fiber = fiber.return ?? null;
+    }
+  }
+
+  function toVideoInfo(found: VideoFound): McxVideoInfo | null {
+    const mp4 = found.downloadUrl ?? found.progressiveSrc;
+    let variants = found.variants;
+    if (variants.length === 0 && mp4) {
+      variants = [{ contentType: MP4_TYPE, url: mp4 }];
+    }
+    const videoId =
+      found.tweetId ??
+      (found.permalink ? STATUS_ID_RE.exec(found.permalink)?.[1] : null) ??
+      null;
+    if (variants.length === 0 && !found.permalink) return null;
+    return {
+      variants,
+      videoId,
+      permalink: found.permalink,
+      poster: found.poster,
+    };
+  }
+
+  // 動画の fiber の props から、再生と保存に必要な情報を取る。
+  // start は動画プレイヤーのルート（video の親）や、その親（動画のグループ）。見つかるまで
+  // start・中の video・親の順に fiber を上へ辿る
+  function videoInfoOf(start: Element): McxVideoInfo | null {
+    const found: VideoFound = {
+      permalink: null,
+      tweetId: null,
+      progressiveSrc: null,
+      downloadUrl: null,
+      poster: null,
+      variants: [],
+    };
+    const video = videoOf(start);
+    for (const el of [start, video, start.parentElement]) {
+      if (el) walkVideoFibers(el, found);
+      if (found.permalink && found.variants.length > 0) break;
+    }
+    return toVideoInfo(found);
+  }
+
+  function cardImagesIn(root: ParentNode): HTMLImageElement[] {
+    return Array.from(
+      root.querySelectorAll<HTMLImageElement>(CARD_IMAGE_SELECTOR),
+    );
+  }
+
+  // DM・チャット・Grok のドック: main を含む枝（body 直下の要素）の外にある [role=region]
+  function isInDock(node: Element): boolean {
+    const region = node.closest('[role="region"]');
+    if (!region) return false;
+    const doc = node.ownerDocument;
+    let top: Element = region;
+    while (top.parentElement && top.parentElement !== doc.body) {
+      top = top.parentElement;
+    }
+    const main = doc.querySelector("main");
+    return main !== null && !top.contains(main);
+  }
+
+  const part: McxXDomMedia = {
+    photoLinksIn,
+    photoIndexOf,
+    videoPlayerOf,
+    playButtonOf,
+    overlayButtonOf,
+    isPrePlay,
+    playButtonFromTarget,
+    playButtonForTap,
+    isOnPlayerControl,
+    isMediaViewerVideo,
+    quoteContainerOf,
+    quotedStatusIdOf,
+    statusPathFor,
+    mediaIndexOf,
+    videoInfoOf,
+    cardImagesIn,
+    isInDock,
+  };
+  window.__mcxXDom = Object.assign(window.__mcxXDom ?? {}, part) as McxXDom;
+})();

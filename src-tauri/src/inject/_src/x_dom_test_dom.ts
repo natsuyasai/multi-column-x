@@ -20,12 +20,14 @@ export interface PostOptions {
   reposter?: string;
   /** 広告（-promoted の要素を作る） */
   promoted?: boolean;
-  /** 引用（-attachments の中に引用の入れ物を作る） */
-  quoted?: { user: string; id: string };
+  /** 引用（-attachments の中に引用の入れ物を作る。video で引用内に動画を置く） */
+  quoted?: { user: string; id: string; video?: boolean };
   /** 写真の枚数 */
   photos?: number;
-  /** 動画（再生前のプレイヤー） */
-  video?: boolean;
+  /** 動画。true は再生前のプレイヤー、"playing" は再生中（操作の帯あり） */
+  video?: boolean | "playing";
+  /** GIF（再生前から src を持つ video） */
+  gif?: boolean;
   /** リンクカード */
   card?: boolean;
 }
@@ -39,13 +41,43 @@ function photoHtml(user: string, id: string, count: number): string {
   return `<div><div><div>${items}</div></div></div>`;
 }
 
-function videoHtml(): string {
-  return `<div role="group" aria-label="動画"><div>
-    <video poster="https://pbs.twimg.com/amplify_video_thumb/1/img/a.jpg" preload="none" playsinline></video>
-    <div>
+const VIDEO_POSTER = "https://pbs.twimg.com/amplify_video_thumb/1/img/a.jpg";
+
+/** 再生前の動画の重ね表示: 全面の透明ボタン（tabindex=-1）・中央の再生ボタン・下端の進行バーと時間。 */
+function pendingOverlayHtml(): string {
+  return `<div>
       <div><button aria-label="再生" tabindex="-1"></button></div>
-      <div><img src="https://pbs.twimg.com/amplify_video_thumb/1/img/a.jpg"><div><button type="button" aria-label="再生"></button></div></div>
+      <div><img src="${VIDEO_POSTER}"><div><button type="button" aria-label="再生"></button></div></div>
       <div><div></div><div>00:19</div></div>
+    </div>`;
+}
+
+/** 再生中の動画の重ね表示: 全面ボタンは一時停止、下端に操作の帯（role=slider とボタン列）。 */
+function playingOverlayHtml(): string {
+  return `<div>
+      <div><button aria-label="一時停止" tabindex="-1"></button></div>
+      <div class="band">
+        <div role="group" aria-label="再生位置指定バー"><div role="slider" aria-label="再生位置指定バー" aria-valuenow="3" aria-valuemax="19" tabindex="0"></div></div>
+        <div><button aria-label="一時停止"></button><div>00:03</div><button aria-label="ミュート" aria-haspopup="dialog"></button><button aria-label="設定" aria-haspopup="menu"></button><button aria-label="全画面表示"></button></div>
+      </div>
+    </div>`;
+}
+
+function videoHtml(playing = false): string {
+  return `<div role="group" aria-label="動画"><div>
+    <video poster="${VIDEO_POSTER}" preload="none" playsinline></video>
+    ${playing ? playingOverlayHtml() : pendingOverlayHtml()}
+  </div></div>`;
+}
+
+/** GIF: div[role=group] は無く、再生前から video に src がある。 */
+function gifHtml(): string {
+  return `<div><div>
+    <video src="https://video.twimg.com/tweet_video/Gif1.mp4" poster="https://pbs.twimg.com/tweet_video_thumb/Gif1?format=webp" disablepictureinpicture preload="none"></video>
+    <div>
+      <button aria-label="再生" tabindex="-1"></button>
+      <div><img src="https://pbs.twimg.com/tweet_video_thumb/Gif1?format=webp"></div>
+      <div><div><button aria-label="再生"></button></div></div>
     </div>
   </div></div>`;
 }
@@ -57,10 +89,11 @@ function cardHtml(): string {
   </div>`;
 }
 
-function quoteHtml(user: string, id: string): string {
+function quoteHtml(user: string, id: string, video = false): string {
+  const media = video ? videoHtml() : photoHtml(user, id, 1);
   return `<div role="link" tabindex="0" data-slot="embedded-tweet-frame" data-navigation-stop data-href="/${user}/status/${id}">
     <a aria-hidden="true" tabindex="-1" href="/${user}/status/${id}"></a>
-    <article><div><div>quote author</div></div><div><span>quote text</span></div>${photoHtml(user, id, 1)}</article>
+    <article><div><div>quote author</div></div><div><span>quote text</span></div>${media}</article>
   </div>`;
 }
 
@@ -98,10 +131,13 @@ export function buildPost(options: PostOptions = {}): HTMLElement {
   add("text", `<span id="${p}-text">${options.text ?? "本文"}</span>`);
   const media: string[] = [];
   if (options.photos) media.push(photoHtml(user, id, options.photos));
-  if (options.video) media.push(videoHtml());
+  if (options.video) media.push(videoHtml(options.video === "playing"));
+  if (options.gif) media.push(gifHtml());
   if (options.card) media.push(cardHtml());
   if (options.quoted)
-    media.push(quoteHtml(options.quoted.user, options.quoted.id));
+    media.push(
+      quoteHtml(options.quoted.user, options.quoted.id, options.quoted.video),
+    );
   if (media.length > 0) {
     add("attachments", `<div id="${p}-attachments">${media.join("")}</div>`);
   }
@@ -356,6 +392,45 @@ export function buildStatusDetail(user: string, id: string): HTMLElement {
     inlineComposer: true,
     contents: [target, buildPost({ id: `${id}9` })],
   });
+}
+
+// ---------------------------------------------------------------------------
+// 新 DOM: メディアビューア・メディアタブ・ドック
+// ---------------------------------------------------------------------------
+
+/** メディアビューア（URL が /<user>/status/<id>/(photo|video)/N のときの div[role=dialog]）。 */
+export function buildMediaViewer(kind: "photo" | "video"): HTMLElement {
+  const media =
+    kind === "video"
+      ? `<div><div><video poster="${VIDEO_POSTER}" preload="none" playsinline></video>${pendingOverlayHtml()}</div></div>`
+      : `<div><img src="https://pbs.twimg.com/media/key1?format=png&name=large" alt="画像"></div>`;
+  return html(`<div role="dialog" aria-label="メディアビューアー" tabindex="-1">
+    <div><div><div>${media}</div>
+    <div><div role="group"><button aria-label="返信"></button></div></div>
+    <div><button aria-label="閉じる"></button></div></div></div>
+  </div>`);
+}
+
+/** プロフィールのメディアタブの項目（div[role=listitem] > div[role=link][aria-labelledby] > a）。 */
+export function buildMediaTabItem(
+  user: string,
+  id: string,
+  kind: "photo" | "video" = "photo",
+): HTMLElement {
+  const thumb =
+    kind === "video"
+      ? "https://pbs.twimg.com/amplify_video_thumb/2/img/b.jpg?format=jpg&name=medium"
+      : "https://pbs.twimg.com/media/key2?format=jpg&name=medium";
+  return html(`<div role="listitem"><div role="link" tabindex="0" aria-labelledby="mt${id}">
+    <a aria-labelledby="mt${id}" href="/${user}/status/${id}/${kind}/1"><span id="mt${id}">メディア</span><div><img src="${thumb}"></div></a>
+  </div></div>`);
+}
+
+/** DM・チャット・Grok のドック（body 直下の fixed の枠の中の button と div[role=region]）。 */
+export function buildDock(): HTMLElement {
+  return html(`<div style="position:fixed"><div>
+    <div><button aria-expanded="false"></button><div role="region" style="display:none"><div class="dock-inner"></div></div></div>
+  </div></div>`);
 }
 
 // ---------------------------------------------------------------------------

@@ -194,7 +194,45 @@ declare global {
     primaryColumn: (doc?: Document) => HTMLElement | null;
   }
 
-  interface McxXDom extends McxXDomPosts, McxXDomTabs, McxXDomLayout {}
+  interface McxVideoVariant {
+    contentType: string;
+    url: string;
+    bitrate?: number;
+  }
+
+  /** 動画の fiber の props から取った、再生と保存に必要な情報。 */
+  interface McxVideoInfo {
+    /** 保存に使う variants（HLS を含む）。無ければ mp4 の URL 1 本 */
+    variants: McxVideoVariant[];
+    /** 保存名に使う投稿 ID（content.tweetId、無ければ mediaPermalink の ID） */
+    videoId: string | null;
+    /** https://x.com/<user>/status/<id>/video/<n> */
+    permalink: string | null;
+    poster: string | null;
+  }
+
+  interface McxXDomMedia {
+    photoLinksIn: (root: ParentNode) => HTMLAnchorElement[];
+    photoIndexOf: (link: Element) => number;
+    videoPlayerOf: (node: Element) => HTMLElement | null;
+    playButtonOf: (video: Element) => HTMLButtonElement | null;
+    overlayButtonOf: (video: Element) => HTMLButtonElement | null;
+    isPrePlay: (video: Element) => boolean;
+    playButtonFromTarget: (node: Element) => HTMLButtonElement | null;
+    playButtonForTap: (node: Element) => HTMLButtonElement | null;
+    isOnPlayerControl: (node: Element) => boolean;
+    isMediaViewerVideo: (video: Element) => boolean;
+    quoteContainerOf: (el: Element) => HTMLElement | null;
+    quotedStatusIdOf: (container: Element) => string | null;
+    statusPathFor: (el: Element) => string | null;
+    mediaIndexOf: (el: Element) => number;
+    videoInfoOf: (start: Element) => McxVideoInfo | null;
+    cardImagesIn: (root: ParentNode) => HTMLImageElement[];
+    isInDock: (node: Element) => boolean;
+  }
+
+  interface McxXDom
+    extends McxXDomPosts, McxXDomTabs, McxXDomLayout, McxXDomMedia {}
 
   interface McxMediaPreviewApi {
     id: string;

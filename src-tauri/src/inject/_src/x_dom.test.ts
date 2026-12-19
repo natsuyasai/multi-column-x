@@ -75,6 +75,23 @@ describe("inject/x_dom ハブの公開", () => {
       "inlineComposers",
       "rightSidebar",
       "primaryColumn",
+      "photoLinksIn",
+      "photoIndexOf",
+      "videoPlayerOf",
+      "playButtonOf",
+      "overlayButtonOf",
+      "isPrePlay",
+      "playButtonFromTarget",
+      "playButtonForTap",
+      "isOnPlayerControl",
+      "isMediaViewerVideo",
+      "quoteContainerOf",
+      "quotedStatusIdOf",
+      "statusPathFor",
+      "mediaIndexOf",
+      "videoInfoOf",
+      "cardImagesIn",
+      "isInDock",
     ];
     for (const name of names) {
       expect(typeof hub[name], name).toBe("function");
