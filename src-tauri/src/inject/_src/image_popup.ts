@@ -108,6 +108,15 @@ export function findStatusPermalink(article: Element): string | null {
 export function findPlayButtonForMediaTap(target: Element): Element | null {
   // <a> 内（画像リンクなど）は従来のリンク判定を優先する。
   if (target.closest("a")) return null;
+  return (
+    findLegacyPlayButtonForMediaTap(target) ??
+    // 新しい X の画面: 再生前の動画の映像・全面ボタン・サムネイルのタップから、その動画の再生ボタン
+    window.__mcxXDom?.playButtonForTap(target) ??
+    null
+  );
+}
+
+function findLegacyPlayButtonForMediaTap(target: Element): Element | null {
   const interstitial = '[data-testid="previewInterstitial"]';
   let area: Element | null = target;
   while (area && !area.querySelector(interstitial)) {
@@ -144,7 +153,10 @@ export function findMediaIndex(
   const item =
     playButton.closest(photoSelector) ??
     playButton.closest('div[data-testid="previewInterstitial"]');
-  const container = root ?? playButton.closest("article");
+  const container =
+    root ??
+    playButton.closest('[role="article"]') ??
+    playButton.closest("article");
   if (!item || !container) return 1;
   const items = Array.from(
     container.querySelectorAll(
@@ -267,7 +279,8 @@ export function extractQuotedTweetId(container: Element): string | null {
     }
 
     // 通常ツイート: article の timestamp リンクから status を導出する（安定した DOM ベース）。
-    const article = playButton.closest("article");
+    const article =
+      playButton.closest('[role="article"]') ?? playButton.closest("article");
     if (!article) return false;
     const permalink = findStatusPermalink(article);
     if (!permalink) return false;
@@ -277,11 +290,35 @@ export function extractQuotedTweetId(container: Element): string | null {
     return true;
   }
 
+  // 新しい X の画面の動画の再生ボタン（video の次の兄弟の中、操作の帯の外）。
+  // 動画のページの URL は共有ハブが投稿・引用・投稿詳細・fiber から決める
+  function handleVideoPlay(playButton: Element, e: MouseEvent): boolean {
+    if (!isPopupEnabled("video")) return false;
+    const url = window.__mcxXDom?.videoPageUrlFor(playButton) ?? null;
+    if (!url) return false;
+    e.preventDefault();
+    e.stopPropagation();
+    openPopup(url);
+    return true;
+  }
+
+  function handlePlayControl(playButton: Element, e: MouseEvent): boolean {
+    return playButton.matches('button[data-testid="playButton"]')
+      ? handlePlayButton(playButton, e)
+      : handleVideoPlay(playButton, e);
+  }
+
   document.addEventListener(
     "click",
     function (e: MouseEvent) {
       const target = e.target as Element | null;
       if (!target) return;
+
+      const videoPlayButton = window.__mcxXDom?.playButtonFromTarget(target);
+      if (videoPlayButton && !videoPlayButton.closest("a")) {
+        handleVideoPlay(videoPlayButton, e);
+        return;
+      }
 
       // <a> に包まれていない playButton（インライン再生ボタン）を傍受する。
       const playButton = target.closest('button[data-testid="playButton"]');
@@ -298,7 +335,7 @@ export function extractQuotedTweetId(container: Element): string | null {
           window.__multiColumnXConfig?.mediaPopupRequiresMultiColumn === true
         ) {
           const thumbPlayButton = findPlayButtonForMediaTap(target);
-          if (thumbPlayButton) handlePlayButton(thumbPlayButton, e);
+          if (thumbPlayButton) handlePlayControl(thumbPlayButton, e);
         }
         return;
       }

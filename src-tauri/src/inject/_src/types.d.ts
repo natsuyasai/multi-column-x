@@ -228,6 +228,7 @@ declare global {
     statusPathFor: (el: Element) => string | null;
     mediaIndexOf: (el: Element) => number;
     videoInfoOf: (start: Element) => McxVideoInfo | null;
+    videoPageUrlFor: (el: Element) => string | null;
     isCardImage: (el: Element) => boolean;
     cardImagesIn: (root: ParentNode) => HTMLImageElement[];
     isInDock: (node: Element) => boolean;

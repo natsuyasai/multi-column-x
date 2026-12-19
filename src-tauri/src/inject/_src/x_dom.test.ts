@@ -91,6 +91,7 @@ describe("inject/x_dom ハブの公開", () => {
       "statusPathFor",
       "mediaIndexOf",
       "videoInfoOf",
+      "videoPageUrlFor",
       "isCardImage",
       "cardImagesIn",
       "isInDock",

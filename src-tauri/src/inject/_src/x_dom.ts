@@ -814,6 +814,15 @@
     return toVideoInfo(found);
   }
 
+  // 動画のページの絶対 URL（https://x.com/<user>/status/<id>/video/<n>）。DOM から投稿を特定できないときは
+  // fiber の mediaPermalink を使う。分からなければ null
+  function videoPageUrlFor(el: Element): string | null {
+    const path = statusPathFor(el);
+    if (path) return `https://x.com${path}/video/${mediaIndexOf(el)}`;
+    const player = videoPlayerOf(el);
+    return (player ? videoInfoOf(player)?.permalink : null) ?? null;
+  }
+
   function isCardImage(el: Element): boolean {
     return el.matches(CARD_IMAGE_SELECTOR);
   }
@@ -854,6 +863,7 @@
     statusPathFor,
     mediaIndexOf,
     videoInfoOf,
+    videoPageUrlFor,
     isCardImage,
     cardImagesIn,
     isInDock,

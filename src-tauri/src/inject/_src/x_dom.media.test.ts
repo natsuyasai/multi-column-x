@@ -280,6 +280,59 @@ describe("inject/x_dom メディア: 引用と投稿の特定", () => {
   });
 });
 
+describe("inject/x_dom メディア: 動画のページ URL", () => {
+  it("投稿の動画は投稿の /video/<n>、引用の動画は引用元の /video/<n> の絶対 URL になる", () => {
+    const post = mount(
+      buildPost({
+        id: "1900000000000000001",
+        user: "alice",
+        video: true,
+        quoted: { user: "bob", id: "1900000000000000050", video: true },
+      }),
+    );
+    const videos = post.querySelectorAll("video");
+
+    expect(hub.videoPageUrlFor(videos[0])).toBe(
+      "https://x.com/alice/status/1900000000000000001/video/1",
+    );
+    expect(hub.videoPageUrlFor(videos[1])).toBe(
+      "https://x.com/bob/status/1900000000000000050/video/1",
+    );
+  });
+
+  it("投稿詳細の対象投稿の動画は URL の status ID の /video/<n> になる", () => {
+    setPath("/carol/status/1900000000000000077");
+    const detail = mount(buildStatusDetail("carol", "190000000000000007"));
+    const target = detail.querySelector("article") as HTMLElement;
+    target.appendChild(document.createElement("video"));
+
+    expect(hub.videoPageUrlFor(target.querySelector("video")!)).toBe(
+      "https://x.com/carol/status/1900000000000000077/video/1",
+    );
+  });
+
+  it("DOM から投稿を特定できないときは fiber の mediaPermalink を使う", () => {
+    const orphan = mount(document.createElement("div"));
+    const video = document.createElement("video");
+    orphan.appendChild(video);
+    attachFiber(orphan, [
+      {
+        mediaPermalink: "https://x.com/dave/status/1900000000000000088/video/2",
+      },
+    ]);
+
+    expect(hub.videoPageUrlFor(video)).toBe(
+      "https://x.com/dave/status/1900000000000000088/video/2",
+    );
+  });
+
+  it("投稿も fiber も分からなければ null", () => {
+    const orphan = mount(document.createElement("div"));
+    orphan.appendChild(document.createElement("video"));
+    expect(hub.videoPageUrlFor(orphan.firstElementChild!)).toBeNull();
+  });
+});
+
 describe("inject/x_dom メディア: 動画の fiber", () => {
   it("動画プレイヤーの fiber の children.props から variants・投稿 ID・permalink を取る", () => {
     const post = mount(buildPost({ video: true }));
