@@ -378,6 +378,19 @@ describe("inject/ng_word", () => {
   });
 
   describe("新しい X の画面", () => {
+    function expectCollapsed(cell: HTMLElement): void {
+      // 空白を残さないよう display:none ではなく高さ 1px に畳む
+      expect(cell.style.display).not.toBe("none");
+      expect(cell.style.getPropertyValue("height")).toBe("1px");
+      expect(cell.style.getPropertyPriority("height")).toBe("important");
+      expect(cell.hasAttribute("data-mcx-ng-hidden")).toBe(true);
+    }
+
+    function expectNotCollapsed(cell: HTMLElement): void {
+      expect(cell.style.getPropertyValue("height")).toBe("");
+      expect(cell.hasAttribute("data-mcx-ng-hidden")).toBe(false);
+    }
+
     function mountNew(posts: HTMLElement[]): HTMLElement[] {
       const main = document.createElement("main");
       const section = buildTimelineSection(posts);
@@ -395,8 +408,8 @@ describe("inject/ng_word", () => {
 
       recheck();
 
-      expect(cells[0].style.display).toBe("none");
-      expect(cells[1].style.display).not.toBe("none");
+      expectCollapsed(cells[0]);
+      expectNotCollapsed(cells[1]);
       // 仮想リストの li は取り除かない
       expect(document.body.contains(cells[0])).toBe(true);
     });
@@ -411,9 +424,9 @@ describe("inject/ng_word", () => {
 
       recheck();
 
-      expect(cells[0].style.display).toBe("none");
-      expect(cells[1].style.display).not.toBe("none");
-      expect(cells[2].style.display).not.toBe("none");
+      expectCollapsed(cells[0]);
+      expectNotCollapsed(cells[1]);
+      expectNotCollapsed(cells[2]);
     });
 
     it("設定を変えて再チェックすると隠したセルが元に戻る", () => {
@@ -422,12 +435,29 @@ describe("inject/ng_word", () => {
         buildPost({ id: "1900000000000000106", text: "this is spam" }),
       ]);
       recheck();
-      expect(cells[0].style.display).toBe("none");
+      expectCollapsed(cells[0]);
 
       setConfig([]);
       recheck();
 
-      expect(cells[0].style.display).not.toBe("none");
+      expectNotCollapsed(cells[0]);
+    });
+
+    it("広告として隠したセルは NG ワードの設定を外しても戻さない", () => {
+      setConfig(["spam"]);
+      const cells = mountNew([
+        buildPost({ id: "1900000000000000109", text: "this is spam" }),
+      ]);
+      (window.__mcxXDom as McxXDom).collapseCell(cells[0], "ad");
+      recheck();
+      expect(cells[0].hasAttribute("data-mcx-ng-hidden")).toBe(true);
+
+      setConfig([]);
+      recheck();
+
+      expect(cells[0].hasAttribute("data-mcx-ng-hidden")).toBe(false);
+      expect(cells[0].hasAttribute("data-mcx-ad-hidden")).toBe(true);
+      expect(cells[0].style.getPropertyValue("height")).toBe("1px");
     });
 
     it("設定を変えても NG ワードの対象外のセルは表示のままである", () => {
@@ -466,7 +496,10 @@ describe("inject/ng_word", () => {
       document.querySelector("ul")!.appendChild(added);
       await Promise.resolve();
 
-      expect(added.style.display).toBe("none");
+      // display:none ではなく高さ 1px に畳む（空白を残さない）
+      expect(added.style.display).not.toBe("none");
+      expect(added.style.getPropertyValue("height")).toBe("1px");
+      expect(added.hasAttribute("data-mcx-ng-hidden")).toBe(true);
     });
   });
 });

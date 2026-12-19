@@ -182,6 +182,44 @@
     );
   }
 
+  // 隠したセルの高さを詰める。X の仮想リストは li の高さを測って後続の translateY を決めるが、
+  // 高さ 0 の測定結果は採用しない（display:none や height:0 では空白が残る）。li を 1px に畳むと
+  // X が測り直して後続を詰める。rect では隠しを判定できないので、理由ごとの印の属性で判定する
+  const HIDDEN_ATTRS: Record<McxHideReason, string> = {
+    ad: "data-mcx-ad-hidden",
+    ng: "data-mcx-ng-hidden",
+  };
+  const COLLAPSE_STYLES: Array<[string, string]> = [
+    ["height", "1px"],
+    ["overflow", "hidden"],
+    ["visibility", "hidden"],
+  ];
+
+  function collapseCell(cell: HTMLElement, reason: McxHideReason): void {
+    cell.setAttribute(HIDDEN_ATTRS[reason], "");
+    for (const [name, value] of COLLAPSE_STYLES) {
+      // 付与済みなら書き換えない（自分の変更で監視を再発火させない）
+      if (
+        cell.style.getPropertyValue(name) === value &&
+        cell.style.getPropertyPriority(name) === "important"
+      ) {
+        continue;
+      }
+      cell.style.setProperty(name, value, "important");
+    }
+  }
+
+  function isCellHidden(el: Element): boolean {
+    return Object.values(HIDDEN_ATTRS).some((attr) => el.hasAttribute(attr));
+  }
+
+  // この理由の印を外す。別の理由の印が残るあいだは畳んだままにする
+  function expandCell(cell: HTMLElement, reason: McxHideReason): void {
+    cell.removeAttribute(HIDDEN_ATTRS[reason]);
+    if (isCellHidden(cell)) return;
+    for (const [name] of COLLAPSE_STYLES) cell.style.removeProperty(name);
+  }
+
   const part: McxXDomPosts = {
     POST_SELECTOR,
     postsIn,
@@ -198,6 +236,9 @@
     statusIdFromLocation,
     isMediaViewerPathname,
     isMediaViewerOpen,
+    collapseCell,
+    expandCell,
+    isCellHidden,
   };
   window.__mcxXDom = Object.assign(window.__mcxXDom ?? {}, part) as McxXDom;
 })();

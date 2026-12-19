@@ -184,6 +184,19 @@ describe("inject/hide_ad", () => {
   });
 
   describe("新しい X の画面", () => {
+    function expectCollapsed(cell: HTMLElement): void {
+      // 空白を残さないよう display:none ではなく高さ 1px に畳む
+      expect(cell.style.display).not.toBe("none");
+      expect(cell.style.getPropertyValue("height")).toBe("1px");
+      expect(cell.style.getPropertyPriority("height")).toBe("important");
+      expect(cell.hasAttribute("data-mcx-ad-hidden")).toBe(true);
+    }
+
+    function expectNotCollapsed(cell: HTMLElement): void {
+      expect(cell.style.getPropertyValue("height")).toBe("");
+      expect(cell.hasAttribute("data-mcx-ad-hidden")).toBe(false);
+    }
+
     // 新 DOM の main は role 属性を持たない
     function mountNewTimeline(posts: HTMLElement[]): {
       main: HTMLElement;
@@ -206,8 +219,8 @@ describe("inject/hide_ad", () => {
 
       await runHideAd();
 
-      expect(cells[0].style.display).toBe("none");
-      expect(cells[1].style.display).not.toBe("none");
+      expectCollapsed(cells[0]);
+      expectNotCollapsed(cells[1]);
       // 仮想リストの li は取り除かない
       expect(document.body.contains(cells[0])).toBe(true);
     });
@@ -222,7 +235,7 @@ describe("inject/hide_ad", () => {
 
       await runHideAd();
 
-      expect(cells[0].style.display).toBe("none");
+      expectCollapsed(cells[0]);
     });
 
     it("twclid 付きリンクを持つ新しい画面の投稿のセルが非表示になる", async () => {
@@ -234,7 +247,7 @@ describe("inject/hide_ad", () => {
 
       await runHideAd();
 
-      expect(cells[0].style.display).toBe("none");
+      expectCollapsed(cells[0]);
     });
 
     it("監視の開始後に追加された広告の投稿のセルも非表示になる", async () => {
@@ -256,8 +269,40 @@ describe("inject/hide_ad", () => {
       ul.appendChild(added);
       await Promise.resolve();
 
-      expect(added.style.display).toBe("none");
-      expect(cells[0].style.display).not.toBe("none");
+      expectCollapsed(added);
+      expectNotCollapsed(cells[0]);
+    });
+
+    it("NG ワードで隠したセルは広告判定で隠し済みとして扱い、印を増やさない", async () => {
+      const ad = buildPost({ id: "1900000000000000017", promoted: true });
+      const { cells } = mountNewTimeline([ad]);
+      (window.__mcxXDom as McxXDom).collapseCell(cells[0], "ng");
+
+      await runHideAd();
+
+      expect(cells[0].hasAttribute("data-mcx-ad-hidden")).toBe(false);
+      expect(cells[0].style.getPropertyValue("height")).toBe("1px");
+    });
+
+    it("印があるのに高さの指定が欠けたセルは、投稿が描き直されたときに付け直す", async () => {
+      const ad = buildPost({ id: "1900000000000000018", promoted: true });
+      const { cells } = mountNewTimeline([ad]);
+      vi.useFakeTimers();
+      try {
+        setConfig({ hideAdEnabled: true });
+        await importHideAd();
+        vi.advanceTimersByTime(1000);
+      } finally {
+        vi.useRealTimers();
+      }
+      expectCollapsed(cells[0]);
+      cells[0].style.removeProperty("height");
+
+      cells[0].removeChild(ad);
+      cells[0].appendChild(ad);
+      await Promise.resolve();
+
+      expectCollapsed(cells[0]);
     });
 
     it("通常の新しい画面の投稿は隠さない", async () => {
@@ -267,7 +312,7 @@ describe("inject/hide_ad", () => {
 
       await runHideAd();
 
-      expect(cells[0].style.display).not.toBe("none");
+      expectNotCollapsed(cells[0]);
     });
   });
 

@@ -151,6 +151,9 @@ declare global {
     | "reply"
     | "tombstone";
 
+  /** 仮想リストのセルを隠した理由（広告 / NG ワード）。印の属性が理由ごとに分かれる */
+  type McxHideReason = "ad" | "ng";
+
   interface McxXDomPosts {
     POST_SELECTOR: string;
     postsIn: (root: ParentNode) => HTMLElement[];
@@ -167,6 +170,9 @@ declare global {
     statusIdFromLocation: (loc?: { pathname: string }) => string | null;
     isMediaViewerPathname: (pathname: string) => boolean;
     isMediaViewerOpen: (doc?: Document, loc?: { pathname: string }) => boolean;
+    collapseCell: (cell: HTMLElement, reason: McxHideReason) => void;
+    expandCell: (cell: HTMLElement, reason: McxHideReason) => void;
+    isCellHidden: (el: Element) => boolean;
   }
 
   interface McxXDomTabs {

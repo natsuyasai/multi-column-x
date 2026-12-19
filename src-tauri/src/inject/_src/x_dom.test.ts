@@ -878,3 +878,96 @@ describe("inject/x_dom レイアウト", () => {
     expect(hub.primaryColumn()).toBe(frame.querySelector("main"));
   });
 });
+
+describe("inject/x_dom 隠したセルの高さを詰める", () => {
+  function newCell(): HTMLElement {
+    const section = mount(buildTimelineSection([buildPost({ id: "100" })]));
+    return section.querySelector("li") as HTMLElement;
+  }
+
+  function prop(el: HTMLElement, name: string): [string, string] {
+    return [
+      el.style.getPropertyValue(name),
+      el.style.getPropertyPriority(name),
+    ];
+  }
+
+  it("collapseCell は display を使わず高さ 1px・overflow・visibility を important で付ける", () => {
+    const cell = newCell();
+
+    hub.collapseCell(cell, "ad");
+
+    expect(prop(cell, "height")).toEqual(["1px", "important"]);
+    expect(prop(cell, "overflow")).toEqual(["hidden", "important"]);
+    expect(prop(cell, "visibility")).toEqual(["hidden", "important"]);
+    expect(cell.style.display).not.toBe("none");
+  });
+
+  it("collapseCell は理由ごとの印の属性を付け、isCellHidden が印で判定する", () => {
+    const ad = newCell();
+    hub.collapseCell(ad, "ad");
+    expect(ad.hasAttribute("data-mcx-ad-hidden")).toBe(true);
+    expect(hub.isCellHidden(ad)).toBe(true);
+
+    document.body.innerHTML = "";
+    const ng = newCell();
+    hub.collapseCell(ng, "ng");
+    expect(ng.hasAttribute("data-mcx-ng-hidden")).toBe(true);
+    expect(hub.isCellHidden(ng)).toBe(true);
+  });
+
+  it("印の無いセルは隠し済みと判定しない（display:none や矩形は見ない）", () => {
+    const cell = newCell();
+    cell.style.display = "none";
+
+    expect(hub.isCellHidden(cell)).toBe(false);
+  });
+
+  it("expandCell は印と 3 つのプロパティを外す", () => {
+    const cell = newCell();
+    hub.collapseCell(cell, "ng");
+
+    hub.expandCell(cell, "ng");
+
+    expect(cell.hasAttribute("data-mcx-ng-hidden")).toBe(false);
+    expect(cell.style.getPropertyValue("height")).toBe("");
+    expect(cell.style.getPropertyValue("overflow")).toBe("");
+    expect(cell.style.getPropertyValue("visibility")).toBe("");
+    expect(hub.isCellHidden(cell)).toBe(false);
+  });
+
+  it("広告と NG ワードの両方の印があるとき片方を戻しても隠したままにする", () => {
+    const cell = newCell();
+    hub.collapseCell(cell, "ad");
+    hub.collapseCell(cell, "ng");
+
+    hub.expandCell(cell, "ng");
+
+    expect(hub.isCellHidden(cell)).toBe(true);
+    expect(prop(cell, "height")).toEqual(["1px", "important"]);
+
+    hub.expandCell(cell, "ad");
+    expect(hub.isCellHidden(cell)).toBe(false);
+    expect(cell.style.getPropertyValue("height")).toBe("");
+  });
+
+  it("印があるのにプロパティが欠けているセルに collapseCell をもう一度呼ぶと付け直す", () => {
+    const cell = newCell();
+    hub.collapseCell(cell, "ad");
+    cell.style.removeProperty("height");
+
+    hub.collapseCell(cell, "ad");
+
+    expect(prop(cell, "height")).toEqual(["1px", "important"]);
+  });
+
+  it("X が付けた transform や位置は触らない", () => {
+    const cell = newCell();
+    cell.style.transform = "translateY(300px)";
+
+    hub.collapseCell(cell, "ad");
+    hub.expandCell(cell, "ad");
+
+    expect(cell.style.transform).toBe("translateY(300px)");
+  });
+});

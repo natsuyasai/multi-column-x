@@ -1396,6 +1396,21 @@ describe("inject/return_to_last_read_logic 新しい X の画面", () => {
     expect(readTimelineIds(section)).toEqual([ID(2), ID(1), ID(3)]);
   });
 
+  it("隠して高さを詰めたセル（印付き）は display が残っていても除外し続ける", () => {
+    const hub = window.__mcxXDom as McxXDom;
+    const section = mountSection([
+      buildPost({ id: ID(3) }),
+      buildPost({ id: ID(4) }),
+      buildPost({ id: ID(5) }),
+    ]);
+    const cells = cellsOf(section);
+    hub.collapseCell(cells[0], "ad");
+    hub.collapseCell(cells[1], "ng");
+    stubTops(cells, [0, 1, 100]);
+
+    expect(readTimelineIds(section)).toEqual([ID(5)]);
+  });
+
   it("投稿を含まない li は無視する", () => {
     const section = mountSection([
       buildPost({ id: ID(1) }),

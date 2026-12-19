@@ -31,7 +31,8 @@ import { shouldHideByRepostUser } from "./repost_hide_matcher";
   }
 
   // 隠す単位。旧: 仮想リストのセル（cellInnerDiv）ごと取り除く（取り除いたものは戻せない）。
-  // 新: li は取り除かず display:none にする（X の再描画との不整合を避ける）。戻せるよう印を付ける
+  // 新: li は取り除かず高さ 1px に畳む（display:none だと X が高さを測り直さず空白が残る）。
+  // 戻せるよう印を付ける
   function hideTweet(el: HTMLElement): void {
     const cell = xdom().cellOf(el);
     if (cell?.dataset.testid === "cellInnerDiv") {
@@ -40,23 +41,21 @@ import { shouldHideByRepostUser } from "./repost_hide_matcher";
         return;
       }
     } else if (cell) {
-      cell.setAttribute(NG_HIDDEN_ATTR, "");
-      cell.style.setProperty("display", "none", "important");
+      xdom().collapseCell(cell, "ng");
       return;
     }
     el.setAttribute(NG_HIDDEN_ATTR, "");
     el.style.setProperty("display", "none", "important");
   }
 
-  // 設定を変えて再チェックしたとき、このスクリプトが隠したものだけを元へ戻す
+  // 設定を変えて再チェックしたとき、このスクリプトが隠したものだけを元へ戻す。
+  // 新 DOM のセルは expandCell（広告の印が残っていれば畳んだまま）、それ以外は display を外す
   function showTweet(el: HTMLElement): void {
-    for (const target of [xdom().cellOf(el), el]) {
-      if (!target?.hasAttribute(NG_HIDDEN_ATTR)) continue;
-      target.removeAttribute(NG_HIDDEN_ATTR);
-      if (!target.hasAttribute(AD_HIDDEN_ATTR)) {
-        target.style.removeProperty("display");
-      }
-    }
+    const cell = xdom().cellOf(el);
+    if (cell?.hasAttribute(NG_HIDDEN_ATTR)) xdom().expandCell(cell, "ng");
+    if (!el.hasAttribute(NG_HIDDEN_ATTR)) return;
+    el.removeAttribute(NG_HIDDEN_ATTR);
+    if (!el.hasAttribute(AD_HIDDEN_ATTR)) el.style.removeProperty("display");
   }
 
   function getRepostHiddenUserIds(): string[] {

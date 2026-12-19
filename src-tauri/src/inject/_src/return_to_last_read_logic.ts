@@ -49,14 +49,16 @@ export function isAdArticle(article: Element): boolean {
   return false;
 }
 
-function isHiddenByDisplayNone(el: Element): boolean {
+// 隠した要素か。新 DOM の畳んだセルは印の属性で、旧 DOM は display:none で判定する
+function isHidden(el: Element): boolean {
+  if ((window.__mcxXDom as McxXDom).isCellHidden(el)) return true;
   return (el as HTMLElement).style?.display === "none";
 }
 
 /**
  * section 内のセル（新: section の ul > li、旧: cellInnerDiv）配下の投稿（[role=article]）を、
  * 画面上の上→下順（cell の getBoundingClientRect().top 昇順、同値は DOM 順を保つ安定ソート）で並べ、
- * 広告・status ID 無し・非表示（cell/article の style.display === "none"）を除いた
+ * 広告・status ID 無し・非表示（畳んだ印の付いたセル、または cell/article の style.display === "none"）を除いた
  * status ID 列を返す。
  * jsdom はレイアウトを持たないため offsetParent は使わない（常に null になる）。
  */
@@ -64,10 +66,10 @@ export function readTimelineIds(section: Element): string[] {
   const hub = window.__mcxXDom as McxXDom;
   const entries: { top: number; index: number; id: string }[] = [];
   hub.cellsIn(section).forEach((cell, index) => {
-    if (isHiddenByDisplayNone(cell)) return;
+    if (isHidden(cell)) return;
     const article = hub.postsIn(cell)[0];
     if (!article) return;
-    if (isHiddenByDisplayNone(article)) return;
+    if (isHidden(article)) return;
     if (isAdArticle(article)) return;
     const id = extractArticleStatusId(article);
     if (id === null) return;

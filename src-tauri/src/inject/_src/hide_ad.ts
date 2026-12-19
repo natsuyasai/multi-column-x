@@ -28,8 +28,8 @@ import { hasAdTrackingHref, isAdLabelText } from "./hide_ad_matcher";
     );
   }
 
-  // 新: 仮想リストの li は取り除かず display:none にする（X の再描画との不整合を避ける。
-  // X は隠した li の高さを測り直して後続を詰めないため、空白が残る点は旧 DOM の remove と同じ）
+  // 新: 仮想リストの li は取り除かず、高さ 1px に畳む（display:none だと X が高さを測り直さず空白が残る。
+  // 畳むと X が測り直して後続を詰める）。旧 DOM の remove とセル以外の display:none は従来どおり
   function removeAdCell(el: HTMLElement): void {
     const cell = xdom().cellOf(el);
     if (!cell) {
@@ -41,12 +41,19 @@ import { hasAdTrackingHref, isAdLabelText } from "./hide_ad_matcher";
       else hideElement(el);
       return;
     }
-    hideElement(cell);
+    xdom().collapseCell(cell, "ad");
   }
 
+  // 隠し済みか。新 DOM のセルは印の属性で判定する（畳んだ li には矩形が残るので rect では判定できない）。
+  // 印があるのに高さの指定が欠けていたら（li の使い回しなど）付け直す
   function isAlreadyHidden(el: HTMLElement): boolean {
     if (el.style.display === "none") return true;
-    return xdom().cellOf(el)?.style.display === "none";
+    const cell = xdom().cellOf(el);
+    if (!cell) return false;
+    if (cell.style.display === "none") return true;
+    if (!xdom().isCellHidden(cell)) return false;
+    if (cell.hasAttribute(AD_HIDDEN_ATTR)) xdom().collapseCell(cell, "ad");
+    return true;
   }
 
   function checkAndHideAd(tweetElement: Element): void {
