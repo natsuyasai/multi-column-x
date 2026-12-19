@@ -4,7 +4,62 @@ inject スクリプトの TypeScript ビルド化、ログプラグイン、IPC 
 
 ## X 実 DOM への依存と検証ルール
 
-inject スクリプトは X(twitter.com) の実 DOM 構造に依存する。X の DOM はセレクタ・React 内部構造とも変更されやすく、ユニットテスト（jsdom の合成 DOM）だけでは実際の挙動を保証できない。**inject スクリプトを新規作成・DOM 依存ロジックを変更する場合は、実 DOM を調査・検証してから完了とすること**（承認ありモードでは要否をユーザーに確認し、自律検証モードでは確認せず実施する。手順は `.claude/skills/inject-script-dev`「実DOM検証の必須確認」）。（例: 引用RT の動画は引用ツイートに属し、status リンクが DOM 上に無く React fiber の `tweet.id_str` からのみ id を取得できる、といった事実は実 DOM 調査でしか判明しない）
+inject スクリプトは X(twitter.com) の実 DOM 構造に依存する。X の DOM はセレクタ・React 内部構造とも変更されやすく、ユニットテスト（jsdom の合成 DOM）だけでは実際の挙動を保証できない。**inject スクリプトを新規作成・DOM 依存ロジックを変更する場合は、実 DOM を調査・検証してから完了とすること**（承認ありモードでは要否をユーザーに確認し、自律検証モードでは確認せず実施する。手順は `.claude/skills/inject-script-dev`「実DOM検証の必須確認」）。（例: 引用の入れ物が `data-slot="embedded-tweet-frame"` を持ち、自分の ID を指す `aria-labelledby` を持つため通知カードと区別できない、といった事実は実 DOM 調査でしか判明しない）
+
+## X の画面刷新（2026-12）と共有ハブ `x_dom.ts`（`window.__mcxXDom`）
+
+2026-12 に X の Web が全面刷新され、inject の要素特定がほぼ全滅した。刷新で消えたもの・変わったものは次のとおり。
+
+- `data-testid` がほぼ全廃された。
+- `header[role=banner]`、`#layers`、`time` 要素が無くなった。
+- `article[role=article]` は `div[role=article][data-href] > article[role=none]` になった。
+- `main` から role が無くなった。
+- タブは `[role=tab]` になった。ホームは `button`、通知は `a`。
+- セルは `section ul > li[data-index]` になった（仮想リスト）。
+
+新旧の差は **共有ハブ `x_dom.ts` に閉じ込める**。各 inject は X の要素特定をハブ経由で行い、旧 DOM のセレクタも代替として残す（段階的な配信や巻き戻しに備えるため）。
+
+ハブの連結と使い方:
+
+- ハブは `dom_observer` → 言語 → `i18n` の直後に、カラムとポップアップの両方へ連結する（`mod.rs` の `X_DOM_HUB`）。`minimal_injection` には入れない。
+- エントリ間で共有する判定は、ES import ではなくハブに置く（共有チャンクで連結が壊れるため。前節の制約）。
+- テストでハブを読むときは `delete window.__mcxXDom` と `vi.resetModules()` の後に `import "./x_dom"` する（`x_dom.test.ts` の `loadHub`）。fixture は `x_dom_test_dom.ts`。
+
+要素特定の方針: role / aria の構造 / `data-href` / `aria-labelledby` の ID 接尾辞 / `svg[data-icon]` / href / `nav` と `main` の位置関係を使う。Tailwind のクラス名と、言語依存の aria-label は使わない。
+
+実測した事実（2026-12-20、WebView2 + CDP、Chrome）:
+
+- **ブレークポイント**:
+  - 512px 未満: 下部ナビ（`nav`）と FAB（`button`）が出て、`main header` の 1 行目がトップバー（アバター / ロゴ / 購入する）になる。インライン投稿欄は DOM に残るが非表示。
+  - 512px 以上: 左カラムが出る。
+  - 1024px 以上: 右の `aside` が出る。
+
+  PC のカラム（幅 350px）でも狭い幅の表示になる。モバイル UA でも構造は同じ。
+
+- **ナビ**: 左カラムと下部ナビは、どちらも `a[href="/home"]` を含む `nav` を持ち、`main` を含まない枝にある。
+  - 下部ナビの枝は、`main` を含む兄弟より DOM 順で後ろにある（`isBottomNavBranch`）。幅の計測は使わない。
+  - 印は属性（`data-mcx-hide-header` / `data-mcx-hide-tweet-input`）で付け、style 要素の有無を表示のスイッチにしている（`useHeaderCustomizer.ts`）。
+- **投稿の各部**: `aria-labelledby` の ID の接尾辞（`-promoted` / `-social` / `-author` / `-time` / `-text` / `-attachments` / `-counts`）で特定できる（`labelledPart`）。
+  - status ID は `data-href` から取る。投稿詳細の対象投稿（role 無しの `article`）は URL から取る。
+  - 時刻は snowflake（`snowflakeToTimeMs`）から計算する。
+- **fiber**: 旧キー（`tweet.id_str` / `variants` / `videoId.id` / `media[0].source.variants`）は無くなり、Relay の参照になった。
+  - 投稿は `tweetResults.rest_id`。
+  - 動画は `video.parentElement` から数段上の `children.props` にある `mediaPermalink` / `progressiveSrc` / `controlBarTopContent.props.media.video_info.variants`（`{bitrate, content_type, url}`）。
+- **引用**: `div[data-slot="embedded-tweet-frame"][role=link][tabindex="0"][data-href]`。自分の ID を指す `aria-labelledby` を持つので、それでは通知カードと区別できない。
+- **動画**: プレイヤーのルートは `video` の親。
+  - 再生ボタンは、`video` の次の兄弟の中で、操作の帯（`[role=slider]` を含む）の外にある `button:not([tabindex="-1"])`。
+  - 全面の透明ボタン（`tabindex=-1`）は Android のサムネイルのタップ判定に使う。
+  - GIF は `video[src*="/tweet_video/"]`。
+- **メディアビューア**: `[role=dialog]` で、URL は `/status/<id>/(photo|video)/N`。モバイル UA でも `/mediaviewer` は無い。
+  - 自動再生の停止と自動再生は、dialog の中の動画に限る（裏の投稿詳細の動画は止める）。
+- **新着ピル**: `[role=status]` の中の `button[aria-keyshortcuts="."]`。
+- **タブ**: タブのラベルは二重に描画される（`textContent` は「おすすめおすすめ」）。`tabLabel` で取る。
+- **通知の新着**: `time` が無いため、識別子の集合で判定する。識別子は fiber の `notification-<id>`、メンションは status ID。
+- **隠した投稿の空白**: X の仮想リストは li の高さを測って後続の `translateY` を決めるが、**高さ 0 の測定値は無視する**。そのため `display:none` でも `remove()` でも空白が残る。
+  - li を `height:1px; overflow:hidden; visibility:hidden`（important）にすると、X が測り直して詰める（`collapseCell` / `expandCell`、印は `data-mcx-ad-hidden` / `data-mcx-ng-hidden`）。
+  - 隠したかどうかは印の属性で判定する（rect では判定できない）。
+  - 画面より上の測定済みの li を後から隠すと、見ている位置が上へ飛ぶ（X は `scrollTop` を補正しない）。
+- **未確認**: 広告の実物、センシティブ警告、投稿完了のトースト、通知のまとめ表示、en 表示、Android 実機のメディアビューア。
 
 ## inject スクリプトの制約
 
