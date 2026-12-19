@@ -2,6 +2,7 @@
 // status ID は重複の無い正の整数文字列として生成する。
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import "./x_dom";
 import {
   PULL_REFRESH_MIN_DISTANCE_PX,
   hasNewPostsAbove,

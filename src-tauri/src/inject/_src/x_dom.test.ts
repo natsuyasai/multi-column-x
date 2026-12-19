@@ -464,6 +464,14 @@ describe("inject/x_dom タブと新着ピル", () => {
     expect(hub.isFollowingTab(following)).toBe(true);
   });
 
+  it("span の無い旧 DOM のタブは要素全体の textContent をラベルにする", () => {
+    const tab = document.createElement("div");
+    tab.setAttribute("role", "tab");
+    tab.textContent = " フォロー中 ";
+
+    expect(hub.tabLabel(tab)).toBe("フォロー中");
+  });
+
   it("tablist を引く", () => {
     const list = mount(buildTabList(["おすすめ"]));
 

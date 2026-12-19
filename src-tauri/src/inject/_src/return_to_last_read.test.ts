@@ -6,6 +6,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // 画面文言の共有ハブ（window.__mcxI18n）を読み込む（日本語固定の既定言語で従来の文言を検証する）
 import "./i18n";
+import "./x_dom";
+import {
+  buildPost,
+  buildTabList,
+  buildTimelineSection,
+} from "./x_dom_test_dom";
 
 // --- テスト間の汚染防止 ---
 // return_to_last_read.ts は import 時に window への addEventListener と
@@ -117,6 +123,7 @@ function setTimeline(
     const cell = document.createElement("div");
     cell.dataset.testid = "cellInnerDiv";
     const article = document.createElement("article");
+    article.setAttribute("role", "article");
     const link = document.createElement("a");
     link.setAttribute("href", `/u/status/${id}`);
     link.appendChild(document.createElement("time"));
@@ -1048,8 +1055,10 @@ describe("inject/return_to_last_read", () => {
     }
 
     function addPhotoLink(section: HTMLElement, id: string): HTMLAnchorElement {
-      const article = Array.from(section.querySelectorAll("article")).find(
-        (a) => a.querySelector(`a[href="/u/status/${id}"]`),
+      const article = Array.from(
+        section.querySelectorAll('[role="article"]'),
+      ).find((a) =>
+        a.querySelector(`a[href="/u/status/${id}"]`),
       ) as HTMLElement;
       const link = document.createElement("a");
       link.setAttribute("href", `/u/status/${id}/photo/1`);
@@ -1746,6 +1755,142 @@ describe("inject/return_to_last_read", () => {
       showNewPosts(section);
 
       expect(isButtonVisible()).toBe(false);
+    });
+  });
+
+  describe("新しい X の画面", () => {
+    /** 新 DOM のタイムライン（section ul > li > div[role=article]）を ids の並びで作り直す。 */
+    function setNewTimeline(
+      section: HTMLElement,
+      ids: string[],
+      options: { topStep?: number } = {},
+    ): void {
+      const ul = section.querySelector("ul") as HTMLElement;
+      ul.innerHTML = "";
+      const topStep = options.topStep ?? 100;
+      ids.forEach((id, index) => {
+        const fresh = buildTimelineSection([buildPost({ id })]);
+        const li = fresh.querySelector("li") as HTMLElement;
+        li.dataset.index = String(index);
+        li.style.transform = `translateY(${index * 200}px)`;
+        ul.appendChild(li);
+        const post = li.querySelector('[role="article"]') as HTMLElement;
+        setElementRect(li, { top: index * topStep });
+        setElementRect(post, { top: index * topStep });
+      });
+    }
+
+    function mountNewHome(ids: string[]): {
+      section: HTMLElement;
+      tab: HTMLElement;
+    } {
+      const tabs = buildTabList(["おすすめ", "フォロー中"], {
+        followingIndex: 1,
+      });
+      setElementRect(tabs, { bottom: 53 });
+      document.body.appendChild(tabs);
+      const section = buildTimelineSection([]);
+      document.body.appendChild(section);
+      setNewTimeline(section, ids);
+      return {
+        section,
+        tab: tabs.querySelector('[role="tab"]') as HTMLElement,
+      };
+    }
+
+    const ID = (n: number): string => String(1900000000000000000n + BigInt(n));
+
+    it("更新の後に新しい投稿が先頭に入ると戻るボタンが表示される", async () => {
+      const { section } = mountNewHome([ID(5), ID(4), ID(3), ID(2), ID(1)]);
+      await importReturnToLastRead({ enabled: true });
+
+      window.__multiColumnX.triggerReload?.();
+      setNewTimeline(section, [ID(9), ID(5), ID(4), ID(3), ID(2)]);
+      window.dispatchEvent(new Event("scroll"));
+
+      expect(isButtonVisible()).toBe(true);
+    });
+
+    it("先頭が基準と同じ並びなら戻るボタンを表示しない", async () => {
+      const { section } = mountNewHome([ID(5), ID(4), ID(3)]);
+      await importReturnToLastRead({ enabled: true });
+
+      window.__multiColumnX.triggerReload?.();
+      setNewTimeline(section, [ID(5), ID(4), ID(3)]);
+      window.dispatchEvent(new Event("scroll"));
+
+      expect(isButtonVisible()).toBe(false);
+    });
+
+    it("広告と非表示にした投稿のセルは基準に含めない", async () => {
+      const { section } = mountNewHome([ID(5), ID(4), ID(3)]);
+      const ul = section.querySelector("ul") as HTMLElement;
+      const adLi = buildTimelineSection([
+        buildPost({ id: ID(6), promoted: true }),
+      ]).querySelector("li") as HTMLElement;
+      setElementRect(adLi, { top: -100 });
+      ul.insertBefore(adLi, ul.firstChild);
+      (ul.children[2] as HTMLElement).style.display = "none";
+      await importReturnToLastRead({ enabled: true });
+
+      window.__multiColumnX.triggerReload?.();
+      // 広告・非表示のセルを除いた並び（5, 3）と先頭が同じなので新着ではない
+      window.dispatchEvent(new Event("scroll"));
+
+      expect(isButtonVisible()).toBe(false);
+    });
+
+    it("ホームで投稿の写真リンクを開いて戻ると、開いた投稿が画面上端に合わされる", async () => {
+      document.addEventListener("click", (e) => e.preventDefault());
+      const { section } = mountNewHome([ID(3), ID(4), ID(5)]);
+      const post = section.querySelectorAll('[role="article"]')[2];
+      const link = document.createElement("a");
+      link.setAttribute("href", `/alice/status/${ID(5)}/photo/1`);
+      post.appendChild(link);
+
+      await importReturnToLastRead({
+        enabled: true,
+        scrollPosRestoreEnabled: true,
+      });
+      link.click();
+      history.pushState(null, "", `/alice/status/${ID(5)}/photo/1`);
+
+      let top = 400;
+      Object.defineProperty(document, "scrollingElement", {
+        value: {
+          get scrollTop(): number {
+            return top;
+          },
+          set scrollTop(value: number) {
+            top = value;
+            if (value >= 500) setNewTimeline(section, [ID(4), ID(5), ID(6)]);
+            else setNewTimeline(section, [ID(1), ID(2), ID(3)]);
+          },
+          scrollHeight: 100000,
+        },
+        configurable: true,
+      });
+      setNewTimeline(section, [ID(1), ID(2), ID(3)]);
+
+      vi.useFakeTimers();
+      history.pushState(null, "", "/home");
+      await vi.advanceTimersByTimeAsync(1000);
+
+      // 開いた投稿は 2 番目(top=100)。ヘッダー下端(53)に合わせるため +47
+      expect(top).toBe(window.innerHeight + 47);
+      expect(getToast()).toBeNull();
+    }, 15000);
+
+    it("新しい画面の選択中のタブを押して更新すると、更新後に出た新着で戻るボタンが表示される", async () => {
+      const { section, tab } = mountNewHome([ID(5), ID(4), ID(3)]);
+      await importReturnToLastRead({ enabled: true });
+
+      tab.click();
+      setNewTimeline(section, [ID(9), ID(5), ID(4)]);
+      window.dispatchEvent(new Event("scroll"));
+      window.__multiColumnX.triggerReload?.();
+
+      expect(isButtonVisible()).toBe(true);
     });
   });
 });

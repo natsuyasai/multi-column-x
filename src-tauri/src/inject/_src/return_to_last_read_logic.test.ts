@@ -4,6 +4,12 @@
 // jsdom はレイアウトを持たず getBoundingClientRect は既定で全て 0 を返すため、
 // 並び順を検証するテストでは cell ごとに getBoundingClientRect をスタブする。
 import { describe, it, expect } from "vitest";
+import "./x_dom";
+import {
+  buildPost,
+  buildTabList,
+  buildTimelineSection,
+} from "./x_dom_test_dom";
 import {
   ANCHOR_MAX,
   extractArticleStatusId,
@@ -34,6 +40,7 @@ import {
 /** timestamp リンク（time 子要素を持つ a）を備えた status ID 付き article を生成する。 */
 function buildArticleWithStatusId(statusId: string): HTMLElement {
   const article = document.createElement("article");
+  article.setAttribute("role", "article");
   const link = document.createElement("a");
   link.setAttribute("href", `/username/status/${statusId}`);
   link.appendChild(document.createElement("time"));
@@ -44,6 +51,7 @@ function buildArticleWithStatusId(statusId: string): HTMLElement {
 /** [data-testid="placementTracking"] を持つ広告 article を生成する。 */
 function buildAdArticleByTestId(): HTMLElement {
   const article = document.createElement("article");
+  article.setAttribute("role", "article");
   const marker = document.createElement("div");
   marker.dataset.testid = "placementTracking";
   article.appendChild(marker);
@@ -53,6 +61,7 @@ function buildAdArticleByTestId(): HTMLElement {
 /** 「広告」「Ad」「Promoted」等のテキストを持つ span を備えた article を生成する。 */
 function buildAdArticleByText(text: string): HTMLElement {
   const article = document.createElement("article");
+  article.setAttribute("role", "article");
   const span = document.createElement("span");
   span.textContent = text;
   article.appendChild(span);
@@ -1338,5 +1347,95 @@ describe("hasExhaustedStepsAfterSingle", () => {
     const singles = { seen: new Map(), firstStep: 2 };
     expect(hasExhaustedStepsAfterSingle(singles, 4, opts)).toBe(false);
     expect(hasExhaustedStepsAfterSingle(singles, 5, opts)).toBe(true);
+  });
+});
+
+describe("inject/return_to_last_read_logic 新しい X の画面", () => {
+  const ID = (n: number): string => String(1900000000000000000n + BigInt(n));
+
+  function mountSection(contents: HTMLElement[]): HTMLElement {
+    const section = buildTimelineSection(contents);
+    document.body.appendChild(section);
+    return section;
+  }
+
+  function cellsOf(section: HTMLElement): HTMLElement[] {
+    return Array.from(section.querySelectorAll<HTMLElement>("ul > li"));
+  }
+
+  function stubTops(cells: HTMLElement[], tops: number[]): void {
+    cells.forEach((cell, i) => {
+      cell.getBoundingClientRect = () => ({ top: tops[i] }) as DOMRect;
+    });
+  }
+
+  it("data-href から status ID を取り出す（time 要素は無い）", () => {
+    expect(extractArticleStatusId(buildPost({ id: ID(7) }))).toBe(ID(7));
+  });
+
+  it("-promoted を持つ新しい画面の投稿は広告と判定し、通常の投稿は広告と判定しない", () => {
+    expect(isAdArticle(buildPost({ promoted: true }))).toBe(true);
+    expect(isAdArticle(buildPost({ text: "いいね" }))).toBe(false);
+  });
+
+  it("新しい画面の広告・非表示のセル・引用元を除いて li の top 昇順に status ID を並べる", () => {
+    const section = mountSection([
+      buildPost({ id: ID(3) }),
+      buildPost({ id: ID(9), promoted: true }),
+      buildPost({
+        id: ID(2),
+        quoted: { user: "bob", id: ID(99) },
+      }),
+      buildPost({ id: ID(8) }),
+      buildPost({ id: ID(1) }),
+    ]);
+    const cells = cellsOf(section);
+    cells[3].style.display = "none";
+    stubTops(cells, [300, 0, 100, 50, 200]);
+
+    expect(readTimelineIds(section)).toEqual([ID(2), ID(1), ID(3)]);
+  });
+
+  it("投稿を含まない li は無視する", () => {
+    const section = mountSection([
+      buildPost({ id: ID(1) }),
+      document.createElement("div"),
+    ]);
+
+    expect(readTimelineIds(section)).toEqual([ID(1)]);
+  });
+
+  it("先頭の li が translateY(0px) なら先頭が描画済みと判定し、深い位置だけなら未描画と判定する", () => {
+    const rendered = mountSection([buildPost({ id: ID(1) })]);
+    cellsOf(rendered)[0].style.transform = "translateY(0px)";
+    expect(isListTopRendered(rendered)).toBe(true);
+
+    document.body.innerHTML = "";
+    const deep = mountSection([buildPost({ id: ID(2) })]);
+    cellsOf(deep)[0].style.transform = "translateY(1200px)";
+    expect(isListTopRendered(deep)).toBe(false);
+  });
+
+  it("新しい画面の選択中のタブと新着ピルは更新操作と判定される", () => {
+    const tabs = buildTabList(["おすすめ", "フォロー中"], {
+      followingIndex: 1,
+    });
+    const section = mountSection([buildPost({ id: ID(1) })]);
+    document.body.appendChild(tabs);
+    const pillSection = buildTimelineSection([buildPost()], { pill: 4 });
+    document.body.appendChild(pillSection);
+
+    expect(isRefreshClickTarget(tabs.querySelector('[role="tab"]'))).toBe(true);
+    expect(isRefreshClickTarget(tabs.querySelectorAll('[role="tab"]')[1])).toBe(
+      false,
+    );
+    expect(
+      isRefreshClickTarget(
+        pillSection.querySelector('button[aria-keyshortcuts="."]'),
+      ),
+    ).toBe(true);
+    expect(
+      isRefreshClickTarget(section.querySelector('[role="group"] button')),
+    ).toBe(false);
   });
 });

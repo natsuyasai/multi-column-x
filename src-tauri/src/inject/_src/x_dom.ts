@@ -231,7 +231,7 @@
 
   // 新 DOM のタブは見えない複製の span があり textContent が二重になる（「おすすめおすすめ」）。
   // aria-hidden の span の直下の text ノードだけを連結すると 1 回分のラベルになる。
-  // 無ければ旧 DOM の最初の span の textContent。
+  // 無ければ旧 DOM の最初の span の textContent（span も無ければ要素全体の textContent）。
   function tabLabel(tab: Element): string {
     for (const span of Array.from(
       tab.querySelectorAll('span[aria-hidden="true"]'),
@@ -239,7 +239,11 @@
       const text = ownText(span).trim();
       if (text !== "") return text;
     }
-    return (tab.querySelector("span")?.textContent ?? "").trim();
+    return (
+      tab.querySelector("span")?.textContent ??
+      tab.textContent ??
+      ""
+    ).trim();
   }
 
   // フォロー中のタブはメニューを開く（aria-haspopup="menu"）。旧 DOM は aria-expanded だけを持つ。
