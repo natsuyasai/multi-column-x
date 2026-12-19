@@ -119,6 +119,39 @@ function mcxPreviewFindGridBox(node: Element): HTMLElement | null {
   return /\/status\/\d+\/(photo|video)\/\d+$/.test(href) ? link : null;
 }
 
+/** 新しい X の画面のメディアタブの動画（href が /status/<id>/video/<n> の a。main の中の listitem）。 */
+function mcxPreviewFindNewGridBox(node: Element): HTMLElement | null {
+  const link = node.closest<HTMLElement>(
+    '[role="listitem"] a[href*="/status/"]',
+  );
+  const href = link?.getAttribute("href") ?? "";
+  return link && link.closest("main") && /\/status\/\d+\/video\/\d+$/.test(href)
+    ? link
+    : null;
+}
+
+/** 新しい X の画面のリンクカードの画像部分（card_img の img の親）。文字の部分はこの要素の外にある。 */
+function mcxPreviewFindNewCardBox(node: Element): HTMLElement | null {
+  const link = node.closest("a");
+  const image = link ? window.__mcxXDom?.cardImagesIn(link)[0] : undefined;
+  const box = image?.parentElement;
+  return box?.contains(node) ? box : null;
+}
+
+/**
+ * 新しい X の画面の対象メディアの箱。動画・GIF は video の親（動画プレイヤー）、写真とメディアタブの
+ * 動画はそのリンク（a）、リンクカードは画像の親。
+ */
+function mcxPreviewFindNewBox(node: Element): HTMLElement | null {
+  const hub = window.__mcxXDom;
+  if (!hub) return null;
+  const player = hub.videoPlayerOf(node);
+  if (player) return player;
+  const link = node.closest<HTMLElement>("a");
+  if (link && hub.isPhotoLink(link)) return link;
+  return mcxPreviewFindNewGridBox(node) ?? mcxPreviewFindNewCardBox(node);
+}
+
 function mcxPreviewFindBox(node: Element): HTMLElement | null {
   return (
     node.closest<HTMLElement>('div[data-testid="tweetPhoto"]') ??
@@ -126,7 +159,8 @@ function mcxPreviewFindBox(node: Element): HTMLElement | null {
       '[data-testid="videoPlayer"], [data-testid="previewInterstitial"]',
     ) ??
     mcxPreviewFindCardBox(node) ??
-    mcxPreviewFindGridBox(node)
+    mcxPreviewFindGridBox(node) ??
+    mcxPreviewFindNewBox(node)
   );
 }
 
@@ -160,7 +194,13 @@ function mcxPreviewIsHiddenByWarning(box: Element): boolean {
   let current = box.parentElement;
   while (current) {
     if (getComputedStyle(current).filter?.includes("blur(")) return true;
-    if (current.tagName === "ARTICLE") return false;
+    // 旧 DOM は article、新しい画面は div[role=article]（内側の article[role=none] は越える）
+    if (
+      current.getAttribute("role") === "article" ||
+      (current.tagName === "ARTICLE" && current.getAttribute("role") !== "none")
+    ) {
+      return false;
+    }
     current = current.parentElement;
   }
   return false;
@@ -169,6 +209,18 @@ function mcxPreviewIsHiddenByWarning(box: Element): boolean {
 /** inline の filter にぼかしが掛かっているか（解除すると inline の filter は空になる）。 */
 function mcxPreviewHasInlineBlur(element: Element): boolean {
   return (element as HTMLElement).style.filter.includes("blur(");
+}
+
+/** 新しい X の画面: ぼかされた写真・リンクカードの img と、ぼかされた動画プレイヤー（video を直下に持つ div）。 */
+function mcxPreviewIsNewMosaicked(box: Element): boolean {
+  return (
+    mcxPreviewSelectIn(box, "img").some(mcxPreviewHasInlineBlur) ||
+    mcxPreviewSelectIn(box, "div").some(
+      (element) =>
+        Array.from(element.children).some((c) => c.tagName === "VIDEO") &&
+        mcxPreviewHasInlineBlur(element),
+    )
+  );
 }
 
 /**
@@ -184,7 +236,8 @@ function mcxPreviewIsMosaicked(box: Element): boolean {
     thumbnailBlurred ||
     mcxPreviewSelectIn(box, '[data-testid="videoPlayer"]').some(
       mcxPreviewHasInlineBlur,
-    )
+    ) ||
+    mcxPreviewIsNewMosaicked(box)
   );
 }
 
@@ -248,6 +301,7 @@ function mcxPreviewIsOnControlBand(node: Element): boolean {
 
 /** 動画の再生コントロール（再生前の動画の中央の再生ボタンを含む）の上か。 */
 function mcxPreviewIsOnVideoControl(node: Element): boolean {
+  if (window.__mcxXDom?.isOnPlayerControl(node)) return true;
   if (
     node.closest('button[data-testid="playButton"], [data-testid="scrubber"]')
   ) {
@@ -293,6 +347,15 @@ function mcxPreviewIsInExcludedArea(
   }
   // 写真や動画を開いた画面に表示中のメディアは、すでに画面いっぱいに出ている
   if (node.closest('[data-testid="swipe-to-dismiss"]')) return true;
+  // 新しい X の画面: DM・チャット・Grok のドックと、メディアビューア（URL が /photo/N・/video/N の dialog）
+  const hub = window.__mcxXDom;
+  if (hub?.isInDock(node)) return true;
+  if (
+    hub?.isMediaViewerPathname(context.pathname) &&
+    node.closest('[role="dialog"]')
+  ) {
+    return true;
+  }
   // Android で動画を開いた全画面の一覧に表示中の動画は、すでに画面いっぱいに出ている
   return (
     !!context.allowPlaying && !!node.closest('[data-testid="vss-scroll-view"]')
