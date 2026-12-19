@@ -63,6 +63,9 @@ describe("inject/x_dom ハブの公開", () => {
       "isFollowingTab",
       "tablistOf",
       "newPostsButtonIn",
+      "findNewPostsButton",
+      "isRefreshClickTarget",
+      "isEditableTarget",
       "mainNavs",
       "navBranches",
       "isBottomNavBranch",
@@ -501,6 +504,165 @@ describe("inject/x_dom タブと新着ピル", () => {
     section.querySelector("ul")?.appendChild(cell);
 
     expect(hub.newPostsButtonIn(section)).toBeNull();
+  });
+});
+
+describe("inject/x_dom 更新操作の判定", () => {
+  function legacyPillCell(
+    section: HTMLElement,
+    options: { article?: boolean; userCell?: boolean; blur?: boolean } = {},
+  ): HTMLButtonElement {
+    const cell = document.createElement("div");
+    cell.dataset.testid = "cellInnerDiv";
+    if (options.article) {
+      cell.appendChild(buildLegacyPost());
+    }
+    const button = document.createElement("button");
+    button.type = "button";
+    if (options.userCell) button.dataset.testid = "UserCell";
+    if (options.blur) button.setAttribute("data-mcx-blur-toggle", "");
+    cell.appendChild(button);
+    section.appendChild(cell);
+    return button;
+  }
+
+  function legacySection(): HTMLElement {
+    const section = document.createElement("section");
+    section.setAttribute("aria-labelledby", "timeline");
+    document.body.appendChild(section);
+    return section;
+  }
+
+  describe("findNewPostsButton", () => {
+    it("新しい画面では role=status の中の新着ピルを返す", () => {
+      const section = mount(buildTimelineSection([buildPost()], { pill: 5 }));
+
+      expect(hub.findNewPostsButton(section)).toBe(
+        hub.newPostsButtonIn(section),
+      );
+    });
+
+    it("新しい画面で li の中のボタンは新着ピルとして返さない", () => {
+      const section = mount(
+        buildTimelineSection([buildPost()], { pill: null }),
+      );
+      const li = section.querySelector("li") as HTMLElement;
+      const follow = document.createElement("button");
+      follow.type = "button";
+      li.appendChild(follow);
+
+      expect(hub.findNewPostsButton(section)).toBeNull();
+    });
+
+    it("刷新前の画面では投稿を含まないセルの button を返す", () => {
+      const section = legacySection();
+      legacyPillCell(section, { article: true });
+      const pill = legacyPillCell(section);
+
+      expect(hub.findNewPostsButton(section)).toBe(pill);
+    });
+
+    it("刷新前の画面で UserCell とぼかし切替ボタンは返さない", () => {
+      const section = legacySection();
+      legacyPillCell(section, { userCell: true });
+      legacyPillCell(section, { blur: true });
+
+      expect(hub.findNewPostsButton(section)).toBeNull();
+    });
+  });
+
+  describe("isRefreshClickTarget", () => {
+    it("新しい画面の選択中のタブ（button / a）は更新操作である", () => {
+      const list = mount(buildTabList(["おすすめ", "フォロー中"]));
+      const [forYou, following] = hub.tabsIn(list);
+      const notifications = mount(
+        buildTabList(["すべて", "メンション"], { tag: "a" }),
+      );
+      const [all] = hub.tabsIn(notifications);
+
+      expect(hub.isRefreshClickTarget(forYou.querySelector("span"))).toBe(true);
+      expect(hub.isRefreshClickTarget(following)).toBe(false);
+      expect(hub.isRefreshClickTarget(all)).toBe(true);
+    });
+
+    it("フォロー中（aria-haspopup=menu）の選択中のタブは更新操作ではない", () => {
+      const list = mount(
+        buildTabList(["おすすめ", "フォロー中"], {
+          selectedIndex: 1,
+          followingIndex: 1,
+        }),
+      );
+      const [, following] = hub.tabsIn(list);
+
+      expect(hub.isRefreshClickTarget(following)).toBe(false);
+    });
+
+    it("新しい画面の新着ピル（内側の要素を含む）は更新操作である", () => {
+      const section = mount(buildTimelineSection([buildPost()], { pill: 3 }));
+      const pill = hub.newPostsButtonIn(section) as HTMLElement;
+
+      expect(hub.isRefreshClickTarget(pill)).toBe(true);
+      expect(hub.isRefreshClickTarget(pill.querySelector("span"))).toBe(true);
+    });
+
+    it("新しい画面の投稿の中のボタンは更新操作ではない", () => {
+      const section = mount(
+        buildTimelineSection([buildPost()], { pill: null }),
+      );
+      const counts = section.querySelector('[role="group"] button');
+
+      expect(hub.isRefreshClickTarget(counts)).toBe(false);
+    });
+
+    it("刷新前の画面の新着ピルは更新操作である", () => {
+      const section = legacySection();
+      expect(hub.isRefreshClickTarget(legacyPillCell(section))).toBe(true);
+    });
+
+    it("刷新前の画面で投稿を含むセル・UserCell・ぼかし切替・section の外のボタンは更新操作ではない", () => {
+      const section = legacySection();
+      expect(
+        hub.isRefreshClickTarget(legacyPillCell(section, { article: true })),
+      ).toBe(false);
+      expect(
+        hub.isRefreshClickTarget(legacyPillCell(section, { userCell: true })),
+      ).toBe(false);
+      expect(
+        hub.isRefreshClickTarget(legacyPillCell(section, { blur: true })),
+      ).toBe(false);
+      const outside = document.createElement("div");
+      document.body.appendChild(outside);
+      expect(hub.isRefreshClickTarget(legacyPillCell(outside))).toBe(false);
+    });
+
+    it("Element でない対象は更新操作ではない", () => {
+      expect(hub.isRefreshClickTarget(null)).toBe(false);
+      expect(hub.isRefreshClickTarget(document)).toBe(false);
+    });
+  });
+
+  describe("isEditableTarget", () => {
+    it("入力欄・textarea・contenteditable・role=textbox は編集可能な対象である", () => {
+      const input = document.createElement("input");
+      const wrap = document.createElement("div");
+      wrap.setAttribute("contenteditable", "true");
+      const inner = document.createElement("span");
+      wrap.appendChild(inner);
+      const textbox = document.createElement("div");
+      textbox.setAttribute("role", "textbox");
+
+      expect(hub.isEditableTarget(input)).toBe(true);
+      expect(hub.isEditableTarget(inner)).toBe(true);
+      expect(hub.isEditableTarget(textbox)).toBe(true);
+      expect(hub.isEditableTarget(document.createElement("textarea"))).toBe(
+        true,
+      );
+    });
+
+    it("その他の要素や Element でない対象は編集可能ではない", () => {
+      expect(hub.isEditableTarget(document.createElement("div"))).toBe(false);
+      expect(hub.isEditableTarget(null)).toBe(false);
+    });
   });
 });
 

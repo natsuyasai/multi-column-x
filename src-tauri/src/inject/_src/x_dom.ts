@@ -265,6 +265,55 @@
     );
   }
 
+  const LEGACY_CELL_SELECTOR = '[data-testid="cellInnerDiv"]';
+  const TIMELINE_SECTION_SELECTOR = "section[aria-labelledby]";
+  const EDITABLE_SELECTOR =
+    'input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="textbox"]';
+
+  // 旧 DOM の新着ピル: 投稿を含まないセル内の button[type=button]（UserCell・ぼかし切替は除く）
+  function isLegacyPillButton(button: Element): boolean {
+    if (button.getAttribute("data-testid") === "UserCell") return false;
+    if (button.hasAttribute("data-mcx-blur-toggle")) return false;
+    const cell = button.closest(LEGACY_CELL_SELECTOR);
+    if (!cell || cell.querySelector('article, [role="article"]')) return false;
+    return cell.closest(TIMELINE_SECTION_SELECTOR) !== null;
+  }
+
+  // 新着ピルを探す。新: sticky な role=status の中の button[aria-keyshortcuts="."]、旧: 投稿を含まないセルの button
+  function findNewPostsButton(section: ParentNode): HTMLButtonElement | null {
+    const pill = newPostsButtonIn(section);
+    if (pill) return pill;
+    const buttons = section.querySelectorAll<HTMLButtonElement>(
+      `${LEGACY_CELL_SELECTOR} button[type="button"]`,
+    );
+    return Array.from(buttons).find(isLegacyPillButton) ?? null;
+  }
+
+  // 更新操作となるクリック対象か（X 自身が新着を読み込む操作）。
+  // (1) 選択中でフォロー中でないタブ（2) 新着ピル（新旧）
+  function isRefreshClickTarget(target: EventTarget | null): boolean {
+    if (!(target instanceof Element)) return false;
+    const tab = target.closest<HTMLElement>('[role="tab"]');
+    if (tab) {
+      return (
+        tab.getAttribute("aria-selected") === "true" && !isFollowingTab(tab)
+      );
+    }
+    const pill = target.closest<HTMLElement>(
+      '[role="status"] button[aria-keyshortcuts="."]',
+    );
+    if (pill?.closest(TIMELINE_SECTION_SELECTOR)) return true;
+    const button = target.closest<HTMLElement>('button[type="button"]');
+    return button !== null && isLegacyPillButton(button);
+  }
+
+  // 入力欄（編集可能要素）か
+  function isEditableTarget(target: EventTarget | null): boolean {
+    return (
+      target instanceof Element && target.closest(EDITABLE_SELECTOR) !== null
+    );
+  }
+
   const part: McxXDomTabs = {
     TAB_SELECTOR,
     tabsIn,
@@ -273,6 +322,9 @@
     isFollowingTab,
     tablistOf,
     newPostsButtonIn,
+    findNewPostsButton,
+    isRefreshClickTarget,
+    isEditableTarget,
   };
   window.__mcxXDom = Object.assign(window.__mcxXDom ?? {}, part) as McxXDom;
 })();

@@ -1,8 +1,9 @@
 // src-tauri/src/inject/_src/refresh_loading_logic.ts
 //
 // 手動更新時のローディングバーの状態遷移（純粋ロジック）。
-// DOM・タイマー・window には依存しない。副作用（XHR フック・バー DOM・setInterval）は
-// auto_reload.ts 側に置き、このモジュールは import されるだけでは何も実行しない。
+// タイマーには依存しない。更新操作の判定だけ共有ハブ（window.__mcxXDom）を呼び出し時に参照する。
+// 副作用（XHR フック・バー DOM・setInterval）は auto_reload.ts 側に置き、
+// このモジュールは import されるだけでは何も実行しない。
 // auto_reload.ts からのみ import すること（他エントリから import すると共有チャンクが生じる）。
 
 // --- 定数 ---
@@ -101,18 +102,12 @@ export function evaluate(
 }
 
 // --- X 自身が処理する更新操作の判定 ---
-// return_to_last_read_logic.ts の isEditableEventTarget / isRefreshShortcut /
-// isRefreshClickTarget と同じ条件。別 inject エントリから import すると共有チャンクが生じて
-// 連結が壊れるため複製し、連結後のトップレベル名が重複しないよう別名にしている。
+// 要素の特定は共有ハブ（x_dom.ts）に任せる（return_to_last_read_logic.ts と同じ判定を共有する）。
+// 別 inject エントリから import すると共有チャンクが生じて連結が壊れるため、ここでは import しない。
 
 /** 入力欄（編集可能要素）か。 */
 export function isEditableKeyTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof Element)) return false;
-  return (
-    target.closest(
-      'input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="textbox"]',
-    ) !== null
-  );
+  return (window.__mcxXDom as McxXDom).isEditableTarget(target);
 }
 
 /** X の「新しいポストを読み込む」ショートカット（"."）。修飾キー無し・入力欄以外のとき真。 */
@@ -133,27 +128,12 @@ export function isLoadingRefreshShortcut(event: {
 
 /**
  * 更新操作となるクリック対象か。
- * (1) 選択中で aria-expanded を持たないタブ
- * (2) タイムライン内の新着ピル（投稿を含まないセル内の button[type=button]、UserCell 除く）
+ * (1) 選択中でフォロー中でないタブ
+ * (2) タイムライン内の新着ピル（新: role=status 内の button[aria-keyshortcuts="."]、
+ *     旧: 投稿を含まないセル内の button[type=button]、UserCell・ぼかし切替を除く）
  */
 export function isLoadingRefreshClickTarget(
   target: EventTarget | null,
 ): boolean {
-  if (!(target instanceof Element)) return false;
-
-  const tab = target.closest<HTMLElement>('div[role="tab"]');
-  if (tab) {
-    return (
-      tab.getAttribute("aria-selected") === "true" &&
-      !tab.hasAttribute("aria-expanded")
-    );
-  }
-
-  const button = target.closest<HTMLButtonElement>('button[type="button"]');
-  if (!button) return false;
-  if (button.getAttribute("data-testid") === "UserCell") return false;
-  if (button.hasAttribute("data-mcx-blur-toggle")) return false;
-  const cell = button.closest('[data-testid="cellInnerDiv"]');
-  if (!cell || cell.querySelector("article")) return false;
-  return cell.closest("section[aria-labelledby]") !== null;
+  return (window.__mcxXDom as McxXDom).isRefreshClickTarget(target);
 }

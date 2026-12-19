@@ -7,7 +7,18 @@
 // 一定間隔でのリロード実行自体は src/hooks/useAutoReload.ts（呼び出し元）の責務であり、
 // この inject スクリプトは triggerReload() の 1 回分の振る舞いのみを担う。
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import "./x_dom";
 import {
+  buildCell,
+  buildNotificationLink,
+  buildPost,
+  buildTabList,
+  buildTimelineSection,
+} from "./x_dom_test_dom";
+import {
+  createNotificationNewnessTracker,
+  createSeenIdentifierTracker,
+  notificationIdentifierOf,
   extractStatusId,
   compareStatusIds,
   maxStatusId,
@@ -33,13 +44,16 @@ function setScrolling(scrollTop: number): void {
 }
 
 function addTab(selected: boolean, expanded: boolean): HTMLElement {
+  const tablist = document.createElement("div");
+  tablist.setAttribute("role", "tablist");
   const tab = document.createElement("div");
   tab.setAttribute("role", "tab");
   tab.setAttribute("aria-selected", String(selected));
   if (expanded) {
     tab.setAttribute("aria-expanded", "true");
   }
-  document.body.appendChild(tab);
+  tablist.appendChild(tab);
+  document.body.appendChild(tablist);
   return tab;
 }
 
@@ -64,8 +78,16 @@ function addSection(): HTMLElement {
   return section;
 }
 
+/** 刷新前の DOM の投稿（article[role=article]）。 */
+function buildBareArticle(): HTMLElement {
+  const article = document.createElement("article");
+  article.setAttribute("role", "article");
+  return article;
+}
+
 function addTweetTextElement(section: HTMLElement, text: string): HTMLElement {
   const article = document.createElement("article");
+  article.setAttribute("role", "article");
   section.appendChild(article);
 
   const tweetText = document.createElement("div");
@@ -83,6 +105,7 @@ function triggerReload(scrollToTop?: boolean): void {
 /** timestamp リンク（time 子要素を持つ a）を備えた article を生成する。 */
 function buildArticleWithStatusLink(statusHref: string): HTMLElement {
   const article = document.createElement("article");
+  article.setAttribute("role", "article");
   const timeLink = document.createElement("a");
   timeLink.setAttribute("href", statusHref);
   timeLink.appendChild(document.createElement("time"));
@@ -112,6 +135,7 @@ function buildNotificationArticle(
   ...datetimes: (string | null)[]
 ): HTMLElement {
   const article = document.createElement("article");
+  article.setAttribute("role", "article");
   article.dataset.testid = "notification";
   for (const datetime of datetimes) {
     article.appendChild(buildTimeElement(datetime));
@@ -129,6 +153,7 @@ describe("inject/auto_reload の純粋関数", () => {
 
     it("該当するリンクが無い場合はnullを返す", () => {
       const article = document.createElement("article");
+      article.setAttribute("role", "article");
       const otherLink = document.createElement("a");
       otherLink.setAttribute("href", "/username");
       article.appendChild(otherLink);
@@ -138,6 +163,7 @@ describe("inject/auto_reload の純粋関数", () => {
 
     it("time子要素を持たないstatusリンクは対象外となる（いいねボタン等の誤検出防止）", () => {
       const article = document.createElement("article");
+      article.setAttribute("role", "article");
       const likeLink = document.createElement("a");
       likeLink.setAttribute("href", "/username/status/123456789/likes");
       article.appendChild(likeLink);
@@ -199,7 +225,7 @@ describe("inject/auto_reload の純粋関数", () => {
 
     it("IDの取れないarticleは無視される", () => {
       const section = document.createElement("section");
-      section.appendChild(document.createElement("article"));
+      section.appendChild(buildBareArticle());
       section.appendChild(buildArticleWithStatusLink("/username/status/222"));
 
       expect(collectMaxStatusId(section)).toBe("222");
@@ -235,6 +261,7 @@ describe("inject/auto_reload の純粋関数", () => {
 
     it("timeが無いときはnullを返し例外にならない", () => {
       const article = document.createElement("article");
+      article.setAttribute("role", "article");
       article.dataset.testid = "notification";
 
       expect(extractNotificationTimeMs(article)).toBeNull();
@@ -287,7 +314,7 @@ describe("inject/auto_reload の純粋関数", () => {
 
     it("時刻の読み取れないarticleは無視される", () => {
       const section = document.createElement("section");
-      section.appendChild(document.createElement("article"));
+      section.appendChild(buildBareArticle());
       section.appendChild(buildNotificationArticle("2026-09-19T01:00:00.000Z"));
 
       expect(collectMaxNotificationTimeMs(section)).toBe(
@@ -1832,7 +1859,10 @@ describe("inject/auto_reload 通知ページの更新", () => {
     const anchorTab = document.createElement("a");
     anchorTab.setAttribute("role", "tab");
     anchorTab.setAttribute("aria-selected", "true");
-    document.body.appendChild(anchorTab);
+    const anchorTablist = document.createElement("div");
+    anchorTablist.setAttribute("role", "tablist");
+    anchorTablist.appendChild(anchorTab);
+    document.body.appendChild(anchorTablist);
     const anchorClickSpy = vi.fn((event: Event) => event.preventDefault());
     anchorTab.addEventListener("click", anchorClickSpy);
     const divTab = addTab(false, false);
@@ -2949,5 +2979,436 @@ describe("inject/auto_reload の更新ローディング表示", () => {
 
       expect(getBar()).toBeNull();
     });
+  });
+});
+
+describe("inject/auto_reload 新しい X の画面の純粋関数", () => {
+  function mountMain(section: HTMLElement): HTMLElement {
+    const main = document.createElement("main");
+    main.appendChild(section);
+    document.body.appendChild(main);
+    return section;
+  }
+
+  /** React の fiber に通知 ID の context を持たせる（X の実 DOM と同じく親へ .return で辿る）。 */
+  function attachNotificationFiber(el: Element, id: string): void {
+    const provider = {
+      memoizedProps: { value: `notification-${id}` },
+      return: null,
+    };
+    const inner = {
+      memoizedProps: {},
+      return: { memoizedProps: {}, return: provider },
+    };
+    (el as unknown as Record<string, unknown>)["__reactFiber$test"] = inner;
+  }
+
+  function notificationCell(
+    index: number,
+    id: string,
+    options: { fiber?: boolean } = {},
+  ): HTMLElement {
+    const content = buildNotificationLink(id);
+    if (options.fiber !== false) attachNotificationFiber(content, id);
+    return buildCell(index, content);
+  }
+
+  function mountNotifications(cells: HTMLElement[]): HTMLElement {
+    const section = buildTimelineSection([]);
+    const ul = section.querySelector("ul") as HTMLElement;
+    cells.forEach((cell) => ul.appendChild(cell));
+    return mountMain(section);
+  }
+
+  function replaceCells(section: HTMLElement, cells: HTMLElement[]): void {
+    const ul = section.querySelector("ul") as HTMLElement;
+    ul.innerHTML = "";
+    cells.forEach((cell) => ul.appendChild(cell));
+  }
+
+  beforeEach(() => {
+    document.body.innerHTML = "";
+  });
+
+  describe("status ID と時刻", () => {
+    it("data-href を持つ新しい画面の投稿から status ID を取れる", () => {
+      const post = buildPost({ id: "1900000000000000123" });
+
+      expect(extractStatusId(post)).toBe("1900000000000000123");
+    });
+
+    it("新しい画面の投稿の最大の status ID を返し、引用元の ID は数えない", () => {
+      const section = buildTimelineSection([
+        buildPost({ id: "1900000000000000010" }),
+        buildPost({
+          id: "1900000000000000020",
+          quoted: { user: "bob", id: "1900000000000000999" },
+        }),
+        buildPost({ id: "1900000000000000015" }),
+      ]);
+
+      expect(collectMaxStatusId(section)).toBe("1900000000000000020");
+    });
+
+    it("time 要素の無い新しい画面の投稿（メンション）は status ID の時刻から通知時刻を求める", () => {
+      const post = buildPost({ id: "1900000000000000123" });
+      const expected =
+        Number(BigInt("1900000000000000123") >> 22n) + 1288834974657;
+
+      expect(extractNotificationTimeMs(post)).toBe(expected);
+    });
+
+    it("新しい画面の通知の最大時刻は投稿の新しい方である", () => {
+      const section = buildTimelineSection([
+        buildPost({ id: "1900000000000000010" }),
+        buildPost({ id: "1900000000000000999" }),
+      ]);
+
+      expect(collectMaxNotificationTimeMs(section)).toBe(
+        Number(BigInt("1900000000000000999") >> 22n) + 1288834974657,
+      );
+    });
+  });
+
+  describe("notificationIdentifierOf", () => {
+    it("fiber の notification-<id> を識別子にする", () => {
+      const cell = notificationCell(0, "A1");
+
+      expect(notificationIdentifierOf(cell)).toBe("notification-A1");
+    });
+
+    it("fiber が取れない通知は data-href と通知の文言の組を識別子にする", () => {
+      const cell = notificationCell(0, "1900000000000000009", { fiber: false });
+
+      const id = notificationIdentifierOf(cell);
+
+      expect(id).toContain("/me/status/1900000000000000009");
+      expect(id).toContain("いいね");
+    });
+
+    it("メンション（role=article）は status ID を識別子にする", () => {
+      const cell = buildCell(0, buildPost({ id: "1900000000000000008" }));
+
+      expect(notificationIdentifierOf(cell)).toBe("1900000000000000008");
+    });
+
+    it("識別できない li は null を返す", () => {
+      const cell = buildCell(0, document.createElement("div"));
+
+      expect(notificationIdentifierOf(cell)).toBeNull();
+    });
+  });
+
+  describe("通知の新着（見たことのある識別子の集合）", () => {
+    it("最初の取り込みは基準にするだけで新着にしない", () => {
+      const section = mountNotifications([
+        notificationCell(0, "A"),
+        notificationCell(1, "B"),
+      ]);
+
+      expect(createSeenIdentifierTracker().absorb(section)).toBe(false);
+    });
+
+    it("見たことのない識別子の通知が先頭の li に現れたら新着にする", () => {
+      const section = mountNotifications([
+        notificationCell(0, "A"),
+        notificationCell(1, "B"),
+      ]);
+      const tracker = createSeenIdentifierTracker();
+      tracker.absorb(section);
+
+      replaceCells(section, [
+        notificationCell(0, "N"),
+        notificationCell(1, "A"),
+        notificationCell(2, "B"),
+      ]);
+
+      expect(tracker.absorb(section)).toBe(true);
+      // 同じ新着は 1 回だけ数える
+      expect(tracker.absorb(section)).toBe(false);
+    });
+
+    it("同じ識別子の通知が描き直されても新着にしない", () => {
+      const section = mountNotifications([
+        notificationCell(0, "A"),
+        notificationCell(1, "B"),
+      ]);
+      const tracker = createSeenIdentifierTracker();
+      tracker.absorb(section);
+
+      replaceCells(section, [
+        notificationCell(0, "A"),
+        notificationCell(1, "B"),
+      ]);
+
+      expect(tracker.absorb(section)).toBe(false);
+    });
+
+    it("スクロールで見たことのある通知が先頭に来ても新着にしない", () => {
+      const section = mountNotifications([
+        notificationCell(0, "A"),
+        notificationCell(1, "B"),
+        notificationCell(2, "C"),
+      ]);
+      const tracker = createSeenIdentifierTracker();
+      tracker.absorb(section);
+
+      replaceCells(section, [
+        notificationCell(2, "C"),
+        notificationCell(3, "D"),
+      ]);
+
+      expect(tracker.absorb(section)).toBe(false);
+    });
+
+    it("先頭の通知が消えて 2 件目が先頭になっても新着にしない", () => {
+      const section = mountNotifications([
+        notificationCell(0, "A"),
+        notificationCell(1, "B"),
+      ]);
+      const tracker = createSeenIdentifierTracker();
+      tracker.absorb(section);
+
+      replaceCells(section, [notificationCell(0, "B")]);
+
+      expect(tracker.absorb(section)).toBe(false);
+    });
+
+    it("DOM 順ではなく data-index が最小の li を先頭とみなす", () => {
+      const section = mountNotifications([
+        notificationCell(1, "B"),
+        notificationCell(2, "C"),
+      ]);
+      const tracker = createSeenIdentifierTracker();
+      tracker.absorb(section);
+
+      // 新しい通知（data-index 0）が DOM の後ろに追加される
+      const ul = section.querySelector("ul") as HTMLElement;
+      ul.appendChild(notificationCell(0, "N"));
+
+      expect(tracker.absorb(section)).toBe(true);
+    });
+
+    it("識別子の取れる li が無いときは基準を作らない", () => {
+      const section = mountNotifications([
+        buildCell(0, document.createElement("div")),
+      ]);
+      const tracker = createSeenIdentifierTracker();
+      expect(tracker.absorb(section)).toBe(false);
+
+      replaceCells(section, [notificationCell(0, "A")]);
+
+      // 最初に識別子が取れたときが基準になる
+      expect(tracker.absorb(section)).toBe(false);
+    });
+  });
+
+  describe("通知ページの新着の合成", () => {
+    it("時刻の無い通知（いいね等）の新着は識別子の集合で検知する", () => {
+      const section = mountNotifications([notificationCell(0, "A")]);
+      const tracker = createNotificationNewnessTracker();
+      tracker.absorb(section);
+
+      replaceCells(section, [
+        notificationCell(0, "N"),
+        notificationCell(1, "A"),
+      ]);
+
+      expect(tracker.absorb(section)).toBe(true);
+    });
+
+    it("メンションの新着は投稿の時刻でも識別子でも検知できる", () => {
+      const section = mountNotifications([
+        buildCell(1, buildPost({ id: "1900000000000000008" })),
+      ]);
+      const tracker = createNotificationNewnessTracker();
+      tracker.absorb(section);
+
+      replaceCells(section, [
+        buildCell(0, buildPost({ id: "1900000000000000050" })),
+        buildCell(1, buildPost({ id: "1900000000000000008" })),
+      ]);
+
+      expect(tracker.absorb(section)).toBe(true);
+    });
+
+    it("見たことのある通知の描き直しは新着にしない", () => {
+      const section = mountNotifications([
+        notificationCell(0, "A"),
+        buildCell(1, buildPost({ id: "1900000000000000008" })),
+      ]);
+      const tracker = createNotificationNewnessTracker();
+      tracker.absorb(section);
+
+      replaceCells(section, [
+        notificationCell(0, "A"),
+        buildCell(1, buildPost({ id: "1900000000000000008" })),
+      ]);
+
+      expect(tracker.absorb(section)).toBe(false);
+    });
+  });
+});
+
+describe("inject/auto_reload 新しい X の画面の更新", () => {
+  beforeEach(async () => {
+    vi.resetModules();
+    await import("./auto_reload");
+    document.body.innerHTML = "";
+    invokeMock.mockClear();
+    setScrolling(0);
+    window.__TAURI_INTERNALS__ = {
+      metadata: { currentWebview: { label: "column-1" } },
+    };
+    window.__TAURI__ = { core: { invoke: invokeMock } };
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    history.replaceState({}, "", "/");
+  });
+
+  function mountHome(options: {
+    selectedIndex: number;
+    pill: number | null;
+    posts: HTMLElement[];
+  }): { tabs: HTMLElement[]; section: HTMLElement } {
+    const list = buildTabList(["おすすめ", "フォロー中"], {
+      selectedIndex: options.selectedIndex,
+      followingIndex: 1,
+    });
+    const main = document.createElement("main");
+    main.appendChild(list);
+    const section = buildTimelineSection(options.posts, { pill: options.pill });
+    main.appendChild(section);
+    document.body.appendChild(main);
+    return {
+      tabs: Array.from(list.querySelectorAll<HTMLElement>('[role="tab"]')),
+      section,
+    };
+  }
+
+  it("選択中がフォロー中（aria-haspopup=menu）のときはタブを押さず新着ピルを押す", async () => {
+    const { tabs, section } = mountHome({
+      selectedIndex: 1,
+      pill: 7,
+      posts: [buildPost({ id: "1900000000000000001" })],
+    });
+    const tabClick = vi.fn();
+    tabs[1].addEventListener("click", tabClick);
+    const pillClick = vi.fn();
+    section
+      .querySelector('button[aria-keyshortcuts="."]')!
+      .addEventListener("click", pillClick);
+
+    window.__multiColumnX.triggerReload();
+    await vi.runAllTimersAsync();
+
+    expect(tabClick).not.toHaveBeenCalled();
+    expect(pillClick).toHaveBeenCalledTimes(1);
+  });
+
+  it("選択中がおすすめのときは選択中のタブを押す", async () => {
+    const { tabs } = mountHome({
+      selectedIndex: 0,
+      pill: null,
+      posts: [buildPost({ id: "1900000000000000001" })],
+    });
+    const tabClick = vi.fn();
+    tabs[0].addEventListener("click", tabClick);
+
+    window.__multiColumnX.triggerReload();
+    await vi.runAllTimersAsync();
+
+    expect(tabClick).toHaveBeenCalledTimes(1);
+  });
+
+  it("更新後に出た新しい投稿の status ID が見たことのある最新より大きければ新着として報告する", async () => {
+    const { section } = mountHome({
+      selectedIndex: 0,
+      pill: null,
+      posts: [buildPost({ id: "1900000000000000001" })],
+    });
+
+    window.__multiColumnX.triggerReload();
+    (section.querySelector("ul") as HTMLElement).appendChild(
+      buildCell(1, buildPost({ id: "1900000000000000002" })),
+    );
+    await vi.runAllTimersAsync();
+
+    expect(invokeMock).toHaveBeenCalledWith("report_new_posts_count", {
+      count: 1,
+    });
+  });
+
+  it("古い status ID の投稿が現れても新着として報告しない", async () => {
+    const { section } = mountHome({
+      selectedIndex: 0,
+      pill: null,
+      posts: [buildPost({ id: "1900000000000000010" })],
+    });
+
+    window.__multiColumnX.triggerReload();
+    (section.querySelector("ul") as HTMLElement).appendChild(
+      buildCell(1, buildPost({ id: "1900000000000000002" })),
+    );
+    await vi.runAllTimersAsync();
+
+    expect(invokeMock).not.toHaveBeenCalled();
+  });
+
+  it("通知ページでは新しい通知が先頭に現れると新着として報告する", async () => {
+    history.pushState({}, "", "/notifications");
+    const section = buildTimelineSection([]);
+    const ul = section.querySelector("ul") as HTMLElement;
+    const first = buildNotificationLink("1900000000000000009");
+    ul.appendChild(buildCell(1, first));
+    const main = document.createElement("main");
+    main.appendChild(section);
+    document.body.appendChild(main);
+
+    window.__multiColumnX.triggerReload();
+    ul.appendChild(buildCell(0, buildNotificationLink("1900000000000000010")));
+    await vi.runAllTimersAsync();
+
+    expect(invokeMock).toHaveBeenCalledTimes(1);
+    expect(invokeMock).toHaveBeenCalledWith("report_new_posts_count", {
+      count: 1,
+    });
+  });
+
+  it("通知ページで同じ通知が描き直されても新着として報告しない", async () => {
+    history.pushState({}, "", "/notifications");
+    const section = buildTimelineSection([]);
+    const ul = section.querySelector("ul") as HTMLElement;
+    ul.appendChild(buildCell(0, buildNotificationLink("1900000000000000009")));
+    const main = document.createElement("main");
+    main.appendChild(section);
+    document.body.appendChild(main);
+
+    window.__multiColumnX.triggerReload();
+    ul.innerHTML = "";
+    ul.appendChild(buildCell(0, buildNotificationLink("1900000000000000009")));
+    await vi.runAllTimersAsync();
+
+    expect(invokeMock).not.toHaveBeenCalled();
+  });
+
+  it("新しい画面の新着ピルや選択中のタブを押すとローディングバーが出る", () => {
+    const { tabs, section } = mountHome({
+      selectedIndex: 0,
+      pill: 3,
+      posts: [buildPost({ id: "1900000000000000001" })],
+    });
+
+    tabs[0].dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(document.getElementById("mcx-refresh-loading-bar")).not.toBeNull();
+    document.getElementById("mcx-refresh-loading-bar")?.remove();
+
+    section
+      .querySelector('button[aria-keyshortcuts="."]')!
+      .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(document.getElementById("mcx-refresh-loading-bar")).not.toBeNull();
   });
 });

@@ -17,21 +17,13 @@ import { buildTimelineResponseReport } from "./timeline_response_logic";
 // --- 純粋関数（vitest で単体テストする） ---
 
 /**
- * article 内の timestamp リンク（time 子要素を持つ status リンク）の href から
- * status ID（数字文字列）を抽出する。time 子要素を持たない status リンク
- * （いいね等のカウント表示リンク）は対象外とする。
+ * 投稿の status ID（数字文字列）を取り出す。X の要素の特定は共有ハブ（x_dom.ts）に任せる。
+ * 新: div[role=article] の data-href、または -time の href。
+ * 旧: time 子要素を持つ status リンクの href（time 子要素を持たない status リンク＝いいね等の
+ * カウント表示リンクは対象外）。
  */
 export function extractStatusId(article: Element): string | null {
-  const links = article.querySelectorAll<HTMLAnchorElement>(
-    'a[href*="/status/"]',
-  );
-  for (const link of Array.from(links)) {
-    if (!link.querySelector("time")) continue;
-    const href = link.getAttribute("href");
-    const match = href?.match(/\/status\/(\d+)/);
-    if (match) return match[1];
-  }
-  return null;
+  return (window.__mcxXDom as McxXDom).statusIdOf(article);
 }
 
 /**
@@ -51,18 +43,19 @@ export function maxStatusId(a: string | null, b: string | null): string | null {
   return compareStatusIds(a, b) >= 0 ? a : b;
 }
 
-/** section 配下の全 article の status ID の最大値。無ければ null。 */
+/** section 配下の全投稿（[role=article]）の status ID の最大値。無ければ null。 */
 export function collectMaxStatusId(section: Element): string | null {
   let max: string | null = null;
-  for (const article of Array.from(section.querySelectorAll("article"))) {
-    max = maxStatusId(max, extractStatusId(article));
+  for (const post of (window.__mcxXDom as McxXDom).postsIn(section)) {
+    max = maxStatusId(max, extractStatusId(post));
   }
   return max;
 }
 
 /**
- * article 内の全 time[datetime] を Date.parse した ms の最大値。
- * Date.parse が NaN になる要素は無視し、読み取れなければ null。
+ * 投稿・通知の時刻（ms）。旧: article 内の全 time[datetime] を Date.parse した ms の最大値
+ * （Date.parse が NaN になる要素は無視）。新: time 要素が無いので、メンション・返信の通知は
+ * 投稿の status ID（snowflake）から時刻を算出する。読み取れなければ null。
  */
 export function extractNotificationTimeMs(article: Element): number | null {
   let max: number | null = null;
@@ -71,17 +64,174 @@ export function extractNotificationTimeMs(article: Element): number | null {
     if (Number.isNaN(ms)) continue;
     if (max === null || ms > max) max = ms;
   }
-  return max;
+  if (max !== null) return max;
+  const hub = window.__mcxXDom as McxXDom;
+  const id = hub.statusIdOf(article);
+  return id === null ? null : hub.snowflakeToTimeMs(id);
 }
 
-/** section 配下の全 article の通知時刻（ms）の最大値。無ければ null。 */
+/** section 配下の全投稿の通知時刻（ms）の最大値。無ければ null。 */
 export function collectMaxNotificationTimeMs(section: Element): number | null {
   let max: number | null = null;
-  for (const article of Array.from(section.querySelectorAll("article"))) {
-    const ms = extractNotificationTimeMs(article);
+  for (const post of (window.__mcxXDom as McxXDom).postsIn(section)) {
+    const ms = extractNotificationTimeMs(post);
     if (ms !== null && (max === null || ms > max)) max = ms;
   }
   return max;
+}
+
+/**
+ * 「見たことのある最新」の基準を保持し、新着かどうかを判定する。
+ * 基準はページ読み込み（IIFE 再実行）でリセットされ、更新をまたいで引き継がれる。
+ * 仮想リストの表示入れ替えで古いポストが出入りしても、基準より新しいものが
+ * 現れない限り新着とは扱わない。
+ * 基準が無い間の最初の取り込み（起動直後・ページ読み込み直後の取得分）は
+ * 基準になるだけで新着とは扱わない。
+ */
+export interface NewnessTracker {
+  /**
+   * section の最大値を基準へ取り込む（基準 = max(基準, 現在の最大値)）。
+   * 基準が既にある状態で、それより新しいものが section に現れたときだけ true を返す。
+   * 基準がまだ無いときは値を基準に取り込むだけで false を返す。
+   * section に読み取れる値が無ければ何もせず false（基準も作らない）。
+   */
+  absorb(section: Element): boolean;
+}
+
+export function createNewnessTracker<T>(
+  readMax: (section: Element) => T | null,
+  compare: (a: T, b: T) => number,
+): NewnessTracker {
+  let session: T | null = null;
+  return {
+    absorb(section: Element): boolean {
+      const current = readMax(section);
+      if (current === null) return false;
+      if (session === null) {
+        session = current;
+        return false;
+      }
+      if (compare(current, session) <= 0) return false;
+      session = current;
+      return true;
+    },
+  };
+}
+
+// --- 通知の新着（時刻の無い通知。いいね・リポスト・フォロー等） ---
+
+const NOTIFICATION_FIBER_ID_PREFIX = "notification-";
+const NOTIFICATION_FIBER_MAX_DEPTH = 40;
+
+/** 要素の React fiber から親へ辿り、context の値 notification-<id> を探す。 */
+function readNotificationFiberId(el: Element): string | null {
+  const key = Object.keys(el).find((k) => k.startsWith("__reactFiber$"));
+  if (!key) return null;
+  let fiber = (el as unknown as Record<string, unknown>)[key] as {
+    memoizedProps?: { value?: unknown };
+    return?: unknown;
+  } | null;
+  for (let depth = 0; fiber && depth < NOTIFICATION_FIBER_MAX_DEPTH; depth++) {
+    const value = fiber.memoizedProps?.value;
+    if (
+      typeof value === "string" &&
+      value.startsWith(NOTIFICATION_FIBER_ID_PREFIX)
+    ) {
+      return value;
+    }
+    fiber = fiber.return as typeof fiber;
+  }
+  return null;
+}
+
+/**
+ * 通知のセル（li）の識別子。順に: (1) React fiber の notification-<id>
+ * (2) メンション・返信（[role=article]）は status ID
+ * (3) いいね等（div[role=link][data-href]）は data-href と通知の文言（aria-labelledby の要素。
+ *     相対時刻など変わる文字列は含めない）の組。取れなければ null。
+ */
+export function notificationIdentifierOf(cell: Element): string | null {
+  const hub = window.__mcxXDom as McxXDom;
+  const candidates = [cell.firstElementChild, cell].filter(
+    (el): el is Element => el !== null,
+  );
+  for (const el of candidates) {
+    const fiberId = readNotificationFiberId(el);
+    if (fiberId !== null) return fiberId;
+  }
+  const post = hub.postsIn(cell)[0];
+  if (post) return hub.statusIdOf(post);
+  const link = cell.querySelector<HTMLElement>("[role='link'][data-href]");
+  const href = link?.getAttribute("data-href");
+  if (!link || !href) return null;
+  const labelId = link.getAttribute("aria-labelledby");
+  const labelEl = labelId
+    ? Array.from(cell.querySelectorAll("[id]")).find((el) => el.id === labelId)
+    : undefined;
+  const label = labelEl?.textContent ?? "";
+  return `${href}|${label}`;
+}
+
+/** 先頭の li（data-index が最小。data-index が無いものは DOM 順の先頭）。 */
+function firstNotificationCell(cells: HTMLElement[]): HTMLElement | null {
+  let best: HTMLElement | null = null;
+  let bestIndex = Number.POSITIVE_INFINITY;
+  for (const cell of cells) {
+    const index = Number(cell.dataset.index ?? Number.NaN);
+    const value = Number.isNaN(index) ? Number.POSITIVE_INFINITY : index;
+    if (best === null || value < bestIndex) {
+      best = cell;
+      bestIndex = value;
+    }
+  }
+  return best;
+}
+
+/**
+ * 「見たことのある識別子の集合に無い識別子が、先頭の li に現れたら新着」とする判定。
+ * 最初の取り込みは基準（集合）にするだけ。同じ識別子の描き直し・スクロールによる入れ替え・
+ * 先頭の削除（2 件目が先頭になる）は新着にしない。識別子の取れる li が無ければ何もしない。
+ */
+export function createSeenIdentifierTracker(): NewnessTracker {
+  const seen = new Set<string>();
+  let primed = false;
+  return {
+    absorb(section: Element): boolean {
+      const cells = (window.__mcxXDom as McxXDom).cellsIn(section);
+      const ids = new Map<HTMLElement, string>();
+      for (const cell of cells) {
+        const id = notificationIdentifierOf(cell);
+        if (id !== null) ids.set(cell, id);
+      }
+      if (ids.size === 0) return false;
+      const first = firstNotificationCell(cells);
+      const firstId = first ? (ids.get(first) ?? null) : null;
+      const isNew = primed && firstId !== null && !seen.has(firstId);
+      ids.forEach((id) => seen.add(id));
+      primed = true;
+      return isNew;
+    },
+  };
+}
+
+/** 通知ページの新着。時刻（time[datetime]・メンションの snowflake）と識別子の集合のどちらかで検知する。 */
+export function createNotificationNewnessTracker(): NewnessTracker {
+  const byTime = createNewnessTracker<number>(
+    collectMaxNotificationTimeMs,
+    (a, b) => {
+      if (a === b) return 0;
+      return a > b ? 1 : -1;
+    },
+  );
+  const byIdentifier = createSeenIdentifierTracker();
+  return {
+    absorb(section: Element): boolean {
+      // どちらの基準も必ず更新する（短絡評価で片方の取り込みを飛ばさない）
+      const foundByTime = byTime.absorb(section);
+      const foundByIdentifier = byIdentifier.absorb(section);
+      return foundByTime || foundByIdentifier;
+    },
+  };
 }
 
 // --- 副作用（import 時に実行される IIFE） ---
@@ -184,7 +334,7 @@ export function collectMaxNotificationTimeMs(section: Element): number | null {
     // 先頭へ入った新着が黙って基準に吸収され、先頭へ戻っても報告されなくなる。
     // 先頭へ戻ったときの scroll イベントで取り込まれ、その場で報告される。
     if (isScrolling()) return;
-    const section = document.querySelector("section[aria-labelledby]");
+    const section = xdom().timelineSection();
     if (!section) return;
     if (getNewnessTracker().absorb(section)) reportNewPostsCount(1);
   }
@@ -202,37 +352,18 @@ export function collectMaxNotificationTimeMs(section: Element): number | null {
       : false;
   }
 
+  function xdom(): McxXDom {
+    return window.__mcxXDom as McxXDom;
+  }
+
   function isFollowingTabActive(): boolean {
-    const tabs = document.querySelectorAll<HTMLElement>("div[role='tab']");
-    for (const elem of tabs) {
-      if (
-        elem.getAttribute("aria-selected") === "true" &&
-        elem.hasAttribute("aria-expanded")
-      ) {
-        return true;
-      }
-    }
-    return false;
+    const tab = xdom().selectedTab();
+    return tab !== null && xdom().isFollowingTab(tab);
   }
 
   function findNewPostsButton(): HTMLButtonElement | null {
-    const section = document.querySelector("section[aria-labelledby]");
-    if (!section) return null;
-    const cells = section.querySelectorAll('[data-testid="cellInnerDiv"]');
-    for (const cell of cells) {
-      if (cell.querySelector("article")) continue;
-      // ぼかし切替ボタン（blur_image.ts）は新着の読み込みボタンではない
-      const btn = cell.querySelector<HTMLButtonElement>(
-        'button[type="button"]:not([data-mcx-blur-toggle])',
-      );
-      if (btn) {
-        if (btn.attributes.getNamedItem("data-testid")?.value === "UserCell") {
-          continue;
-        }
-        return btn;
-      }
-    }
-    return null;
+    const section = xdom().timelineSection();
+    return section ? xdom().findNewPostsButton(section) : null;
   }
 
   function reportNewPostsCount(count: number): void {
@@ -246,64 +377,21 @@ export function collectMaxNotificationTimeMs(section: Element): number | null {
     invoke("report_new_posts_count", { count }).catch(() => {});
   }
 
-  /**
-   * 「見たことのある最新」の基準を保持し、新着かどうかを判定する。
-   * 基準はページ読み込み（IIFE 再実行）でリセットされ、更新をまたいで引き継がれる。
-   * 仮想リストの表示入れ替えで古いポストが出入りしても、基準より新しいものが
-   * 現れない限り新着とは扱わない。
-   * 基準が無い間の最初の取り込み（起動直後・ページ読み込み直後の取得分）は
-   * 基準になるだけで新着とは扱わない。
-   */
-  interface NewnessTracker {
-    /**
-     * section の最大値を基準へ取り込む（基準 = max(基準, 現在の最大値)）。
-     * 基準が既にある状態で、それより新しいものが section に現れたときだけ true を返す。
-     * 基準がまだ無いときは値を基準に取り込むだけで false を返す。
-     * section に読み取れる値が無ければ何もせず false（基準も作らない）。
-     */
-    absorb(section: Element): boolean;
-  }
-
-  function createNewnessTracker<T>(
-    readMax: (section: Element) => T | null,
-    compare: (a: T, b: T) => number,
-  ): NewnessTracker {
-    let session: T | null = null;
-    return {
-      absorb(section: Element): boolean {
-        const current = readMax(section);
-        if (current === null) return false;
-        if (session === null) {
-          session = current;
-          return false;
-        }
-        if (compare(current, session) <= 0) return false;
-        session = current;
-        return true;
-      },
-    };
-  }
-
   // 通常ページ: status ID の最大値（Snowflake ID は時系列で単調増加）
   const statusIdTracker = createNewnessTracker<string>(
     collectMaxStatusId,
     compareStatusIds,
   );
-  // 通知ページ: 通知の時刻（いいね通知等は status リンクを持たないため ID は使えない）
-  const notificationTimeTracker = createNewnessTracker<number>(
-    collectMaxNotificationTimeMs,
-    (a, b) => {
-      if (a === b) return 0;
-      return a > b ? 1 : -1;
-    },
-  );
+  // 通知ページ: 通知の時刻（いいね通知等は status リンクを持たないため ID は使えない）と、
+  // 時刻の無い通知のための識別子の集合
+  const notificationTracker = createNotificationNewnessTracker();
 
   function isNotificationsPage(): boolean {
     return /^\/notifications(\/mentions)?\/?$/.test(location.pathname);
   }
 
   function getNewnessTracker(): NewnessTracker {
-    return isNotificationsPage() ? notificationTimeTracker : statusIdTracker;
+    return isNotificationsPage() ? notificationTracker : statusIdTracker;
   }
 
   /**
@@ -311,7 +399,7 @@ export function collectMaxNotificationTimeMs(section: Element): number | null {
    * 基準より新しいものが表示されていた（= 前回の監視窓の外で入った新着）ときだけ true。
    */
   function primeNewnessBaseline(): boolean {
-    const section = document.querySelector("section[aria-labelledby]");
+    const section = xdom().timelineSection();
     if (!section) return false;
     return getNewnessTracker().absorb(section);
   }
@@ -321,7 +409,7 @@ export function collectMaxNotificationTimeMs(section: Element): number | null {
    * 出現したら新着として 1 回だけ報告する。
    */
   function waitForNewTweet(): void {
-    const section = document.querySelector("section[aria-labelledby]");
+    const section = xdom().timelineSection();
     if (!section) return;
 
     // 前回の tweetText 差分監視 observer が残っていれば disconnect
@@ -378,7 +466,7 @@ export function collectMaxNotificationTimeMs(section: Element): number | null {
       btn.click();
       return;
     }
-    const section = document.querySelector("section[aria-labelledby]");
+    const section = xdom().timelineSection();
     if (!section) return;
     const observer = new MutationObserver(function () {
       const found = findNewPostsButton();
@@ -399,15 +487,8 @@ export function collectMaxNotificationTimeMs(section: Element): number | null {
   }
 
   function reselectTab(): void {
-    const tabs = document.querySelectorAll<HTMLElement>("div[role='tab']");
-    for (const elem of tabs) {
-      if (elem.getAttribute("aria-selected") === "true") {
-        if (!elem.hasAttribute("aria-expanded")) {
-          elem.click();
-        }
-        break;
-      }
-    }
+    const tab = xdom().selectedTab();
+    if (tab && !xdom().isFollowingTab(tab)) tab.click();
   }
 
   function isSearchPage(): boolean {
@@ -433,7 +514,7 @@ export function collectMaxNotificationTimeMs(section: Element): number | null {
   function pinScrollTop(scrollingElement: Element): void {
     releaseScrollTopPin?.();
 
-    const section = document.querySelector("section[aria-labelledby]");
+    const section = xdom().timelineSection();
     const repin = (): void => {
       if (scrollingElement.scrollTop > 0) scrollingElement.scrollTop = 0;
     };
@@ -592,9 +673,9 @@ export function collectMaxNotificationTimeMs(section: Element): number | null {
    * セルが無い、または祖先が section の子孫として連続して取れなければ null。
    */
   function findTimelineShiftTargets(): Element[] | null {
-    const section = document.querySelector("section[aria-labelledby]");
+    const section = xdom().timelineSection();
     if (!section) return null;
-    const cell = section.querySelector('[data-testid="cellInnerDiv"]');
+    const cell = xdom().cellsIn(section)[0];
     if (!cell) return null;
     const targets: Element[] = [];
     let node = cell.parentElement;

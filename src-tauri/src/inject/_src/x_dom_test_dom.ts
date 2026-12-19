@@ -338,7 +338,7 @@ export function buildNotificationsNarrow(): HTMLElement {
 }
 
 /** いいね等の通知（div[role=link][data-href]。時刻・time 要素は無い）。 */
-function buildNotificationLink(targetId: string): HTMLElement {
+export function buildNotificationLink(targetId: string): HTMLElement {
   return html(`<div role="link" tabindex="0" data-navigation-stop data-href="/me/status/${targetId}" aria-labelledby="n${targetId}">
     <a aria-hidden="true" href="/me/status/${targetId}" tabindex="-1"></a>
     <article aria-labelledby="n${targetId}"><span id="n${targetId}">bobさんがあなたのポストをいいねしました</span></article>

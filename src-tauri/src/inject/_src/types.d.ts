@@ -177,6 +177,9 @@ declare global {
     isFollowingTab: (tab: Element) => boolean;
     tablistOf: (root?: ParentNode) => HTMLElement | null;
     newPostsButtonIn: (section: ParentNode) => HTMLButtonElement | null;
+    findNewPostsButton: (section: ParentNode) => HTMLButtonElement | null;
+    isRefreshClickTarget: (target: EventTarget | null) => boolean;
+    isEditableTarget: (target: EventTarget | null) => boolean;
   }
 
   interface McxXDomLayout {
