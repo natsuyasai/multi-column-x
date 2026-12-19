@@ -444,3 +444,55 @@ describe("inject/mobile_area_hide の狭い画面へ切り替えた後のレイ�
     });
   });
 });
+
+describe("inject/mobile_area_hide の安全領域の余白の打ち消し", () => {
+  const SAFE_AREA_STYLE_ID = "multi-column-x-safe-area-reset-style";
+  const SAFE_AREA_VARIABLES = [
+    "--safe-area-top",
+    "--safe-area-right",
+    "--safe-area-bottom",
+    "--safe-area-left",
+  ];
+
+  beforeEach(() => {
+    document.head.innerHTML = "";
+    document.body.innerHTML = "";
+    delete window.__multiColumnXConfig;
+  });
+
+  afterEach(() => {
+    createdObservers.forEach((observer) => observer.disconnect());
+    createdObservers.clear();
+  });
+
+  it("安全領域の4変数を0pxに上書きするstyleが1本挿入される", async () => {
+    await importMobileAreaHide();
+
+    const styles = document.querySelectorAll(`#${SAFE_AREA_STYLE_ID}`);
+
+    expect(styles).toHaveLength(1);
+    for (const name of SAFE_AREA_VARIABLES) {
+      expect(styles[0].textContent).toContain(`${name}:0px !important`);
+    }
+  });
+
+  it("ページの内容が変化してもstyleは重複して挿入されない", async () => {
+    await importMobileAreaHide();
+
+    document.body.appendChild(document.createElement("div"));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+
+    expect(document.querySelectorAll(`#${SAFE_AREA_STYLE_ID}`)).toHaveLength(1);
+  });
+
+  it("設定値に依存せず挿入される", async () => {
+    window.__multiColumnXConfig = {
+      hideTweetInputEnabled: false,
+      hideHeaderEnabled: false,
+    } as typeof window.__multiColumnXConfig;
+
+    await importMobileAreaHide();
+
+    expect(document.getElementById(SAFE_AREA_STYLE_ID)).not.toBeNull();
+  });
+});

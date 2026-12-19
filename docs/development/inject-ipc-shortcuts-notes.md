@@ -59,6 +59,7 @@ inject スクリプトは X(twitter.com) の実 DOM 構造に依存する。X �
   - li を `height:1px; overflow:hidden; visibility:hidden`（important）にすると、X が測り直して詰める（`collapseCell` / `expandCell`、印は `data-mcx-ad-hidden` / `data-mcx-ng-hidden`）。
   - 隠したかどうかは印の属性で判定する（rect では判定できない）。
   - 画面より上の測定済みの li を後から隠すと、見ている位置が上へ飛ぶ（X は `scrollTop` を補正しない）。
+- **安全領域の余白（Android）**: 刷新後の X は `viewport-fit=cover` と `--safe-area-*`（`env(safe-area-inset-*)`）を body の余白・ヘッダの上余白・ページ高さに使う。Android の WebView はカラムが画面端に無くてもステータスバー等の inset（実測: 上 55px・下 24px）を報告するため、タブ列の上に空白が残る。旧 X はこの変数を使っていなかった。`mobile_area_hide.ts` の `applySafeAreaReset` が 4 変数を `0px !important` に上書きして戻す。
 - **未確認**: 広告の実物、センシティブ警告、投稿完了のトースト、通知のまとめ表示、en 表示、Android 実機のメディアビューア。
 
 ## inject スクリプトの制約
