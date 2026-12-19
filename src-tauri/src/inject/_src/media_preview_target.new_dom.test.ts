@@ -13,7 +13,6 @@ import {
 } from "./x_dom_test_dom";
 
 const HOME = { pathname: "/home", blurEnabled: false };
-const PHOTO = "https://pbs.twimg.com/media/key1?format=jpg&name=large";
 const VIDEO_POSTER = "https://pbs.twimg.com/amplify_video_thumb/1/img/a.jpg";
 const GIF_POSTER = "https://pbs.twimg.com/tweet_video_thumb/Gif1?format=webp";
 const CARD = "https://pbs.twimg.com/card_img/1/k?format=jpg&name=medium";
