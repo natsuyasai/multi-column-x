@@ -1,0 +1,690 @@
+// x_dom.ts は IIFE のため import 時に実行され、window.__mcxXDom を公開する。
+// 新 DOM（刷新後の X）と旧 DOM の両方の合成 DOM で、要素の特定が同じ結果になることを検証する。
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import {
+  buildAppFrame,
+  buildCell,
+  buildHomeNarrow,
+  buildHomeWide,
+  buildHomeWithAside,
+  buildLegacyCell,
+  buildLegacyHome,
+  buildLegacyPost,
+  buildLegacyTabList,
+  buildNewPostsPill,
+  buildNotificationsNarrow,
+  buildPost,
+  buildStatusDetail,
+  buildTabList,
+  buildTimelineSection,
+} from "./x_dom_test_dom";
+
+type Win = { __mcxXDom?: McxXDom };
+
+async function loadHub(): Promise<McxXDom> {
+  vi.resetModules();
+  delete (window as unknown as Win).__mcxXDom;
+  await import("./x_dom");
+  return (window as unknown as Win).__mcxXDom as McxXDom;
+}
+
+let hub: McxXDom;
+
+beforeEach(async () => {
+  document.body.innerHTML = "";
+  hub = await loadHub();
+});
+
+function mount<T extends HTMLElement>(el: T): T {
+  document.body.appendChild(el);
+  return el;
+}
+
+describe("inject/x_dom ハブの公開", () => {
+  it("window.__mcxXDom に全部の担当の API が公開される", () => {
+    const names: Array<keyof McxXDom> = [
+      "postsIn",
+      "postOf",
+      "statusIdOf",
+      "statusPathOf",
+      "labelledPart",
+      "isPromoted",
+      "socialContextHrefs",
+      "cellOf",
+      "cellsIn",
+      "timelineSection",
+      "snowflakeToTimeMs",
+      "statusIdFromLocation",
+      "isMediaViewerPathname",
+      "isMediaViewerOpen",
+      "tabsIn",
+      "selectedTab",
+      "tabLabel",
+      "isFollowingTab",
+      "tablistOf",
+      "newPostsButtonIn",
+      "mainNavs",
+      "navBranches",
+      "isBottomNavBranch",
+      "hasLegacyBottomBar",
+      "fabIn",
+      "headerTopRows",
+      "inlineComposers",
+      "rightSidebar",
+      "primaryColumn",
+    ];
+    for (const name of names) {
+      expect(typeof hub[name], name).toBe("function");
+    }
+    expect(hub.POST_SELECTOR).toBe('[role="article"]');
+    expect(hub.TAB_SELECTOR).toBe('[role="tablist"] [role="tab"]');
+  });
+
+  it("多重に読み込んでも既存のハブを上書きしない", async () => {
+    const first = (window as unknown as Win).__mcxXDom;
+    vi.resetModules();
+    await import("./x_dom");
+    expect((window as unknown as Win).__mcxXDom).toBe(first);
+  });
+});
+
+describe("inject/x_dom 投稿", () => {
+  it("新 DOM では div[role=article] だけを投稿として列挙し、内側の article[role=none] は含めない", () => {
+    const root = mount(
+      buildTimelineSection([
+        buildPost({ id: "1900000000000000003" }),
+        buildPost({ id: "1900000000000000002", photos: 1 }),
+        buildPost({ id: "1900000000000000001" }),
+      ]),
+    );
+
+    const posts = hub.postsIn(root);
+
+    expect(posts).toHaveLength(3);
+    expect(posts.every((p) => p.tagName === "DIV")).toBe(true);
+    expect(hub.statusIdOf(posts[0])).toBe("1900000000000000003");
+  });
+
+  it("引用の中に入れ子の role=article があっても別の投稿として列挙しない", () => {
+    const root = mount(
+      buildTimelineSection([
+        buildPost({
+          id: "1900000000000000001",
+          quoted: { user: "bob", id: "1" },
+        }),
+      ]),
+    );
+    const quote = root.querySelector('[role="link"]') as HTMLElement;
+    const nested = document.createElement("div");
+    nested.setAttribute("role", "article");
+    quote.appendChild(nested);
+
+    expect(hub.postsIn(root)).toHaveLength(1);
+  });
+
+  it("旧 DOM の article[role=article] も投稿として列挙する", () => {
+    const root = mount(document.createElement("div"));
+    root.appendChild(
+      buildLegacyCell(buildLegacyPost({ id: "1800000000000000005" })),
+    );
+    root.appendChild(
+      buildLegacyCell(buildLegacyPost({ id: "1800000000000000006" }), 1),
+    );
+
+    expect(hub.postsIn(root)).toHaveLength(2);
+  });
+
+  it("投稿の中の要素から最寄りの投稿を引ける", () => {
+    const post = mount(
+      buildPost({ photos: 1, quoted: { user: "bob", id: "2" } }),
+    );
+    const photo = post.querySelector("img") as HTMLElement;
+    const inner = post.querySelector("article") as HTMLElement;
+
+    expect(hub.postOf(photo)).toBe(post);
+    expect(hub.postOf(inner)).toBe(post);
+    expect(hub.postOf(document.body)).toBeNull();
+  });
+
+  it("新 DOM の投稿から data-href で status ID を取る（time 要素は無い）", () => {
+    const post = mount(buildPost({ id: "1900000000000000007" }));
+
+    expect(post.querySelector("time")).toBeNull();
+    expect(hub.statusIdOf(post)).toBe("1900000000000000007");
+  });
+
+  it("data-href が無ければ -time の要素の href から status ID を取る", () => {
+    const post = mount(buildPost({ id: "1900000000000000008", user: "carol" }));
+    post.removeAttribute("data-href");
+
+    expect(hub.statusIdOf(post)).toBe("1900000000000000008");
+    expect(hub.statusPathOf(post)).toBe("/carol/status/1900000000000000008");
+  });
+
+  it("旧 DOM の投稿から time を子に持つ status リンクで ID を取る", () => {
+    const post = mount(
+      buildLegacyPost({ id: "1800000000000000009", user: "dave" }),
+    );
+
+    expect(hub.statusIdOf(post)).toBe("1800000000000000009");
+    expect(hub.statusPathOf(post)).toBe("/dave/status/1800000000000000009");
+  });
+
+  it("status ID を取れない要素では null を返す", () => {
+    const el = mount(document.createElement("div"));
+
+    expect(hub.statusIdOf(el)).toBeNull();
+    expect(hub.statusPathOf(el)).toBeNull();
+  });
+
+  it("data-href の permalink が写真の URL でも投稿の status ID と path だけを返す", () => {
+    const post = mount(buildPost({ id: "1900000000000000010", user: "erin" }));
+    post.setAttribute("data-href", "/erin/status/1900000000000000010/photo/2");
+
+    expect(hub.statusIdOf(post)).toBe("1900000000000000010");
+    expect(hub.statusPathOf(post)).toBe("/erin/status/1900000000000000010");
+  });
+
+  it("aria-labelledby の接尾辞で部品の要素を引く", () => {
+    const post = mount(
+      buildPost({ id: "1900000000000000011", reposter: "frank", photos: 1 }),
+    );
+
+    expect(hub.labelledPart(post, "author")?.id).toBe(
+      "p1900000000000000011-author",
+    );
+    expect(hub.labelledPart(post, "social")).not.toBeNull();
+    expect(hub.labelledPart(post, "attachments")).not.toBeNull();
+    expect(hub.labelledPart(post, "counts")).not.toBeNull();
+  });
+
+  it("存在しない部品は null になる", () => {
+    const post = mount(buildPost({ id: "1900000000000000012" }));
+
+    expect(hub.labelledPart(post, "promoted")).toBeNull();
+    expect(hub.labelledPart(post, "social")).toBeNull();
+    expect(hub.labelledPart(post, "attachments")).toBeNull();
+  });
+
+  it("aria-labelledby が無い要素では部品は null になる", () => {
+    const el = mount(document.createElement("div"));
+
+    expect(hub.labelledPart(el, "author")).toBeNull();
+  });
+
+  it("新 DOM の -promoted を持つ投稿を広告と判定する", () => {
+    const ad = mount(buildPost({ promoted: true }));
+    const normal = mount(buildPost({ id: "1900000000000000013" }));
+
+    expect(hub.isPromoted(ad)).toBe(true);
+    expect(hub.isPromoted(normal)).toBe(false);
+  });
+
+  it("旧 DOM の placementTracking を持つ投稿を広告と判定する", () => {
+    const ad = mount(buildLegacyPost({ promoted: true }));
+    const normal = mount(buildLegacyPost());
+
+    expect(hub.isPromoted(ad)).toBe(true);
+    expect(hub.isPromoted(normal)).toBe(false);
+  });
+
+  it("新 DOM のリポストした人へのリンクを -social から集める", () => {
+    const post = mount(buildPost({ reposter: "grace" }));
+
+    expect(hub.socialContextHrefs(post)).toEqual(["/grace"]);
+  });
+
+  it("旧 DOM のリポストした人へのリンクを socialContext から集める", () => {
+    const post = mount(buildLegacyPost({ reposter: "heidi" }));
+
+    expect(hub.socialContextHrefs(post)).toEqual(["/heidi"]);
+  });
+
+  it("リポストでない投稿のリポストした人へのリンクは空になる", () => {
+    expect(hub.socialContextHrefs(mount(buildPost()))).toEqual([]);
+    expect(hub.socialContextHrefs(mount(buildLegacyPost()))).toEqual([]);
+  });
+});
+
+describe("inject/x_dom セルとタイムライン", () => {
+  it("新 DOM の投稿から所属するセル（section 内の ul > li）を引く", () => {
+    const section = mount(
+      buildTimelineSection([buildPost(), buildPost({ id: "2" })]),
+    );
+    const post = section.querySelectorAll('[role="article"]')[1] as HTMLElement;
+
+    const cell = hub.cellOf(post);
+
+    expect(cell?.tagName).toBe("LI");
+    expect(cell?.getAttribute("data-index")).toBe("1");
+  });
+
+  it("投稿の本文中の ul > li や data-index の無い li はセルとして扱わない", () => {
+    const section = mount(buildTimelineSection([buildPost()]));
+    const post = section.querySelector('[role="article"]') as HTMLElement;
+    const list = document.createElement("ul");
+    const item = document.createElement("li");
+    list.appendChild(item);
+    post.appendChild(list);
+
+    expect(hub.cellOf(item)?.getAttribute("data-index")).toBe("0");
+    expect(hub.cellOf(item)).not.toBe(item);
+  });
+
+  it("section の外の ul > li はセルではない", () => {
+    const outside = mount(document.createElement("ul"));
+    const li = document.createElement("li");
+    li.setAttribute("data-index", "0");
+    outside.appendChild(li);
+
+    expect(hub.cellOf(li)).toBeNull();
+  });
+
+  it("旧 DOM の投稿から cellInnerDiv を引く", () => {
+    const post = buildLegacyPost();
+    const cell = mount(buildLegacyCell(post));
+
+    expect(hub.cellOf(post)).toBe(cell);
+  });
+
+  it("新 DOM のセルを DOM 順に列挙する", () => {
+    const section = mount(
+      buildTimelineSection([
+        buildPost({ id: "1" }),
+        buildPost({ id: "2" }),
+        buildPost({ id: "3" }),
+      ]),
+    );
+
+    const cells = hub.cellsIn(section);
+
+    expect(cells.map((c) => c.getAttribute("data-index"))).toEqual([
+      "0",
+      "1",
+      "2",
+    ]);
+  });
+
+  it("旧 DOM の cellInnerDiv を列挙する", () => {
+    const root = mount(document.createElement("div"));
+    root.appendChild(buildLegacyCell(buildLegacyPost(), 0));
+    root.appendChild(
+      buildLegacyCell(buildLegacyPost({ id: "1800000000000000002" }), 1),
+    );
+
+    expect(hub.cellsIn(root)).toHaveLength(2);
+  });
+
+  it("タイムラインの section を main 内から引く", () => {
+    const frame = mount(buildHomeNarrow());
+
+    const section = hub.timelineSection();
+
+    expect(section).toBe(frame.querySelector("main section"));
+  });
+
+  it("section が無ければ null を返す", () => {
+    expect(hub.timelineSection()).toBeNull();
+  });
+
+  it("status ID（snowflake）から投稿時刻のミリ秒を算出する", () => {
+    // 2010-11-04T01:42:54.657Z が Twitter の epoch（ID が 0 のとき）
+    expect(hub.snowflakeToTimeMs("0")).toBe(1288834974657);
+    expect(hub.snowflakeToTimeMs("1346889436626259968")).toBe(
+      Number(BigInt("1346889436626259968") >> 22n) + 1288834974657,
+    );
+  });
+
+  it("数字列以外の ID からは時刻を算出しない", () => {
+    expect(hub.snowflakeToTimeMs("")).toBeNull();
+    expect(hub.snowflakeToTimeMs("12a")).toBeNull();
+    expect(hub.snowflakeToTimeMs("-1")).toBeNull();
+  });
+
+  it("投稿詳細の URL から対象投稿の status ID を取る", () => {
+    expect(
+      hub.statusIdFromLocation({
+        pathname: "/alice/status/1900000000000000001",
+      }),
+    ).toBe("1900000000000000001");
+  });
+
+  it("写真・動画の拡大表示の URL からも status ID を取る", () => {
+    expect(
+      hub.statusIdFromLocation({
+        pathname: "/alice/status/1900000000000000001/photo/2",
+      }),
+    ).toBe("1900000000000000001");
+    expect(
+      hub.statusIdFromLocation({
+        pathname: "/alice/status/1900000000000000001/video/1",
+      }),
+    ).toBe("1900000000000000001");
+  });
+
+  it("投稿詳細でない URL からは status ID を取らない", () => {
+    expect(hub.statusIdFromLocation({ pathname: "/home" })).toBeNull();
+    expect(hub.statusIdFromLocation({ pathname: "/alice" })).toBeNull();
+  });
+
+  it("メディアビューアの URL（/status/<id>/photo|video/N）を判定する", () => {
+    expect(hub.isMediaViewerPathname("/alice/status/1/photo/1")).toBe(true);
+    expect(hub.isMediaViewerPathname("/alice/status/1/video/3")).toBe(true);
+    expect(hub.isMediaViewerPathname("/alice/status/1")).toBe(false);
+    expect(hub.isMediaViewerPathname("/alice/status/1/photo")).toBe(false);
+    expect(hub.isMediaViewerPathname("/home")).toBe(false);
+  });
+
+  it("メディアビューアは URL に加えて role=dialog があるときだけ開いていると判定する", () => {
+    const loc = { pathname: "/alice/status/1/photo/1" };
+    expect(hub.isMediaViewerOpen(document, loc)).toBe(false);
+
+    const dialog = document.createElement("div");
+    dialog.setAttribute("role", "dialog");
+    mount(dialog);
+
+    expect(hub.isMediaViewerOpen(document, loc)).toBe(true);
+    expect(hub.isMediaViewerOpen(document, { pathname: "/compose/post" })).toBe(
+      false,
+    );
+  });
+});
+
+describe("inject/x_dom タブと新着ピル", () => {
+  it("新 DOM の button[role=tab] と通知の a[role=tab] を列挙する", () => {
+    const home = mount(buildTabList(["おすすめ", "フォロー中"]));
+    expect(hub.tabsIn()).toHaveLength(2);
+    home.remove();
+
+    mount(buildTabList(["すべて", "@ツイート"], { tag: "a" }));
+    expect(hub.tabsIn()).toHaveLength(2);
+  });
+
+  it("旧 DOM の div[role=tab] も列挙する", () => {
+    mount(buildLegacyTabList(["おすすめ", "フォロー中"]));
+
+    expect(hub.tabsIn()).toHaveLength(2);
+  });
+
+  it("選択中のタブを aria-selected で引く", () => {
+    mount(
+      buildTabList(["おすすめ", "フォロー中", "リスト"], { selectedIndex: 2 }),
+    );
+
+    expect(hub.tabLabel(hub.selectedTab() as HTMLElement)).toBe("リスト");
+  });
+
+  it("選択中のタブが無ければ null を返す", () => {
+    expect(hub.selectedTab()).toBeNull();
+  });
+
+  it("二重描画のラベル（textContent は「おすすめおすすめ」）から正しいタブ名を取る", () => {
+    const list = mount(buildTabList(["おすすめ", "フォロー中"]));
+    const tabs = hub.tabsIn(list);
+
+    expect(tabs[0].textContent).toBe("おすすめおすすめ");
+    expect(hub.tabLabel(tabs[0])).toBe("おすすめ");
+    expect(hub.tabLabel(tabs[1])).toBe("フォロー中");
+  });
+
+  it("aria-hidden の span の入れ子の文字は混ぜず直下の text ノードだけを取る", () => {
+    const tab = mount(document.createElement("div"));
+    tab.innerHTML =
+      '<span aria-hidden="true">フォロー中<span>(新着)</span></span><span>フォロー中</span>';
+
+    expect(hub.tabLabel(tab)).toBe("フォロー中");
+  });
+
+  it("旧 DOM のタブ名は最初の span から取る", () => {
+    const list = mount(buildLegacyTabList(["おすすめ", "フォロー中"]));
+
+    expect(hub.tabLabel(hub.tabsIn(list)[1])).toBe("フォロー中");
+  });
+
+  it("aria-haspopup=menu を持つタブをフォロー中と判定する", () => {
+    const list = mount(
+      buildTabList(["おすすめ", "フォロー中"], { followingIndex: 1 }),
+    );
+    const [forYou, following] = hub.tabsIn(list);
+
+    expect(hub.isFollowingTab(forYou)).toBe(false);
+    expect(hub.isFollowingTab(following)).toBe(true);
+  });
+
+  it("aria-expanded だけを持つ旧 DOM のタブもフォロー中と判定する", () => {
+    const list = mount(
+      buildLegacyTabList(["おすすめ", "フォロー中"], { followingIndex: 1 }),
+    );
+    const [forYou, following] = hub.tabsIn(list);
+
+    expect(hub.isFollowingTab(forYou)).toBe(false);
+    expect(hub.isFollowingTab(following)).toBe(true);
+  });
+
+  it("tablist を引く", () => {
+    const list = mount(buildTabList(["おすすめ"]));
+
+    expect(hub.tablistOf()).toBe(list);
+  });
+
+  it("新着ピルが無いときは null を返す", () => {
+    const section = mount(buildTimelineSection([buildPost()], { pill: null }));
+
+    expect(hub.newPostsButtonIn(section)).toBeNull();
+  });
+
+  it("section の role=status の中の button[aria-keyshortcuts=.] を新着ピルとして見つける", () => {
+    const section = mount(buildTimelineSection([buildPost()], { pill: 103 }));
+
+    const pill = hub.newPostsButtonIn(section);
+
+    expect(pill?.textContent).toContain("103");
+  });
+
+  it("role=status の外のボタンや aria-keyshortcuts の無いボタンは新着ピルではない", () => {
+    const section = mount(buildTimelineSection([buildPost()], { pill: null }));
+    const status = buildNewPostsPill(null);
+    const plain = document.createElement("button");
+    status.appendChild(plain);
+    section.querySelector("[data-suspense-reveal]")?.appendChild(status);
+    const outside = document.createElement("button");
+    outside.setAttribute("aria-keyshortcuts", ".");
+    section.appendChild(outside);
+
+    expect(hub.newPostsButtonIn(section)).toBeNull();
+  });
+
+  it("セルの li の中にある投稿は新着ピルの対象外である", () => {
+    const section = mount(buildTimelineSection([buildPost()], { pill: null }));
+    const cell = buildCell(1, buildPost({ id: "5" }));
+
+    section.querySelector("ul")?.appendChild(cell);
+
+    expect(hub.newPostsButtonIn(section)).toBeNull();
+  });
+});
+
+describe("inject/x_dom レイアウト", () => {
+  it("幅 700 のホームでは左カラムの nav が左カラムの枝として特定される", () => {
+    const frame = mount(buildHomeWide());
+
+    const branches = hub.navBranches();
+
+    expect(hub.mainNavs()).toHaveLength(1);
+    expect(branches).toHaveLength(1);
+    expect(branches[0]).toBe(frame.querySelector(".hidden"));
+    expect(hub.isBottomNavBranch(branches[0])).toBe(false);
+  });
+
+  it("幅 350 のホームでは下部の枝（nav と FAB）が特定され下部と判定される", () => {
+    const frame = mount(buildHomeNarrow());
+
+    const branches = hub.navBranches();
+
+    expect(branches).toHaveLength(1);
+    expect(branches[0]).toBe(frame.querySelector(".contents"));
+    expect(hub.isBottomNavBranch(branches[0])).toBe(true);
+  });
+
+  it("左カラムと下部の枝の両方が DOM にあれば両方を返し DOM 順で区別する", () => {
+    mount(buildAppFrame({ leftColumn: true, bottomBranch: true }));
+
+    const branches = hub.navBranches();
+
+    expect(branches).toHaveLength(2);
+    expect(branches.map((b) => hub.isBottomNavBranch(b))).toEqual([
+      false,
+      true,
+    ]);
+  });
+
+  it("main が無ければナビの枝は空になる", () => {
+    document.body.innerHTML = '<div><nav><a href="/home"></a></nav></div>';
+
+    expect(hub.navBranches()).toEqual([]);
+  });
+
+  it("a[href=/home] を持たない nav はメインナビではない", () => {
+    mount(buildHomeWithAside());
+    const footer = document.createElement("nav");
+    footer.innerHTML = '<a href="/tos">利用規約</a>';
+    document.querySelector("aside")?.appendChild(footer);
+
+    expect(hub.mainNavs()).toHaveLength(1);
+  });
+
+  it("main の中の nav はメインナビに含めない", () => {
+    mount(buildHomeNarrow());
+    const nav = document.createElement("nav");
+    nav.innerHTML = '<a href="/home"></a>';
+    document.querySelector("main")?.appendChild(nav);
+
+    expect(hub.mainNavs()).toHaveLength(1);
+  });
+
+  it("下部の枝の FAB は nav の外の button として特定される", () => {
+    const frame = mount(buildHomeNarrow());
+    const branch = hub.navBranches()[0];
+
+    const fab = hub.fabIn(branch);
+
+    expect(fab?.tagName).toBe("BUTTON");
+    expect(fab?.closest("nav")).toBeNull();
+    expect(frame.contains(fab)).toBe(true);
+  });
+
+  it("FAB が無い枝では null を返す", () => {
+    mount(buildHomeWide());
+    const left = hub.navBranches()[0];
+    left
+      .querySelectorAll('a[href="/compose/post"], button')
+      .forEach((el) => el.remove());
+
+    expect(hub.fabIn(left)).toBeNull();
+  });
+
+  it("旧 DOM の BottomBar を検出する", () => {
+    mount(buildLegacyHome());
+    expect(hub.hasLegacyBottomBar()).toBe(false);
+    document.body.innerHTML = "";
+    mount(buildLegacyHome({ bottomBar: true }));
+    expect(hub.hasLegacyBottomBar()).toBe(true);
+  });
+
+  it("ホームのトップバー行（アバター/ロゴ/購入する）を tablist の行と見分けて特定する", () => {
+    const frame = mount(buildHomeNarrow());
+
+    const rows = hub.headerTopRows();
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0].classList.contains("topbar")).toBe(true);
+    expect(rows[0].querySelector('[role="tablist"]')).toBeNull();
+    expect(frame.querySelector("header h1")?.tagName).toBe("H1");
+  });
+
+  it("sr-only の h1 はトップバー行に含めない", () => {
+    mount(buildHomeNarrow());
+
+    const rows = hub.headerTopRows();
+
+    expect(rows.some((r) => r.tagName === "H1")).toBe(false);
+  });
+
+  it("通知のトップバー行（アバター/見出し/設定リンク）を特定する", () => {
+    mount(buildNotificationsNarrow());
+
+    const rows = hub.headerTopRows();
+
+    expect(rows).toHaveLength(1);
+    expect(
+      rows[0].querySelector('a[href="/settings/notifications"]'),
+    ).not.toBeNull();
+  });
+
+  it("tablist の無いページ見出し（投稿詳細・検索）は対象にならない", () => {
+    mount(buildStatusDetail("alice", "1900000000000000001"));
+
+    expect(hub.headerTopRows()).toEqual([]);
+  });
+
+  it("tablist の無い header は対象にならない", () => {
+    document.body.innerHTML =
+      '<main><header><div id="a">back</div><div id="b">title</div></header></main>';
+
+    expect(hub.headerTopRows()).toEqual([]);
+  });
+
+  it("main 内の textarea を含む form の外枠をインライン投稿欄として特定する", () => {
+    mount(buildHomeWide());
+
+    const composers = hub.inlineComposers();
+
+    expect(composers).toHaveLength(1);
+    expect(composers[0].querySelector("form textarea")).not.toBeNull();
+    expect(composers[0].tagName).toBe("DIV");
+  });
+
+  it("投稿詳細の返信欄もインライン投稿欄に含める", () => {
+    mount(buildStatusDetail("alice", "1900000000000000001"));
+
+    expect(hub.inlineComposers()).toHaveLength(1);
+  });
+
+  it("textarea を持たない form（検索欄）や main の外の form は投稿欄ではない", () => {
+    mount(buildAppFrame({ noHeader: true }));
+    const outside = document.createElement("form");
+    outside.innerHTML = "<textarea></textarea>";
+    document.body.appendChild(outside);
+
+    expect(hub.inlineComposers()).toEqual([]);
+  });
+
+  it("右サイドバーを main の兄弟の aside として特定する", () => {
+    const frame = mount(buildHomeWithAside());
+
+    expect(hub.rightSidebar()).toBe(frame.querySelector("aside"));
+  });
+
+  it("aside が無ければ右サイドバーは null になる", () => {
+    mount(buildHomeWide());
+
+    expect(hub.rightSidebar()).toBeNull();
+  });
+
+  it("旧 DOM では sidebarColumn を右サイドバーとし primaryColumn をメイン列とする", () => {
+    const legacy = mount(buildLegacyHome());
+
+    expect(hub.rightSidebar()).toBe(
+      legacy.querySelector('[data-testid="sidebarColumn"]'),
+    );
+    expect(hub.primaryColumn()).toBe(
+      legacy.querySelector('[data-testid="primaryColumn"]'),
+    );
+  });
+
+  it("新 DOM では main をメイン列とする", () => {
+    const frame = mount(buildHomeWide());
+
+    expect(hub.primaryColumn()).toBe(frame.querySelector("main"));
+  });
+});
