@@ -193,7 +193,7 @@ describe("inject/x_dom メディア: メディアビューア", () => {
 });
 
 describe("inject/x_dom メディア: 引用と投稿の特定", () => {
-  it("引用の入れ物は aria-labelledby を持たず data-href を持つものだけで、通知カードは含めない", () => {
+  it("引用の入れ物は data-slot か -attachments の中にある role=link だけで、自分の ID を指す aria-labelledby があっても通知カードは含めない", () => {
     const post = mount(
       buildPost({ quoted: { user: "bob", id: "1900000000000000050" } }),
     );
@@ -208,10 +208,32 @@ describe("inject/x_dom メディア: 引用と投稿の特定", () => {
     card.setAttribute("role", "link");
     card.setAttribute("tabindex", "0");
     card.setAttribute("data-href", "/x/status/1");
+    card.setAttribute("id", "n1");
     card.setAttribute("aria-labelledby", "n1");
     card.innerHTML = "<img>";
     mount(card);
     expect(hub.quoteContainerOf(card.firstElementChild!)).toBeNull();
+  });
+
+  it("data-slot が無くても投稿の -attachments の中の role=link は引用の入れ物とする（投稿詳細の外側でも判定できる）", () => {
+    const post = mount(
+      buildPost({ quoted: { user: "bob", id: "1900000000000000050" } }),
+    );
+    const quote = post.querySelector('[role="link"]') as HTMLElement;
+    quote.removeAttribute("data-slot");
+
+    expect(hub.quoteContainerOf(quote.querySelector("img")!)).toBe(quote);
+  });
+
+  it("-attachments の外では data-slot が無い role=link を引用の入れ物としない（メディアタブ）", () => {
+    const post = mount(
+      buildPost({ quoted: { user: "bob", id: "1900000000000000050" } }),
+    );
+    const quote = post.querySelector('[role="link"]') as HTMLElement;
+    quote.removeAttribute("data-slot");
+    document.body.appendChild(quote);
+
+    expect(hub.quoteContainerOf(quote.querySelector("img")!)).toBeNull();
   });
 
   it("引用の入れ物に data-href が無いときは中の a[tabindex=-1] から引用元の ID を取る", () => {

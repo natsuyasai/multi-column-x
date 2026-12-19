@@ -480,8 +480,11 @@
   const STATUS_PATH_RE = /(\/[^/?#]+\/status\/\d+)/;
   const STATUS_ID_RE = /\/status\/(\d+)/;
   const STATUS_LOCATION_RE = /^(\/[^/]+\/status\/\d+)(?:\/|$)/;
-  // 引用の入れ物。通知カードやメディアタブの項目（aria-labelledby を持つ）とは区別する
+  // 引用の入れ物。通知カードやメディアタブの項目も同じ role=link だが、引用だけが
+  // data-slot="embedded-tweet-frame" を持つか、投稿の -attachments の中にある
+  // （aria-labelledby は引用も自分の ID を指すので区別に使えない。実機で確認）
   const QUOTE_SELECTOR = 'div[role="link"][tabindex="0"][data-href]';
+  const QUOTE_SLOT = "embedded-tweet-frame";
   // 操作部の要素。全面の透明ボタン（tabindex=-1）は映像全体を覆うので含めない
   const CONTROL_SELECTOR =
     'button:not([tabindex="-1"]), [role="slider"], [role="progressbar"], [role="menu"], input';
@@ -629,14 +632,21 @@
     );
   }
 
-  // 引用の入れ物（div[role=link][tabindex=0][data-href]。aria-labelledby を持たない）
+  function isQuoteContainer(el: Element): boolean {
+    return (
+      el.getAttribute("data-slot") === QUOTE_SLOT ||
+      el.closest('[id$="-attachments"]') !== null
+    );
+  }
+
+  // 引用の入れ物（div[role=link][tabindex=0][data-href]。通知カード・メディアタブの項目は含めない）
   function quoteContainerOf(el: Element): HTMLElement | null {
     for (
       let cur = el.closest<HTMLElement>(QUOTE_SELECTOR);
       cur;
       cur = cur.parentElement?.closest<HTMLElement>(QUOTE_SELECTOR) ?? null
     ) {
-      if (!cur.hasAttribute("aria-labelledby")) return cur;
+      if (isQuoteContainer(cur)) return cur;
     }
     return null;
   }

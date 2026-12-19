@@ -91,7 +91,7 @@ function cardHtml(): string {
 
 function quoteHtml(user: string, id: string, video = false): string {
   const media = video ? videoHtml() : photoHtml(user, id, 1);
-  return `<div role="link" tabindex="0" data-slot="embedded-tweet-frame" data-navigation-stop data-href="/${user}/status/${id}">
+  return `<div id="q${id}" role="link" tabindex="0" data-slot="embedded-tweet-frame" data-navigation-stop aria-labelledby="q${id}" data-href="/${user}/status/${id}">
     <a aria-hidden="true" tabindex="-1" href="/${user}/status/${id}"></a>
     <article><div><div>quote author</div></div><div><span>quote text</span></div>${media}</article>
   </div>`;
