@@ -168,9 +168,9 @@ interface Visit {
   // DOM 変化・履歴操作のたびに呼ばれる。mediaviewer 以外のパスではパス比較だけで戻る。
   const onChange = (): void => {
     const path = window.location.pathname;
-    const legacyViewer = isMediaViewerPath(path);
-    const dialogViewer =
-      !legacyViewer && window.__mcxXDom?.isMediaViewerOpen() === true;
+    // dialog があるビューアは dialog 内だけを対象にする。dialog が無い旧 DOM だけ URL のみで判定する
+    const dialogViewer = window.__mcxXDom?.isMediaViewerOpen() === true;
+    const legacyViewer = !dialogViewer && isMediaViewerPath(path);
     if (!legacyViewer && !dialogViewer) {
       leaveVisit();
       return;

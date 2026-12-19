@@ -2,7 +2,11 @@
 // dialog の中の動画だけを自動再生し、裏に残る投稿詳細の動画は再生しないことを検証する。
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import "./x_dom";
-import { buildMediaViewer, buildStatusDetail } from "./x_dom_test_dom";
+import {
+  buildMediaViewer,
+  buildPost,
+  buildStatusDetail,
+} from "./x_dom_test_dom";
 
 vi.hoisted(() => {
   window.__mcxMediaviewerAutoplayStarted = true;
@@ -150,5 +154,23 @@ describe("inject/mediaviewer_autoplay 新しい X の画面", () => {
     await importAutoplay();
 
     expect(playMock).not.toHaveBeenCalled();
+  });
+
+  it("Android の動画ビューア（URL が /mediaviewer で dialog あり）では、裏のタイムラインの動画を再生せず dialog の中の動画だけを再生する", async () => {
+    window.history.pushState({}, "", "/u/status/1/mediaviewer?source=home");
+    const back = buildPost({ video: true });
+    document.body.appendChild(back);
+    const viewer = buildMediaViewer("video");
+    document.body.appendChild(viewer);
+    const played: Element[] = [];
+    playMock.mockImplementation(function (this: Element) {
+      played.push(this);
+      return Promise.resolve();
+    });
+
+    await importAutoplay();
+
+    expect(played).toEqual([viewer.querySelector("video")]);
+    expect(played).not.toContain(back.querySelector("video"));
   });
 });

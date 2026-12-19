@@ -525,3 +525,23 @@ describe("inject/x_dom メディア: ドックとメディアタブ", () => {
     expect(hub.photoLinksIn(item)).toHaveLength(1);
   });
 });
+
+describe("inject/x_dom メディア: Android の動画ビューア（URL が /mediaviewer の dialog）", () => {
+  it("URL が /mediaviewer で dialog があれば開いていると判定し、dialog の中の動画だけを対象とする", () => {
+    setPath("/u/status/1/mediaviewer");
+    const back = mount(buildPost({ video: true }));
+    const viewer = mount(buildMediaViewer("video"));
+
+    expect(hub.isMediaViewerOpen()).toBe(true);
+    expect(hub.isMediaViewerVideo(videoOf(viewer))).toBe(true);
+    expect(hub.isMediaViewerVideo(videoOf(back))).toBe(false);
+  });
+
+  it("URL が /mediaviewer でも dialog が無ければ開いていると判定しない", () => {
+    setPath("/u/status/1/mediaviewer");
+    const back = mount(buildPost({ video: true }));
+
+    expect(hub.isMediaViewerOpen()).toBe(false);
+    expect(hub.isMediaViewerVideo(videoOf(back))).toBe(false);
+  });
+});

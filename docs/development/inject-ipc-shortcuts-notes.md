@@ -50,7 +50,7 @@ inject スクリプトは X(twitter.com) の実 DOM 構造に依存する。X �
   - 再生ボタンと全面ボタンは **svg（アイコン）の有無で区別する**（`aria-label` は言語で変わる）。再生ボタンは、`video` の次の兄弟の中で、操作の帯（`[role=slider]` を含む）の外にあり、`tabindex="-1"` でなく、svg を子孫に持つ button。
   - 全面の透明ボタンは svg を持たない button で、Android のサムネイルのタップ判定に使う。PC は `tabindex=-1`、モバイル版（Android の WebView）は `tabindex` 無しで表示されている（`aria-label=メディアを表示`）。モバイル版は同じ場所に `tabindex=-1` の再生ボタン（`display:none`）もあるので、`tabindex=-1` でないものを優先する。`tabindex` の有無だけで区別すると、モバイル版で全面ボタンを再生ボタンと取り違え、操作部とみなして長押しの拡大表示から除外する。
   - GIF は `video[src*="/tweet_video/"]`。
-- **メディアビューア**: `[role=dialog]` で、URL は `/status/<id>/(photo|video)/N`。モバイル UA でも `/mediaviewer` は無い。実機の Android の動画ビューアは今も `/status/<id>/mediaviewer`（`[role=dialog]`）。`/photo/N` は写真。
+- **メディアビューア**: `[role=dialog]`。写真のビューアは `/status/<id>/photo/N`。実機の Android の動画ビューアは今も `/<user>/status/<id>/mediaviewer`（`?source=home` 付き。中身は `[role=dialog]` で、縦の動画フィードとして video が複数あり、裏の `main` のタイムラインの video も DOM に残る）。どちらも dialog 内の動画だけを対象にする（`isMediaViewerOpen` / `isMediaViewerVideo`。dialog が無い旧 DOM のときだけ URL のみで判定する）。
   - 自動再生の停止と自動再生は、dialog の中の動画に限る（裏の投稿詳細の動画は止める）。
 - **新着ピル**: `[role=status]` の中の `button[aria-keyshortcuts="."]`。
 - **タブ**: タブのラベルは二重に描画される（`textContent` は「おすすめおすすめ」）。`tabLabel` で取る。

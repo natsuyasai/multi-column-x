@@ -29,6 +29,9 @@
   const STATUS_PATH_RE = /(\/[^/?#]+\/status\/\d+)/;
   const STATUS_PAGE_RE = /^\/[^/]+\/status\/(\d+)(?:\/|$)/;
   const MEDIA_VIEWER_RE = /^\/[^/]+\/status\/\d+\/(?:photo|video)\/\d+\/?$/;
+  // 実機の Android（モバイル版）の動画ビューアは今も /<user>/status/<id>/mediaviewer。
+  // X は遷移直後に /mediaViewer に書き換えるので大文字小文字は区別しない
+  const LEGACY_MEDIA_VIEWER_RE = /\/mediaviewer\/?$/i;
 
   function postsIn(root: ParentNode): HTMLElement[] {
     return Array.from(root.querySelectorAll<HTMLElement>(POST_SELECTOR)).filter(
@@ -177,7 +180,8 @@
     loc: { pathname: string } = window.location,
   ): boolean {
     return (
-      isMediaViewerPathname(loc.pathname) &&
+      (isMediaViewerPathname(loc.pathname) ||
+        LEGACY_MEDIA_VIEWER_RE.test(loc.pathname)) &&
       doc.querySelector('[role="dialog"]') !== null
     );
   }
@@ -677,8 +681,7 @@
 
   function isMediaViewerVideo(video: Element): boolean {
     return (
-      hub().isMediaViewerPathname(window.location.pathname) &&
-      video.closest('[role="dialog"]') !== null
+      hub().isMediaViewerOpen() && video.closest('[role="dialog"]') !== null
     );
   }
 

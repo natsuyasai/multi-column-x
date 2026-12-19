@@ -8,14 +8,12 @@ export function isMediaViewerPath(pathname: string): boolean {
 
 const VIDEO_CONTROL_PLAYER_SELECTOR = '[data-testid="videoComponent"]';
 
-// 自動再生停止の対象外にする動画か。旧 DOM は URL が /mediaviewer のときだけ。
-// 新しい X の画面は URL が /status/<id>/(photo|video)/N かつ動画が [role=dialog] の中のときだけで、
-// 裏に残っている投稿詳細の動画は止める
+// 自動再生停止の対象外にする動画か。ビューアが開いている（[role=dialog] がある）ときは dialog の中の動画だけで、
+// 裏に残っているタイムライン・投稿詳細の動画は止める。dialog が無い旧 DOM のときだけ URL（/mediaviewer）で判定する
 function isMediaViewerVideo(video: Element): boolean {
-  return (
-    isMediaViewerPath(window.location.pathname) ||
-    window.__mcxXDom?.isMediaViewerVideo(video) === true
-  );
+  const hub = window.__mcxXDom;
+  if (hub?.isMediaViewerOpen()) return hub.isMediaViewerVideo(video);
+  return isMediaViewerPath(window.location.pathname);
 }
 
 (function () {

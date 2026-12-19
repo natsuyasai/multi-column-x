@@ -178,4 +178,30 @@ describe("inject/video_control 新しい X の画面", () => {
 
     expect(pauseMock).toHaveBeenCalled();
   });
+
+  it("Android の動画ビューア（URL が /mediaviewer で dialog あり）では、dialog の中の動画は止めず裏のタイムラインの動画は止める", async () => {
+    history.pushState({}, "", "/u/status/1/mediaviewer?source=home");
+    const back = mountPost({ video: true });
+    const behind = back.querySelector("video")!;
+    const viewer = buildMediaViewer("video");
+    document.body.appendChild(viewer);
+    const inDialog = viewer.querySelector("video")!;
+    await importVideoControl();
+    pauseMock.mockClear();
+
+    void inDialog.play();
+    void inDialog.play();
+    inDialog.dispatchEvent(new Event("play"));
+    expect(playMock).toHaveBeenCalledTimes(2);
+    expect(pauseMock).not.toHaveBeenCalled();
+
+    playMock.mockClear();
+    void behind.play();
+    behind.dispatchEvent(new Event("playing"));
+    playMock.mockClear();
+    void behind.play();
+    behind.dispatchEvent(new Event("play"));
+    expect(pauseMock).toHaveBeenCalled();
+    expect(playMock).not.toHaveBeenCalled();
+  });
 });
