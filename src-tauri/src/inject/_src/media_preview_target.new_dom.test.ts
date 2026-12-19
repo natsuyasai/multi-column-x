@@ -233,6 +233,22 @@ describe("新しい X の画面: 拡大表示しない場所", () => {
 });
 
 describe("新しい X の画面: 動画の操作部と視聴中", () => {
+  it("モバイル版の再生前の動画は、全面ボタン・サムネイル・映像が拡大表示の対象で、中央の再生ボタンの上だけ対象外", () => {
+    const post = mount({ video: "mobile" });
+    const overlay = overlayOf(post);
+
+    for (const node of [
+      post.querySelector("video")!,
+      overlay.querySelector("img")!,
+      overlay.querySelector("button[aria-label='メディアを表示']")!,
+    ]) {
+      const target = find(node);
+      expect(target?.element).toBe(playerOf(post));
+      expect(target?.kind).toBe("video");
+    }
+    expect(find(overlay.querySelector("button svg")!)).toBeNull();
+  });
+
   it("再生前の動画の中央の再生ボタンの上は対象外で、映像の面は対象のまま", () => {
     const post = mount({ video: true });
     const play = overlayOf(post).querySelector("button:not([tabindex='-1'])")!;

@@ -599,28 +599,36 @@
       .filter((band): band is Element => band !== null);
   }
 
-  // 再生ボタン: video の次の兄弟の中で、操作の帯の外にある button:not([tabindex="-1"])。
+  function overlayButtonsOutsideBands(video: Element): HTMLButtonElement[] {
+    const overlay = overlayOf(video);
+    if (!overlay) return [];
+    const bands = controlBandsOf(video);
+    return Array.from(
+      overlay.querySelectorAll<HTMLButtonElement>("button"),
+    ).filter((b) => !bands.some((band) => band.contains(b)));
+  }
+
+  // 再生ボタン: video の次の兄弟の中で、操作の帯の外にあり、tabindex=-1 でなく、アイコン（svg）を持つ button。
+  // 全面の透明ボタンは svg を持たない（PC は tabindex=-1、モバイル版は tabindex 無しで表示）ので取り違えない。
   // 再生中の一時停止・ミュート・設定・全画面は帯の中にあるので含めない
   function playButtonOf(video: Element): HTMLButtonElement | null {
-    const overlay = overlayOf(video);
-    if (!overlay) return null;
-    const bands = controlBandsOf(video);
-    const buttons = overlay.querySelectorAll<HTMLButtonElement>(
-      'button:not([tabindex="-1"])',
-    );
     return (
-      Array.from(buttons).find(
-        (b) => !bands.some((band) => band.contains(b)),
+      overlayButtonsOutsideBands(video).find(
+        (b) => b.getAttribute("tabindex") !== "-1" && b.querySelector("svg"),
       ) ?? null
     );
   }
 
-  // 全面の透明ボタン（tabindex=-1）。Android のサムネイルのタップ判定に使う
+  // 全面の透明ボタン（svg を持たない button）。tabindex=-1 でないもの（モバイル版の表示されている方）を優先し、
+  // 無ければ tabindex=-1 のもの（PC）。Android のサムネイルのタップ判定に使う
   function overlayButtonOf(video: Element): HTMLButtonElement | null {
+    const bare = overlayButtonsOutsideBands(video).filter(
+      (b) => b.querySelector("svg") === null,
+    );
     return (
-      overlayOf(video)?.querySelector<HTMLButtonElement>(
-        'button[tabindex="-1"]',
-      ) ?? null
+      bare.find((b) => b.getAttribute("tabindex") !== "-1") ??
+      bare.find((b) => b.getAttribute("tabindex") === "-1") ??
+      null
     );
   }
 
@@ -659,6 +667,7 @@
     if (
       control &&
       overlay.contains(control) &&
+      control !== overlayButtonOf(video) &&
       !control.querySelector("video")
     ) {
       return true;

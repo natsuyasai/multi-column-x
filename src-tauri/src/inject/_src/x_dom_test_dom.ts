@@ -24,8 +24,8 @@ export interface PostOptions {
   quoted?: { user: string; id: string; video?: boolean };
   /** 写真の枚数 */
   photos?: number;
-  /** 動画。true は再生前のプレイヤー、"playing" は再生中（操作の帯あり） */
-  video?: boolean | "playing";
+  /** 動画。true は再生前のプレイヤー、"playing" は再生中（操作の帯あり）、"mobile" はモバイル版 X の再生前 */
+  video?: boolean | "playing" | "mobile";
   /** GIF（再生前から src を持つ video） */
   gif?: boolean;
   /** リンクカード */
@@ -47,7 +47,19 @@ const VIDEO_POSTER = "https://pbs.twimg.com/amplify_video_thumb/1/img/a.jpg";
 function pendingOverlayHtml(): string {
   return `<div>
       <div><button aria-label="再生" tabindex="-1"></button></div>
-      <div><img src="${VIDEO_POSTER}"><div><button type="button" aria-label="再生"></button></div></div>
+      <div><img src="${VIDEO_POSTER}"><div><button type="button" aria-label="再生"><span><svg></svg></span></button></div></div>
+      <div><div></div><div>00:19</div></div>
+    </div>`;
+}
+
+/**
+ * モバイル版 X（Android の WebView）の再生前の重ね表示。全面ボタンは tabindex 無しで表示され（svg なし）、
+ * tabindex=-1 の再生ボタンは display:none。中央の再生ボタンだけが svg を持つ。
+ */
+function mobilePendingOverlayHtml(): string {
+  return `<div data-slot="xds-context-menu-trigger">
+      <div style="display:contents"><button aria-label="メディアを表示" type="button"></button><button aria-label="再生" tabindex="-1" type="button" style="display:none"></button></div>
+      <div><img src="${VIDEO_POSTER}"><div><button aria-label="再生" data-slot="xds-button" type="button"><span><svg></svg></span></button></div></div>
       <div><div></div><div>00:19</div></div>
     </div>`;
 }
@@ -63,10 +75,16 @@ function playingOverlayHtml(): string {
     </div>`;
 }
 
-function videoHtml(playing = false): string {
+function videoHtml(state: boolean | "playing" | "mobile" = false): string {
+  const overlays = {
+    playing: playingOverlayHtml,
+    mobile: mobilePendingOverlayHtml,
+    pending: pendingOverlayHtml,
+  };
+  const overlay = overlays[typeof state === "string" ? state : "pending"]();
   return `<div role="group" aria-label="動画"><div>
     <video poster="${VIDEO_POSTER}" preload="none" playsinline></video>
-    ${playing ? playingOverlayHtml() : pendingOverlayHtml()}
+    ${overlay}
   </div></div>`;
 }
 
@@ -77,7 +95,7 @@ function gifHtml(): string {
     <div>
       <button aria-label="再生" tabindex="-1"></button>
       <div><img src="https://pbs.twimg.com/tweet_video_thumb/Gif1?format=webp"></div>
-      <div><div><button aria-label="再生"></button></div></div>
+      <div><div><button aria-label="再生"><span><svg></svg></span></button></div></div>
     </div>
   </div></div>`;
 }
@@ -131,7 +149,7 @@ export function buildPost(options: PostOptions = {}): HTMLElement {
   add("text", `<span id="${p}-text">${options.text ?? "本文"}</span>`);
   const media: string[] = [];
   if (options.photos) media.push(photoHtml(user, id, options.photos));
-  if (options.video) media.push(videoHtml(options.video === "playing"));
+  if (options.video) media.push(videoHtml(options.video));
   if (options.gif) media.push(gifHtml());
   if (options.card) media.push(cardHtml());
   if (options.quoted)

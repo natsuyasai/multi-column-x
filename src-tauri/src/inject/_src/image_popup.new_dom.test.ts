@@ -185,7 +185,7 @@ describe("inject/image_popup 新しい X の画面（デスクトップ）", () 
     const target = detail.querySelector("article") as HTMLElement;
     target.insertAdjacentHTML(
       "beforeend",
-      '<div role="group"><div><video></video><div><div><button type="button"></button></div></div></div></div>',
+      '<div role="group"><div><video></video><div><div><button type="button"><span><svg></svg></span></button></div></div></div></div>',
     );
     const button = target.querySelector("video + div button") as HTMLElement;
 
@@ -276,6 +276,31 @@ describe("inject/image_popup 新しい X の画面（Android）", () => {
       type: "openMediaPopup",
       url: "https://x.com/alice/status/1900000000000000001/video/1",
     });
+  });
+
+  it("モバイル版の動画のサムネイルと全面ボタンをタップするとポップアップを開く要求が出る", () => {
+    setAndroid(true);
+    const post = mount(
+      buildPost({
+        user: "alice",
+        id: "1900000000000000001",
+        video: "mobile",
+      }),
+    );
+    const expected = {
+      type: "openMediaPopup",
+      url: "https://x.com/alice/status/1900000000000000001/video/1",
+    };
+
+    click(post.querySelector("video + div img")!);
+    expect(lastBridgeMessage()).toEqual(expected);
+    bridgePostMessage.mockClear();
+
+    const event = click(
+      post.querySelector("button[aria-label='メディアを表示']")!,
+    );
+    expect(event.defaultPrevented).toBe(true);
+    expect(lastBridgeMessage()).toEqual(expected);
   });
 
   it("再生中の動画の全面ボタン（一時停止）をタップしてもポップアップを開かない", () => {

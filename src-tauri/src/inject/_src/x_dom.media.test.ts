@@ -169,6 +169,49 @@ describe("inject/x_dom メディア: 動画プレイヤーと再生ボタン", (
   });
 });
 
+describe("inject/x_dom メディア: モバイル版の動画（全面ボタンと再生ボタンの区別）", () => {
+  it("モバイル版は svg を持つ中央のボタンを再生ボタンとし、svg の無い全面ボタンは別に扱う", () => {
+    const post = mount(buildPost({ video: "mobile" }));
+    const video = videoOf(post);
+
+    const play = hub.playButtonOf(video);
+    const overlayButton = hub.overlayButtonOf(video);
+
+    expect(play?.querySelector("svg")).not.toBeNull();
+    expect(overlayButton?.querySelector("svg")).toBeNull();
+    expect(overlayButton?.getAttribute("tabindex")).toBeNull();
+    expect(hub.playButtonFromTarget(play!)).toBe(play);
+    expect(hub.playButtonFromTarget(overlayButton!)).toBeNull();
+    expect(hub.isPrePlay(video)).toBe(true);
+  });
+
+  it("モバイル版の全面ボタン・サムネイル・映像のタップは再生前なら中央の再生ボタンを返す", () => {
+    const post = mount(buildPost({ video: "mobile" }));
+    const video = videoOf(post);
+    const play = post.querySelector<HTMLButtonElement>(
+      "button[data-slot='xds-button']",
+    );
+
+    expect(hub.playButtonOf(video)).toBe(play);
+    expect(hub.playButtonForTap(hub.overlayButtonOf(video)!)).toBe(play);
+    expect(hub.playButtonForTap(post.querySelector("img")!)).toBe(play);
+    expect(hub.playButtonForTap(video)).toBe(play);
+  });
+
+  it("モバイル版の操作部の判定は、全面ボタンとサムネイルの上では false で、再生ボタンの上では true", () => {
+    const post = mount(buildPost({ video: "mobile" }));
+    const video = videoOf(post);
+
+    const fullButton = post.querySelector(
+      "button[aria-label='メディアを表示']",
+    )!;
+
+    expect(hub.isOnPlayerControl(hub.playButtonOf(video)!)).toBe(true);
+    expect(hub.isOnPlayerControl(fullButton)).toBe(false);
+    expect(hub.isOnPlayerControl(post.querySelector("img")!)).toBe(false);
+  });
+});
+
 describe("inject/x_dom メディア: メディアビューア", () => {
   it("URL が /photo/N または /video/N で dialog の中の動画だけをメディアビューアの動画とする", () => {
     setPath("/alice/status/1900000000000000001/video/1");
