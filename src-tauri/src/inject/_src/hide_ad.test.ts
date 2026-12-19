@@ -12,6 +12,13 @@
 // 他の3モジュールに同種のテストを追加することは実装に存在しない分岐を
 // テストすることになるため見送った（詳細はタスク報告を参照）。
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import "./x_dom";
+import {
+  buildLegacyCell,
+  buildLegacyPost,
+  buildPost,
+  buildTimelineSection,
+} from "./x_dom_test_dom";
 
 function setConfig(config: Partial<MultiColumnXConfig>): void {
   window.__multiColumnXConfig = config as MultiColumnXConfig;
@@ -174,5 +181,109 @@ describe("inject/hide_ad", () => {
     );
     await runHideAd(false);
     expect(article.style.display).not.toBe("none");
+  });
+
+  describe("新しい X の画面", () => {
+    // 新 DOM の main は role 属性を持たない
+    function mountNewTimeline(posts: HTMLElement[]): {
+      main: HTMLElement;
+      cells: HTMLElement[];
+    } {
+      const main = document.createElement("main");
+      const section = buildTimelineSection(posts);
+      main.appendChild(section);
+      document.body.appendChild(main);
+      const cells = Array.from(
+        section.querySelectorAll<HTMLElement>("ul > li"),
+      );
+      return { main, cells };
+    }
+
+    it("main に role が無くても広告の監視が始まり、-promoted を持つ投稿のセルが非表示になる", async () => {
+      const ad = buildPost({ id: "1900000000000000010", promoted: true });
+      const normal = buildPost({ id: "1900000000000000011" });
+      const { cells } = mountNewTimeline([ad, normal]);
+
+      await runHideAd();
+
+      expect(cells[0].style.display).toBe("none");
+      expect(cells[1].style.display).not.toBe("none");
+      // 仮想リストの li は取り除かない
+      expect(document.body.contains(cells[0])).toBe(true);
+    });
+
+    it("-promoted が無くても広告の文言を持つ新しい画面の投稿のセルが非表示になる", async () => {
+      const post = buildPost({ id: "1900000000000000012" });
+      const label = document.createElement("a");
+      label.textContent = "Ad from starlink.com";
+      makeVisible(label);
+      post.appendChild(label);
+      const { cells } = mountNewTimeline([post]);
+
+      await runHideAd();
+
+      expect(cells[0].style.display).toBe("none");
+    });
+
+    it("twclid 付きリンクを持つ新しい画面の投稿のセルが非表示になる", async () => {
+      const post = buildPost({ id: "1900000000000000013" });
+      const a = document.createElement("a");
+      a.setAttribute("href", "https://example.com/?twclid=abc");
+      post.appendChild(a);
+      const { cells } = mountNewTimeline([post]);
+
+      await runHideAd();
+
+      expect(cells[0].style.display).toBe("none");
+    });
+
+    it("監視の開始後に追加された広告の投稿のセルも非表示になる", async () => {
+      const { main, cells } = mountNewTimeline([
+        buildPost({ id: "1900000000000000014" }),
+      ]);
+      vi.useFakeTimers();
+      try {
+        setConfig({ hideAdEnabled: true });
+        await importHideAd();
+        vi.advanceTimersByTime(1000);
+      } finally {
+        vi.useRealTimers();
+      }
+      const ul = main.querySelector("ul") as HTMLElement;
+      const added = buildTimelineSection([
+        buildPost({ id: "1900000000000000015", promoted: true }),
+      ]).querySelector("li") as HTMLElement;
+      ul.appendChild(added);
+      await Promise.resolve();
+
+      expect(added.style.display).toBe("none");
+      expect(cells[0].style.display).not.toBe("none");
+    });
+
+    it("通常の新しい画面の投稿は隠さない", async () => {
+      const { cells } = mountNewTimeline([
+        buildPost({ id: "1900000000000000016", text: "I got Ad from my boss" }),
+      ]);
+
+      await runHideAd();
+
+      expect(cells[0].style.display).not.toBe("none");
+    });
+  });
+
+  describe("刷新前の画面", () => {
+    it("cellInnerDiv ごと DOM から取り除く", async () => {
+      const main = document.createElement("main");
+      main.setAttribute("role", "main");
+      const cell = buildLegacyCell(
+        buildLegacyPost({ id: "1800000000000000020", promoted: true }),
+      );
+      main.appendChild(cell);
+      document.body.appendChild(main);
+
+      await runHideAd();
+
+      expect(document.body.contains(cell)).toBe(false);
+    });
   });
 });

@@ -4,38 +4,56 @@ import { hasAdTrackingHref, isAdLabelText } from "./hide_ad_matcher";
   const config = window.__multiColumnXConfig;
   if (!config?.hideAdEnabled) return;
 
-  const TWEET_CONTAINER_SELECTOR = 'article[role="article"]';
-  const AD_DATA_TESTID_SELECTOR = '[data-testid="placementTracking"]';
-  const TIMELINE_SELECTOR = 'main[role="main"]';
+  // 新: div[role=article]、旧: article[role=article]。どちらも [role="article"] に一致する
+  const TWEET_CONTAINER_SELECTOR = '[role="article"]';
+  // main の role は新しい画面では無い。main[role=main] も main に一致する
+  const TIMELINE_SELECTOR = "main";
+  const AD_HIDDEN_ATTR = "data-mcx-ad-hidden";
 
-  function removeAdCell(el: HTMLElement): void {
-    let current: HTMLElement | null = el.parentElement;
-    while (current) {
-      if (
-        current.tagName === "SECTION" &&
-        current.getAttribute("role") === "region"
-      ) {
-        break;
-      }
-      if (
-        current.tagName === "DIV" &&
-        current.dataset.testid === "cellInnerDiv" &&
-        current.style.transform !== "" &&
-        current.style.position === "absolute"
-      ) {
-        current.remove();
-        return;
-      }
-      current = current.parentElement;
-    }
+  function xdom(): McxXDom {
+    return window.__mcxXDom as McxXDom;
+  }
+
+  function hideElement(el: HTMLElement): void {
+    el.setAttribute(AD_HIDDEN_ATTR, "");
     el.style.setProperty("display", "none", "important");
+  }
+
+  // 旧: 仮想リストのセル（cellInnerDiv）ごと取り除く
+  function isLegacyAbsoluteCell(cell: HTMLElement): boolean {
+    return (
+      cell.dataset.testid === "cellInnerDiv" &&
+      cell.style.transform !== "" &&
+      cell.style.position === "absolute"
+    );
+  }
+
+  // 新: 仮想リストの li は取り除かず display:none にする（X の再描画との不整合を避ける。
+  // X は隠した li の高さを測り直して後続を詰めないため、空白が残る点は旧 DOM の remove と同じ）
+  function removeAdCell(el: HTMLElement): void {
+    const cell = xdom().cellOf(el);
+    if (!cell) {
+      hideElement(el);
+      return;
+    }
+    if (cell.dataset.testid === "cellInnerDiv") {
+      if (isLegacyAbsoluteCell(cell)) cell.remove();
+      else hideElement(el);
+      return;
+    }
+    hideElement(cell);
+  }
+
+  function isAlreadyHidden(el: HTMLElement): boolean {
+    if (el.style.display === "none") return true;
+    return xdom().cellOf(el)?.style.display === "none";
   }
 
   function checkAndHideAd(tweetElement: Element): void {
     const el = tweetElement as HTMLElement;
-    if (el.style.display === "none") return;
+    if (isAlreadyHidden(el)) return;
 
-    if (el.querySelector(AD_DATA_TESTID_SELECTOR)) {
+    if (xdom().isPromoted(el)) {
       removeAdCell(el);
       return;
     }
