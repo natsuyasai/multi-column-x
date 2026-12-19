@@ -95,6 +95,8 @@ describe("inject/video_long_press_menu 新しい X の画面", () => {
     getMenu()?.remove();
     postMessageMock.mockClear();
     invokeMock.mockClear();
+    // jsdom は pause を実装しない（ポップアップの項目を選ぶと動画を止める）
+    HTMLMediaElement.prototype.pause = () => undefined;
     window.__TAURI__ = { core: { invoke: invokeMock } };
     window.__multiColumnXConfig = {
       videoPopupEnabled: true,
