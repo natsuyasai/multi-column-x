@@ -60,16 +60,12 @@ describe("inject/x_dom プロパティ", () => {
 
   it("投稿の data-href がどんなユーザー名・ID でも status ID と path をそのまま取り出せる", () => {
     fc.assert(
-      fc.property(
-        fc.stringMatching(/^\w{1,15}$/),
-        idArb,
-        (user, id) => {
-          const post = buildPost({ user, id });
+      fc.property(fc.stringMatching(/^\w{1,15}$/), idArb, (user, id) => {
+        const post = buildPost({ user, id });
 
-          expect(hub.statusIdOf(post)).toBe(id);
-          expect(hub.statusPathOf(post)).toBe(`/${user}/status/${id}`);
-        },
-      ),
+        expect(hub.statusIdOf(post)).toBe(id);
+        expect(hub.statusPathOf(post)).toBe(`/${user}/status/${id}`);
+      }),
     );
   });
 

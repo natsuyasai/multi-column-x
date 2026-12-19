@@ -10,6 +10,7 @@ const outDir = resolve(import.meta.dirname, "src-tauri/src/inject");
 const plainEntries = [
   "dom_observer",
   "i18n",
+  "x_dom",
   "image_popup",
   "tab_selector",
   "custom_css",
