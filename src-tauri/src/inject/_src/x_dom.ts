@@ -47,6 +47,25 @@
     );
   }
 
+  // NG ワード・広告の対象にする投稿。POST_SELECTOR の投稿に加え、セル（li）の中の role の無い article
+  // （投稿詳細の対象投稿・通知ページのいいね等のカード）。postsIn は自動更新などの新着判定にも使うので広げず、
+  // この列挙を別にしている。引用などの入れ子は外側の投稿に含まれるので数えない
+  const SCREENED_POST_SELECTOR = `${POST_SELECTOR}, section ul > li[data-index] article:not([role])`;
+  const POST_OR_ARTICLE_SELECTOR = `${POST_SELECTOR}, article`;
+
+  // root 自身が投稿ならそれも含める（MutationObserver の追加ノード用）
+  function screenedPostsIn(root: ParentNode): HTMLElement[] {
+    const found = Array.from(
+      root.querySelectorAll<HTMLElement>(SCREENED_POST_SELECTOR),
+    );
+    if (root instanceof Element && root.matches(SCREENED_POST_SELECTOR)) {
+      found.unshift(root as HTMLElement);
+    }
+    return found.filter(
+      (post) => post.parentElement?.closest(POST_OR_ARTICLE_SELECTOR) == null,
+    );
+  }
+
   function postOf(el: Element): HTMLElement | null {
     return el.closest<HTMLElement>(POST_SELECTOR);
   }
@@ -227,6 +246,7 @@
   const part: McxXDomPosts = {
     POST_SELECTOR,
     postsIn,
+    screenedPostsIn,
     postOf,
     statusIdOf,
     statusPathOf,

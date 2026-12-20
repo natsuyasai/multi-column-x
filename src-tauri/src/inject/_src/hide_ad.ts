@@ -4,8 +4,6 @@ import { hasAdTrackingHref, isAdLabelText } from "./hide_ad_matcher";
   const config = window.__multiColumnXConfig;
   if (!config?.hideAdEnabled) return;
 
-  // 新: div[role=article]、旧: article[role=article]。どちらも [role="article"] に一致する
-  const TWEET_CONTAINER_SELECTOR = '[role="article"]';
   // main の role は新しい画面では無い。main[role=main] も main に一致する
   const TIMELINE_SELECTOR = "main";
   const AD_HIDDEN_ATTR = "data-mcx-ad-hidden";
@@ -86,12 +84,8 @@ import { hasAdTrackingHref, isAdLabelText } from "./hide_ad_matcher";
         continue;
       mutation.addedNodes.forEach((node) => {
         if (node.nodeType !== Node.ELEMENT_NODE) return;
-        const el = node as Element;
-        if (el.matches?.(TWEET_CONTAINER_SELECTOR)) {
-          checkAndHideAd(el);
-        } else {
-          el.querySelectorAll(TWEET_CONTAINER_SELECTOR).forEach(checkAndHideAd);
-        }
+        // 新: div[role=article]・詳細と通知の role の無い article、旧: article[role=article]
+        xdom().screenedPostsIn(node as Element).forEach(checkAndHideAd);
       });
     }
   }
@@ -102,7 +96,7 @@ import { hasAdTrackingHref, isAdLabelText } from "./hide_ad_matcher";
       setTimeout(startObserver, 500);
       return;
     }
-    document.querySelectorAll(TWEET_CONTAINER_SELECTOR).forEach(checkAndHideAd);
+    xdom().screenedPostsIn(document).forEach(checkAndHideAd);
     new MutationObserver(handleMutations).observe(target, {
       childList: true,
       subtree: true,

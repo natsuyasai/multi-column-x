@@ -11,6 +11,7 @@ import {
   buildLegacyHome,
   buildLegacyPost,
   buildLegacyTabList,
+  buildNotificationLink,
   buildNotificationsNarrow,
   buildPost,
   buildStatusDetail,
@@ -44,6 +45,7 @@ describe("inject/x_dom ハブの公開", () => {
   it("window.__mcxXDom に全部の担当の API が公開される", () => {
     const names: Array<keyof McxXDom> = [
       "postsIn",
+      "screenedPostsIn",
       "postOf",
       "statusIdOf",
       "statusPathOf",
@@ -266,6 +268,84 @@ describe("inject/x_dom 投稿", () => {
   it("リポストでない投稿のリポストした人へのリンクは空になる", () => {
     expect(hub.socialContextHrefs(mount(buildPost()))).toEqual([]);
     expect(hub.socialContextHrefs(mount(buildLegacyPost()))).toEqual([]);
+  });
+});
+
+describe("inject/x_dom NG ワード・広告の対象の投稿", () => {
+  it("投稿詳細の対象投稿（role の無い article）と返信を含める", () => {
+    mount(buildStatusDetail("alice", "1900000000000000001"));
+
+    const posts = hub.screenedPostsIn(document);
+
+    expect(posts).toHaveLength(2);
+    expect(posts[0].tagName).toBe("ARTICLE");
+    expect(posts[0].hasAttribute("role")).toBe(false);
+    expect(posts[1].getAttribute("role")).toBe("article");
+  });
+
+  it("通知カード（role の無い article）を含める", () => {
+    mount(
+      buildAppFrame({
+        title: "通知",
+        tabTag: "a",
+        contents: [
+          buildNotificationLink("1900000000000000009"),
+          buildPost({ id: "1900000000000000008" }),
+        ],
+      }),
+    );
+
+    const posts = hub.screenedPostsIn(document);
+
+    expect(posts).toHaveLength(2);
+    expect(posts[0].textContent).toContain("いいね");
+  });
+
+  it("引用や内側の article[role=none] は別の投稿として数えない", () => {
+    mount(
+      buildAppFrame({
+        contents: [
+          buildPost({
+            id: "1900000000000000003",
+            quoted: { user: "bob", id: "1900000000000000004" },
+          }),
+        ],
+      }),
+    );
+
+    const posts = hub.screenedPostsIn(document);
+
+    expect(posts).toHaveLength(1);
+    expect(posts[0].getAttribute("role")).toBe("article");
+  });
+
+  it("追加されたノード自身が投稿のときもそれを返す", () => {
+    const post = buildPost({ id: "1900000000000000005" });
+
+    expect(hub.screenedPostsIn(post)).toEqual([post]);
+  });
+
+  it("旧 DOM の article[role=article] も含める", () => {
+    const post = buildLegacyPost();
+    mount(buildLegacyCell(post));
+
+    expect(hub.screenedPostsIn(document)).toEqual([post]);
+  });
+
+  it("セルの外の role の無い article は含めない", () => {
+    document.body.innerHTML = "<main><article>固定の記事</article></main>";
+
+    expect(hub.screenedPostsIn(document)).toEqual([]);
+  });
+
+  it("自動更新などが使う postsIn は通知カードを含めない", () => {
+    mount(
+      buildAppFrame({
+        contents: [buildNotificationLink("1900000000000000009")],
+      }),
+    );
+
+    expect(hub.postsIn(document)).toEqual([]);
   });
 });
 
@@ -904,7 +984,12 @@ describe("inject/x_dom レイアウト", () => {
   });
 
   it("ホームと通知のどちらでもないページ（プロフィール・リスト）では行を隠さない", () => {
-    for (const path of ["/alice", "/i/lists/1", "/homework", "/notificationsx"]) {
+    for (const path of [
+      "/alice",
+      "/i/lists/1",
+      "/homework",
+      "/notificationsx",
+    ]) {
       window.history.replaceState(null, "", path);
       document.body.innerHTML = "";
       mount(buildHomeNarrow());

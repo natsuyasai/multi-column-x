@@ -2,8 +2,6 @@ import { shouldHideTweetText } from "./ng_word_matcher";
 import { shouldHideByRepostUser } from "./repost_hide_matcher";
 
 (function () {
-  // 新: div[role=article]、旧: article[role=article]。どちらも [role="article"] に一致する
-  const TWEET_SELECTOR = '[role="article"]';
   // main の role は新しい画面では無い。main[role=main] も main に一致する
   const TIMELINE_SELECTOR = "main";
   const NG_HIDDEN_ATTR = "data-mcx-ng-hidden";
@@ -84,12 +82,8 @@ import { shouldHideByRepostUser } from "./repost_hide_matcher";
         continue;
       mutation.addedNodes.forEach((node) => {
         if (node.nodeType !== Node.ELEMENT_NODE) return;
-        const el = node as Element;
-        if (el.matches?.(TWEET_SELECTOR)) {
-          checkTweet(el);
-        } else {
-          el.querySelectorAll(TWEET_SELECTOR).forEach(checkTweet);
-        }
+        // 新: div[role=article]・詳細と通知の role の無い article、旧: article[role=article]
+        xdom().screenedPostsIn(node as Element).forEach(checkTweet);
       });
     }
   }
@@ -100,7 +94,7 @@ import { shouldHideByRepostUser } from "./repost_hide_matcher";
       setTimeout(startObserver, 500);
       return;
     }
-    document.querySelectorAll(TWEET_SELECTOR).forEach(checkTweet);
+    xdom().screenedPostsIn(document).forEach(checkTweet);
     new MutationObserver(handleMutations).observe(target, {
       childList: true,
       subtree: true,
@@ -110,7 +104,7 @@ import { shouldHideByRepostUser } from "./repost_hide_matcher";
   // eval 経由で既存ツイートを再チェックできるよう公開する
   window.__multiColumnX = window.__multiColumnX || ({} as MultiColumnXAPI);
   window.__multiColumnX.recheckNgWords = function () {
-    document.querySelectorAll(TWEET_SELECTOR).forEach(checkTweet);
+    xdom().screenedPostsIn(document).forEach(checkTweet);
   };
 
   if (document.body) {

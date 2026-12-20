@@ -2,7 +2,13 @@
 // recheckNgWords が公開される。これを通じて NG ワード非表示の振る舞いを検証する。
 import { describe, it, expect, beforeAll, beforeEach, vi } from "vitest";
 import "./x_dom";
-import { buildPost, buildTimelineSection } from "./x_dom_test_dom";
+import {
+  buildAppFrame,
+  buildNotificationLink,
+  buildPost,
+  buildStatusDetail,
+  buildTimelineSection,
+} from "./x_dom_test_dom";
 
 function setConfig(
   ngWords: string[],
@@ -470,6 +476,76 @@ describe("inject/ng_word", () => {
       recheck();
 
       expect(cells[0].style.display).toBe("block");
+    });
+  });
+
+  describe("投稿詳細と通知ページ", () => {
+    it("投稿詳細の対象投稿（role の無い article）にNGワードがあればそのセルが非表示になる", () => {
+      setConfig(["対象投稿"]);
+      document.body.appendChild(
+        buildStatusDetail("alice", "1900000000000000001"),
+      );
+
+      recheck();
+
+      const cells = document.querySelectorAll<HTMLElement>("ul > li");
+      expect(cells[0].style.getPropertyValue("height")).toBe("1px");
+      expect(cells[0].hasAttribute("data-mcx-ng-hidden")).toBe(true);
+      expect(cells[1].hasAttribute("data-mcx-ng-hidden")).toBe(false);
+    });
+
+    it("投稿詳細の返信にNGワードがあればその返信のセルだけが非表示になる", () => {
+      setConfig(["返信のspam"]);
+      document.body.appendChild(
+        buildAppFrame({
+          noHeader: true,
+          contents: [
+            buildPost({ id: "1900000000000000001" }),
+            buildPost({ id: "1900000000000000002", text: "返信のspam" }),
+          ],
+        }),
+      );
+
+      recheck();
+
+      const cells = document.querySelectorAll<HTMLElement>("ul > li");
+      expect(cells[0].hasAttribute("data-mcx-ng-hidden")).toBe(false);
+      expect(cells[1].hasAttribute("data-mcx-ng-hidden")).toBe(true);
+    });
+
+    it("通知カードにNGワードがあればそのセルが非表示になる", () => {
+      setConfig(["いいね"]);
+      document.body.appendChild(
+        buildAppFrame({
+          title: "通知",
+          tabTag: "a",
+          contents: [
+            buildNotificationLink("1900000000000000009"),
+            buildPost({ id: "1900000000000000008" }),
+          ],
+        }),
+      );
+
+      recheck();
+
+      const cells = document.querySelectorAll<HTMLElement>("ul > li");
+      expect(cells[0].hasAttribute("data-mcx-ng-hidden")).toBe(true);
+      expect(cells[1].hasAttribute("data-mcx-ng-hidden")).toBe(false);
+    });
+
+    it("設定を外して再チェックすると詳細のセルが元に戻る", () => {
+      setConfig(["対象投稿"]);
+      document.body.appendChild(
+        buildStatusDetail("alice", "1900000000000000001"),
+      );
+      recheck();
+      setConfig([]);
+
+      recheck();
+
+      const cell = document.querySelector<HTMLElement>("ul > li")!;
+      expect(cell.hasAttribute("data-mcx-ng-hidden")).toBe(false);
+      expect(cell.style.getPropertyValue("height")).toBe("");
     });
   });
 

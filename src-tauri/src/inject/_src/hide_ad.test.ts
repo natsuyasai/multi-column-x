@@ -14,7 +14,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import "./x_dom";
 import {
+  buildAppFrame,
   buildLegacyCell,
+  buildNotificationLink,
   buildLegacyPost,
   buildPost,
   buildTimelineSection,
@@ -248,6 +250,26 @@ describe("inject/hide_ad", () => {
       await runHideAd();
 
       expectCollapsed(cells[0]);
+    });
+
+    it("通知カード（role の無い article）の広告リンクもセルごと非表示になる", async () => {
+      const card = buildNotificationLink("1900000000000000015");
+      const a = document.createElement("a");
+      a.setAttribute("href", "https://example.com/?twclid=abc");
+      card.querySelector("article")!.appendChild(a);
+      document.body.appendChild(
+        buildAppFrame({
+          title: "通知",
+          tabTag: "a",
+          contents: [card, buildPost({ id: "1900000000000000016" })],
+        }),
+      );
+
+      await runHideAd();
+
+      const cells = document.querySelectorAll<HTMLElement>("ul > li");
+      expectCollapsed(cells[0]);
+      expectNotCollapsed(cells[1]);
     });
 
     it("監視の開始後に追加された広告の投稿のセルも非表示になる", async () => {

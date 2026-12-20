@@ -41,6 +41,7 @@ inject スクリプトは X(twitter.com) の実 DOM 構造に依存する。X �
   - 下部ナビの枝は、`main` を含む兄弟より DOM 順で後ろにある（`isBottomNavBranch`）。幅の計測は使わない。
   - 印は属性（`data-mcx-hide-header` / `data-mcx-hide-tweet-input`）で付け、style 要素の有無を表示のスイッチにしている（`useHeaderCustomizer.ts`）。
 - **トップバー行を隠すのはホーム（`/home`）と通知（`/notifications` とその配下）だけ**（`headerTopRows`。URL の pathname で判定）。検索・ブックマーク・プロフィール・リストなどの `<header>` にも tablist と他の行があるので、構造だけで判定すると検索ボックス・戻るボタン・見出しの行まで隠れる（刷新前は左ナビ `header[role=banner]` だけが対象で、これらは隠れなかった）。URL が変わったら印を外す必要があるが、`useHeaderCustomizer` は DOM の変化のたびに判定し直すので、SPA 遷移の DOM 差し替えで追従する。
+- **投稿詳細と通知ページの `article`**（実測）: 投稿詳細の対象投稿と、通知ページのいいね・リポスト・フォロー等のカードは、role の無い `article`（`li[data-index]` の中）。通知のカードは `div[role=link]` の中、詳細の対象投稿は `div.contents` の中にある。刷新前は全部 `article[role=article]` だったので、NG ワード・広告の対象にするため、ハブの `screenedPostsIn` は `[role=article]` に加えて「セルの中の role の無い article（他の article に入れ子でないもの）」を返す。自動更新の新着判定などが使う `postsIn` は広げていない（通知カードの `data-href` の status ID は通知の時刻と無関係なので、新着判定に混ぜない）。
 - **投稿の各部**: `aria-labelledby` の ID の接尾辞（`-promoted` / `-social` / `-author` / `-time` / `-text` / `-attachments` / `-counts`）で特定できる（`labelledPart`）。
   - status ID は `data-href` から取る。投稿詳細の対象投稿（role 無しの `article`）は URL から取る。
   - 時刻は snowflake（`snowflakeToTimeMs`）から計算する。
