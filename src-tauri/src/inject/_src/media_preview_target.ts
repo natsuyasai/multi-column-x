@@ -347,11 +347,11 @@ function mcxPreviewIsInExcludedArea(
   }
   // 写真や動画を開いた画面に表示中のメディアは、すでに画面いっぱいに出ている
   if (node.closest('[data-testid="swipe-to-dismiss"]')) return true;
-  // 新しい X の画面: DM・チャット・Grok のドックと、メディアビューア（URL が /photo/N・/video/N の dialog）
+  // 新しい X の画面: DM・チャット・Grok のドックと、メディアビューア（URL が /photo/N・/video/N・/mediaviewer の dialog）
   const hub = window.__mcxXDom;
   if (hub?.isInDock(node)) return true;
   if (
-    hub?.isMediaViewerPathname(context.pathname) &&
+    hub?.isMediaViewerOpen(document, { pathname: context.pathname }) &&
     node.closest('[role="dialog"]')
   ) {
     return true;

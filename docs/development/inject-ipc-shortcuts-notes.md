@@ -58,6 +58,10 @@ inject スクリプトは X(twitter.com) の実 DOM 構造に依存する。X �
   - 自動再生の停止と自動再生は、dialog の中の動画に限る（裏の投稿詳細の動画は止める）。
 - **新着ピル**: 幅の広い PC 版は `[role=status]` の中の `button[aria-keyshortcuts="."]`。狭い幅（Android・狭いカラム）では `role=status` が無く、`aria-keyshortcuts` も無いことがある（中は img のアバター、svg なし）。判定は言語非依存で、(1) `button[aria-keyshortcuts="."]`（role=status の有無を問わない）、(2) 無ければ section 内でリスト（`li[data-index]` を子に持つ `ul`）と `[role=article]` の外にある最初の `button`。`data-mcx-blur-toggle` と旧 DOM のセル内は除く。更新操作のクリック検出も同じ判定（ハブの `newPostsButtonIn`）。
 - **写真ビューアの裏にタイムラインが残る**: 新しい X の写真ビューア（`/status/<id>/photo/N`）は、ホームの上に重なる `[role=dialog]` で、裏のタイムラインは DOM に残ったまま（位置も失われない）。旧 DOM は全画面遷移でタイムラインが作り直される。そのため `return_to_last_read.ts` の「写真から戻ったら開いた投稿を画面上端へ送る」復元は、写真を開いた投稿の要素が戻った時点でまだ DOM に残っていて同じ status ID なら何もしない（動かすと約 250px ずれる）。旧 DOM で要素が作り直されていれば従来どおり復元する。
+  - 長押し・ホバーの拡大表示の除外（`media_preview_target.ts`）は URL の判定に `isMediaViewerOpen`（`/mediaviewer` も含む）を使う。`isMediaViewerPathname`（`/photo|video/N` のみ）だけだと、Android の動画ビューア（`/mediaviewer`）で長押しすると X 標準の 2x 再生と同時に独自メニューが出る。
+- **GIF の保存**: GIF の `video` は fiber に variants を持たず、`src` が `https://video.twimg.com/tweet_video/*.mp4` を直接指す。`videoInfoOf` は variants が無いとき `video.currentSrc || video.src` が http(s) の `.mp4` なら 1 本の variant にする（blob は対象外）。動画 ID は permalink から取れる。
+- **投稿欄を隠す対象**: `inlineComposers` は pathname が `/home` のページと投稿詳細（`/<user>/status/<id>`）だけで返す。`main form` の textarea は DM・Grok・検索・リスト等にもあるので、ページを限らないと関係ない入力欄まで隠れる。SPA 遷移は `subscribeDomChanges` で印を付け直すので、ホームを離れると印が外れる。
+- **横ホイールの中継（`scroll_event.ts`、PC）**: ホイールの対象から祖先に、その方向へまだ横スクロールできる要素（`overflow-x` が auto/scroll で端に達していない。写真のカルーセル等）があれば中継せず X に任せる。新 DOM の複数枚の写真は横スクロールする入れ物に並ぶため、奪うとカルーセルが動かない。
 - **タブ**: タブのラベルは二重に描画される（`textContent` は「おすすめおすすめ」）。`tabLabel` で取る。
 - **通知の新着**: `time` が無いため、識別子の集合で判定する。識別子は fiber の `notification-<id>`、メンションは status ID。
 - **隠した投稿の空白**: X の仮想リストは li の高さを測って後続の `translateY` を決めるが、**高さ 0 の測定値は無視する**。そのため `display:none` でも `remove()` でも空白が残る。

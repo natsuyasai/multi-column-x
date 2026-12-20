@@ -209,6 +209,23 @@ describe("新しい X の画面: 拡大表示しない場所", () => {
     window.history.pushState({}, "", "/");
   });
 
+  it("X 標準の動画ビューア（URL が /mediaviewer で dialog の中）に表示中の動画", () => {
+    window.history.pushState(
+      {},
+      "",
+      "/alice/status/1900000000000000001/mediaviewer",
+    );
+    const viewer = buildMediaViewer("video");
+    document.body.appendChild(viewer);
+
+    expect(
+      find(viewer.querySelector("video")!, {
+        pathname: "/alice/status/1900000000000000001/mediaviewer",
+      }),
+    ).toBeNull();
+    window.history.pushState({}, "", "/");
+  });
+
   it("URL がメディアビューアでない dialog の中のメディアは対象のまま", () => {
     window.history.pushState({}, "", "/compose/post");
     const dialog = document.createElement("div");
