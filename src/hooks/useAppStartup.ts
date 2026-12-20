@@ -46,8 +46,7 @@ export function useAppStartup({
 }: UseAppStartupArgs) {
   const { globalSettings, isMobile, isLoaded, topBarExpanded } = store;
   // 起動時初期化（プラットフォーム検出→設定ロード→バージョン取得→カラム復元→
-  // 表示サイズ適用）をまとめたフック。columnsRestored は起動時の更新チェックを
-  // 復元完了後にゲートするために使う（UpdateDialog がカラムの裏に隠れるのを防ぐ）。
+  // 表示サイズ適用）をまとめたフック。
   // アプリUI倍率（<html> の font-size と rootFontPx）を適用する。effect は宣言順に実行されるため、
   // useAppBootstrap の復元 effect より前に置き、復元時点で rootFontPx が確定済みであるようにする。
   // isMobile は初回 effect で確定済みの state を受け取り、変わったら再評価される。
@@ -79,12 +78,17 @@ export function useAppStartup({
     columnsRestored,
     accountsApi.retryPendingDataDirectoryDeletions,
   );
-  const updater = useAppUpdater(isMobile, columnsRestored);
-  const whatsNew = useWhatsNew(columnsRestored);
+  // 起動時のダイアログ（更新通知・更新内容・H.264 案内）は、設定を読み込んだら（= カラム復元の
+  // 開始と同時に）確認を始め、全カラムの作成完了を待たない。カラムは 1 秒間隔で 1 件ずつ作るため、
+  // 完了を待つとカラム数に比例して表示が遅れる。復元の途中でダイアログが開いても、カラムの作成側が
+  // ダイアログ表示中は画面外に作る（作成中に開いた場合は作成後に退避し直す）ため、裏に隠れない。
+  const startupDialogsReady = isLoaded;
+  const updater = useAppUpdater(isMobile, startupDialogsReady);
+  const whatsNew = useWhatsNew(startupDialogsReady);
   const handleOpenReleasePage = useCallback(() => {
     openReleasePage().catch(logError("App:openReleasePage"));
   }, []);
-  const h264Setup = useH264Setup(columnsRestored);
+  const h264Setup = useH264Setup(startupDialogsReady);
   const isLinux = useIsLinuxDesktop(isMobile);
   // 起動時に読み込んだハードウェアデコード設定。設定変更後も再起動までは「再起動後に反映」を出すため保持する
   const startupHardwareVideoDecodeEnabled = useStartupHardwareVideoDecode(

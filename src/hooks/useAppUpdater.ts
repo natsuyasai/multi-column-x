@@ -48,8 +48,7 @@ export function useAppUpdater(isMobile: boolean, ready: boolean = true) {
   // updater インスタンスごとに一度、起動時の自動チェックを行う。見送り済み（スキップ・しばらく表示しない期間中）は表示しない。
   // isMobile が確定して updater が mobile 実装へ切り替わった際にも確実にチェックするため、
   // started 判定は updater 単位で持つ（false→true 切替で再チェックされる）。
-  // ready が false の間はチェックしない（カラム復元前に UpdateDialog がネイティブ WebView の裏へ
-  // 隠れるのを防ぐため、復元完了で ready=true になってから初めてチェックする）。
+  // ready が false の間はチェックしない（設定の読み込み後に ready=true になってから初めてチェックする）。
   const checkedUpdaterRef = useRef<Updater | null>(null);
   useEffect(() => {
     if (!ready) return;
