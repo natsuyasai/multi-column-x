@@ -481,8 +481,44 @@ export function createNotificationNewnessTracker(): NewnessTracker {
     }, 30000);
   }
 
+  // 自前で送る「.」キーの keydown。更新ローディングバーの合図（onRefreshKeydown）に数えない。
+  let dispatchingRefreshShortcut = false;
+
+  /**
+   * X の「新しいポストを読み込む」ショートカット（「.」）を送る。
+   * 新しい X のタイムライン（フォロー中・リスト）は focus・visibilitychange・スクロール往復では
+   * 取得を起こさず、このキーだけが取得（HomeLatestTimelineQuery / ListTimeline）を起こす
+   * （実測、Windows・Android）。入力中のときは何も送らない。
+   */
+  function dispatchRefreshShortcut(): void {
+    if (xdom().isEditableTarget(document.activeElement)) return;
+    dispatchingRefreshShortcut = true;
+    try {
+      for (const type of ["keydown", "keyup"]) {
+        document.dispatchEvent(
+          new KeyboardEvent(type, {
+            key: ".",
+            code: "Period",
+            bubbles: true,
+          }),
+        );
+      }
+    } finally {
+      dispatchingRefreshShortcut = false;
+    }
+  }
+
+  /** 新しい X のタブ（button[role=tab]）か。旧 X のタブは div[role=tab]。 */
+  function usesRefreshShortcut(): boolean {
+    return xdom().selectedTab()?.tagName === "BUTTON";
+  }
+
   function triggerFollowingRefresh(): void {
-    window.dispatchEvent(new Event("focus"));
+    if (usesRefreshShortcut()) {
+      dispatchRefreshShortcut();
+    } else {
+      window.dispatchEvent(new Event("focus"));
+    }
     waitAndClickNewPostsButton();
   }
 
@@ -1101,6 +1137,7 @@ export function createNotificationNewnessTracker(): NewnessTracker {
       if (isLoadingRefreshClickTarget(event.target)) startRefreshLoading();
     };
     const onRefreshKeydown = (event: Event): void => {
+      if (dispatchingRefreshShortcut) return;
       if (isLoadingRefreshShortcut(event as KeyboardEvent)) {
         startRefreshLoading();
       }

@@ -3744,3 +3744,118 @@ describe("inject/auto_reload 新しい X のリンクのタブ", () => {
     expect(click).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("inject/auto_reload 新しい X のフォロー中の更新（新着ピルが無いとき）", () => {
+  beforeEach(async () => {
+    vi.resetModules();
+    await import("./auto_reload");
+    document.body.innerHTML = "";
+    setScrolling(0);
+    history.replaceState({}, "", "/home");
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    window.__multiColumnX?.disposeAutoReloadWatchers?.();
+    vi.useRealTimers();
+    history.replaceState({}, "", "/");
+  });
+
+  function mountFollowing(tag: "button" | "div" = "button"): HTMLElement {
+    const main = document.createElement("main");
+    if (tag === "button") {
+      main.appendChild(
+        buildTabList(["おすすめ", "フォロー中"], {
+          selectedIndex: 1,
+          followingIndex: 1,
+        }),
+      );
+    } else {
+      const list = buildTabList(["おすすめ", "フォロー中"], {
+        selectedIndex: 1,
+        followingIndex: 1,
+      });
+      for (const old of Array.from(list.querySelectorAll('[role="tab"]'))) {
+        const div = document.createElement("div");
+        for (const attr of Array.from(old.attributes)) {
+          div.setAttribute(attr.name, attr.value);
+        }
+        div.innerHTML = old.innerHTML;
+        old.replaceWith(div);
+      }
+      main.appendChild(list);
+    }
+    main.appendChild(
+      buildTimelineSection([buildPost({ id: "1900000000000000001" })]),
+    );
+    document.body.appendChild(main);
+    return main;
+  }
+
+  function watchPeriodKey(): ReturnType<typeof vi.fn> {
+    const spy = vi.fn();
+    document.addEventListener("keydown", (e) => {
+      if ((e as KeyboardEvent).key === ".") spy(e);
+    });
+    return spy;
+  }
+
+  it("新しい X では取得のため「.」キーを送る（focus では取得が起きない）", async () => {
+    mountFollowing();
+    const spy = watchPeriodKey();
+
+    window.__multiColumnX.triggerReload();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(spy).toHaveBeenCalledTimes(1);
+    const event = spy.mock.calls[0][0] as KeyboardEvent;
+    expect(event.ctrlKey || event.metaKey || event.altKey).toBe(false);
+  });
+
+  it("入力欄にフォーカスがあるときは「.」キーを送らない", async () => {
+    const main = mountFollowing();
+    const input = document.createElement("textarea");
+    main.appendChild(input);
+    input.focus();
+    const spy = watchPeriodKey();
+
+    window.__multiColumnX.triggerReload();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("自動更新で送る「.」キーは更新ローディングバーを出さない", async () => {
+    mountFollowing();
+
+    window.__multiColumnX.triggerReload();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(document.getElementById("mcx-refresh-loading-bar")).toBeNull();
+  });
+
+  it("手動更新では「.」キーを送ってもローディングバーは1本だけ", async () => {
+    mountFollowing();
+
+    window.__multiColumnX.triggerReload(true);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(document.querySelectorAll("#mcx-refresh-loading-bar").length).toBe(
+      1,
+    );
+  });
+
+  it("旧 DOM のタブ（div[role=tab]）のときは従来どおり focus を送り「.」キーは送らない", async () => {
+    mountFollowing("div");
+    const spy = watchPeriodKey();
+    const focus = vi.fn();
+    window.addEventListener("focus", focus);
+
+    window.__multiColumnX.triggerReload();
+    await vi.advanceTimersByTimeAsync(0);
+    window.removeEventListener("focus", focus);
+
+    expect(focus).toHaveBeenCalledTimes(1);
+    expect(spy).not.toHaveBeenCalled();
+  });
+});
