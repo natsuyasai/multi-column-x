@@ -179,7 +179,7 @@ export function buildCell(index: number, content: Element): HTMLElement {
 }
 
 /** 新着ピル（section の role=status の中の button[aria-keyshortcuts="."]）。count が null なら空の入れ物だけ。 */
-export function buildNewPostsPill(count: number | null): HTMLElement {
+function buildNewPostsPill(count: number | null): HTMLElement {
   const inner =
     count === null
       ? ""
