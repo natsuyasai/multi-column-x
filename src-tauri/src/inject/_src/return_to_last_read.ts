@@ -58,6 +58,8 @@ function tr(key: string, params?: Record<string, string | number>): string {
   let photoRestoring = false;
   // 写真リンクをクリックしたツイートの ID（SPA 遷移を跨いで保持するモジュール内変数）。
   let pendingPhotoReturnId: string | null = null;
+  // 写真を開いた投稿の要素。戻ったときにまだ DOM に残っていれば（新しい X のダイアログ型ビューア）位置を動かさない
+  let pendingPhotoReturnPost: HTMLElement | null = null;
   let lastUserInputAt = 0;
   let searchStartedAt = 0;
   let containerEl: HTMLElement | null = null;
@@ -456,9 +458,23 @@ function tr(key: string, params?: Record<string, string | number>): string {
     );
   }
 
+  function isPhotoOriginPostStillShown(id: string): boolean {
+    const post = pendingPhotoReturnPost;
+    return (
+      post !== null && post.isConnected && extractArticleStatusId(post) === id
+    );
+  }
+
   async function restoreAfterPhoto(): Promise<void> {
     const id = pendingPhotoReturnId;
     if (id === null || isAnySearching()) return;
+    // 新しい X の写真ビューアはタイムラインの上に重なるダイアログで、裏のタイムラインは残ったまま
+    // （位置は失われていない）。元の投稿がそのまま残っているなら、動かさない
+    if (isPhotoOriginPostStillShown(id)) {
+      pendingPhotoReturnId = null;
+      pendingPhotoReturnPost = null;
+      return;
+    }
 
     photoRestoring = true;
     searchStartedAt = Date.now();
@@ -477,6 +493,7 @@ function tr(key: string, params?: Record<string, string | number>): string {
       console.error("[return_to_last_read]", e);
     } finally {
       pendingPhotoReturnId = null;
+      pendingPhotoReturnPost = null;
       photoRestoring = false;
     }
   }
@@ -499,7 +516,10 @@ function tr(key: string, params?: Record<string, string | number>): string {
     const article = (window.__mcxXDom as McxXDom).postOf(link);
     if (!article) return;
     const id = extractArticleStatusId(article);
-    if (id !== null) pendingPhotoReturnId = id;
+    if (id !== null) {
+      pendingPhotoReturnId = id;
+      pendingPhotoReturnPost = article;
+    }
   }
 
   function observeNavigation(): void {

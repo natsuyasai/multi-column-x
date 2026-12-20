@@ -1881,6 +1881,51 @@ describe("inject/return_to_last_read", () => {
       expect(getToast()).toBeNull();
     }, 15000);
 
+    it("ダイアログ型の写真ビューアから戻ったとき、裏のタイムラインに開いた投稿が残っていれば位置を動かさない", async () => {
+      document.addEventListener("click", (e) => e.preventDefault());
+      const { section } = mountNewHome([ID(3), ID(4), ID(5)]);
+      const post = section.querySelectorAll('[role="article"]')[2];
+      const link = document.createElement("a");
+      link.setAttribute("href", `/alice/status/${ID(5)}/photo/1`);
+      post.appendChild(link);
+
+      await importReturnToLastRead({
+        enabled: true,
+        scrollPosRestoreEnabled: true,
+      });
+      link.click();
+      history.pushState(null, "", `/alice/status/${ID(5)}/photo/1`);
+      // 新しい X のビューアはタイムラインの上に重なるダイアログで、裏のタイムラインはそのまま残る
+      const dialog = document.createElement("div");
+      dialog.setAttribute("role", "dialog");
+      document.body.appendChild(dialog);
+
+      const writes: number[] = [];
+      let top = 400;
+      Object.defineProperty(document, "scrollingElement", {
+        value: {
+          get scrollTop(): number {
+            return top;
+          },
+          set scrollTop(value: number) {
+            top = value;
+            writes.push(value);
+          },
+          scrollHeight: 100000,
+        },
+        configurable: true,
+      });
+
+      vi.useFakeTimers();
+      dialog.remove();
+      history.pushState(null, "", "/home");
+      await vi.advanceTimersByTimeAsync(5000);
+
+      expect(writes).toEqual([]);
+      expect(top).toBe(400);
+      expect(getToast()).toBeNull();
+    }, 15000);
+
     it("新しい画面の選択中のタブを押して更新すると、更新後に出た新着で戻るボタンが表示される", async () => {
       const { section, tab } = mountNewHome([ID(5), ID(4), ID(3)]);
       await importReturnToLastRead({ enabled: true });
