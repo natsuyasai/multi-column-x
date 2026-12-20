@@ -281,6 +281,7 @@
     "app": {
       "title": "About the app",
       "version": "Current version: {{version}}",
+      "releases": "Open the releases page (opens in your browser)",
       "checking": "Checking...",
       "check": "Check for updates",
       "upToDate": "You're on the latest version",

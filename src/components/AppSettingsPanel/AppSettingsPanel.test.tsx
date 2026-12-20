@@ -2957,6 +2957,34 @@ describe("AppSettingsPanel カテゴリ構成", () => {
     },
   );
 
+  it.each([
+    [
+      "日本語",
+      "ja",
+      "このアプリについて",
+      "リリースページを開く（ブラウザで開きます）",
+    ],
+    ["英語", "en", "About", "Open the releases page (opens in your browser)"],
+  ])(
+    "このアプリについてからGitHubのリリースページを既定のブラウザで開く（%s）",
+    async (_name, lang, category, linkText) => {
+      const url = "https://github.com/natsuyasai/multi-column-x/releases";
+      render(<AppSettingsPanel {...defaultProps} />);
+      await act(() => i18n.changeLanguage(lang));
+      try {
+        openCategory(category);
+        const link = screen.getByRole("link", { name: linkText });
+        expect(link).toHaveAttribute("href", url);
+        // WebView 内の遷移を防いでいる（既定の動作を止めている）
+        expect(fireEvent.click(link)).toBe(false);
+        await waitFor(() => expect(openUrl).toHaveBeenCalledTimes(1));
+        expect(vi.mocked(openUrl).mock.calls[0]).toEqual([url]);
+      } finally {
+        await act(() => i18n.changeLanguage("ja"));
+      }
+    },
+  );
+
   it("このアプリについてで更新を確認すると結果が同じカテゴリに表示される", () => {
     const scrollSpy = vi
       .spyOn(Element.prototype, "scrollIntoView")

@@ -111,7 +111,7 @@ Shown only on Android. It includes items such as "Launch the X app with the post
 
 ### About
 
-Shows the current version and the **"Check for updates"** button ([Updating the App](./update)). The result is shown on the same page.
+Shows the current version and the **"Check for updates"** button ([Updating the App](./update)). The result is shown on the same page. **"Open the releases page"** opens the list of releases on GitHub (what changed in each version) in your default browser.
 
 Under **Help**, **"Open the user guide"** opens this user guide in your default browser (the Japanese version when the display language is Japanese, otherwise the English version).
 

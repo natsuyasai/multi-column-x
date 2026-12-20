@@ -281,6 +281,7 @@
     "app": {
       "title": "アプリ情報",
       "version": "現在のバージョン: {{version}}",
+      "releases": "リリースページを開く（ブラウザで開きます）",
       "checking": "確認中...",
       "check": "更新を確認",
       "upToDate": "最新のバージョンです",
