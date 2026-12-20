@@ -425,10 +425,34 @@ export function buildNotificationLink(targetId: string): HTMLElement {
   </div>`);
 }
 
-/** 投稿詳細（/<user>/status/<id>）。header 要素は無く、対象投稿は role の無い article で data-href も無い。 */
-export function buildStatusDetail(user: string, id: string): HTMLElement {
+export interface StatusDetailOptions {
+  /** 対象投稿の写真の枚数（-attachments は持たない） */
+  photos?: number;
+  /** 対象投稿の引用（写真つきの引用は写真のリンクを持つ） */
+  quoted?: { user: string; id: string };
+}
+
+/**
+ * 投稿詳細（/<user>/status/<id>）。header 要素は無く、対象投稿は role の無い article で data-href も無い。
+ * 写真・引用は、本文と同じ並びの添付の入れ物（-attachments の ID は無い）の中に置く。
+ */
+export function buildStatusDetail(
+  user: string,
+  id: string,
+  options: StatusDetailOptions = {},
+): HTMLElement {
+  const media: string[] = [];
+  if (options.photos) {
+    media.push(
+      `<div class="block">${photoHtml(user, id, options.photos)}</div>`,
+    );
+  }
+  if (options.quoted)
+    media.push(quoteHtml(options.quoted.user, options.quoted.id));
+  const attachments =
+    media.length > 0 ? `<div class="attachments">${media.join("")}</div>` : "";
   const target = html(`<div class="contents"><div><article>
-    <div><a href="/${user}"><span>${user}</span></a></div><span>対象投稿の本文</span>
+    <div><a href="/${user}"><span>${user}</span></a></div><span>対象投稿の本文</span>${attachments}
   </article></div></div>`);
   return buildAppFrame({
     leftColumn: true,
