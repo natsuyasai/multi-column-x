@@ -3859,3 +3859,139 @@ describe("inject/auto_reload 新しい X のフォロー中の更新（新着ピ
     expect(spy).not.toHaveBeenCalled();
   });
 });
+
+describe("inject/auto_reload 新しい X の検索ページの更新", () => {
+  beforeEach(async () => {
+    vi.resetModules();
+    await import("./auto_reload");
+    document.body.innerHTML = "";
+    invokeMock.mockClear();
+    setScrolling(0);
+    history.replaceState({}, "", "/search?q=test&f=live");
+    window.__TAURI_INTERNALS__ = {
+      metadata: { currentWebview: { label: "column-1" } },
+    };
+    window.__TAURI__ = { core: { invoke: invokeMock } };
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    window.__multiColumnX?.disposeAutoReloadWatchers?.();
+    vi.useRealTimers();
+    history.replaceState({}, "", "/");
+  });
+
+  function mountSearch(): HTMLElement {
+    const main = document.createElement("main");
+    main.appendChild(
+      buildTabList(["話題のポスト", "最新"], { selectedIndex: 1, tag: "a" }),
+    );
+    const section = buildTimelineSection([
+      buildPost({ id: "1900000000000000001" }),
+    ]);
+    main.appendChild(section);
+    document.body.appendChild(main);
+    return section;
+  }
+
+  function watchPeriodKey(): ReturnType<typeof vi.fn> {
+    const spy = vi.fn();
+    document.addEventListener("keydown", (e) => {
+      if ((e as KeyboardEvent).key === ".") spy(e);
+    });
+    return spy;
+  }
+
+  it("検索で更新すると取得のため「.」キーを送る", async () => {
+    mountSearch();
+    const spy = watchPeriodKey();
+
+    window.__multiColumnX.triggerReload();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it("位置の読み出しの置き換えやスクロール往復はしない", async () => {
+    const section = mountSearch();
+    const cell = section.querySelector("li[data-index]") as HTMLElement;
+    const parent = cell.parentElement as HTMLElement;
+    const scroll = vi.fn();
+    window.addEventListener("scroll", scroll);
+
+    window.__multiColumnX.triggerReload();
+    await vi.advanceTimersByTimeAsync(2000);
+    window.removeEventListener("scroll", scroll);
+
+    expect(
+      Object.getOwnPropertyDescriptor(parent, "getBoundingClientRect"),
+    ).toBeUndefined();
+    expect(scroll).not.toHaveBeenCalled();
+    expect(scrollingElementStub.scrollTop).toBe(0);
+  });
+
+  it("更新後に出た新しい投稿は新着として報告する", async () => {
+    const section = mountSearch();
+
+    window.__multiColumnX.triggerReload();
+    (section.querySelector("ul") as HTMLElement).appendChild(
+      buildCell(1, buildPost({ id: "1900000000000000002" })),
+    );
+    await vi.runAllTimersAsync();
+
+    expect(invokeMock).toHaveBeenCalledWith("report_new_posts_count", {
+      count: 1,
+    });
+  });
+
+  it("前回の監視の後に入っていた新着は、更新の開始時に見つけて報告する", async () => {
+    const section = mountSearch();
+    window.__multiColumnX.triggerReload();
+    await vi.advanceTimersByTimeAsync(31000);
+    (section.querySelector("ul") as HTMLElement).appendChild(
+      buildCell(1, buildPost({ id: "1900000000000000002" })),
+    );
+    invokeMock.mockClear();
+
+    window.__multiColumnX.triggerReload();
+
+    expect(invokeMock).toHaveBeenCalledWith("report_new_posts_count", {
+      count: 1,
+    });
+  });
+
+  it("取得で新しい投稿が入ってずれても先頭へ戻す", async () => {
+    const section = mountSearch();
+
+    window.__multiColumnX.triggerReload();
+    scrollingElementStub.scrollTop = 300;
+    (section.querySelector("ul") as HTMLElement).appendChild(
+      buildCell(1, buildPost({ id: "1900000000000000002" })),
+    );
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(scrollingElementStub.scrollTop).toBe(0);
+  });
+
+  it("入力中のときは「.」キーを送らない", async () => {
+    const section = mountSearch();
+    const input = document.createElement("input");
+    section.parentElement?.appendChild(input);
+    input.focus();
+    const spy = watchPeriodKey();
+
+    window.__multiColumnX.triggerReload();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("手動更新でなければ更新ローディングバーは出ない", async () => {
+    mountSearch();
+
+    window.__multiColumnX.triggerReload();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(document.getElementById("mcx-refresh-loading-bar")).toBeNull();
+  });
+});

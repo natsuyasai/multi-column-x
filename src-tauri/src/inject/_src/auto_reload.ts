@@ -513,6 +513,30 @@ export function createNotificationNewnessTracker(): NewnessTracker {
     return xdom().selectedTab()?.tagName === "BUTTON";
   }
 
+  /**
+   * 新しい X のタイムラインか。投稿のセルが cellInnerDiv ではなく li[data-index]。
+   * セルがまだ無いときは判定できないので偽（従来の更新方法へ回る）。
+   */
+  function isNewTimelineDom(): boolean {
+    const section = xdom().timelineSection();
+    if (!section) return false;
+    return (
+      xdom().cellsIn(section).length > 0 &&
+      section.querySelector('[data-testid="cellInnerDiv"]') === null
+    );
+  }
+
+  /**
+   * 「.」キーで取得させ、新着を監視する（検索ページ用）。
+   * 基準は先に確定する（取得で入る新着が基準に混ざらないように）。
+   */
+  function triggerShortcutRefresh(): void {
+    reportNewPostsFoundWhilePriming();
+    dispatchRefreshShortcut();
+    // 取得直後に X が新着を挿入してずれるのを補正する。pin は waitForNewTweet の observer より先に登録する。
+    pinScrollTopThenWaitForNewTweet(document.scrollingElement);
+  }
+
   function triggerFollowingRefresh(): void {
     if (usesRefreshShortcut()) {
       dispatchRefreshShortcut();
@@ -1077,6 +1101,11 @@ export function createNotificationNewnessTracker(): NewnessTracker {
       return;
     }
     if (isSearchPage()) {
+      // 新しい X の検索は位置の読み出しやスクロール往復では取得されない（実測）。「.」キーで取得させる。
+      if (isNewTimelineDom()) {
+        triggerShortcutRefresh();
+        return;
+      }
       // タイムラインの根元が見つからないときだけ従来のスクロール往復で更新する。
       // 往復の監視の開始は先頭へ戻した後（triggerScrollRoundtrip 内）。
       if (!triggerSearchShiftRefresh()) triggerScrollRoundtrip();
