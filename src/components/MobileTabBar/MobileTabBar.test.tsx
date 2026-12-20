@@ -916,3 +916,137 @@ describe("MobileTabBar 表示言語", () => {
     expect(onAutoReloadPausePopoverOpenChange).toHaveBeenCalledWith(true);
   });
 });
+
+// jsdom にはレイアウトが無いため、タブ一覧とタブの位置・スクロール位置をモックする
+function mockTabsLayout() {
+  const scrollLefts = new WeakMap<Element, number>();
+  const originalRect = Element.prototype.getBoundingClientRect;
+  const originalScrollLeft = Object.getOwnPropertyDescriptor(
+    Element.prototype,
+    "scrollLeft",
+  );
+  const rect = (left: number, right: number): DOMRect =>
+    ({
+      left,
+      right,
+      top: 0,
+      bottom: 40,
+      width: right - left,
+      height: 40,
+      x: left,
+      y: 0,
+      toJSON: () => ({}),
+    }) as DOMRect;
+  Element.prototype.getBoundingClientRect = function (this: Element) {
+    if (this.className.includes("tabs")) return rect(0, 300);
+    const parent = this.parentElement;
+    const index = parent ? Array.from(parent.children).indexOf(this) : 0;
+    const scrollLeft = parent ? (scrollLefts.get(parent) ?? 0) : 0;
+    return rect(index * 150 - scrollLeft, index * 150 + 150 - scrollLeft);
+  };
+  Object.defineProperty(Element.prototype, "scrollLeft", {
+    configurable: true,
+    get(this: Element) {
+      return scrollLefts.get(this) ?? 0;
+    },
+    set(this: Element, value: number) {
+      scrollLefts.set(this, value);
+    },
+  });
+  return () => {
+    Element.prototype.getBoundingClientRect = originalRect;
+    if (originalScrollLeft)
+      Object.defineProperty(Element.prototype, "scrollLeft", originalScrollLeft);
+    else
+      delete (Element.prototype as unknown as Record<string, unknown>)
+        .scrollLeft;
+  };
+}
+
+function getTabs(container: HTMLElement): HTMLElement {
+  const tabs = Array.from(container.querySelectorAll<HTMLElement>("div")).find(
+    (el) => el.className.includes("tabs"),
+  );
+  if (!tabs) throw new Error("タブ一覧が見つかりません");
+  return tabs;
+}
+
+describe("MobileTabBar 選択中タブの表示", () => {
+  const col3: Column = {
+    ...col1,
+    id: "col-3",
+    pageType: "search",
+    order: 2,
+    gridCol: 3,
+  };
+  const columns = [col1, col2, col3];
+  let restoreLayout: (() => void) | null = null;
+  afterEach(() => {
+    restoreLayout?.();
+    restoreLayout = null;
+  });
+
+  it("起動時に画面外の選択中タブが見える位置までスクロールされる", () => {
+    restoreLayout = mockTabsLayout();
+    const { container } = render(
+      <MobileTabBar
+        {...defaultProps}
+        columns={columns}
+        activeColumnId="col-3"
+      />,
+    );
+    expect(getTabs(container).scrollLeft).toBe(150);
+  });
+
+  it("選択中のカラムが画面外のタブに変わるとスクロールされる", () => {
+    restoreLayout = mockTabsLayout();
+    const { container, rerender } = render(
+      <MobileTabBar
+        {...defaultProps}
+        columns={columns}
+        activeColumnId="col-1"
+      />,
+    );
+    expect(getTabs(container).scrollLeft).toBe(0);
+    rerender(
+      <MobileTabBar
+        {...defaultProps}
+        columns={columns}
+        activeColumnId="col-3"
+      />,
+    );
+    expect(getTabs(container).scrollLeft).toBe(150);
+  });
+
+  it("選択中のタブが左側に隠れているときは左へスクロールされる", () => {
+    restoreLayout = mockTabsLayout();
+    const { container, rerender } = render(
+      <MobileTabBar
+        {...defaultProps}
+        columns={columns}
+        activeColumnId="col-2"
+      />,
+    );
+    getTabs(container).scrollLeft = 150;
+    rerender(
+      <MobileTabBar
+        {...defaultProps}
+        columns={columns}
+        activeColumnId="col-1"
+      />,
+    );
+    expect(getTabs(container).scrollLeft).toBe(0);
+  });
+
+  it("選択中のタブがすでに見えているときはスクロールしない", () => {
+    restoreLayout = mockTabsLayout();
+    const { container } = render(
+      <MobileTabBar
+        {...defaultProps}
+        columns={columns}
+        activeColumnId="col-2"
+      />,
+    );
+    expect(getTabs(container).scrollLeft).toBe(0);
+  });
+});
