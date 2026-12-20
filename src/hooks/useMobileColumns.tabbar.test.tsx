@@ -130,4 +130,54 @@ describe("指で操作したカラムの選択とタブバー", () => {
     expect(tab("カラムB")).toHaveAttribute("aria-current", "true");
     expect(tab("カラムA")).not.toHaveAttribute("aria-current");
   });
+  it("画面外のタブが選択されるとタブ一覧がそのタブまでスクロールされる", async () => {
+    const scrollLefts = new WeakMap<Element, number>();
+    const originalRect = Element.prototype.getBoundingClientRect;
+    const originalScrollLeft = Object.getOwnPropertyDescriptor(
+      Element.prototype,
+      "scrollLeft",
+    );
+    const rect = (left: number, right: number) =>
+      ({ left, right, top: 0, bottom: 40 }) as DOMRect;
+    Element.prototype.getBoundingClientRect = function (this: Element) {
+      if (this.className.includes("tabs")) return rect(0, 300);
+      const parent = this.parentElement;
+      const index = parent ? Array.from(parent.children).indexOf(this) : 0;
+      const offset = parent ? (scrollLefts.get(parent) ?? 0) : 0;
+      return rect(index * 150 - offset, index * 150 + 150 - offset);
+    };
+    Object.defineProperty(Element.prototype, "scrollLeft", {
+      configurable: true,
+      get(this: Element) {
+        return scrollLefts.get(this) ?? 0;
+      },
+      set(this: Element, value: number) {
+        scrollLefts.set(this, value);
+      },
+    });
+    try {
+      render(<Harness />);
+      await act(async () => {
+        screen.getByText("カラムA").click();
+        await flush();
+      });
+      await act(async () => {
+        screen.getByText("カラムC").click();
+        await flush();
+      });
+      const tabs = tab("カラムC")?.parentElement;
+      expect(tabs?.scrollLeft).toBe(150);
+    } finally {
+      Element.prototype.getBoundingClientRect = originalRect;
+      if (originalScrollLeft)
+        Object.defineProperty(
+          Element.prototype,
+          "scrollLeft",
+          originalScrollLeft,
+        );
+      else
+        delete (Element.prototype as unknown as Record<string, unknown>)
+          .scrollLeft;
+    }
+  });
 });
