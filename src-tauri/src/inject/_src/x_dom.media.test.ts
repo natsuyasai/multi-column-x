@@ -475,6 +475,26 @@ describe("inject/x_dom メディア: 動画の fiber", () => {
     expect(info?.videoId).toBe("1900000000000000001");
   });
 
+  it("GIF は fiber に variants が無くても video の src（mp4）を 1 本の variant にする", () => {
+    const gif = mount(buildPost({ gif: true, id: "1900000000000000004" }));
+
+    const info = hub.videoInfoOf(videoOf(gif).parentElement!);
+
+    expect(info?.variants).toEqual([
+      {
+        contentType: "video/mp4",
+        url: "https://video.twimg.com/tweet_video/Gif1.mp4",
+      },
+    ]);
+  });
+
+  it("video の src が blob の動画は variant を作らず null のまま", () => {
+    const post = mount(buildPost({ video: true }));
+    videoOf(post).setAttribute("src", "blob:https://x.com/abc");
+
+    expect(hub.videoInfoOf(videoOf(post).parentElement!)).toBeNull();
+  });
+
   it("グループ（video の親の親）や video 自身の fiber からも取れる", () => {
     const post = mount(buildPost({ video: true, id: "1900000000000000002" }));
     const video = videoOf(post);

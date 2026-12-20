@@ -911,8 +911,11 @@
     }
   }
 
-  function toVideoInfo(found: VideoFound): McxVideoInfo | null {
-    const mp4 = found.downloadUrl ?? found.progressiveSrc;
+  function toVideoInfo(
+    found: VideoFound,
+    elementSrc: string | null,
+  ): McxVideoInfo | null {
+    const mp4 = found.downloadUrl ?? found.progressiveSrc ?? elementSrc;
     let variants = found.variants;
     if (variants.length === 0 && mp4) {
       variants = [{ contentType: MP4_TYPE, url: mp4 }];
@@ -928,6 +931,12 @@
       permalink: found.permalink,
       poster: found.poster,
     };
+  }
+
+  // GIF の video は fiber に variants を持たず、src が mp4 を直接指す。blob や m3u8 は対象外
+  function mp4SrcOf(video: HTMLVideoElement | null): string | null {
+    const src = video?.currentSrc || video?.src || "";
+    return /^https?:\/\/[^?#]*\.mp4(?:[?#]|$)/i.test(src) ? src : null;
   }
 
   // 動画の fiber の props から、再生と保存に必要な情報を取る。
@@ -947,7 +956,7 @@
       if (el) walkVideoFibers(el, found);
       if (found.permalink && found.variants.length > 0) break;
     }
-    return toVideoInfo(found);
+    return toVideoInfo(found, mp4SrcOf(video));
   }
 
   // 動画のページの絶対 URL（https://x.com/<user>/status/<id>/video/<n>）。DOM から投稿を特定できないときは
