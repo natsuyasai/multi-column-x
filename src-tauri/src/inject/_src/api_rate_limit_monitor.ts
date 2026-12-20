@@ -194,12 +194,10 @@ interface McxXhr extends XMLHttpRequest {
     ): Promise<Response> {
       const promise = origFetch.call(this, input, init);
       try {
-        const url =
-          typeof input === "string"
-            ? input
-            : input instanceof URL
-              ? input.toString()
-              : input.url;
+        let url: string;
+        if (typeof input === "string") url = input;
+        else if (input instanceof URL) url = input.toString();
+        else url = input.url;
         // 応答のヘッダーだけを読む（本文は読まない・clone しない）。元の Promise はそのまま返す。
         promise.then(
           (response) => {
