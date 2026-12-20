@@ -481,31 +481,126 @@ export function createNotificationNewnessTracker(): NewnessTracker {
     }, 30000);
   }
 
-  // 自前で送る「.」キーの keydown。更新ローディングバーの合図（onRefreshKeydown）に数えない。
-  let dispatchingRefreshShortcut = false;
+  // 自前で送る入力（「.」キー・プルのタッチ）の送出中か。ユーザー操作・更新ローディングバーの合図に数えない（dispatchEvent は同期なので、送出中だけ真にする）。
+  let dispatchingOwnInput = false;
+
+  function dispatchOwnEvent(target: EventTarget, event: Event): void {
+    dispatchingOwnInput = true;
+    try {
+      target.dispatchEvent(event);
+    } finally {
+      dispatchingOwnInput = false;
+    }
+  }
 
   /**
    * X の「新しいポストを読み込む」ショートカット（「.」）を送る。
-   * 新しい X のタイムライン（フォロー中・リスト）は focus・visibilitychange・スクロール往復では
-   * 取得を起こさず、このキーだけが取得（HomeLatestTimelineQuery / ListTimeline）を起こす
-   * （実測、Windows・Android）。入力中のときは何も送らない。
+   * デスクトップの新しい X のタイムライン（フォロー中・リスト・検索）は focus・visibilitychange・
+   * スクロール往復では取得を起こさず、このキーだけが取得（HomeLatestTimelineQuery /
+   * ListTimeline / SearchByRawQuery）を起こす（実測、Windows）。入力中のときは何も送らない。
    */
   function dispatchRefreshShortcut(): void {
     if (xdom().isEditableTarget(document.activeElement)) return;
-    dispatchingRefreshShortcut = true;
+    for (const type of ["keydown", "keyup"]) {
+      dispatchOwnEvent(
+        document,
+        new KeyboardEvent(type, { key: ".", code: "Period", bubbles: true }),
+      );
+    }
+  }
+
+  // プルして更新の指の動き（上から下へ引き下ろす）。
+  const PULL_START_Y_PX = 250;
+  const PULL_DISTANCE_PX = 450;
+  const PULL_STEP_PX = 15;
+  const PULL_STEP_MS = 16;
+  // 先頭へ戻した直後は X がまだスクロール位置を更新しておらず、プルが無視される
+  // （実測: 待ち 0ms は 1/3、100ms 以上は 3/3）。余裕を見て待ってから始める。
+  const PULL_START_DELAY_MS = 250;
+  let pullRunning = false;
+
+  /** Android（mobile）の init script にだけ付く目印。 */
+  function isAndroidApp(): boolean {
+    return window.__multiColumnXConfig?.mediaPopupRequiresMultiColumn === true;
+  }
+
+  /**
+   * 先頭でのプルして更新（引き下ろし）を、タッチイベントで再現する。
+   * Android（タッチ端末向けの新しい X）は「.」キー・focus・visibilitychange・スクロール往復では
+   * 取得を起こさず、プルだけが取得を起こす（実測、Android エミュレータ）。
+   * 指の位置にある要素へ送る（body などへ送っても X は反応しない）。
+   * 入力中・実行中・Touch が使えないときは何もしない。
+   */
+  function dispatchPullToRefresh(): void {
+    if (pullRunning) return;
+    if (typeof Touch !== "function" || typeof TouchEvent !== "function") return;
+    pullRunning = true;
+    setTimeout(runPullGesture, PULL_START_DELAY_MS);
+  }
+
+  function runPullGesture(): void {
+    const finish = (): void => {
+      pullRunning = false;
+    };
     try {
-      for (const type of ["keydown", "keyup"]) {
-        document.dispatchEvent(
-          new KeyboardEvent(type, {
-            key: ".",
-            code: "Period",
+      if (xdom().isEditableTarget(document.activeElement)) return finish();
+      const x = Math.round(window.innerWidth / 2);
+      const target =
+        (typeof document.elementFromPoint === "function"
+          ? document.elementFromPoint(x, PULL_START_Y_PX + 150)
+          : null) ?? document.body;
+      const touchAt = (y: number): Touch =>
+        new Touch({
+          identifier: 1,
+          target,
+          clientX: x,
+          clientY: y,
+          pageX: x,
+          pageY: y,
+          screenX: x,
+          screenY: y,
+        });
+      const fire = (type: string, y: number, live: boolean): void => {
+        const touches = live ? [touchAt(y)] : [];
+        dispatchOwnEvent(
+          target,
+          new TouchEvent(type, {
             bubbles: true,
+            cancelable: true,
+            touches,
+            targetTouches: touches,
+            changedTouches: [touchAt(y)],
           }),
         );
-      }
-    } finally {
-      dispatchingRefreshShortcut = false;
+      };
+      const endY = PULL_START_Y_PX + PULL_DISTANCE_PX;
+      let y = PULL_START_Y_PX;
+      fire("touchstart", y, true);
+      const step = (): void => {
+        try {
+          if (y < endY) {
+            y = Math.min(y + PULL_STEP_PX, endY);
+            fire("touchmove", y, true);
+            setTimeout(step, PULL_STEP_MS);
+            return;
+          }
+          fire("touchend", endY, false);
+        } catch {
+          // 更新の失敗でページを壊さない
+        }
+        finish();
+      };
+      setTimeout(step, PULL_STEP_MS);
+    } catch {
+      // 更新の失敗でページを壊さない
+      finish();
     }
+  }
+
+  /** 新しい X でタイムラインの取得を起こす合図を送る（Android はプル、デスクトップは「.」キー）。 */
+  function sendNewDomRefreshSignal(): void {
+    if (isAndroidApp()) dispatchPullToRefresh();
+    else dispatchRefreshShortcut();
   }
 
   /** 新しい X のタブ（button[role=tab]）か。旧 X のタブは div[role=tab]。 */
@@ -532,14 +627,14 @@ export function createNotificationNewnessTracker(): NewnessTracker {
    */
   function triggerShortcutRefresh(): void {
     reportNewPostsFoundWhilePriming();
-    dispatchRefreshShortcut();
+    sendNewDomRefreshSignal();
     // 取得直後に X が新着を挿入してずれるのを補正する。pin は waitForNewTweet の observer より先に登録する。
     pinScrollTopThenWaitForNewTweet(document.scrollingElement);
   }
 
   function triggerFollowingRefresh(): void {
     if (usesRefreshShortcut()) {
-      dispatchRefreshShortcut();
+      sendNewDomRefreshSignal();
     } else {
       window.dispatchEvent(new Event("focus"));
     }
@@ -1137,6 +1232,7 @@ export function createNotificationNewnessTracker(): NewnessTracker {
   /** ユーザー入力・スクロール・DOM 変化の常時監視を始め、解除関数を返す。 */
   function startWatchers(): () => void {
     const onUserInput = (event: Event): void => {
+      if (dispatchingOwnInput) return;
       // 縦に動かないホイール（カラム群の横スクロール。scroll_event.ts が親へ中継する）は
       // カラム内のスクロール操作ではないので数えない。数えると、横スクロール直後の X の挿入が
       // ユーザー扱いになり、ずれたまま固着する。
@@ -1144,9 +1240,11 @@ export function createNotificationNewnessTracker(): NewnessTracker {
       lastUserInputAt = Date.now();
     };
     const onPointerDown = (): void => {
+      if (dispatchingOwnInput) return;
       pointerHeld = true;
     };
     const onPointerUp = (): void => {
+      if (dispatchingOwnInput) return;
       pointerHeld = false;
       lastUserInputAt = Date.now();
     };
@@ -1166,7 +1264,7 @@ export function createNotificationNewnessTracker(): NewnessTracker {
       if (isLoadingRefreshClickTarget(event.target)) startRefreshLoading();
     };
     const onRefreshKeydown = (event: Event): void => {
-      if (dispatchingRefreshShortcut) return;
+      if (dispatchingOwnInput) return;
       if (isLoadingRefreshShortcut(event as KeyboardEvent)) {
         startRefreshLoading();
       }

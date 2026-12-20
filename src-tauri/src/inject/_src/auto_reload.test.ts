@@ -3995,3 +3995,231 @@ describe("inject/auto_reload 新しい X の検索ページの更新", () => {
     expect(document.getElementById("mcx-refresh-loading-bar")).toBeNull();
   });
 });
+
+describe("inject/auto_reload Android の新しい X の更新（プルして更新）", () => {
+  class FakeTouch {
+    identifier: number;
+    target: EventTarget;
+    clientX: number;
+    clientY: number;
+    constructor(init: {
+      identifier: number;
+      target: EventTarget;
+      clientX: number;
+      clientY: number;
+    }) {
+      this.identifier = init.identifier;
+      this.target = init.target;
+      this.clientX = init.clientX;
+      this.clientY = init.clientY;
+    }
+  }
+  class FakeTouchEvent extends Event {
+    touches: FakeTouch[];
+    changedTouches: FakeTouch[];
+    constructor(
+      type: string,
+      init: {
+        bubbles?: boolean;
+        cancelable?: boolean;
+        touches?: FakeTouch[];
+        targetTouches?: FakeTouch[];
+        changedTouches?: FakeTouch[];
+      },
+    ) {
+      super(type, init);
+      this.touches = init.touches ?? [];
+      this.changedTouches = init.changedTouches ?? [];
+    }
+  }
+
+  let touchLog: { type: string; y: number | null }[];
+  let keyLog: string[];
+  const logTouch = (e: Event): void => {
+    const event = e as unknown as FakeTouchEvent;
+    touchLog.push({
+      type: e.type,
+      y: event.changedTouches[0]?.clientY ?? null,
+    });
+  };
+  const logKey = (e: Event): void => {
+    if ((e as KeyboardEvent).key === ".") keyLog.push(e.type);
+  };
+
+  beforeEach(async () => {
+    vi.stubGlobal("Touch", FakeTouch);
+    vi.stubGlobal("TouchEvent", FakeTouchEvent);
+    window.__multiColumnXConfig = {
+      mediaPopupRequiresMultiColumn: true,
+    } as typeof window.__multiColumnXConfig;
+    vi.resetModules();
+    await import("./auto_reload");
+    document.body.innerHTML = "";
+    invokeMock.mockClear();
+    setScrolling(0);
+    history.replaceState({}, "", "/home");
+    window.__TAURI_INTERNALS__ = {
+      metadata: { currentWebview: { label: "column-1" } },
+    };
+    window.__TAURI__ = { core: { invoke: invokeMock } };
+    touchLog = [];
+    keyLog = [];
+    for (const type of ["touchstart", "touchmove", "touchend"]) {
+      document.addEventListener(type, logTouch);
+    }
+    document.addEventListener("keydown", logKey);
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    window.__multiColumnX?.disposeAutoReloadWatchers?.();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    window.__multiColumnXConfig = undefined;
+    for (const type of ["touchstart", "touchmove", "touchend"]) {
+      document.removeEventListener(type, logTouch);
+    }
+    document.removeEventListener("keydown", logKey);
+    history.replaceState({}, "", "/");
+  });
+
+  function mountFollowing(): void {
+    const main = document.createElement("main");
+    main.appendChild(
+      buildTabList(["おすすめ", "フォロー中"], {
+        selectedIndex: 1,
+        followingIndex: 1,
+      }),
+    );
+    main.appendChild(
+      buildTimelineSection([buildPost({ id: "1900000000000000001" })]),
+    );
+    document.body.appendChild(main);
+  }
+
+  function mountSearch(): void {
+    history.replaceState({}, "", "/search?q=test&f=live");
+    const main = document.createElement("main");
+    main.appendChild(
+      buildTabList(["話題のポスト", "最新"], { selectedIndex: 1, tag: "a" }),
+    );
+    main.appendChild(
+      buildTimelineSection([buildPost({ id: "1900000000000000001" })]),
+    );
+    document.body.appendChild(main);
+  }
+
+  function expectPullGesture(): void {
+    const types = touchLog.map((t) => t.type);
+    expect(types[0]).toBe("touchstart");
+    expect(types[types.length - 1]).toBe("touchend");
+    const moves = touchLog.filter((t) => t.type === "touchmove");
+    expect(moves.length).toBeGreaterThan(3);
+    const ys = touchLog.filter((t) => t.y !== null).map((t) => t.y as number);
+    // 下へ引き下ろす（y が増え続ける）
+    for (let i = 1; i < ys.length; i++) {
+      expect(ys[i]).toBeGreaterThanOrEqual(ys[i - 1]);
+    }
+    expect(ys[ys.length - 1] - ys[0]).toBeGreaterThanOrEqual(300);
+  }
+
+  it("フォロー中ではタッチ操作でプルして更新し「.」キーは送らない", async () => {
+    mountFollowing();
+
+    window.__multiColumnX.triggerReload();
+    await vi.advanceTimersByTimeAsync(2000);
+
+    expectPullGesture();
+    expect(keyLog).toEqual([]);
+  });
+
+  it("検索ではタッチ操作でプルして更新し「.」キーは送らない", async () => {
+    mountSearch();
+
+    window.__multiColumnX.triggerReload();
+    await vi.advanceTimersByTimeAsync(2000);
+
+    expectPullGesture();
+    expect(keyLog).toEqual([]);
+  });
+
+  it("実行中の再要求ではプルを重ねない", async () => {
+    mountFollowing();
+
+    window.__multiColumnX.triggerReload();
+    window.__multiColumnX.triggerReload();
+    await vi.advanceTimersByTimeAsync(2000);
+
+    expect(touchLog.filter((t) => t.type === "touchstart").length).toBe(1);
+  });
+
+  it("入力中のときはプルしない", async () => {
+    mountFollowing();
+    const input = document.createElement("textarea");
+    document.body.appendChild(input);
+    input.focus();
+
+    window.__multiColumnX.triggerReload();
+    await vi.advanceTimersByTimeAsync(2000);
+
+    expect(touchLog).toEqual([]);
+  });
+
+  it("自前のタッチをユーザーの押下とみなさず、更新後に X が挿入したずれを補正する", async () => {
+    mountSearch();
+    await vi.advanceTimersByTimeAsync(2500);
+
+    window.__multiColumnX.triggerReload();
+    await vi.advanceTimersByTimeAsync(3000);
+    scrollingElementStub.scrollTop = 300;
+    window.dispatchEvent(new Event("scroll"));
+
+    expect(scrollingElementStub.scrollTop).toBe(0);
+  });
+
+  it("Touch が使えない環境では何もせず、更新も壊さない", async () => {
+    vi.stubGlobal("Touch", undefined);
+    mountFollowing();
+
+    expect(() => window.__multiColumnX.triggerReload()).not.toThrow();
+    await vi.advanceTimersByTimeAsync(2000);
+
+    expect(touchLog).toEqual([]);
+  });
+
+  it("Android でも旧 DOM のタブ（div[role=tab]）は従来どおり focus を送る", async () => {
+    const list = buildTabList(["おすすめ", "フォロー中"], {
+      selectedIndex: 1,
+      followingIndex: 1,
+    });
+    for (const old of Array.from(list.querySelectorAll('[role="tab"]'))) {
+      const div = document.createElement("div");
+      for (const attr of Array.from(old.attributes)) {
+        div.setAttribute(attr.name, attr.value);
+      }
+      div.innerHTML = old.innerHTML;
+      old.replaceWith(div);
+    }
+    document.body.appendChild(list);
+    const focus = vi.fn();
+    window.addEventListener("focus", focus);
+
+    window.__multiColumnX.triggerReload();
+    await vi.advanceTimersByTimeAsync(2000);
+    window.removeEventListener("focus", focus);
+
+    expect(focus).toHaveBeenCalledTimes(1);
+    expect(touchLog).toEqual([]);
+  });
+
+  it("デスクトップ（設定の目印なし）ではタッチを送らず「.」キーを送る", async () => {
+    window.__multiColumnXConfig = undefined;
+    mountFollowing();
+
+    window.__multiColumnX.triggerReload();
+    await vi.advanceTimersByTimeAsync(2000);
+
+    expect(touchLog).toEqual([]);
+    expect(keyLog).toEqual(["keydown"]);
+  });
+});
