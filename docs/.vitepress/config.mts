@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitepress";
 
 // 日本語の単語境界で分割するトークナイザ（MiniSearch の既定は日本語に弱い）。
@@ -19,6 +20,12 @@ const editLinkPattern =
   "https://github.com/natsuyasai/multi-column-x/edit/main/docs/guide/:path";
 
 export default defineConfig({
+  // 「自動更新のタイミング」ページの図が、アプリ本体の計算（src/lib）を @/ で import する
+  vite: {
+    resolve: {
+      alias: { "@": fileURLToPath(new URL("../../src", import.meta.url)) },
+    },
+  },
   base: "/multi-column-x/",
   cleanUrls: true,
   // 検索エンジンにページを伝えるための sitemap.xml を出力する（Search Console に送信する）
@@ -96,6 +103,7 @@ export default defineConfig({
               { text: "初回起動と画面構成", link: "/screen" },
               { text: "アカウント", link: "/accounts" },
               { text: "カラム", link: "/columns" },
+              { text: "自動更新のタイミング", link: "/auto-reload-timing" },
               { text: "設定", link: "/settings" },
               {
                 text: "ポップアップとショートカット",
@@ -134,6 +142,7 @@ export default defineConfig({
               { text: "First launch and screen layout", link: "/en/screen" },
               { text: "Accounts", link: "/en/accounts" },
               { text: "Columns", link: "/en/columns" },
+              { text: "Auto-reload timing", link: "/en/auto-reload-timing" },
               { text: "Settings", link: "/en/settings" },
               { text: "Popups and shortcuts", link: "/en/popup-shortcuts" },
               {

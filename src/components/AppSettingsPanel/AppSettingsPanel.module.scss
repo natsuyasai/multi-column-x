@@ -323,6 +323,40 @@
   margin: 0;
 }
 
+.hintLinkRow {
+  margin: 0;
+  font-size: t.$font-size-xs;
+}
+
+// 設定の説明から利用ガイドを開くリンク
+.hintLink {
+  display: inline-flex;
+  align-items: center;
+  padding: t.$space-1;
+  // 押せる範囲は広げたまま、文字の左端を上下の説明文（.hint）に揃える
+  margin-left: calc(-1 * #{t.$space-1});
+  border-radius: t.$radius-sm;
+  color: var(--mcx-accent);
+  text-decoration: underline;
+  cursor: pointer;
+  @include m.transition-base(background-color);
+  @include m.android-tap-target;
+
+  @include m.hover-capable {
+    &:hover {
+      background: var(--mcx-accent-bg);
+    }
+  }
+
+  &:active {
+    background: var(--mcx-accent-bg-strong);
+  }
+
+  &:focus-visible {
+    @include m.focus-ring;
+  }
+}
+
 // 親の設定（「メディアの拡大表示を有効にする」）に従う子の設定を、左に縦線を付けて字下げしてまとめる
 .childSettings {
   display: flex;
@@ -688,6 +722,13 @@
   gap: t.$space-2;
   font-size: t.$font-size-sm;
   font-weight: 600;
+}
+
+// 一覧の行のラベルの横の注記（通知オフなど）。色だけに頼らず文字で伝える
+.categoryRowNotice {
+  font-size: t.$font-size-xs;
+  font-weight: 400;
+  color: var(--mcx-warning);
 }
 
 .categoryRowDesc {

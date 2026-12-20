@@ -37,6 +37,16 @@
 - accent は文字・アイコン・枠用（`--mcx-accent`、ダークは明るい青 / ライトは濃い青）と、白文字を載せる塗り用（`--mcx-accent-fill`。`--mcx-accent-hover` はその hover 色）に分離している。
 - 活性状態の文字・アイコンを `opacity` で薄めると実効コントラストが下がるため、階調は `text-secondary` / `text-tertiary` / `text-muted` のトークンで表現する（無効状態・アニメーション・ドラッグ演出は除く）。
 
+## 更新ダイアログの抑制（後で / しばらく表示しない / スキップ）
+
+判定は `src/lib/updatePrompt.ts`、記録は `useAppUpdater` が `localStorage` に持つ。抑制するのは起動時の自動チェックだけで、手動の「更新を確認」は記録を無視する。
+
+- **「後で」は何も記録しない**（次回起動時に再表示）。手動の確認から開いて「後で」を押しても、以前のスキップや期間は消さない。内容を見て閉じただけで以前の選択が取り消されるのを避けるため。
+- **スキップの記録のキーは `mcx_dismissedUpdateVersion` のまま**。以前の「後で」は実質スキップだったので、旧版の記録をそのまま引き継ぐ。名前を変えると、見送ったバージョンが更新後に再び表示される。
+- **「しばらく表示しない」はバージョンに関係なく効く**（ユーザー判断）。期間中にさらに新しい版が出ても表示しない。
+- **記録するのは終了時刻**。現在から 72 時間より先の値は、端末の時計が戻されたとみなして無視する。無視しないと、ずれた分だけ長く案内が止まる。期間（`UPDATE_SNOOZE_DAYS`）を短くするときは、旧版で記録した長い期間も無効になる。
+- `settings.json` には入れない。端末ごとの一時的な状態で、バックアップで別の端末へ持ち込む意味が無いため。
+
 ## 更新進捗表示
 
 - Android（mobile）側は Kotlin から JS へのバイト単位進捗通知チャネルが無く、大改修になるため対象外と判断している。ダウンロード開始を1回通知するだけの簡易対応に留まっている。
@@ -49,8 +59,8 @@
 - **一覧 API を 1 回だけ呼ぶ**: `GET {releasesApiBase()}?per_page=30` を 1 回呼び、範囲の絞り込み・降順ソート・先頭 3 件の切り出しはクライアントで行う。バージョンごとに `releases/tags/v…` を叩く方式は、飛ばしたバージョン数だけリクエストが増え、未認証の rate limit（60 回/時）を圧迫するため採らない。`per_page=30` は 3 件上限に対して、draft / prerelease / 本文空で除外される分を見込んだ余裕を持たせた値（API の既定値と同じ）。複数ページを辿る処理は持たない。
 - **3 件上限と、省略の注記に件数を入れない理由**: 縦に長くなりすぎるのを避けるため上限は 3 件（`WHATS_NEW_MAX_ENTRIES`）。適格件数が 3 を超える（`hasMore`）ときは「それ以前の更新はリリースページで確認できる」旨を件数なしで注記する。一覧は 1 ページ分しか取得しないため、範囲全体の正確な件数は分からない（30 件を超えて遡る場合は注記の件数が嘘になる）。
 - **除外条件**: `draft` / `prerelease` は一般ユーザーへ公開された更新ではないため除外する。本文が空または空白のみのリリースは表示しても意味が無いので飛ばし、**上限の 3 件にも数えない**（空のリリースが続いても表示枠を食わない）。
-- **リリースページへのリンクを開く手段**: 既存の opener プラグイン（`@tauri-apps/plugin-opener` の `openUrl`）を使い、新規 Rust コマンドは作らない。コマンドを増やすと `build.rs` の `AppManifest`・capability・`generate_handler!` の同期が必要になる割に、やることが「URL を既定ブラウザで開く」だけのため。呼び出しは `src/services/releasePage.ts` の `openReleasePage()` に集約し、固定 URL（`RELEASES_PAGE_URL`）・引数なしにしている。
-- **ACL だけでは「リリースページ以外は開けない」を強制できない**: `src-tauri/capabilities/default.json` に `opener:allow-open-url`（許可 URL は `https://github.com/natsuyasai/multi-column-x/releases` の 1 件）を足しているが、`main` ウィンドウは `column-webview.json`（`windows` に `"main"` を含み、`local` 既定 true）経由で既に `opener:default` / `opener:allow-default-urls`（http / https / mailto / tel の汎用 open）を持つ。権限は加算されるため、`default.json` のスコープ付き許可は追加の付与にすぎず、ACL としては任意の http(s) URL を開ける状態のままである。「開く先はリリースページだけ」は `openReleasePage` が URL を受け取らない（コード側）ことで担保している。`acl_contract.rs` の契約テストが検査するのは `default.json` 単体（opener の許可がリリース一覧 URL だけであること）で、ウィンドウ全体の実効権限ではない。実機（`tauri dev`）での opener 呼び出しの動作確認は未確認。
+- **リリースページへのリンクを開く手段**: 既存の opener プラグイン（`@tauri-apps/plugin-opener` の `openUrl`）を使い、新規 Rust コマンドは作らない。コマンドを増やすと `build.rs` の `AppManifest`・capability・`generate_handler!` の同期が必要になる割に、やることが「URL を既定ブラウザで開く」だけのため。呼び出しは `src/services/releasePage.ts` の `openReleasePage()` に集約し、固定 URL（`RELEASES_PAGE_URL`）・引数なしにしている。ガイドのページも同じ流儀で `src/services/userGuidePage.ts` の `openAutoReloadTimingGuide(language)` が開く（URL は表示言語から決まる固定の 2 件だけで、任意の URL を受け取らない）。
+- **リリースページ以外を開けないことの担保**: `src-tauri/capabilities/default.json`（`main` 専用・ローカル）に `opener:allow-open-url`（許可 URL はリリース一覧 `https://github.com/natsuyasai/multi-column-x/releases` と、利用ガイドの「自動更新のタイミング」ページの日本語版・英語版 `https://natsuyasai.github.io/multi-column-x/auto-reload-timing` / `.../en/auto-reload-timing` の計 3 件。いずれも完全一致で、`*` などのワイルドカードは使わない）だけを付けている。`column-webview.json` は `remote`（x.com 系）指定の capability で、ローカルのメイン UI には効かないため、メインの opener 権限とは無関係であり、opener / shell 権限も持たない（リモートの x.com ページに渡さないため。契約テストが検査する）。この capability の `windows` に `main` が入っているのは、デスクトップのカラムが main ウィンドウの子 WebView（`currentWindow.label` が "main"）で、ウィンドウのラベルで判定されるため（外すと全カラムの inject IPC が ACL で拒否される。実機で確認済み）。加えて `openReleasePage` が URL を受け取らない（コード側）ことでも固定している。`acl_contract.rs` の契約テストが `default.json` の opener 許可（上記 3 件のみ）と `column-webview.json` の権限・対象ウィンドウを検査する。
 - **見出し階層**: ダイアログ `h2`（タイトル）→ 版ごとの `h3` → リリース本文内の `##` / `###` は `h4` に落とす。複数版を並べると本文内見出しが版見出しと同じ階層に並び、どこからどこまでが 1 つの版か分からなくなるため。版ごとに `<section>` で包む。
 - **リンクの配置と実装**: リンクは `.notes`（スクロール領域）の外、閉じるボタンの上に置く。本文が長くスクロールしても、省略注記とリンクには常に到達できる。要素は `<a href={RELEASES_PAGE_URL}>` ＋ `onClick` で `preventDefault()` してから `onOpenReleasePage()` を呼ぶ。`href` を持たせるのは、リンクとしてのアクセシブルネーム・フォーカス・URL の確認（コピー）を保つため。`preventDefault` は、WebView 内でリリースページへ遷移してアプリの画面が置き換わるのを防ぐため。
 - 試験用サーバー（`scripts/updater-test`）が一覧エンドポイントを配信する点は [updater-test-notes.md](updater-test-notes.md) を参照。

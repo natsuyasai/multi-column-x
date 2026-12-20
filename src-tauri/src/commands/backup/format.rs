@@ -9,8 +9,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::commands::settings::{
-    AccountData, AppSettingsData, ColumnData, ColumnPresetData, ColumnSettings, GlobalSettingsData,
-    MediaPreviewMaxSize, PopupWindowBoundsMode,
+    deserialize_auto_reload_account_max_starts, migrate_auto_reload_settings, AccountData,
+    AppSettingsData, AutoReloadTiming, ColumnData, ColumnPresetData, ColumnSettings,
+    GlobalSettingsData, MediaPreviewMaxSize, PopupWindowBoundsMode,
 };
 
 /// ファイル先頭の形式識別子。
@@ -288,6 +289,20 @@ pub struct BackupGlobalSettings {
     pub hide_grok_button_enabled: bool,
     #[serde(rename = "apiRateLimitMonitorEnabled")]
     pub api_rate_limit_monitor_enabled: bool,
+    #[serde(rename = "autoReloadTiming")]
+    pub auto_reload_timing: AutoReloadTiming,
+    #[serde(rename = "autoReloadSkipWhenInactive")]
+    pub auto_reload_skip_when_inactive: bool,
+    #[serde(rename = "autoReloadSkipWhenMinimized")]
+    pub auto_reload_skip_when_minimized: bool,
+    #[serde(rename = "autoReloadSkipHiddenColumns")]
+    pub auto_reload_skip_hidden_columns: bool,
+    /// 不正な値のバックアップでも復元を拒否せず、設定本体と同じ規則で補正する。
+    #[serde(
+        rename = "autoReloadAccountMaxStarts",
+        deserialize_with = "deserialize_auto_reload_account_max_starts"
+    )]
+    pub auto_reload_account_max_starts: u8,
     #[serde(rename = "columnScale")]
     pub column_scale: String,
     #[serde(rename = "useXAppForCompose")]
@@ -346,6 +361,11 @@ impl From<&GlobalSettingsData> for BackupGlobalSettings {
             hide_ad_enabled: g.hide_ad_enabled,
             hide_grok_button_enabled: g.hide_grok_button_enabled,
             api_rate_limit_monitor_enabled: g.api_rate_limit_monitor_enabled,
+            auto_reload_timing: g.auto_reload_timing,
+            auto_reload_skip_when_inactive: g.auto_reload_skip_when_inactive,
+            auto_reload_skip_when_minimized: g.auto_reload_skip_when_minimized,
+            auto_reload_skip_hidden_columns: g.auto_reload_skip_hidden_columns,
+            auto_reload_account_max_starts: g.auto_reload_account_max_starts,
             column_scale: g.column_scale.clone(),
             use_x_app_for_compose: g.use_x_app_for_compose,
             mobile_swipe_area_enabled: g.mobile_swipe_area_enabled,
@@ -403,6 +423,11 @@ impl BackupGlobalSettings {
             hide_ad_enabled: self.hide_ad_enabled,
             hide_grok_button_enabled: self.hide_grok_button_enabled,
             api_rate_limit_monitor_enabled: self.api_rate_limit_monitor_enabled,
+            auto_reload_timing: self.auto_reload_timing,
+            auto_reload_skip_when_inactive: self.auto_reload_skip_when_inactive,
+            auto_reload_skip_when_minimized: self.auto_reload_skip_when_minimized,
+            auto_reload_skip_hidden_columns: self.auto_reload_skip_hidden_columns,
+            auto_reload_account_max_starts: self.auto_reload_account_max_starts,
             column_scale: self.column_scale,
             use_x_app_for_compose: self.use_x_app_for_compose,
             mobile_swipe_area_enabled: self.mobile_swipe_area_enabled,
@@ -646,7 +671,8 @@ pub fn parse_backup(bytes: &[u8]) -> Result<BackupFile, BackupError> {
         });
     }
 
-    let migrated = migrate_to_current(value, version)?;
+    let mut migrated = migrate_to_current(value, version)?;
+    migrate_auto_reload_settings(&mut migrated);
     let file: BackupFile =
         serde_json::from_value(migrated).map_err(|e| invalid("file", &e.to_string()))?;
 

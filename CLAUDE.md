@@ -145,6 +145,10 @@ Linux ではカラムが独立 `WebviewWindow`（親クリップが効かない�
 
 X内部APIのレート制限ヘッダをツールバーのポップオーバーに表示する機能。`src/constants/apiRateLimitLabels.ts` / `src/components/ApiRateLimitIndicator/` / `src/lib/apiRateLimit.ts` を変更する場合の詳細（bucketKeyの対応表・severity判定ロジック）は `docs/development/api-rate-limit-operations-notes.md` を参照。
 
+### 自動更新の頻度抑制（スケジューラ）
+
+自動更新は `src/services/autoReloadScheduler.ts`（判定は `src/lib/autoReloadScheduler.ts` の純関数）が全カラムを 1 か所で管理する。変更する場合は `docs/development/auto-reload-throttle-notes.md` を参照。要点: 数値は `src/lib/autoReloadScheduler.ts` の定数 1 か所。**手動更新の入口は `reloadColumnOrRecreate`（`src/services/columnReload.ts`）を必ず通す**（待ち時間の振り直しがここにある）。毎秒変わる表示用の状態は `useAutoReloadStore` に置き、`useAppStore` には置かない。自動停止の入力は inject の `report_timeline_response`（レート制限モニターの設定とは独立）。カラムを一斉に作成・読み込み直す処理は 1 秒間隔の直列で行う。
+
 ### リリースCI・テーマ切替・再認証
 
 `src/lib/theme.ts` / `src/hooks/useTheme.ts`（テーマ切替）、`src/lib/reauthIdentity.ts` / `src-tauri/src/commands/account.rs`（既存アカウントの再認証・Cookie上書き）、`src/services/updater.ts` / `src/hooks/useAppUpdater.ts` / `src-tauri/src/commands/update.rs`（自動更新・進捗表示）を変更する場合の詳細（設計判断・未確定事項・落とし穴）は `docs/development/release-theme-reauth-notes.md` を参照。リリースを作らずに更新を試験する仕組み（`VITE_UPDATER_MOCK` の UI モック、`scripts/updater-test/` のローカル配信、cargo feature `updater-test`）は `docs/development/updater-test-notes.md` を参照（本番の updater 設定は契約テストで固定している）。設定の既定値は Rust の `impl Default`（構造体レベル `#[serde(default)]`）を唯一の定義とし、TS の既定値と `contracts/default-settings.json` の契約テストで一致を保証している。**既定値を変更するときは Rust / TS / fixture の3箇所を同時に更新すること。** `src/index.css` の配色トークンを変更するときは、`themeContrast.contract.test.ts`（コントラスト基準）と `swipeBarColors.contract.test.ts`（Android `SwipeBarOverlayView.kt` の色同期）を通すこと。**白文字を載せる塗り背景は `--mcx-accent-fill` を使うこと**（`--mcx-accent` を背景にすると白文字が読めない）。
@@ -177,7 +181,7 @@ Windows の WebView2 に Chrome 拡張を読み込む機能。`src-tauri/src/com
 
 - **ESLint**（flat config: `eslint.config.js`）はフロント `src` の TS/TSX と inject ソース `src-tauri/src/inject/_src` を対象にする（inject には react 系・i18n 直書き禁止は適用しない）。`import-x/order` で import 順を統一し、`@/` は internal グループ。`pnpm lint` / 自動整列は `pnpm lint:fix`。
   - **構造系ルール（error）**: `no-nested-ternary`・`max-depth`(4)・`complexity`(20)・`max-params`(5)・`no-else-return`・`no-lonely-if`、`eslint-plugin-sonarjs`（一部 warn/off。理由は `eslint.config.js` のコメント）。`pageType` と `"external"` の直接比較は禁止で `isExternalColumn`（`src/lib/columnKind.ts`）を使う。
-  - **段階解消中（warn）**: `max-lines-per-function`(150行)・`sonarjs/cognitive-complexity`。新規コードでは増やさないこと。
+  - **ラチェット（error）**: `max-lines-per-function`(150行)・`sonarjs/cognitive-complexity`(15)。現状の超過は 0 件で、超えるとエラーになる。
   - **未使用検出**: `pnpm lint:unused`（knip。`knip.json` に inject のエントリを列挙しているので、inject エントリを追加したら `vite.inject.config.ts` と同期する）。
 - **Rust の clippy**: `src-tauri/Cargo.toml` の `[lints.clippy]` と `src-tauri/clippy.toml`（`too_many_lines`・`cognitive_complexity`・`excessive_nesting` の閾値）で、クリーンコード系の lint を有効化している。閾値は現状を上限とするラチェットなので緩めないこと。CI の clippy は Linux で実行されるため、Linux 限定コードも新ルールに従う。
   - **import順**: 外部パッケージ → vitest/storybook → `@/`（internal）→ 相対パスの順。同グループ内はアルファベット昇順。グループ間の空行は入れない（`newlines-between: "never"`）。`pnpm lint:fix` で自動整列できる。

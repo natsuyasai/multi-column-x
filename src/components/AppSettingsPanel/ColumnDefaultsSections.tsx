@@ -1,5 +1,12 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
+import { IntervalNotice } from "@/components/IntervalNotice/IntervalNotice";
+import {
+  countTargetColumns,
+  maxTargetColumnsPerAccount,
+  shouldShowIntervalNotice,
+} from "@/lib/autoReloadScheduler";
+import type { Column } from "@/types";
 import styles from "./AppSettingsPanel.module.scss";
 import type { SettingsDraft, SetSettingsDraft } from "./settingsDraft";
 
@@ -7,6 +14,7 @@ interface ColumnDefaultsSectionsProps {
   draft: SettingsDraft;
   set: SetSettingsDraft;
   onApplyToAllColumns: () => void;
+  columns: readonly Column[];
 }
 
 interface SectionProps {
@@ -34,8 +42,18 @@ const ApplyAllSection: React.FC<{ onApplyToAllColumns: () => void }> = ({
   );
 };
 
-const AutoReloadSection: React.FC<SectionProps> = ({ draft, set }) => {
+const AutoReloadSection: React.FC<
+  SectionProps & { columns: readonly Column[] }
+> = ({ draft, set, columns }) => {
   const { t } = useTranslation();
+  // 更新タイミングは未適用の下書きで判定する（切り替えた時点で注意が出入りする）
+  const noticeVisible = shouldShowIntervalNotice({
+    timing: draft.autoReloadTiming,
+    intervalSec: draft.defaultAutoReloadInterval,
+    targetCount: countTargetColumns(columns),
+    sameAccountCount: maxTargetColumnsPerAccount(columns),
+    accountMaxStarts: draft.autoReloadAccountMaxStarts,
+  });
   return (
     <section className={styles.section}>
       <h3 className={styles.sectionTitle}>
@@ -64,6 +82,7 @@ const AutoReloadSection: React.FC<SectionProps> = ({ draft, set }) => {
               }
             />
           </label>
+          <IntervalNotice visible={noticeVisible} />
           <label className={styles.checkLabel}>
             <input
               type="checkbox"
@@ -213,15 +232,16 @@ const CustomCssSection: React.FC<SectionProps> = ({ draft, set }) => {
   );
 };
 
-/** 「カラムデフォルト」セクション群（全カラム適用・自動更新・表示・画像・画像ブラー・カスタムCSS） */
+/** 「カラムデフォルト」セクション群（全カラム適用・自動更新の間隔・表示・画像・画像ブラー・カスタムCSS） */
 export const ColumnDefaultsSections: React.FC<ColumnDefaultsSectionsProps> = ({
   draft,
   set,
   onApplyToAllColumns,
+  columns,
 }) => (
   <>
     <ApplyAllSection onApplyToAllColumns={onApplyToAllColumns} />
-    <AutoReloadSection draft={draft} set={set} />
+    <AutoReloadSection draft={draft} set={set} columns={columns} />
     <DisplaySection draft={draft} set={set} />
     <ImageSection draft={draft} set={set} />
     <ImageBlurSection draft={draft} set={set} />

@@ -170,6 +170,65 @@ impl<'de> Deserialize<'de> for PopupWindowBoundsMode {
     }
 }
 
+/// 自動更新のタイミング。`Jitter` は周期に ±20% の揺らぎを入れて順番待ちから実行し、`Strict` は設定周期どおり同時に更新する。
+/// 保存値が `"jitter"` / `"strict"` 以外（未知の文字列・空文字・数値・null）でも設定全体の読み込みを失敗させず、既定の `Jitter` として扱う。
+/// TypeScript 側の対応定義: src/lib/autoReloadTiming.ts の AutoReloadTiming
+#[derive(Serialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum AutoReloadTiming {
+    #[default]
+    Jitter,
+    Strict,
+}
+
+impl AutoReloadTiming {
+    pub fn from_value(value: Option<&serde_json::Value>) -> Self {
+        match value.and_then(serde_json::Value::as_str) {
+            Some("strict") => Self::Strict,
+            _ => Self::Jitter,
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for AutoReloadTiming {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = serde_json::Value::deserialize(deserializer)?;
+        Ok(Self::from_value(Some(&value)))
+    }
+}
+
+/// 同じアカウントの自動更新の 60 秒あたりの回数の最小・最大・既定。
+/// TypeScript 側の対応定義: src/lib/autoReloadScheduler.ts の AUTO_RELOAD_ACCOUNT_MAX_STARTS_*
+pub const AUTO_RELOAD_ACCOUNT_MAX_STARTS_MIN: u8 = 1;
+pub const AUTO_RELOAD_ACCOUNT_MAX_STARTS_MAX: u8 = 12;
+pub const AUTO_RELOAD_ACCOUNT_MAX_STARTS_DEFAULT: u8 = 4;
+
+/// 保存値から回数を作る。有限の数値は四捨五入して 1〜12 に収め、それ以外（キー無し・文字列・null・真偽値・配列）は既定の 4。
+/// TypeScript 側の normalizeAutoReloadAccountMaxStarts と同じ結果にすること。
+pub fn normalize_auto_reload_account_max_starts(value: Option<&serde_json::Value>) -> u8 {
+    let number = value
+        .and_then(serde_json::Value::as_f64)
+        .filter(|n| n.is_finite());
+    match number {
+        // 範囲内に収めた値だけを u8 にするので、切り詰めは起きない
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        Some(n) => n.round().clamp(
+            f64::from(AUTO_RELOAD_ACCOUNT_MAX_STARTS_MIN),
+            f64::from(AUTO_RELOAD_ACCOUNT_MAX_STARTS_MAX),
+        ) as u8,
+        None => AUTO_RELOAD_ACCOUNT_MAX_STARTS_DEFAULT,
+    }
+}
+
+/// 回数の寛容な読み込み。不正な値でも設定全体の読み込みを失敗させず、補正した値にする
+/// （素の整数型だと、小数・負数・文字列・null で AppSettingsData 全体の解析が失敗し、全設定が既定値に戻ってしまう）。
+pub fn deserialize_auto_reload_account_max_starts<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<u8, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(normalize_auto_reload_account_max_starts(Some(&value)))
+}
+
 // デシリアライズ時のデフォルト値ヘルパー関数。
 // ColumnData / GlobalSettingsData の一部フィールドで個別に参照する。
 fn default_height_mode() -> String {
@@ -230,6 +289,11 @@ impl Default for GlobalSettingsData {
             hide_ad_enabled: true,
             hide_grok_button_enabled: false,
             api_rate_limit_monitor_enabled: true,
+            auto_reload_timing: AutoReloadTiming::default(),
+            auto_reload_skip_when_inactive: false,
+            auto_reload_skip_when_minimized: true,
+            auto_reload_skip_hidden_columns: false,
+            auto_reload_account_max_starts: AUTO_RELOAD_ACCOUNT_MAX_STARTS_DEFAULT,
             column_scale: default_column_scale(),
             ui_scale: default_ui_scale(),
             language: default_language(),
@@ -368,6 +432,25 @@ pub struct GlobalSettingsData {
     pub hide_grok_button_enabled: bool,
     #[serde(rename = "apiRateLimitMonitorEnabled")]
     pub api_rate_limit_monitor_enabled: bool,
+    /// 自動更新のタイミング（揺らぎあり / 厳密）。全カラム共通。
+    #[serde(rename = "autoReloadTiming")]
+    pub auto_reload_timing: AutoReloadTiming,
+    /// 自動更新を、アプリのどのウィンドウにもフォーカスが無い間は見送る（PC のみ）。既定は false
+    #[serde(rename = "autoReloadSkipWhenInactive")]
+    pub auto_reload_skip_when_inactive: bool,
+    /// 自動更新を、最小化中（Android はバックグラウンド中）は見送る。既定は true
+    #[serde(rename = "autoReloadSkipWhenMinimized")]
+    pub auto_reload_skip_when_minimized: bool,
+    /// 自動更新を、画面に一部も表示されていないカラムでは見送る。既定は false
+    #[serde(rename = "autoReloadSkipHiddenColumns")]
+    pub auto_reload_skip_hidden_columns: bool,
+    /// 揺らぎありのとき、同じアカウントの自動更新を 60 秒あたり何回まで始めるか（1〜12。既定 4）。
+    /// 不正な値でも設定全体の読み込みを失敗させず補正する。
+    #[serde(
+        rename = "autoReloadAccountMaxStarts",
+        deserialize_with = "deserialize_auto_reload_account_max_starts"
+    )]
+    pub auto_reload_account_max_starts: u8,
     #[serde(rename = "columnScale")]
     pub column_scale: String,
     #[serde(rename = "uiScale")]
@@ -473,6 +556,41 @@ fn migrate_area_remove_enabled(value: &mut serde_json::Value) {
     }
 }
 
+/// 自動更新の動作の設定のうち保存されていないキーを、この設定が加わる前と同じ動作（厳密・見送る条件はすべてオフ）で補う。
+/// 新規インストール（保存済みの設定が無い）は `AppSettingsData::default()`（揺らぎあり・最小化中だけ見送る）を使い、
+/// ここは通らない。保存済みの設定があるのに新しいキーが無いのは以前の版から更新した環境なので、
+/// アップデートで動作を変えないようにする。すでにあるキーの値は変えない。
+/// 構造体の既定値ではなく解析前の JSON を変換するのは、既定値の変更が「新規」と「更新」を区別できないため。
+pub(crate) fn fill_missing_auto_reload_settings(
+    global: &mut serde_json::Map<String, serde_json::Value>,
+) {
+    global
+        .entry("autoReloadTiming")
+        .or_insert_with(|| serde_json::json!("strict"));
+    for key in [
+        "autoReloadSkipWhenInactive",
+        "autoReloadSkipWhenMinimized",
+        "autoReloadSkipHiddenColumns",
+    ] {
+        global.entry(key).or_insert(serde_json::Value::Bool(false));
+    }
+}
+
+/// 保存済みの appSettings の JSON に対して `fill_missing_auto_reload_settings` を適用する。
+/// バックアップファイルの解析前にも使う（新しい設定項目を持たない古いバックアップは、以前の版と同じ動作で復元する）。
+/// `globalSettings` が無い設定も保存済みの設定として扱い、空のオブジェクトを作って補う。
+pub(crate) fn migrate_auto_reload_settings(value: &mut serde_json::Value) {
+    let Some(root) = value.as_object_mut() else {
+        return;
+    };
+    let global = root
+        .entry("globalSettings")
+        .or_insert_with(|| serde_json::json!({}));
+    if let Some(global) = global.as_object_mut() {
+        fill_missing_auto_reload_settings(global);
+    }
+}
+
 /// 保存済みの appSettings（無ければ None）を解析した結果。
 /// `Loaded`/`Invalid` は AppSettingsData を含み比較的サイズが大きいため、
 /// enum 全体のサイズを抑えるために Box に包む（clippy::large_enum_variant 対策）。
@@ -488,6 +606,28 @@ pub(crate) enum ParsedSettings {
     },
 }
 
+/// 保存値がウィンドウ位置だけ（`{"globalSettings":{"windowBounds":{x,y,width,height}}}`）ならその位置を返す。
+///
+/// 新規インストール後に何も操作せず閉じると、終了時の位置の保存だけが行われてこの形になる。
+/// 壊れた設定を誤って正常扱いしないよう、キーが 1 つでも多い・少ない・型が違う値は `None` にする。
+fn window_bounds_only(stored: &serde_json::Value) -> Option<WindowBounds> {
+    let global = sole_value(stored, "globalSettings")?;
+    let bounds = sole_value(global, "windowBounds")?;
+    if bounds.as_object()?.len() != 4 {
+        return None;
+    }
+    serde_json::from_value(bounds.clone()).ok()
+}
+
+/// オブジェクトが `key` だけを持つとき、その値を返す。
+fn sole_value<'a>(value: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
+    let object = value.as_object()?;
+    if object.len() != 1 {
+        return None;
+    }
+    object.get(key)
+}
+
 /// 保存済みの appSettings を解析する。マイグレーションは解析前に適用するが、
 /// 退避用に返す raw はマイグレーション前の値にする（手で復旧できるように）。
 pub(crate) fn parse_stored_settings(stored: Option<serde_json::Value>) -> ParsedSettings {
@@ -495,8 +635,20 @@ pub(crate) fn parse_stored_settings(stored: Option<serde_json::Value>) -> Parsed
         return ParsedSettings::Missing;
     };
 
+    // 旧設定の移行・補完より前に判定する（新規インストールの既定値に、以前の版からの更新用の補完を混ぜないため）
+    if let Some(window_bounds) = window_bounds_only(&raw) {
+        return ParsedSettings::Loaded(Box::new(AppSettingsData {
+            global_settings: GlobalSettingsData {
+                window_bounds,
+                ..GlobalSettingsData::default()
+            },
+            ..AppSettingsData::default()
+        }));
+    }
+
     let mut migrated = raw.clone();
     migrate_area_remove_enabled(&mut migrated);
+    migrate_auto_reload_settings(&mut migrated);
 
     match serde_json::from_value::<AppSettingsData>(migrated) {
         Ok(settings) => ParsedSettings::Loaded(Box::new(settings)),
@@ -865,6 +1017,183 @@ mod tests {
             let restored: AppSettingsData = serde_json::from_value(json).unwrap();
             assert_eq!(restored.global_settings.media_preview_max_size, size);
         }
+    }
+
+    #[test]
+    fn 自動更新の動作の設定は古い設定でも既定値になる() {
+        let json = serde_json::json!({ "mediaPreviewEnabled": true });
+        let gs: GlobalSettingsData = serde_json::from_value(json).unwrap();
+        assert_eq!(gs.auto_reload_timing, AutoReloadTiming::Jitter);
+        assert!(!gs.auto_reload_skip_when_inactive);
+        assert!(gs.auto_reload_skip_when_minimized);
+        assert!(!gs.auto_reload_skip_hidden_columns);
+    }
+
+    /// 保存済みの設定（既定値の設定を JSON にしたもの）から、自動更新の動作の 4 キーのうち `remove` を取り除く。
+    fn stored_settings_without(remove: &[&str]) -> serde_json::Value {
+        let mut json = serde_json::to_value(AppSettingsData::default()).unwrap();
+        let global = json["globalSettings"].as_object_mut().unwrap();
+        for key in remove {
+            global.remove(*key);
+        }
+        json
+    }
+
+    const AUTO_RELOAD_KEYS: [&str; 4] = [
+        "autoReloadTiming",
+        "autoReloadSkipWhenInactive",
+        "autoReloadSkipWhenMinimized",
+        "autoReloadSkipHiddenColumns",
+    ];
+
+    fn loaded_global(json: serde_json::Value) -> GlobalSettingsData {
+        match parse_stored_settings(Some(json)) {
+            ParsedSettings::Loaded(settings) => settings.global_settings,
+            _ => panic!("Loaded になるはず"),
+        }
+    }
+
+    #[test]
+    fn 既存環境からのアップデートでは厳密で見送る条件がすべてオフになる() {
+        let gs = loaded_global(stored_settings_without(&AUTO_RELOAD_KEYS));
+        assert_eq!(gs.auto_reload_timing, AutoReloadTiming::Strict);
+        assert!(!gs.auto_reload_skip_when_inactive);
+        assert!(!gs.auto_reload_skip_when_minimized);
+        assert!(!gs.auto_reload_skip_hidden_columns);
+    }
+
+    #[test]
+    fn 保存済みの新しい設定項目はアップデートの扱いで上書きされない() {
+        // 揺らぎあり・最小化中は見送る・他はオフ（既定値と同じ）を明示的に保存した設定
+        let gs = loaded_global(stored_settings_without(&[]));
+        assert_eq!(gs.auto_reload_timing, AutoReloadTiming::Jitter);
+        assert!(gs.auto_reload_skip_when_minimized);
+
+        // 一部のキーだけ保存されている設定は、無いキーだけが従来動作で補われる
+        let gs = loaded_global(stored_settings_without(&[
+            "autoReloadSkipWhenInactive",
+            "autoReloadSkipWhenMinimized",
+            "autoReloadSkipHiddenColumns",
+        ]));
+        assert_eq!(gs.auto_reload_timing, AutoReloadTiming::Jitter);
+        assert!(!gs.auto_reload_skip_when_inactive);
+        assert!(!gs.auto_reload_skip_when_minimized);
+
+        let mut json =
+            stored_settings_without(&["autoReloadTiming", "autoReloadSkipHiddenColumns"]);
+        json["globalSettings"]["autoReloadSkipWhenInactive"] = serde_json::json!(true);
+        json["globalSettings"]["autoReloadSkipWhenMinimized"] = serde_json::json!(true);
+        let gs = loaded_global(json);
+        assert_eq!(gs.auto_reload_timing, AutoReloadTiming::Strict);
+        assert!(gs.auto_reload_skip_when_inactive);
+        assert!(gs.auto_reload_skip_when_minimized);
+        assert!(!gs.auto_reload_skip_hidden_columns);
+    }
+
+    #[test]
+    fn 全体設定が無い保存済みの設定も既存環境として扱い従来動作で補う() {
+        let mut json = serde_json::json!({ "accounts": [], "columns": [] });
+        migrate_auto_reload_settings(&mut json);
+        assert_eq!(json["globalSettings"]["autoReloadTiming"], "strict");
+        for key in &AUTO_RELOAD_KEYS[1..] {
+            assert_eq!(json["globalSettings"][*key], false, "{key}");
+        }
+    }
+
+    #[test]
+    fn 保存済みの設定が無い新規インストールでは揺らぎありで最小化時だけ見送る() {
+        assert!(matches!(
+            parse_stored_settings(None),
+            ParsedSettings::Missing
+        ));
+        let gs = AppSettingsData::default().global_settings;
+        assert_eq!(gs.auto_reload_timing, AutoReloadTiming::Jitter);
+        assert!(!gs.auto_reload_skip_when_inactive);
+        assert!(gs.auto_reload_skip_when_minimized);
+        assert!(!gs.auto_reload_skip_hidden_columns);
+    }
+
+    #[test]
+    fn 自動更新のタイミングの保存値が不正でも読み込みは失敗せず揺らぎありになる() {
+        for value in [
+            serde_json::json!(""),
+            serde_json::json!("fast"),
+            serde_json::json!(123),
+            serde_json::Value::Null,
+            serde_json::json!([]),
+        ] {
+            let json = serde_json::json!({ "autoReloadTiming": value });
+            let gs: GlobalSettingsData = serde_json::from_value(json).unwrap();
+            assert_eq!(gs.auto_reload_timing, AutoReloadTiming::Jitter, "{value}");
+        }
+        let json = serde_json::json!({ "autoReloadTiming": "strict" });
+        let gs: GlobalSettingsData = serde_json::from_value(json).unwrap();
+        assert_eq!(gs.auto_reload_timing, AutoReloadTiming::Strict);
+    }
+
+    #[test]
+    fn 自動更新の動作の設定はキー名で保存される() {
+        let json = serde_json::to_value(GlobalSettingsData::default()).unwrap();
+        assert_eq!(json["autoReloadTiming"], "jitter");
+        assert_eq!(json["autoReloadSkipWhenInactive"], false);
+        assert_eq!(json["autoReloadSkipWhenMinimized"], true);
+        assert_eq!(json["autoReloadSkipHiddenColumns"], false);
+    }
+
+    #[test]
+    fn 保存済みの設定に回数が無いと4回になる() {
+        let gs = loaded_global(stored_settings_without(&["autoReloadAccountMaxStarts"]));
+        assert_eq!(gs.auto_reload_account_max_starts, 4);
+    }
+
+    #[test]
+    fn 保存済みの設定の回数はキー名で保存され往復しても変わらない() {
+        let mut json = stored_settings_without(&[]);
+        json["globalSettings"]["autoReloadAccountMaxStarts"] = serde_json::json!(8);
+        let gs = loaded_global(json);
+        assert_eq!(gs.auto_reload_account_max_starts, 8);
+        let saved = serde_json::to_value(&gs).unwrap();
+        assert_eq!(saved["autoReloadAccountMaxStarts"], 8);
+    }
+
+    #[test]
+    fn 範囲外や不正な回数は補正される() {
+        let cases = [
+            (serde_json::json!(0), 1),
+            (serde_json::json!(13), 12),
+            (serde_json::json!(-2), 1),
+            (serde_json::json!(3.4), 3),
+            (serde_json::json!(3.6), 4),
+            (serde_json::json!(12.6), 12),
+            (serde_json::json!("文字列"), 4),
+            (serde_json::Value::Null, 4),
+            (serde_json::json!(true), 4),
+            (serde_json::json!([8]), 4),
+            (serde_json::json!(1e30), 12),
+        ];
+        for (stored, expected) in cases {
+            let mut json = stored_settings_without(&[]);
+            json["globalSettings"]["autoReloadAccountMaxStarts"] = stored.clone();
+            let gs = loaded_global(json);
+            assert_eq!(gs.auto_reload_account_max_starts, expected, "{stored}");
+        }
+    }
+
+    #[test]
+    fn 回数が不正でも他の設定は保存されていた値のまま読み込まれる() {
+        let mut json = stored_settings_without(&[]);
+        let global = &mut json["globalSettings"];
+        global["autoReloadAccountMaxStarts"] = serde_json::json!("文字列");
+        global["theme"] = serde_json::json!("dark");
+        global["defaultAutoReloadInterval"] = serde_json::json!(300);
+        global["autoReloadTiming"] = serde_json::json!("strict");
+        global["ngWords"] = serde_json::json!(["foo"]);
+        let gs = loaded_global(json);
+        assert_eq!(gs.auto_reload_account_max_starts, 4);
+        assert_eq!(gs.theme, "dark");
+        assert_eq!(gs.default_auto_reload_interval, 300);
+        assert_eq!(gs.auto_reload_timing, AutoReloadTiming::Strict);
+        assert_eq!(gs.ng_words, vec!["foo".to_string()]);
     }
 
     #[test]
@@ -1462,6 +1791,49 @@ mod tests {
         });
         let result = parse_stored_settings(Some(json));
         assert!(matches!(result, ParsedSettings::Invalid { .. }));
+    }
+
+    #[test]
+    fn ウィンドウ位置だけの設定ではない不完全な設定のとき従来どおり読み込み失敗になる() {
+        let bounds = serde_json::json!({ "x": 1.0, "y": 2.0, "width": 800.0, "height": 600.0 });
+        let cases = [
+            ("空オブジェクト", serde_json::json!({})),
+            (
+                "globalSettingsが空",
+                serde_json::json!({ "globalSettings": {} }),
+            ),
+            (
+                "heightが無い",
+                serde_json::json!({ "globalSettings": { "windowBounds": { "x": 1.0, "y": 2.0, "width": 800.0 } } }),
+            ),
+            (
+                "xが文字列",
+                serde_json::json!({ "globalSettings": { "windowBounds": { "x": "1", "y": 2.0, "width": 800.0, "height": 600.0 } } }),
+            ),
+            (
+                "windowBoundsに余分なキーがある",
+                serde_json::json!({ "globalSettings": { "windowBounds": { "x": 1.0, "y": 2.0, "width": 800.0, "height": 600.0, "extra": 1 } } }),
+            ),
+            (
+                "globalSettingsにthemeも残っている",
+                serde_json::json!({ "globalSettings": { "theme": "dark", "windowBounds": bounds } }),
+            ),
+            (
+                "accountsはあるがcolumnsが無い",
+                serde_json::json!({ "accounts": [], "globalSettings": { "windowBounds": bounds } }),
+            ),
+            ("null", serde_json::Value::Null),
+        ];
+
+        for (name, json) in cases {
+            match parse_stored_settings(Some(json.clone())) {
+                ParsedSettings::Invalid { raw, .. } => {
+                    assert_eq!(*raw, json, "{name}: rawが元の値と一致しない");
+                }
+                ParsedSettings::Loaded(_) => panic!("{name}: Loaded になった"),
+                ParsedSettings::Missing => panic!("{name}: Missing になった"),
+            }
+        }
     }
 
     #[test]

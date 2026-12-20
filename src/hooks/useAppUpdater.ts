@@ -3,7 +3,7 @@ import i18n from "@/i18n";
 import { STORAGE_KEYS } from "../constants/ipc";
 import { InstallError, type InstallErrorCode } from "../lib/installError";
 import { logError } from "../lib/log";
-import { shouldAutoPrompt } from "../lib/updatePrompt";
+import { shouldAutoPrompt, snoozeUntil } from "../lib/updatePrompt";
 import {
   createUpdater,
   type AppUpdate,
@@ -21,12 +21,19 @@ const INSTALL_ERROR_MESSAGE_KEYS = {
 
 type ManualResult = "idle" | "none" | "error";
 
-function readDismissed(): string | null {
+function readRecord(key: string): string | null {
   try {
-    return localStorage.getItem(STORAGE_KEYS.DISMISSED_UPDATE_VERSION);
+    return localStorage.getItem(key);
   } catch {
     return null;
   }
+}
+
+// 保存できなくてもダイアログは閉じる（次回起動時に再び表示されるだけ）
+function writeRecord(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {}
 }
 
 export function useAppUpdater(isMobile: boolean, ready: boolean = true) {
@@ -38,7 +45,7 @@ export function useAppUpdater(isMobile: boolean, ready: boolean = true) {
   const [manualResult, setManualResult] = useState<ManualResult>("idle");
   const [installError, setInstallError] = useState<string | null>(null);
 
-  // updater インスタンスごとに一度、起動時の自動チェックを行う。見送り済みバージョンは表示しない。
+  // updater インスタンスごとに一度、起動時の自動チェックを行う。見送り済み（スキップ・しばらく表示しない期間中）は表示しない。
   // isMobile が確定して updater が mobile 実装へ切り替わった際にも確実にチェックするため、
   // started 判定は updater 単位で持つ（false→true 切替で再チェックされる）。
   // ready が false の間はチェックしない（カラム復元前に UpdateDialog がネイティブ WebView の裏へ
@@ -52,7 +59,17 @@ export function useAppUpdater(isMobile: boolean, ready: boolean = true) {
     updater
       .check()
       .then((upd) => {
-        if (upd && shouldAutoPrompt(upd.version, readDismissed())) {
+        if (
+          upd &&
+          shouldAutoPrompt(
+            upd.version,
+            {
+              skippedVersion: readRecord(STORAGE_KEYS.SKIPPED_UPDATE_VERSION),
+              snoozeUntilRecord: readRecord(STORAGE_KEYS.UPDATE_SNOOZE_UNTIL),
+            },
+            Date.now(),
+          )
+        ) {
           setAvailable(upd);
         }
       })
@@ -60,7 +77,7 @@ export function useAppUpdater(isMobile: boolean, ready: boolean = true) {
       .finally(() => setChecking(false));
   }, [updater, ready]);
 
-  // 手動チェック。見送り記録を無視して結果を表示する。
+  // 手動チェック。見送りの記録（スキップ・しばらく表示しない）を無視して結果を表示する。
   const checkManually = useCallback(async () => {
     setChecking(true);
     setManualResult("idle");
@@ -106,19 +123,30 @@ export function useAppUpdater(isMobile: boolean, ready: boolean = true) {
     }
   }, [updater]);
 
-  // 「後で」: 該当バージョンを見送り記録し、ダイアログを閉じる。
-  const dismiss = useCallback(() => {
-    if (available) {
-      try {
-        localStorage.setItem(
-          STORAGE_KEYS.DISMISSED_UPDATE_VERSION,
-          available.version,
-        );
-      } catch {}
-    }
+  const close = useCallback(() => {
     setAvailable(null);
     setInstallError(null);
-  }, [available]);
+  }, []);
+
+  // 「後で」: 何も記録せずに閉じる（次回起動時に再び表示される）。
+  const dismiss = close;
+
+  // 「しばらく表示しない」: 期間の終了時刻を記録して閉じる。
+  const snooze = useCallback(() => {
+    writeRecord(
+      STORAGE_KEYS.UPDATE_SNOOZE_UNTIL,
+      String(snoozeUntil(Date.now())),
+    );
+    close();
+  }, [close]);
+
+  // 「このバージョンをスキップ」: 該当バージョンを記録して閉じる。
+  const skip = useCallback(() => {
+    if (available) {
+      writeRecord(STORAGE_KEYS.SKIPPED_UPDATE_VERSION, available.version);
+    }
+    close();
+  }, [available, close]);
 
   return {
     available,
@@ -130,5 +158,7 @@ export function useAppUpdater(isMobile: boolean, ready: boolean = true) {
     checkManually,
     install,
     dismiss,
+    snooze,
+    skip,
   };
 }

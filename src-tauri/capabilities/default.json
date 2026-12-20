@@ -5,7 +5,6 @@
   "windows": ["main"],
   "permissions": [
     "core:default",
-    "shell:default",
     "store:default",
     "notification:default",
     "allow-load-settings",
@@ -36,6 +35,9 @@
     "allow-check-media-codec-support",
     "allow-download-and-enable-h264",
     "allow-relaunch-app",
+    "allow-get-app-activity",
+    "allow-can-show-video-notifications",
+    "allow-open-notification-settings",
     "allow-list-extensions",
     "allow-detect-chrome-extensions",
     "allow-pick-extension-folder",
@@ -47,7 +49,13 @@
     {
       "identifier": "opener:allow-open-url",
       "allow": [
-        { "url": "https://github.com/natsuyasai/multi-column-x/releases" }
+        { "url": "https://github.com/natsuyasai/multi-column-x/releases" },
+        {
+          "url": "https://natsuyasai.github.io/multi-column-x/auto-reload-timing"
+        },
+        {
+          "url": "https://natsuyasai.github.io/multi-column-x/en/auto-reload-timing"
+        }
       ]
     }
   ]

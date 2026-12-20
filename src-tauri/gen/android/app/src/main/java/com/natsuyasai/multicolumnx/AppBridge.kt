@@ -54,6 +54,19 @@ object AppBridge {
   external fun onVideoDownloadRequest(payloadJson: String)
 
   /**
+   * 動画ダウンロードの画面操作（通知の許可・保存先の選択・保存先への書き込み）の結果を Rust 側へ返す。
+   * requestId は Rust が要求ごとに振った値。status は permission / picked / cancelled / aborted / written / error。
+   * detail は picked では保存先の URI、written では保存名（取れなければ空文字）、error では原因（それ以外は空文字列）。
+   * aborted は画面の破棄などで操作を続けられなくなったとき。
+   */
+  @JvmStatic
+  external fun onVideoDownloadReply(
+    requestId: Long,
+    status: String,
+    detail: String,
+  )
+
+  /**
    * column WebView 内の api_rate_limit_monitor.ts から、APIレート制限情報が
    * 届いたときに ApiRateLimitBridge から呼ぶ。
    */

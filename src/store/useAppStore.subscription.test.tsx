@@ -44,14 +44,18 @@ describe("useAppStore の購読と状態更新", () => {
   });
 
   it("関数形式の更新は直前の状態を受け取り同期的に反映される", () => {
-    const before = useAppStore.getState().reloadAllSignal;
+    useAppStore.setState({ unreadCounts: { "col-1": 1 } });
 
     act(() => {
-      useAppStore.getState().bumpReloadAllSignal();
-      useAppStore.getState().bumpReloadAllSignal();
+      useAppStore.setState((s) => ({
+        unreadCounts: { "col-1": (s.unreadCounts["col-1"] ?? 0) + 1 },
+      }));
+      useAppStore.setState((s) => ({
+        unreadCounts: { "col-1": (s.unreadCounts["col-1"] ?? 0) + 1 },
+      }));
     });
 
-    expect(useAppStore.getState().reloadAllSignal).toBe(before + 2);
+    expect(useAppStore.getState().unreadCounts["col-1"]).toBe(3);
   });
 
   it("subscribe のリスナーは新旧の状態を受け取り状態が同一のままなら呼ばれない", () => {

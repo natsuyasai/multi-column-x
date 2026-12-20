@@ -1,4 +1,6 @@
 pub mod account;
+#[cfg(desktop)]
+pub mod app_activity;
 pub mod app_error;
 pub mod arch_support;
 pub mod backup;

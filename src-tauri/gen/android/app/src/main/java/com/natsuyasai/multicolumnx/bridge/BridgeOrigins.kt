@@ -32,7 +32,8 @@ fun isAllowedBridgeOrigin(origin: String): Boolean {
   return isXOrTwitterHost(host)
 }
 
-private fun isXOrTwitterHost(host: String): Boolean =
+/** host が x.com / twitter.com そのもの、またはそれらのサブドメインか（util.UrlUtils と共用）。 */
+fun isXOrTwitterHost(host: String): Boolean =
   host == "x.com" ||
     host.endsWith(".x.com") ||
     host == "twitter.com" ||

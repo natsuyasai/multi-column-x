@@ -13,6 +13,34 @@ function wheel(deltaX: number, deltaY: number, shiftKey = false): void {
   );
 }
 
+function scrollableX(opts: {
+  scrollWidth: number;
+  clientWidth: number;
+  scrollLeft?: number;
+}): HTMLElement {
+  document.body.innerHTML = "";
+  const outer = document.createElement("div");
+  outer.style.overflowX = "auto";
+  Object.defineProperty(outer, "scrollWidth", { value: opts.scrollWidth });
+  Object.defineProperty(outer, "clientWidth", { value: opts.clientWidth });
+  outer.scrollLeft = opts.scrollLeft ?? 0;
+  const inner = document.createElement("div");
+  outer.appendChild(inner);
+  document.body.appendChild(outer);
+  return inner;
+}
+
+function wheelOn(target: Element, deltaX: number, deltaY: number): WheelEvent {
+  const event = new WheelEvent("wheel", {
+    deltaX,
+    deltaY,
+    bubbles: true,
+    cancelable: true,
+  });
+  target.dispatchEvent(event);
+  return event;
+}
+
 function flushAnimationFrame(): Promise<void> {
   return new Promise((resolve) => requestAnimationFrame(() => resolve()));
 }
@@ -34,6 +62,39 @@ describe("inject/scroll_event", () => {
     expect(invokeMock).toHaveBeenCalledWith("report_webview_scroll", {
       delta: 100,
     });
+  });
+
+  it("横にスクロールできる要素（写真のカルーセル）の上では中継せず X に任せる", async () => {
+    const carousel = scrollableX({ scrollWidth: 900, clientWidth: 300 });
+    const event = wheelOn(carousel, 100, 0);
+    await flushAnimationFrame();
+
+    expect(event.defaultPrevented).toBe(false);
+    expect(invokeMock).not.toHaveBeenCalled();
+  });
+
+  it("カルーセルの端に達していて、その方向に動けないときは中継する", async () => {
+    const carousel = scrollableX({
+      scrollWidth: 900,
+      clientWidth: 300,
+      scrollLeft: 600,
+    });
+    const event = wheelOn(carousel, 100, 0);
+    await flushAnimationFrame();
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(invokeMock).toHaveBeenCalledWith("report_webview_scroll", {
+      delta: 100,
+    });
+  });
+
+  it("横にスクロールできない要素の上では従来どおり中継する", async () => {
+    const plain = scrollableX({ scrollWidth: 300, clientWidth: 300 });
+    const event = wheelOn(plain, 100, 0);
+    await flushAnimationFrame();
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(invokeMock).toHaveBeenCalledTimes(1);
   });
 
   it("縦ホイールでは呼ばない", async () => {

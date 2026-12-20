@@ -1,8 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import type { ReactNode } from "react";
 import { useEffect, useLayoutEffect, useState } from "react";
 import { expect, fn, userEvent, within } from "storybook/test";
 import { AppSettingsPanel } from "@/components/AppSettingsPanel/AppSettingsPanel";
+import { IPC_COMMANDS } from "@/constants/ipc";
 import i18n from "@/i18n";
 import { useAppStore } from "@/store/useAppStore";
 import { installThemeTokens } from "@/test-utils/storyTheme";
@@ -62,6 +64,11 @@ const globalSettings: GlobalSettings = {
   hideAdEnabled: true,
   hideGrokButtonEnabled: false,
   apiRateLimitMonitorEnabled: true,
+  autoReloadTiming: "jitter",
+  autoReloadSkipWhenInactive: false,
+  autoReloadSkipWhenMinimized: true,
+  autoReloadSkipHiddenColumns: false,
+  autoReloadAccountMaxStarts: 4,
   columnScale: "default",
   uiScale: "auto",
   language: "auto",
@@ -296,6 +303,32 @@ export const WithRepostHiddenUserIds: Story = {
     await expect(args.onApply).toHaveBeenCalledWith(
       expect.objectContaining({ repostHiddenUserIds: ["user_a", "user_b"] }),
     );
+  },
+};
+
+export const AutoReloadAccountMaxStarts: Story = {
+  name: "揺らぎありでは同じアカウントの自動更新の回数を選べ厳密では欄が隠れる",
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await openCategory(canvas, "自動更新");
+    const select = canvas.getByRole("combobox", {
+      name: /同じアカウントの自動更新の上限（60秒あたり）/,
+    });
+    await expect(select).toHaveValue("4");
+    await expect(
+      canvas.getByText(/人間確認を求められやすくなります/),
+    ).toBeInTheDocument();
+    await userEvent.selectOptions(select, "8");
+    await userEvent.click(canvas.getByRole("button", { name: "適用" }));
+    await expect(args.onApply).toHaveBeenCalledWith(
+      expect.objectContaining({ autoReloadAccountMaxStarts: 8 }),
+    );
+    await userEvent.click(canvas.getByRole("button", { name: "厳密" }));
+    await expect(
+      canvas.queryByRole("combobox", {
+        name: /同じアカウントの自動更新の上限（60秒あたり）/,
+      }),
+    ).not.toBeInTheDocument();
   },
 };
 
@@ -791,6 +824,78 @@ export const PopupWindowBoundsModeRestoreDesktop: Story = {
   },
 };
 
+export const AutoReloadCategoryDesktop: Story = {
+  name: "自動更新: 自動更新の動作で更新タイミングを切り替えられ見送る条件が3つ表示される",
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await openCategory(canvas, "自動更新");
+    const group = canvas.getByRole("group", { name: "更新のタイミング" });
+    const jitter = within(group).getByRole("button", {
+      name: "揺らぎあり",
+    });
+    const strict = within(group).getByRole("button", { name: "厳密" });
+    await expect(jitter).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(strict);
+    await expect(strict).toHaveAttribute("aria-pressed", "true");
+    await expect(jitter).toHaveAttribute("aria-pressed", "false");
+    await expect(
+      canvas.getByRole("link", {
+        name: "動きを図で見る（ブラウザで開きます）",
+      }),
+    ).toHaveAttribute(
+      "href",
+      "https://natsuyasai.github.io/multi-column-x/auto-reload-timing",
+    );
+    await expect(
+      canvas.getByRole("checkbox", {
+        name: "アプリのどのウィンドウにもフォーカスが無い間は自動更新しない",
+      }),
+    ).toBeInTheDocument();
+    await expect(
+      canvas.getByRole("checkbox", {
+        name: "最小化している間は自動更新しない",
+      }),
+    ).toBeChecked();
+    await expect(
+      canvas.getByRole("checkbox", {
+        name: "画面に表示されていないカラムは自動更新しない",
+      }),
+    ).toBeInTheDocument();
+  },
+};
+
+export const AutoReloadCategoryMobile: Story = {
+  name: "自動更新: Android では非アクティブ時の項目が出ず最小化の文言が裏に回っている間になる",
+  decorators: [
+    (Story) => (
+      <MobileRoot>
+        <ThemeRoot theme="dark">
+          <Story />
+        </ThemeRoot>
+      </MobileRoot>
+    ),
+  ],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await openCategory(canvas, "自動更新");
+    await expect(
+      canvas.queryByRole("checkbox", {
+        name: "アプリのどのウィンドウにもフォーカスが無い間は自動更新しない",
+      }),
+    ).not.toBeInTheDocument();
+    await expect(
+      canvas.getByRole("checkbox", {
+        name: "アプリが裏に回っている間は自動更新しない",
+      }),
+    ).toBeChecked();
+    await expect(
+      canvas.getByRole("checkbox", {
+        name: "画面に表示されていないカラムは自動更新しない",
+      }),
+    ).toBeInTheDocument();
+  },
+};
+
 export const MediaPreviewWhileInactiveDesktop: Story = {
   name: "メディア: 非アクティブでも拡大表示するトグルは拡大表示が無効の間は操作できない",
   args: {
@@ -1144,6 +1249,7 @@ export const AndroidTapTargets: Story = {
         "表示",
         "閲覧・フィルタ",
         "メディア",
+        "自動更新",
         "カラム既定値",
         "Android専用",
         "メンテナンス",
@@ -1409,3 +1515,99 @@ export const MobileListToDetail: Story = {
     ).toBeInTheDocument();
   },
 };
+
+export const IntervalNoticeShown: Story = {
+  name: "カラム既定値: 既定の周期が短く対象カラムが多いと更新周期欄に注意が表示され厳密にすると消える",
+  args: {
+    settings: { ...globalSettings, defaultAutoReloadInterval: 60 },
+    columns: ["c1", "c2", "c3", "c4", "c5"].map((id, i) => ({
+      ...columns[0],
+      id,
+      order: i,
+    })),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await openCategory(canvas, "カラム既定値");
+    await expect(canvas.getByRole("note")).toHaveTextContent(
+      "実際の更新間隔が設定より長くなることがあります",
+    );
+    await openCategory(canvas, "自動更新");
+    await userEvent.click(canvas.getByRole("button", { name: "厳密" }));
+    await openCategory(canvas, "カラム既定値");
+    await expect(canvas.queryByRole("note")).not.toBeInTheDocument();
+  },
+};
+
+// 通知を表示できない端末を再現する（通知の状態の問い合わせにだけ false を返す）
+function NotificationsOffRoot({ children }: { children: ReactNode }) {
+  useState(() => {
+    mockIPC((cmd) =>
+      cmd === IPC_COMMANDS.CAN_SHOW_VIDEO_NOTIFICATIONS ? false : undefined,
+    );
+  });
+  useEffect(() => () => clearMocks(), []);
+  return <>{children}</>;
+}
+
+function notificationsOffStory(
+  theme: "light" | "dark",
+  detail: boolean,
+): Story {
+  return {
+    name: `Android・通知オフ（${detail ? "Android専用の詳細" : "カテゴリ一覧"}・${theme === "light" ? "ライト" : "ダーク"}）`,
+    decorators: [
+      (Story) => (
+        <NotificationsOffRoot>
+          <MobileRoot>
+            <AndroidRoot>
+              <ThemeRoot theme={theme}>
+                <Story />
+              </ThemeRoot>
+            </AndroidRoot>
+          </MobileRoot>
+        </NotificationsOffRoot>
+      ),
+    ],
+    play: async ({ canvasElement }) => {
+      const restorePlatform = setPlatform("android");
+      const restoreViewport = await narrowViewport(360, 640);
+      try {
+        const canvas = within(canvasElement);
+        const notice = await canvas.findByText("通知オフ");
+        await expect(canvas.getAllByText("通知オフ")).toHaveLength(1);
+        await expect(
+          canvas.getByRole("button", { name: /^Android専用/ }),
+        ).toContainElement(notice);
+        if (detail) {
+          await openCategory(canvas, "Android専用");
+          await expect(
+            await canvas.findByRole("button", { name: "通知の設定を開く" }),
+          ).toBeInTheDocument();
+        }
+        await expectTapTargets(canvasElement, 44);
+        await expectAdjacentGap(canvasElement, 8);
+      } finally {
+        await restoreViewport();
+        restorePlatform();
+      }
+    },
+  };
+}
+
+export const NotificationsOffListLight: Story = notificationsOffStory(
+  "light",
+  false,
+);
+export const NotificationsOffListDark: Story = notificationsOffStory(
+  "dark",
+  false,
+);
+export const NotificationsOffDetailLight: Story = notificationsOffStory(
+  "light",
+  true,
+);
+export const NotificationsOffDetailDark: Story = notificationsOffStory(
+  "dark",
+  true,
+);

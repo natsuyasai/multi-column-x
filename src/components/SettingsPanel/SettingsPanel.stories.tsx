@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { useEffect, useLayoutEffect } from "react";
 import { expect, fn, userEvent, within } from "storybook/test";
 import { SettingsPanel } from "@/components/SettingsPanel/SettingsPanel";
+import { useAppStore } from "@/store/useAppStore";
 import { installThemeTokens } from "@/test-utils/storyTheme";
 import {
   expectAdjacentGap,
@@ -541,5 +542,34 @@ export const KeyboardFocusRingOnCheckboxRow: Story = {
     await expect(document.activeElement).toBe(checkbox);
     const label = checkbox.closest("label") as HTMLElement;
     await expect(getComputedStyle(label).outlineStyle).not.toBe("none");
+  },
+};
+
+// 同じアカウントの自動更新カラムが 5 個あり、周期 60 秒だと実際の間隔が延びうる
+const noticeColumns: Column[] = ["c1", "c2", "c3", "c4", "c5"].map((id, i) => ({
+  ...column,
+  id,
+  order: i,
+  settings: {
+    ...columnSettings,
+    autoReloadEnabled: true,
+    autoReloadInterval: 60,
+  },
+}));
+
+export const IntervalNoticeShown: Story = {
+  name: "更新周期欄に実際の間隔が延びうる注意が表示される",
+  args: { column: noticeColumns[0] },
+  decorators: [
+    (Story) => {
+      useAppStore.setState({ columns: noticeColumns });
+      return <Story />;
+    },
+  ],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole("note")).toHaveTextContent(
+      "実際の更新間隔が設定より長くなることがあります",
+    );
   },
 };

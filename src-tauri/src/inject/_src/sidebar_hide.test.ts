@@ -4,6 +4,13 @@
 // にまとめられた後、100msデバウンス）でも再適用される。公開 API が無いため、
 // 各テストは「import した／DOM を変化させた結果の副作用」として検証する。
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+// 新旧 DOM の要素特定の共有ハブ（window.__mcxXDom）。右サイドバー（aside）の特定に使う
+import "./x_dom";
+import {
+  buildHomeNarrow,
+  buildHomeWithAside,
+  buildPost,
+} from "./x_dom_test_dom";
 
 // dom_observer.test.ts と同様に、共有ハブが作るMutationObserverを追跡し、
 // 各テストでフレッシュなハブ（＝1本だけのMutationObserver）を使う。
@@ -242,5 +249,154 @@ describe("inject/sidebar_hide の共有ハブ非存在時のフォールバッ�
     await vi.waitFor(() => {
       expect(sidebar.style.display).toBe("none");
     });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 新 DOM（刷新後の X）
+// ---------------------------------------------------------------------------
+
+type StyleMap = Map<Element, Partial<Record<string, string>>>;
+
+/** getComputedStyle を、要素ごとに指定した値（無い項目は既定値）を返すスタブにする。jsdom はレイアウトを持たないため。 */
+function stubComputedStyle(styles: StyleMap): void {
+  vi.spyOn(window, "getComputedStyle").mockImplementation(
+    (el: Element) =>
+      ({
+        maxWidth: "none",
+        width: "auto",
+        gridTemplateColumns: "none",
+        gridColumnStart: "auto",
+        display: "block",
+        ...styles.get(el),
+      }) as unknown as CSSStyleDeclaration,
+  );
+}
+
+function q<T extends HTMLElement>(selector: string): T {
+  return document.querySelector<T>(selector)!;
+}
+
+/** X が実測した値を、新 DOM の fixture の各要素に割り当てる（幅 1100 の例）。 */
+function layoutStyles(): StyleMap {
+  const post = q("li [role=article]");
+  return new Map<Element, Partial<Record<string, string>>>([
+    [q("main"), { maxWidth: "600px", width: "600px" }],
+    [q("section > div > .rel"), { maxWidth: "580px" }],
+    [
+      q("#app-frame .col-start-2"),
+      {
+        width: "952px",
+        gridTemplateColumns: "600px 352px",
+        display: "grid",
+      },
+    ],
+    [
+      q("#app-frame > .grid"),
+      {
+        width: "1024px",
+        gridTemplateColumns: "72px 952px",
+        display: "grid",
+      },
+    ],
+    [q("#app-frame"), { width: "1024px", maxWidth: "1024px" }],
+    // 投稿（li の中）の幅制限は変えない
+    [post, { maxWidth: "500px" }],
+    [post.firstElementChild!, { maxWidth: "500px" }],
+  ]);
+}
+
+describe("inject/sidebar_hide の新 DOM", () => {
+  beforeEach(() => {
+    document.body.innerHTML = "";
+  });
+
+  afterEach(() => {
+    createdObservers.forEach((observer) => observer.disconnect());
+    createdObservers.clear();
+    vi.restoreAllMocks();
+  });
+
+  it("右サイドバー（aside）を display:none にする", async () => {
+    document.body.appendChild(buildHomeWithAside());
+    const aside = q("aside");
+
+    await importSidebarHide();
+
+    expect(aside.style.display).toBe("none");
+    expect(aside.style.getPropertyPriority("display")).toBe("important");
+  });
+
+  it("aside が無い幅でもエラーにならない", async () => {
+    document.body.appendChild(buildHomeNarrow());
+
+    await expect(importSidebarHide()).resolves.not.toThrow();
+  });
+
+  it("main と main 配下（li の手前まで）の px の max-width を 100% にする", async () => {
+    document.body.appendChild(buildHomeWithAside());
+    stubComputedStyle(layoutStyles());
+
+    await importSidebarHide();
+
+    expect(q("main").style.maxWidth).toBe("100%");
+    expect(q("section > div > .rel").style.maxWidth).toBe("100%");
+  });
+
+  it("li の中（投稿の画像など）の max-width は変えない", async () => {
+    document.body.appendChild(buildHomeWithAside());
+    stubComputedStyle(layoutStyles());
+
+    await importSidebarHide();
+
+    const post = q("li [role=article]");
+    expect(post.style.maxWidth).toBe("");
+    expect((post.firstElementChild as HTMLElement).style.maxWidth).toBe("");
+  });
+
+  it("main の祖先の px の width と max-width を 100% にする", async () => {
+    document.body.appendChild(buildHomeWithAside());
+    stubComputedStyle(layoutStyles());
+
+    await importSidebarHide();
+
+    expect(q("#app-frame .col-start-2").style.width).toBe("100%");
+    expect(q("#app-frame").style.width).toBe("100%");
+    expect(q("#app-frame").style.maxWidth).toBe("100%");
+  });
+
+  it("固定幅のトラックを持つ grid を、main の入る列だけが伸びる指定にする", async () => {
+    document.body.appendChild(buildHomeWithAside());
+    const col = q("#app-frame .col-start-2");
+    const styles = layoutStyles();
+    // 外側の grid では main の枝（col-start-2）が 2 列目に入る
+    styles.set(col, { ...styles.get(col), gridColumnStart: "2" });
+    stubComputedStyle(styles);
+
+    await importSidebarHide();
+
+    expect(col.style.getPropertyValue("grid-template-columns")).toBe(
+      "minmax(0px, 1fr)",
+    );
+    expect(
+      q("#app-frame > .grid").style.getPropertyValue("grid-template-columns"),
+    ).toBe("auto minmax(0px, 1fr)");
+  });
+
+  it("DOM が変化したときも同じ値で再適用し、印を付け直さない", async () => {
+    document.body.appendChild(buildHomeWithAside());
+    stubComputedStyle(layoutStyles());
+    await importSidebarHide();
+    const main = q("main");
+    const before = main.getAttribute("style");
+
+    document.querySelector("ul")!.appendChild(
+      Object.assign(document.createElement("li"), {
+        innerHTML: buildPost({ id: "1900000000000000077" }).outerHTML,
+      }),
+    );
+    await wait(250);
+
+    expect(main.getAttribute("style")).toBe(before);
   });
 });

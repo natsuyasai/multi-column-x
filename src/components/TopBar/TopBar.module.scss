@@ -102,6 +102,14 @@ $topbar-row-height: 2rem;
     background: var(--mcx-surface-muted);
   }
 
+  // 無効時は押せないことを示し、hover / active の見た目を出さない
+  &:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+    color: var(--mcx-text-muted);
+    background: none;
+  }
+
   // .columnList / .row2 の overflow で外側のリングが切れるため、リングはボタンの内側に描く
   &:focus-visible {
     @include m.focus-ring;

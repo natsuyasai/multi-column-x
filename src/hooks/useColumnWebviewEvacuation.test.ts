@@ -18,6 +18,7 @@ type Props = {
   topBarExpanded: boolean;
   uiScaleFactor: number;
   columnsRestored: boolean;
+  visibleColumnsReady: boolean;
 };
 
 const baseProps: Props = {
@@ -25,6 +26,7 @@ const baseProps: Props = {
   topBarExpanded: false,
   uiScaleFactor: 1,
   columnsRestored: true,
+  visibleColumnsReady: true,
 };
 
 function setup(initialProps: Props = baseProps) {
@@ -96,5 +98,17 @@ describe("useColumnWebviewEvacuation", () => {
     rerender({ ...baseProps, uiScaleFactor: 1.5 });
     expect(recalculateAllBounds).toHaveBeenCalledTimes(1);
     expect(syncMobileSwipeBar).toHaveBeenCalledTimes(1);
+  });
+
+  it("スワイプバーの同期には全カラムの復元ではなく表示カラムの準備の状態を渡す", () => {
+    setup({ ...baseProps, columnsRestored: false, visibleColumnsReady: true });
+    const args = vi.mocked(useMobileSwipeBarSync).mock.calls[0][0];
+    expect(args.visibleColumnsReady).toBe(true);
+  });
+
+  it("表示カラムの準備が終わるまではスワイプバーの同期に未準備を渡す", () => {
+    setup({ ...baseProps, columnsRestored: false, visibleColumnsReady: false });
+    const args = vi.mocked(useMobileSwipeBarSync).mock.calls[0][0];
+    expect(args.visibleColumnsReady).toBe(false);
   });
 });

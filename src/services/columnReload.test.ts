@@ -12,8 +12,13 @@ import {
 import { useAppStore } from "@/store/useAppStore";
 import { DEFAULT_COLUMN_SETTINGS, DEFAULT_GLOBAL_SETTINGS } from "@/types";
 import type { Column } from "@/types";
+import { autoReloadScheduler } from "./autoReloadScheduler";
 import { reloadColumnOrRecreate } from "./columnReload";
 import { evalInColumn } from "./columnWebview";
+
+vi.mock("./autoReloadScheduler", () => ({
+  autoReloadScheduler: { resetColumn: vi.fn() },
+}));
 
 vi.mock("./columnWebview", () => ({
   evalInColumn: vi.fn().mockResolvedValue(undefined),
@@ -30,6 +35,7 @@ const column = {
 describe("reloadColumnOrRecreate（モバイルのページ再読み込みを含む）", () => {
   beforeEach(() => {
     vi.mocked(evalInColumn).mockClear();
+    vi.mocked(autoReloadScheduler.resetColumn).mockClear();
     resetColumnBuildRegistry();
     resetLostColumnRegistry();
     useAppStore.setState({
@@ -115,5 +121,38 @@ describe("reloadColumnOrRecreate（モバイルのページ再読み込みを含
       "c1",
       WEBVIEW_SCRIPTS.RELOAD_PAGE,
     );
+  });
+});
+
+describe("reloadColumnOrRecreate（手動更新と自動更新の待ち時間）", () => {
+  beforeEach(() => {
+    vi.mocked(evalInColumn).mockClear();
+    vi.mocked(autoReloadScheduler.resetColumn).mockClear();
+    resetColumnBuildRegistry();
+    resetLostColumnRegistry();
+    useAppStore.setState({
+      columns: [column],
+      globalSettings: { ...DEFAULT_GLOBAL_SETTINGS },
+    });
+  });
+
+  it("手動更新を行うとそのカラムの次の自動更新までの待ち時間が決め直される", async () => {
+    await reloadColumnOrRecreate("c1", WEBVIEW_SCRIPTS.SCROLL_TOP_AND_RELOAD);
+
+    expect(autoReloadScheduler.resetColumn).toHaveBeenCalledWith("c1");
+  });
+
+  it("WebView を作り直す手動更新でも待ち時間が決め直される", async () => {
+    markColumnLost("c1");
+    const recreate = vi.fn().mockResolvedValue(undefined);
+
+    await reloadColumnOrRecreate(
+      "c1",
+      WEBVIEW_SCRIPTS.SCROLL_TOP_AND_RELOAD,
+      recreate,
+    );
+
+    expect(recreate).toHaveBeenCalledWith("c1");
+    expect(autoReloadScheduler.resetColumn).toHaveBeenCalledWith("c1");
   });
 });

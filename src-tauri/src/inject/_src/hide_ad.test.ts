@@ -12,6 +12,15 @@
 // 他の3モジュールに同種のテストを追加することは実装に存在しない分岐を
 // テストすることになるため見送った（詳細はタスク報告を参照）。
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import "./x_dom";
+import {
+  buildAppFrame,
+  buildLegacyCell,
+  buildNotificationLink,
+  buildLegacyPost,
+  buildPost,
+  buildTimelineSection,
+} from "./x_dom_test_dom";
 
 function setConfig(config: Partial<MultiColumnXConfig>): void {
   window.__multiColumnXConfig = config as MultiColumnXConfig;
@@ -174,5 +183,174 @@ describe("inject/hide_ad", () => {
     );
     await runHideAd(false);
     expect(article.style.display).not.toBe("none");
+  });
+
+  describe("新しい X の画面", () => {
+    function expectCollapsed(cell: HTMLElement): void {
+      // 空白を残さないよう display:none ではなく高さ 1px に畳む
+      expect(cell.style.display).not.toBe("none");
+      expect(cell.style.getPropertyValue("height")).toBe("1px");
+      expect(cell.style.getPropertyPriority("height")).toBe("important");
+      expect(cell.hasAttribute("data-mcx-ad-hidden")).toBe(true);
+    }
+
+    function expectNotCollapsed(cell: HTMLElement): void {
+      expect(cell.style.getPropertyValue("height")).toBe("");
+      expect(cell.hasAttribute("data-mcx-ad-hidden")).toBe(false);
+    }
+
+    // 新 DOM の main は role 属性を持たない
+    function mountNewTimeline(posts: HTMLElement[]): {
+      main: HTMLElement;
+      cells: HTMLElement[];
+    } {
+      const main = document.createElement("main");
+      const section = buildTimelineSection(posts);
+      main.appendChild(section);
+      document.body.appendChild(main);
+      const cells = Array.from(
+        section.querySelectorAll<HTMLElement>("ul > li"),
+      );
+      return { main, cells };
+    }
+
+    it("main に role が無くても広告の監視が始まり、-promoted を持つ投稿のセルが非表示になる", async () => {
+      const ad = buildPost({ id: "1900000000000000010", promoted: true });
+      const normal = buildPost({ id: "1900000000000000011" });
+      const { cells } = mountNewTimeline([ad, normal]);
+
+      await runHideAd();
+
+      expectCollapsed(cells[0]);
+      expectNotCollapsed(cells[1]);
+      // 仮想リストの li は取り除かない
+      expect(document.body.contains(cells[0])).toBe(true);
+    });
+
+    it("-promoted が無くても広告の文言を持つ新しい画面の投稿のセルが非表示になる", async () => {
+      const post = buildPost({ id: "1900000000000000012" });
+      const label = document.createElement("a");
+      label.textContent = "Ad from starlink.com";
+      makeVisible(label);
+      post.appendChild(label);
+      const { cells } = mountNewTimeline([post]);
+
+      await runHideAd();
+
+      expectCollapsed(cells[0]);
+    });
+
+    it("twclid 付きリンクを持つ新しい画面の投稿のセルが非表示になる", async () => {
+      const post = buildPost({ id: "1900000000000000013" });
+      const a = document.createElement("a");
+      a.setAttribute("href", "https://example.com/?twclid=abc");
+      post.appendChild(a);
+      const { cells } = mountNewTimeline([post]);
+
+      await runHideAd();
+
+      expectCollapsed(cells[0]);
+    });
+
+    it("通知カード（role の無い article）の広告リンクもセルごと非表示になる", async () => {
+      const card = buildNotificationLink("1900000000000000015");
+      const a = document.createElement("a");
+      a.setAttribute("href", "https://example.com/?twclid=abc");
+      card.querySelector("article")!.appendChild(a);
+      document.body.appendChild(
+        buildAppFrame({
+          title: "通知",
+          tabTag: "a",
+          contents: [card, buildPost({ id: "1900000000000000016" })],
+        }),
+      );
+
+      await runHideAd();
+
+      const cells = document.querySelectorAll<HTMLElement>("ul > li");
+      expectCollapsed(cells[0]);
+      expectNotCollapsed(cells[1]);
+    });
+
+    it("監視の開始後に追加された広告の投稿のセルも非表示になる", async () => {
+      const { main, cells } = mountNewTimeline([
+        buildPost({ id: "1900000000000000014" }),
+      ]);
+      vi.useFakeTimers();
+      try {
+        setConfig({ hideAdEnabled: true });
+        await importHideAd();
+        vi.advanceTimersByTime(1000);
+      } finally {
+        vi.useRealTimers();
+      }
+      const ul = main.querySelector("ul") as HTMLElement;
+      const added = buildTimelineSection([
+        buildPost({ id: "1900000000000000015", promoted: true }),
+      ]).querySelector("li") as HTMLElement;
+      ul.appendChild(added);
+      await Promise.resolve();
+
+      expectCollapsed(added);
+      expectNotCollapsed(cells[0]);
+    });
+
+    it("NG ワードで隠したセルは広告判定で隠し済みとして扱い、印を増やさない", async () => {
+      const ad = buildPost({ id: "1900000000000000017", promoted: true });
+      const { cells } = mountNewTimeline([ad]);
+      (window.__mcxXDom as McxXDom).collapseCell(cells[0], "ng");
+
+      await runHideAd();
+
+      expect(cells[0].hasAttribute("data-mcx-ad-hidden")).toBe(false);
+      expect(cells[0].style.getPropertyValue("height")).toBe("1px");
+    });
+
+    it("印があるのに高さの指定が欠けたセルは、投稿が描き直されたときに付け直す", async () => {
+      const ad = buildPost({ id: "1900000000000000018", promoted: true });
+      const { cells } = mountNewTimeline([ad]);
+      vi.useFakeTimers();
+      try {
+        setConfig({ hideAdEnabled: true });
+        await importHideAd();
+        vi.advanceTimersByTime(1000);
+      } finally {
+        vi.useRealTimers();
+      }
+      expectCollapsed(cells[0]);
+      cells[0].style.removeProperty("height");
+
+      cells[0].removeChild(ad);
+      cells[0].appendChild(ad);
+      await Promise.resolve();
+
+      expectCollapsed(cells[0]);
+    });
+
+    it("通常の新しい画面の投稿は隠さない", async () => {
+      const { cells } = mountNewTimeline([
+        buildPost({ id: "1900000000000000016", text: "I got Ad from my boss" }),
+      ]);
+
+      await runHideAd();
+
+      expectNotCollapsed(cells[0]);
+    });
+  });
+
+  describe("刷新前の画面", () => {
+    it("cellInnerDiv ごと DOM から取り除く", async () => {
+      const main = document.createElement("main");
+      main.setAttribute("role", "main");
+      const cell = buildLegacyCell(
+        buildLegacyPost({ id: "1800000000000000020", promoted: true }),
+      );
+      main.appendChild(cell);
+      document.body.appendChild(main);
+
+      await runHideAd();
+
+      expect(document.body.contains(cell)).toBe(false);
+    });
   });
 });

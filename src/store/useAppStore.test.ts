@@ -98,6 +98,11 @@ describe("useAppStore", () => {
         hideAdEnabled: false,
         hideGrokButtonEnabled: false,
         apiRateLimitMonitorEnabled: true,
+        autoReloadTiming: "jitter",
+        autoReloadSkipWhenInactive: false,
+        autoReloadSkipWhenMinimized: true,
+        autoReloadSkipHiddenColumns: false,
+        autoReloadAccountMaxStarts: 4,
         columnScale: "default",
         uiScale: "auto",
         language: "auto",
@@ -488,6 +493,52 @@ describe("useAppStore", () => {
     expect(result.current.globalSettings.repostHiddenUserIds).toEqual([]);
   });
 
+  it("loadSettingsで新しい自動更新の設定が無い設定は既定値で補われる", async () => {
+    const {
+      autoReloadTiming: _t,
+      autoReloadSkipWhenInactive: _i,
+      autoReloadSkipWhenMinimized: _m,
+      autoReloadSkipHiddenColumns: _h,
+      ...legacyGlobal
+    } = DEFAULT_GLOBAL_SETTINGS;
+    void [_t, _i, _m, _h];
+    mockInvoke.mockResolvedValueOnce({
+      settings: { accounts: [], columns: [], globalSettings: legacyGlobal },
+      loadFailed: false,
+      backupPath: null,
+    });
+    const { result } = renderHook(() => useAppStore());
+    await act(async () => {
+      await result.current.loadSettings();
+    });
+    const gs = result.current.globalSettings;
+    expect(gs.autoReloadTiming).toBe("jitter");
+    expect(gs.autoReloadSkipWhenInactive).toBe(false);
+    expect(gs.autoReloadSkipWhenMinimized).toBe(true);
+    expect(gs.autoReloadSkipHiddenColumns).toBe(false);
+  });
+
+  it("保存済みの設定に回数が無いと4回になる", async () => {
+    const { autoReloadAccountMaxStarts: _a, ...withoutCount } =
+      DEFAULT_GLOBAL_SETTINGS;
+    void _a;
+    mockInvoke.mockResolvedValueOnce({
+      settings: {
+        accounts: [],
+        columns: [],
+        globalSettings: { ...withoutCount, theme: "dark" },
+      },
+      loadFailed: false,
+      backupPath: null,
+    });
+    const { result } = renderHook(() => useAppStore());
+    await act(async () => {
+      await result.current.loadSettings();
+    });
+    expect(result.current.globalSettings.autoReloadAccountMaxStarts).toBe(4);
+    expect(result.current.globalSettings.theme).toBe("dark");
+  });
+
   it("保存済みの全体設定のリポスト元ユーザーIDは読み込み時にそのまま保持される", async () => {
     mockInvoke.mockResolvedValueOnce({
       settings: {
@@ -868,6 +919,26 @@ describe("useAppStore", () => {
     });
     expect(result.current.globalSettings.pendingDataDirectoryDeletions).toEqual(
       ["/data/acc-2"],
+    );
+  });
+
+  it("setPendingDataDirectoryDeletionsに関数を渡すと更新時点の一覧から計算される", async () => {
+    const { result } = renderHook(() => useAppStore());
+    act(() => {
+      result.current.addPendingDataDirectoryDeletion("/data/a");
+      result.current.addPendingDataDirectoryDeletion("/data/b");
+      result.current.setPendingDataDirectoryDeletions((current) =>
+        current.filter((d) => d !== "/data/a"),
+      );
+    });
+    expect(result.current.globalSettings.pendingDataDirectoryDeletions).toEqual(
+      ["/data/b"],
+    );
+    await waitFor(() =>
+      expect(mockInvoke).toHaveBeenCalledWith(
+        "save_settings",
+        expect.anything(),
+      ),
     );
   });
 

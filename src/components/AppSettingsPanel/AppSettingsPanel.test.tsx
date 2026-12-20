@@ -1,3 +1,4 @@
+import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   act,
   render,
@@ -22,6 +23,10 @@ vi.mock("@tauri-apps/plugin-os", () => ({
   platform: mockPlatform,
 }));
 
+vi.mock("@tauri-apps/plugin-opener", () => ({
+  openUrl: vi.fn().mockResolvedValue(undefined),
+}));
+
 vi.mock("@/services/extensions", () => ({
   listExtensions: vi.fn(async () => []),
   detectChromeExtensions: vi.fn(),
@@ -31,6 +36,16 @@ vi.mock("@/services/extensions", () => ({
   setExtensionEnabled: vi.fn(),
   removeExtension: vi.fn(),
   openExtensionPage: vi.fn(),
+}));
+
+const notifications = vi.hoisted(() => ({
+  canShow: vi.fn<() => Promise<boolean>>(),
+  open: vi.fn<() => Promise<void>>(),
+}));
+
+vi.mock("@/services/videoNotifications", () => ({
+  canShowVideoNotifications: notifications.canShow,
+  openNotificationSettings: notifications.open,
 }));
 
 const mockStoreState = {
@@ -76,6 +91,11 @@ const baseGlobalSettings: GlobalSettings = {
   hideAdEnabled: true,
   hideGrokButtonEnabled: false,
   apiRateLimitMonitorEnabled: true,
+  autoReloadTiming: "jitter",
+  autoReloadSkipWhenInactive: false,
+  autoReloadSkipWhenMinimized: true,
+  autoReloadSkipHiddenColumns: false,
+  autoReloadAccountMaxStarts: 4,
   columnScale: "default",
   uiScale: "auto",
   language: "auto",
@@ -163,6 +183,10 @@ const defaultProps = {
 beforeEach(() => {
   mockStoreState.isMobile = false;
   mockPlatform.mockReturnValue("windows");
+  notifications.canShow.mockReset();
+  notifications.canShow.mockResolvedValue(true);
+  notifications.open.mockReset();
+  notifications.open.mockResolvedValue(undefined);
 });
 
 /** サイドナビ（デスクトップ）またはカテゴリ一覧（モバイル）のカテゴリ項目。名前は印の文言で末尾が変わるため前方一致で引く */
@@ -1192,6 +1216,466 @@ describe("AppSettingsPanel メディアの拡大表示の最大サイズ", () =>
   });
 });
 
+describe("AppSettingsPanel カラム既定値 - 更新周期欄の注意", () => {
+  const NOTICE = "実際の更新間隔が設定より長くなることがあります";
+  const targetColumn = (id: string, accountId: string): Column => ({
+    ...mockColumns[0],
+    id,
+    accountId,
+    settings: { ...baseSettings, autoReloadEnabled: true },
+  });
+  const fiveSameAccount = ["c1", "c2", "c3", "c4", "c5"].map((id) =>
+    targetColumn(id, "acc-1"),
+  );
+
+  it("条件を満たすと更新周期欄に注意が表示される", () => {
+    render(
+      <AppSettingsPanel
+        {...defaultProps}
+        settings={{ ...baseGlobalSettings, defaultAutoReloadInterval: 60 }}
+        columns={fiveSameAccount}
+      />,
+    );
+    openCategory("カラム既定値");
+    expect(screen.getByRole("note").textContent).toContain(NOTICE);
+  });
+
+  it("下書きで厳密へ切り替えると注意が消え揺らぎありへ戻すと再び表示される", () => {
+    render(
+      <AppSettingsPanel
+        {...defaultProps}
+        settings={{ ...baseGlobalSettings, defaultAutoReloadInterval: 60 }}
+        columns={fiveSameAccount}
+      />,
+    );
+    openCategory("自動更新");
+    const group = screen.getByRole("group", { name: "更新のタイミング" });
+    fireEvent.click(within(group).getByRole("button", { name: "厳密" }));
+    openCategory("カラム既定値");
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+    openCategory("自動更新");
+    fireEvent.click(
+      within(screen.getByRole("group", { name: "更新のタイミング" })).getByRole(
+        "button",
+        { name: "揺らぎあり" },
+      ),
+    );
+    openCategory("カラム既定値");
+    expect(screen.getByRole("note")).toBeInTheDocument();
+  });
+
+  it("カラム既定値の間隔の注意は未適用の回数で判定される", () => {
+    render(
+      <AppSettingsPanel
+        {...defaultProps}
+        settings={{ ...baseGlobalSettings, defaultAutoReloadInterval: 60 }}
+        columns={fiveSameAccount}
+      />,
+    );
+    openCategory("カラム既定値");
+    expect(screen.getByRole("note")).toBeInTheDocument();
+
+    openCategory("自動更新");
+    fireEvent.change(
+      screen.getByRole("combobox", {
+        name: /同じアカウントの自動更新の上限（60秒あたり）/,
+      }),
+      { target: { value: "8" } },
+    );
+    openCategory("カラム既定値");
+
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+  });
+
+  it("アカウントが別々でも全体の対象数が多ければ注意が表示される", () => {
+    // 全体 13 個（5 秒 × 13 = 65 秒 > 60 秒）
+    const thirteen = Array.from({ length: 13 }, (_, i) =>
+      targetColumn(`c${i}`, `acc-${i}`),
+    );
+    render(
+      <AppSettingsPanel
+        {...defaultProps}
+        settings={{ ...baseGlobalSettings, defaultAutoReloadInterval: 60 }}
+        columns={thirteen}
+      />,
+    );
+    openCategory("カラム既定値");
+    expect(screen.getByRole("note")).toBeInTheDocument();
+  });
+
+  it("既定の周期が長ければ注意は表示されない", () => {
+    render(
+      <AppSettingsPanel
+        {...defaultProps}
+        settings={{ ...baseGlobalSettings, defaultAutoReloadInterval: 300 }}
+        columns={fiveSameAccount}
+      />,
+    );
+    openCategory("カラム既定値");
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+  });
+});
+
+describe("AppSettingsPanel 自動更新カテゴリ", () => {
+  const timingGroup = () =>
+    screen.getByRole("group", { name: "更新のタイミング" });
+  const skipInactive = () =>
+    screen.queryByRole("checkbox", {
+      name: "アプリのどのウィンドウにもフォーカスが無い間は自動更新しない",
+    });
+  const skipMinimized = () =>
+    screen.queryByRole("checkbox", {
+      name: "最小化している間は自動更新しない",
+    });
+  const skipMinimizedMobile = () =>
+    screen.queryByRole("checkbox", {
+      name: "アプリが裏に回っている間は自動更新しない",
+    });
+  const skipHidden = () =>
+    screen.queryByRole("checkbox", {
+      name: "画面に表示されていないカラムは自動更新しない",
+    });
+
+  it("自動更新の区分に更新タイミングと見送る条件が表示される", () => {
+    render(<AppSettingsPanel {...defaultProps} />);
+    openCategory("自動更新");
+
+    const group = timingGroup();
+    expect(
+      within(group).getByRole("button", { name: "揺らぎあり" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(within(group).getByRole("button", { name: "厳密" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    expect(skipInactive()).not.toBeChecked();
+    expect(skipMinimized()).toBeChecked();
+    expect(skipHidden()).not.toBeChecked();
+  });
+
+  it("Androidでは非アクティブ時の項目が表示されず最小化時と非表示カラムは表示される", () => {
+    mockStoreState.isMobile = true;
+    render(<AppSettingsPanel {...defaultProps} />);
+    openCategory("自動更新");
+
+    expect(skipInactive()).not.toBeInTheDocument();
+    expect(skipMinimized()).not.toBeInTheDocument();
+    expect(skipMinimizedMobile()).toBeChecked();
+    expect(skipHidden()).toBeInTheDocument();
+  });
+
+  it("更新タイミングと見送る条件を変えて適用すると設定に反映される", () => {
+    const onApply = vi.fn();
+    render(<AppSettingsPanel {...defaultProps} onApply={onApply} />);
+    openCategory("自動更新");
+
+    fireEvent.click(
+      within(timingGroup()).getByRole("button", { name: "厳密" }),
+    );
+    fireEvent.click(skipInactive()!);
+    fireEvent.click(skipMinimized()!);
+    fireEvent.click(skipHidden()!);
+    fireEvent.click(screen.getByRole("button", { name: "適用" }));
+
+    expect(onApply).toHaveBeenCalledWith(
+      expect.objectContaining({
+        autoReloadTiming: "strict",
+        autoReloadSkipWhenInactive: true,
+        autoReloadSkipWhenMinimized: false,
+        autoReloadSkipHiddenColumns: true,
+      }),
+    );
+  });
+
+  const accountMaxStartsSelect = () =>
+    screen.queryByRole("combobox", {
+      name: /同じアカウントの自動更新の上限（60秒あたり）/,
+    });
+
+  it("揺らぎありでは回数の欄と注意書きが表示され選んだ値が適用される", () => {
+    const onApply = vi.fn();
+    render(<AppSettingsPanel {...defaultProps} onApply={onApply} />);
+    openCategory("自動更新");
+
+    fireEvent.change(accountMaxStartsSelect()!, { target: { value: "8" } });
+    fireEvent.click(screen.getByRole("button", { name: "適用" }));
+
+    expect(onApply).toHaveBeenCalledWith(
+      expect.objectContaining({
+        autoReloadTiming: "jitter",
+        autoReloadAccountMaxStarts: 8,
+      }),
+    );
+    const hint = screen.getByText(/人間確認を求められやすくなります/);
+    expect(hint.textContent).toContain("5 秒以上空けて更新する制限");
+    expect(accountMaxStartsSelect()).toHaveAccessibleDescription(
+      hint.textContent!,
+    );
+  });
+
+  it("回数の欄では1から12までを選べる", () => {
+    render(<AppSettingsPanel {...defaultProps} />);
+    openCategory("自動更新");
+
+    const options = within(accountMaxStartsSelect()!).getAllByRole("option");
+    expect(options.map((o) => o.textContent)).toEqual(
+      Array.from({ length: 12 }, (_, i) => `${i + 1}回`),
+    );
+  });
+
+  it("回数の欄の選択肢は英語表示で1 timeと2 timesのように表示される", async () => {
+    render(<AppSettingsPanel {...defaultProps} />);
+    await act(() => i18n.changeLanguage("en"));
+    try {
+      openCategory("Auto-reload");
+      const select = screen.getByRole("combobox", {
+        name: /Auto-reload limit per account \(per 60 seconds\)/,
+      });
+      const labels = within(select)
+        .getAllByRole("option")
+        .map((o) => o.textContent);
+      expect(labels[0]).toBe("1 time");
+      expect(labels[1]).toBe("2 times");
+      expect(labels[11]).toBe("12 times");
+    } finally {
+      await act(() => i18n.changeLanguage("ja"));
+    }
+  });
+
+  it("厳密を選ぶと回数の欄が表示されない", () => {
+    render(<AppSettingsPanel {...defaultProps} />);
+    openCategory("自動更新");
+    expect(accountMaxStartsSelect()).toBeInTheDocument();
+
+    fireEvent.click(
+      within(timingGroup()).getByRole("button", { name: "厳密" }),
+    );
+
+    expect(accountMaxStartsSelect()).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/人間確認を求められやすくなります/),
+    ).not.toBeInTheDocument();
+  });
+
+  it("厳密に切り替えて適用しても選んでいた回数は保持される", () => {
+    const onApply = vi.fn();
+    render(
+      <AppSettingsPanel
+        {...defaultProps}
+        onApply={onApply}
+        settings={{ ...baseGlobalSettings, autoReloadAccountMaxStarts: 8 }}
+      />,
+    );
+    openCategory("自動更新");
+    expect(accountMaxStartsSelect()).toHaveValue("8");
+
+    fireEvent.click(
+      within(timingGroup()).getByRole("button", { name: "厳密" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "適用" }));
+
+    expect(onApply).toHaveBeenCalledWith(
+      expect.objectContaining({
+        autoReloadTiming: "strict",
+        autoReloadAccountMaxStarts: 8,
+      }),
+    );
+  });
+
+  it("厳密から揺らぎありへ戻すと保持していた回数が欄に表示される", () => {
+    render(
+      <AppSettingsPanel
+        {...defaultProps}
+        settings={{ ...baseGlobalSettings, autoReloadAccountMaxStarts: 8 }}
+      />,
+    );
+    openCategory("自動更新");
+    fireEvent.click(
+      within(timingGroup()).getByRole("button", { name: "厳密" }),
+    );
+    fireEvent.click(
+      within(timingGroup()).getByRole("button", { name: "揺らぎあり" }),
+    );
+
+    expect(accountMaxStartsSelect()).toHaveValue("8");
+  });
+
+  it("選んだ更新タイミングの説明文が表示される", () => {
+    render(<AppSettingsPanel {...defaultProps} />);
+    openCategory("自動更新");
+
+    expect(
+      screen.getByText(
+        "更新が一度に集中しないように、間隔を毎回 ±20% の範囲でずらし、1 カラムずつ 5 秒以上空けて更新します。順番を待つ間、カラムには「待機」と表示されます。",
+      ),
+    ).toBeInTheDocument();
+    fireEvent.click(
+      within(timingGroup()).getByRole("button", { name: "厳密" }),
+    );
+    expect(
+      screen.getByText(
+        "設定した間隔ちょうどで更新します。時刻が重なったカラムは一斉に更新するため、X に人間確認を求められることがあります。",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      "日本語",
+      "ja",
+      "https://natsuyasai.github.io/multi-column-x/auto-reload-timing",
+      "動きを図で見る（ブラウザで開きます）",
+      "自動更新",
+      "更新のタイミング",
+      "厳密",
+    ],
+    [
+      "英語",
+      "en",
+      "https://natsuyasai.github.io/multi-column-x/en/auto-reload-timing",
+      "See how it works (opens in your browser)",
+      "Auto-reload",
+      "Reload timing",
+      "Exact",
+    ],
+  ])(
+    "表示言語に合わせたページを既定のブラウザで開く（%s）",
+    async (_name, lang, url, linkText, category, groupName, strictLabel) => {
+      const onApply = vi.fn();
+      render(<AppSettingsPanel {...defaultProps} onApply={onApply} />);
+      await act(() => i18n.changeLanguage(lang));
+      try {
+        openCategory(category);
+        // 未適用の変更を作る
+        fireEvent.click(
+          within(screen.getByRole("group", { name: groupName })).getByRole(
+            "button",
+            { name: strictLabel },
+          ),
+        );
+        // WebView 内の遷移を防いでいる（既定の動作を止めている）
+        expect(
+          fireEvent.click(screen.getByRole("link", { name: linkText })),
+        ).toBe(false);
+
+        await waitFor(() => expect(openUrl).toHaveBeenCalledTimes(1));
+        expect(vi.mocked(openUrl).mock.calls[0]).toEqual([url]);
+        // 設定画面は開いたままで、未適用の変更が残っている
+        expect(
+          within(screen.getByRole("group", { name: groupName })).getByRole(
+            "button",
+            { name: strictLabel },
+          ),
+        ).toHaveAttribute("aria-pressed", "true");
+        fireEvent.click(
+          screen.getByRole("button", {
+            name: lang === "ja" ? "適用" : "Apply",
+          }),
+        );
+        expect(onApply).toHaveBeenCalledWith(
+          expect.objectContaining({ autoReloadTiming: "strict" }),
+        );
+      } finally {
+        await act(() => i18n.changeLanguage("ja"));
+      }
+    },
+  );
+
+  it("図へのリンクは揺らぎありでも厳密でも表示される", () => {
+    render(<AppSettingsPanel {...defaultProps} />);
+    openCategory("自動更新");
+    const linkName = "動きを図で見る（ブラウザで開きます）";
+
+    expect(screen.getByRole("link", { name: linkName })).toBeInTheDocument();
+    fireEvent.click(
+      within(timingGroup()).getByRole("button", { name: "厳密" }),
+    );
+    expect(screen.getByRole("link", { name: linkName })).toBeInTheDocument();
+    fireEvent.click(
+      within(timingGroup()).getByRole("button", { name: "揺らぎあり" }),
+    );
+    expect(screen.getByRole("link", { name: linkName })).toBeInTheDocument();
+  });
+
+  it("英語表示では図へのリンクと説明の文が要求どおりの英語で表示される", async () => {
+    render(<AppSettingsPanel {...defaultProps} />);
+    await act(() => i18n.changeLanguage("en"));
+    try {
+      openCategory("Auto-reload");
+      const group = screen.getByRole("group", { name: "Reload timing" });
+      const link = "See how it works (opens in your browser)";
+      expect(screen.getByRole("link", { name: link })).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          'Spreads reloads out: each interval varies by up to ±20%, and columns reload one at a time, at least 5 seconds apart. A column waiting its turn shows "Wait".',
+        ),
+      ).toBeInTheDocument();
+      fireEvent.click(within(group).getByRole("button", { name: "Exact" }));
+      expect(screen.getByRole("link", { name: link })).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          "Reloads exactly on the set interval. Columns that come due together all reload at once, which may make X ask you to verify you are human.",
+        ),
+      ).toBeInTheDocument();
+    } finally {
+      await act(() => i18n.changeLanguage("ja"));
+    }
+  });
+
+  it("更新のタイミングに推奨の表記は無く効果を保証しない旨がどちらのモードでも表示される", () => {
+    render(<AppSettingsPanel {...defaultProps} />);
+    openCategory("自動更新");
+
+    const note =
+      /Bot 判定（人間確認）を受けにくくするための設定です。判定されなくなることを保証するものではありません。/;
+    const group = timingGroup();
+    expect(
+      within(group).getByRole("button", { name: "揺らぎあり" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/おすすめ/)).not.toBeInTheDocument();
+    expect(screen.getByText(note)).toBeInTheDocument();
+
+    fireEvent.click(within(group).getByRole("button", { name: "厳密" }));
+    expect(screen.getByText(note)).toBeInTheDocument();
+  });
+
+  it("英語表示でも更新のタイミングに推奨の表記は無く効果を保証しない旨が表示される", async () => {
+    render(<AppSettingsPanel {...defaultProps} />);
+    await act(() => i18n.changeLanguage("en"));
+    try {
+      openCategory("Auto-reload");
+      const group = screen.getByRole("group", { name: "Reload timing" });
+      expect(
+        within(group).getByRole("button", { name: "Randomized" }),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/recommended/i)).not.toBeInTheDocument();
+      expect(
+        screen.getByText(/does not guarantee that X will stop/),
+      ).toBeInTheDocument();
+    } finally {
+      await act(() => i18n.changeLanguage("ja"));
+    }
+  });
+
+  it("英語表示では自動更新の動作の項目に日本語が残らない", async () => {
+    const { container } = render(<AppSettingsPanel {...defaultProps} />);
+    await act(() => i18n.changeLanguage("en"));
+    try {
+      openCategory("Auto-reload");
+      const heading = screen.getByRole("heading", {
+        level: 3,
+        name: "Auto-reload behavior",
+      });
+      const section = heading.closest("section") as HTMLElement;
+      expect(section).toBeInTheDocument();
+      expectNoJapanese(section);
+      expect(container).toBeInTheDocument();
+    } finally {
+      await act(() => i18n.changeLanguage("ja"));
+    }
+  });
+});
+
 describe("AppSettingsPanel カラム既定値 - 表示", () => {
   it("ヘッダーを非表示にするチェックボックスが表示される", () => {
     render(<AppSettingsPanel {...defaultProps} />);
@@ -1553,6 +2037,10 @@ describe("AppSettingsPanel 設定パッチの全項目反映", () => {
     hideAdEnabled: false,
     hideGrokButtonEnabled: true,
     apiRateLimitMonitorEnabled: false,
+    autoReloadTiming: "strict",
+    autoReloadSkipWhenInactive: true,
+    autoReloadSkipWhenMinimized: false,
+    autoReloadSkipHiddenColumns: true,
     useXAppForCompose: true,
     mobileSwipeAreaEnabled: false,
     mobileSwipeAreaHeight: 30,
@@ -1600,6 +2088,11 @@ describe("AppSettingsPanel 設定パッチの全項目反映", () => {
       hideAdEnabled: false,
       hideGrokButtonEnabled: true,
       apiRateLimitMonitorEnabled: false,
+      autoReloadTiming: "strict",
+      autoReloadSkipWhenInactive: true,
+      autoReloadSkipWhenMinimized: false,
+      autoReloadSkipHiddenColumns: true,
+      autoReloadAccountMaxStarts: 4,
       language: "auto",
       useXAppForCompose: true,
       mobileSwipeAreaEnabled: false,
@@ -2160,7 +2653,7 @@ describe("AppSettingsPanel カテゴリ構成", () => {
       nav.getAllByRole("heading", { level: 3 }).map((h) => h.textContent),
     ).toEqual(["一般", "カラム", "データ・拡張", "アプリ"]);
     expect(nav.getAllByRole("list").map((l) => navButtonLabels(l))).toEqual([
-      ["表示", "閲覧・フィルタ", "メディア", "カラム既定値"],
+      ["表示", "閲覧・フィルタ", "メディア", "自動更新", "カラム既定値"],
       ["カラム配置", "プリセット"],
       ["拡張機能", "バックアップ"],
       ["メンテナンス", "このアプリについて"],
@@ -4193,6 +4686,134 @@ describe("AppSettingsPanel 拡大表示の動画の音の設定", () => {
 
       expect(
         screen.getByRole("checkbox", { name: "Play sound in video previews" }),
+      ).toBeInTheDocument();
+    } finally {
+      await i18n.changeLanguage("ja");
+    }
+  });
+});
+
+describe("AppSettingsPanel 通知がオフのときの案内", () => {
+  const guideButton = () =>
+    screen.findByRole("button", { name: "通知の設定を開く" });
+
+  beforeEach(() => {
+    mockStoreState.isMobile = true;
+  });
+
+  it("通知がオフのときはAndroid専用の先頭に説明と通知の設定を開くボタンが出る", async () => {
+    notifications.canShow.mockResolvedValue(false);
+    render(<AppSettingsPanel {...defaultProps} />);
+    openCategory("Android専用");
+
+    const button = await guideButton();
+    expect(
+      screen.getByText(
+        "通知がオフのため、動画ダウンロードの進捗と結果が表示されません。",
+      ),
+    ).toBeInTheDocument();
+    expect(button).toHaveAttribute("type", "button");
+    const sections = screen.getAllByRole("heading", { level: 3 });
+    expect(sections[0]).toHaveTextContent("通知");
+  });
+
+  it("通知がオンのときは案内も一覧の通知オフも出ない", async () => {
+    render(<AppSettingsPanel {...defaultProps} />);
+    await waitFor(() => expect(notifications.canShow).toHaveBeenCalled());
+    expect(screen.queryByText("通知オフ")).toBeNull();
+
+    openCategory("Android専用");
+
+    expect(
+      screen.queryByRole("button", { name: "通知の設定を開く" }),
+    ).toBeNull();
+    expect(screen.queryByText(/通知がオフのため/)).toBeNull();
+  });
+
+  it("通知がオフのときはカテゴリ一覧のAndroid専用の行だけに通知オフと出る", async () => {
+    notifications.canShow.mockResolvedValue(false);
+    render(<AppSettingsPanel {...defaultProps} />);
+
+    const notice = await screen.findByText("通知オフ");
+    expect(categoryItem("Android専用")).toContainElement(notice);
+    expect(screen.getAllByText("通知オフ")).toHaveLength(1);
+  });
+
+  it("通知の状態を確認できないときは案内も一覧の通知オフも出ない", async () => {
+    notifications.canShow.mockRejectedValue(new Error("android context"));
+    render(<AppSettingsPanel {...defaultProps} />);
+    await waitFor(() => expect(notifications.canShow).toHaveBeenCalled());
+
+    expect(screen.queryByText("通知オフ")).toBeNull();
+    openCategory("Android専用");
+    expect(
+      screen.queryByRole("button", { name: "通知の設定を開く" }),
+    ).toBeNull();
+  });
+
+  it("ボタンを押すと通知の設定を開く要求が1回行われ、未適用の印も適用も起きない", async () => {
+    notifications.canShow.mockResolvedValue(false);
+    const onApply = vi.fn();
+    render(<AppSettingsPanel {...defaultProps} onApply={onApply} />);
+    openCategory("Android専用");
+
+    fireEvent.click(await guideButton());
+
+    expect(notifications.open).toHaveBeenCalledTimes(1);
+    expect(onApply).not.toHaveBeenCalled();
+    backToList();
+    expect(screen.queryByText("未適用の変更あり")).toBeNull();
+    expect(screen.queryByRole("button", { name: "適用" })).toBeNull();
+  });
+
+  it("設定画面を開けないときは案内の中に開けなかったことが出る", async () => {
+    notifications.canShow.mockResolvedValue(false);
+    notifications.open.mockRejectedValue(new Error("no activity"));
+    render(<AppSettingsPanel {...defaultProps} />);
+    openCategory("Android専用");
+
+    fireEvent.click(await guideButton());
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("通知の設定を開けませんでした");
+  });
+
+  it("一覧から詳細へ移っても通知の状態を問い合わせ直さない", async () => {
+    notifications.canShow.mockResolvedValue(false);
+    render(<AppSettingsPanel {...defaultProps} />);
+    await screen.findByText("通知オフ");
+
+    openCategory("Android専用");
+    await guideButton();
+
+    expect(notifications.canShow).toHaveBeenCalledTimes(1);
+  });
+
+  it("デスクトップでは案内が出ず通知の状態も問い合わせない", async () => {
+    mockStoreState.isMobile = false;
+    notifications.canShow.mockResolvedValue(false);
+    render(<AppSettingsPanel {...defaultProps} />);
+    await act(async () => {});
+
+    expect(notifications.canShow).not.toHaveBeenCalled();
+    expect(screen.queryByText("通知オフ")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "通知の設定を開く" }),
+    ).toBeNull();
+  });
+
+  it("英語表示では案内も英語で出る", async () => {
+    await i18n.changeLanguage("en");
+    try {
+      notifications.canShow.mockResolvedValue(false);
+      render(<AppSettingsPanel {...defaultProps} />);
+      expect(await screen.findByText("Notifications off")).toBeInTheDocument();
+      openCategory("Android");
+
+      expect(
+        await screen.findByRole("button", {
+          name: "Open notification settings",
+        }),
       ).toBeInTheDocument();
     } finally {
       await i18n.changeLanguage("ja");

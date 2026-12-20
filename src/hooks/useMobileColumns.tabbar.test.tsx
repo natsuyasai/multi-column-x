@@ -69,6 +69,7 @@ function Harness() {
       apiRateLimitMonitorEnabled={false}
       apiRateLimits={{}}
       onApiRateLimitPopoverOpenChange={() => {}}
+      onAutoReloadPausePopoverOpenChange={() => {}}
     />
   );
 }

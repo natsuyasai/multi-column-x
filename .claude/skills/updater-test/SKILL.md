@@ -31,7 +31,7 @@ $env:VITE_UPDATER_MOCK="available"; pnpm tauri:dev
 VITE_UPDATER_MOCK=available pnpm tauri:dev
 ```
 
-- 起動時の自動チェックはカラム復元後（`useAppUpdater` の `ready`）に走る。「後で」を押すとそのバージョン（9.9.9）が `localStorage` に見送り記録され、次回起動時は表示されない。手動チェック（設定画面）は見送り記録を無視する。
+- 起動時の自動チェックはカラム復元後（`useAppUpdater` の `ready`）に走る。「このバージョンをスキップ」「しばらく表示しない（3日間）」を押すと `localStorage` に記録され、次回起動時は表示されない（「後で」は記録しないので表示される）。手動チェック（設定画面）は記録を無視する。
 - 未設定・未知の値では本物の更新処理が使われる。未設定ビルドではモック分岐ごとバンドルから除去される（`dist/` に目印文字列 `mcx-updater-mock` が含まれないことを確認済み）。
 
 ## (B) ローカル配信

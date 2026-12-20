@@ -25,7 +25,7 @@
 ## 復元の手順と責務分担
 
 - 流れ: TS が `restoreInProgress` を立てて自動保存・自動更新・アカウント追加／再認証を止め、積まれた保存の完了を待ってから、ペイロードを組み立てる（`accountId` / プリセット内 / `defaultAccountId` の差し替え、全カラム `id` の再採番、グリッド正規化）。Rust `apply_restore` は現在の `appSettings` を読み、再検証（上限・URL・`id` の安全性・アカウント参照）→ **退避** → `store.set` → `save_store_atomically`（1 回）の順で、保存失敗時はメモリ上のストアも元に戻す。失敗なら旧 WebView に触れずに終了、成功なら旧 WebView 破棄 → `applyRestoredSettings`（保存しない）→ WebView 再生成。`restoreInProgress` の解除は `finally`。
-- `saveSettings` は **要求時点**で `restoreInProgress` を判定する（チェーン内で判定すると、復元直前に積んだ保存が黙って捨てられる）。`settingsSaveBlocked` の判定は従来どおりチェーン内。
+- `saveSettings` は **要求時点**で `restoreInProgress` を判定する（チェーン内で判定すると、復元直前に積んだ保存が黙って捨てられる）。`settingsSaveBlocked` の判定は従来どおりチェーン内。復元中に抑止した保存があれば、`finishRestore` で `restoreInProgress` を解除した後に1回発行する（復元中に完了したアカウント追加・再認証の結果を保存するため。`apply_restore` は accounts をディスクの現行値のまま保つ）。
 - `accounts`・`windowBounds`・削除待ち一覧は Rust が現行値を保つ（ペイロードの同名項目は型に無いので無視される）。
 - 外部カラム（`pageType === "external"`）は `accountId == id`。再採番で `accountId` も新 `id` に合わせる。旧外部カラムのデータディレクトリは削除しない（退避から戻すと旧 `id` が復活するため）。
 - 復元先の既存カラムと同じ `id` はペイロード検証で拒否する（外部カラムのデータディレクトリ共有を防ぐ）。
@@ -60,3 +60,7 @@
 - `ColumnData` は必須項目が多く serde の既定値が無いので、読み込みには専用の `BackupColumn`（欠落を既定値で補う）を使う。`ColumnData` に `#[serde(default)]` を足すと起動時の読み込み契約が変わるので足さない。
 - 本機能は設定項目を持たない（`contracts/default-settings.json` の 3 箇所同期の対象外）。`GlobalSettingsData` に項目を足すときは上記ホワイトリストのテストが取捨を強制する。
 - Android Auto Backup（`MultiColumnXBackupAgent` / `BackupFileSelector`）は本機能と別物。
+
+## 形式検証
+
+復元の排他（`restoreInProgress`・保存チェーン・アカウント追加／再認証）を Quint、復元内容の組み立てと Rust の再検証の契約を Alloy で検証している。手順・記録済みの指摘（復元中に完了したアカウント追加が保存されない）は `.claude/skills/verify-restore-cleanup` を参照。

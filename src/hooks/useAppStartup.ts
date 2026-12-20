@@ -59,14 +59,17 @@ export function useAppStartup({
     if (isMobile) installAndroidBackBridge();
   }, [isMobile]);
 
-  const { columnsRestored, appVersion } = useAppBootstrap({
+  const { columnsRestored, visibleColumnsReady, appVersion } = useAppBootstrap({
     setIsMobile: store.setIsMobile,
     setProfileApiSupported: store.setProfileApiSupported,
     loadSettings: store.loadSettings,
     isLoaded,
     // topBarHeight は描画時に計算されるため、倍率適用前の値になり得る。復元時に取り直す。
-    restoreColumns: () =>
-      columnsApi.restoreColumns(getTopBarHeight(topBarExpanded)),
+    restoreColumns: (_topBarHeight, onShownColumnsReady) =>
+      columnsApi.restoreColumns(
+        getTopBarHeight(topBarExpanded),
+        onShownColumnsReady,
+      ),
     topBarHeight,
     columns: columnsApi.columns,
     columnScale: globalSettings.columnScale,
@@ -92,6 +95,7 @@ export function useAppStartup({
   return {
     uiScaleFactor,
     columnsRestored,
+    visibleColumnsReady,
     appVersion,
     updater,
     whatsNew,

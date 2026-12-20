@@ -4,7 +4,72 @@ inject スクリプトの TypeScript ビルド化、ログプラグイン、IPC 
 
 ## X 実 DOM への依存と検証ルール
 
-inject スクリプトは X(twitter.com) の実 DOM 構造に依存する。X の DOM はセレクタ・React 内部構造とも変更されやすく、ユニットテスト（jsdom の合成 DOM）だけでは実際の挙動を保証できない。**inject スクリプトを新規作成・DOM 依存ロジックを変更する場合は、実 DOM を調査・検証してから完了とすること**（承認ありモードでは要否をユーザーに確認し、自律検証モードでは確認せず実施する。手順は `.claude/skills/inject-script-dev`「実DOM検証の必須確認」）。（例: 引用RT の動画は引用ツイートに属し、status リンクが DOM 上に無く React fiber の `tweet.id_str` からのみ id を取得できる、といった事実は実 DOM 調査でしか判明しない）
+inject スクリプトは X(twitter.com) の実 DOM 構造に依存する。X の DOM はセレクタ・React 内部構造とも変更されやすく、ユニットテスト（jsdom の合成 DOM）だけでは実際の挙動を保証できない。**inject スクリプトを新規作成・DOM 依存ロジックを変更する場合は、実 DOM を調査・検証してから完了とすること**（承認ありモードでは要否をユーザーに確認し、自律検証モードでは確認せず実施する。手順は `.claude/skills/inject-script-dev`「実DOM検証の必須確認」）。（例: 引用の入れ物が `data-slot="embedded-tweet-frame"` を持ち、自分の ID を指す `aria-labelledby` を持つため通知カードと区別できない、といった事実は実 DOM 調査でしか判明しない）
+
+## X の画面刷新（2026-12）と共有ハブ `x_dom.ts`（`window.__mcxXDom`）
+
+2026-12 に X の Web が全面刷新され、inject の要素特定がほぼ全滅した。刷新で消えたもの・変わったものは次のとおり。
+
+- `data-testid` がほぼ全廃された。
+- `header[role=banner]`、`#layers`、`time` 要素が無くなった。
+- `article[role=article]` は `div[role=article][data-href] > article[role=none]` になった。
+- `main` から role が無くなった。
+- タブは `[role=tab]` になった。ホームは `button`、通知は `a`。
+- セルは `section ul > li[data-index]` になった（仮想リスト）。
+
+**X は新旧の画面を切り替えながら配信する**（2026-12-20、同じ Android エミュレータで、アプリの再起動前は新 DOM、再起動後は刷新前の DOM（`data-testid` あり）が配信された）。そのため旧セレクタは消さずに併用する。新旧の差は **共有ハブ `x_dom.ts` に閉じ込める**。各 inject は X の要素特定をハブ経由で行い、旧 DOM のセレクタも代替として残す（段階的な配信や巻き戻しに備えるため）。
+
+ハブの連結と使い方:
+
+- ハブは `dom_observer` → 言語 → `i18n` の直後に、カラムとポップアップの両方へ連結する（`mod.rs` の `X_DOM_HUB`）。`minimal_injection` には入れない。
+- エントリ間で共有する判定は、ES import ではなくハブに置く（共有チャンクで連結が壊れるため。前節の制約）。
+- テストでハブを読むときは `delete window.__mcxXDom` と `vi.resetModules()` の後に `import "./x_dom"` する（`x_dom.test.ts` の `loadHub`）。fixture は `x_dom_test_dom.ts`。
+- タブ（`tab_selector.ts`）は、描画されてからクリックが効くまで間があり、早すぎるクリックは無視される（クリックしても X が保存済みのタブ（フォロー中）のままになる）。成功条件は `aria-selected="true"` になること（新旧どちらの DOM も持つ）で、選択されるまで 500ms 間隔でクリックし直し、選択後も 2 秒は X が戻すのを見張る。選択中のタブのクリックは更新になるので、すでに選択済みならクリックしない。
+
+要素特定の方針: role / aria の構造 / `data-href` / `aria-labelledby` の ID 接尾辞 / `svg[data-icon]` / href / `nav` と `main` の位置関係を使う。Tailwind のクラス名と、言語依存の aria-label は使わない。
+
+実測した事実（2026-12-20、WebView2 + CDP、Chrome）:
+
+- **ブレークポイント**:
+  - 512px 未満: 下部ナビ（`nav`）と FAB（`button`）が出て、`main header` の 1 行目がトップバー（アバター / ロゴ / 購入する）になる。インライン投稿欄は DOM に残るが非表示。
+  - 512px 以上: 左カラムが出る。
+  - 1024px 以上: 右の `aside` が出る。
+
+  PC のカラム（幅 350px）でも狭い幅の表示になる。モバイル UA でも構造は同じ。
+
+- **ナビ**: 左カラムと下部ナビは、どちらも `a[href="/home"]` を含む `nav` を持ち、`main` を含まない枝にある。
+  - 下部ナビの枝は、`main` を含む兄弟より DOM 順で後ろにある（`isBottomNavBranch`）。幅の計測は使わない。
+  - 印は属性（`data-mcx-hide-header` / `data-mcx-hide-tweet-input`）で付け、style 要素の有無を表示のスイッチにしている（`useHeaderCustomizer.ts`）。
+- **トップバー行を隠すのはホーム（`/home`）と通知（`/notifications` とその配下）だけ**（`headerTopRows`。URL の pathname で判定）。検索・ブックマーク・プロフィール・リストなどの `<header>` にも tablist と他の行があるので、構造だけで判定すると検索ボックス・戻るボタン・見出しの行まで隠れる（刷新前は左ナビ `header[role=banner]` だけが対象で、これらは隠れなかった）。URL が変わったら印を外す必要があるが、`useHeaderCustomizer` は DOM の変化のたびに判定し直すので、SPA 遷移の DOM 差し替えで追従する。
+- **投稿詳細と通知ページの `article`**（実測）: 投稿詳細の対象投稿と、通知ページのいいね・リポスト・フォロー等のカードは、role の無い `article`（`li[data-index]` の中）。通知のカードは `div[role=link]` の中、詳細の対象投稿は `div.contents` の中にある。刷新前は全部 `article[role=article]` だったので、NG ワード・広告の対象にするため、ハブの `screenedPostsIn` は `[role=article]` に加えて「セルの中の role の無い article（他の article に入れ子でないもの）」を返す。自動更新の新着判定などが使う `postsIn` は広げていない（通知カードの `data-href` の status ID は通知の時刻と無関係なので、新着判定に混ぜない）。
+- **投稿詳細の対象投稿の写真**: `-attachments` の ID を持たないので、タイムラインと同じ「`-attachments` の直下の子」で外枠を探せない。写真のリンクから上へたどり、**文字を含まない最も外側の入れ物**（写真だけなら添付の入れ物、リンクカードや引用が同居していれば写真の外枠）に幅を掛ける（`small_image.ts`）。メディアの中に文字は無い（本文・投稿者名・時刻の行は兄弟側にある）。引用の中の写真は対象外のまま。
+- **投稿の各部**: `aria-labelledby` の ID の接尾辞（`-promoted` / `-social` / `-author` / `-time` / `-text` / `-attachments` / `-counts`）で特定できる（`labelledPart`）。
+  - status ID は `data-href` から取る。投稿詳細の対象投稿（role 無しの `article`）は URL から取る。
+  - 時刻は snowflake（`snowflakeToTimeMs`）から計算する。
+- **fiber**: 旧キー（`tweet.id_str` / `variants` / `videoId.id` / `media[0].source.variants`）は無くなり、Relay の参照になった。
+  - 投稿は `tweetResults.rest_id`。
+  - 動画は `video.parentElement` から数段上の `children.props` にある `mediaPermalink` / `progressiveSrc` / `controlBarTopContent.props.media.video_info.variants`（`{bitrate, content_type, url}`）。
+- **引用**: `div[data-slot="embedded-tweet-frame"][role=link][tabindex="0"][data-href]`。自分の ID を指す `aria-labelledby` を持つので、それでは通知カードと区別できない。
+- **動画**: プレイヤーのルートは `video` の親。
+  - 再生ボタンと全面ボタンは **svg（アイコン）の有無で区別する**（`aria-label` は言語で変わる）。再生ボタンは、`video` の次の兄弟の中で、操作の帯（`[role=slider]` を含む）の外にあり、`tabindex="-1"` でなく、svg を子孫に持つ button。
+  - 全面の透明ボタンは svg を持たない button で、Android のサムネイルのタップ判定に使う。PC は `tabindex=-1`、モバイル版（Android の WebView）は `tabindex` 無しで表示されている（`aria-label=メディアを表示`）。モバイル版は同じ場所に `tabindex=-1` の再生ボタン（`display:none`）もあるので、`tabindex=-1` でないものを優先する。`tabindex` の有無だけで区別すると、モバイル版で全面ボタンを再生ボタンと取り違え、操作部とみなして長押しの拡大表示から除外する。
+  - GIF は `video[src*="/tweet_video/"]`。
+- **メディアビューア**: `[role=dialog]`。写真のビューアは `/status/<id>/photo/N`。実機の Android の動画ビューアは今も `/<user>/status/<id>/mediaviewer`（`?source=home` 付き。中身は `[role=dialog]` で、縦の動画フィードとして video が複数あり、裏の `main` のタイムラインの video も DOM に残る）。どちらも dialog 内の動画だけを対象にする（`isMediaViewerOpen` / `isMediaViewerVideo`。dialog が無い旧 DOM のときだけ URL のみで判定する）。
+  - 自動再生の停止と自動再生は、dialog の中の動画に限る（裏の投稿詳細の動画は止める）。
+- **新着ピル**: 幅の広い PC 版は `[role=status]` の中の `button[aria-keyshortcuts="."]`。狭い幅（Android・狭いカラム）では `role=status` が無く、`aria-keyshortcuts` も無いことがある（中は img のアバター、svg なし）。判定は言語非依存で、(1) `button[aria-keyshortcuts="."]`（role=status の有無を問わない）、(2) 無ければ section 内でリスト（`li[data-index]` を子に持つ `ul`）と `[role=article]` の外にある最初の `button`。`data-mcx-blur-toggle` と旧 DOM のセル内は除く。更新操作のクリック検出も同じ判定（ハブの `newPostsButtonIn`）。
+- **写真ビューアの裏にタイムラインが残る**: 新しい X の写真ビューア（`/status/<id>/photo/N`）は、ホームの上に重なる `[role=dialog]` で、裏のタイムラインは DOM に残ったまま（位置も失われない）。旧 DOM は全画面遷移でタイムラインが作り直される。そのため `return_to_last_read.ts` の「写真から戻ったら開いた投稿を画面上端へ送る」復元は、写真を開いた投稿の要素が戻った時点でまだ DOM に残っていて同じ status ID なら何もしない（動かすと約 250px ずれる）。旧 DOM で要素が作り直されていれば従来どおり復元する。
+  - 長押し・ホバーの拡大表示の除外（`media_preview_target.ts`）は URL の判定に `isMediaViewerOpen`（`/mediaviewer` も含む）を使う。`isMediaViewerPathname`（`/photo|video/N` のみ）だけだと、Android の動画ビューア（`/mediaviewer`）で長押しすると X 標準の 2x 再生と同時に独自メニューが出る。
+- **GIF の保存**: GIF の `video` は fiber に variants を持たず、`src` が `https://video.twimg.com/tweet_video/*.mp4` を直接指す。`videoInfoOf` は variants が無いとき `video.currentSrc || video.src` が http(s) の `.mp4` なら 1 本の variant にする（blob は対象外）。動画 ID は permalink から取れる。
+- **投稿欄を隠す対象**: `inlineComposers` は pathname が `/home` のページと投稿詳細（`/<user>/status/<id>`）だけで返す。`main form` の textarea は DM・Grok・検索・リスト等にもあるので、ページを限らないと関係ない入力欄まで隠れる。SPA 遷移は `subscribeDomChanges` で印を付け直すので、ホームを離れると印が外れる。
+- **横ホイールの中継（`scroll_event.ts`、PC）**: ホイールの対象から祖先に、その方向へまだ横スクロールできる要素（`overflow-x` が auto/scroll で端に達していない。写真のカルーセル等）があれば中継せず X に任せる。新 DOM の複数枚の写真は横スクロールする入れ物に並ぶため、奪うとカルーセルが動かない。
+- **タブ**: タブのラベルは二重に描画される（`textContent` は「おすすめおすすめ」）。`tabLabel` で取る。
+- **通知の新着**: `time` が無いため、識別子の集合で判定する。識別子は fiber の `notification-<id>`、メンションは status ID。
+- **隠した投稿の空白**: X の仮想リストは li の高さを測って後続の `translateY` を決めるが、**高さ 0 の測定値は無視する**。そのため `display:none` でも `remove()` でも空白が残る。
+  - li を `height:1px; overflow:hidden; visibility:hidden`（important）にすると、X が測り直して詰める（`collapseCell` / `expandCell`、印は `data-mcx-ad-hidden` / `data-mcx-ng-hidden`）。
+  - 隠したかどうかは印の属性で判定する（rect では判定できない）。
+  - 画面より上の測定済みの li を後から隠すと、見ている位置が上へ飛ぶ（X は `scrollTop` を補正しない）。
+- **安全領域の余白（Android）**: 刷新後の X は `viewport-fit=cover` と `--safe-area-*`（`env(safe-area-inset-*)`）を body の余白・ヘッダの上余白・ページ高さに使う。Android の WebView はカラムが画面端に無くてもステータスバー等の inset（実測: 上 55px・下 24px）を報告するため、タブ列の上に空白が残る。旧 X はこの変数を使っていなかった。`mobile_area_hide.ts` の `applySafeAreaReset` が 4 変数を `0px !important` に上書きして戻す。
+- **未確認**: 広告の実物、センシティブ警告、投稿完了のトースト、通知のまとめ表示、en 表示、Android 実機のメディアビューア。
 
 ## inject スクリプトの制約
 
@@ -23,6 +88,7 @@ inject スクリプトは X(twitter.com) の実 DOM 構造に依存する。X �
 - Android のメディアのポップアップ用ブリッジの JS 名 `__mcxMediaPopupBridge` は、`MainActivity.kt`（`MEDIA_POPUP_BRIDGE_JS_NAME`）と inject（`image_popup.ts` / `video_long_press_menu.ts`）、`types.d.ts` で一致させる。複数カラム表示フラグ `window.__mcxMultiColumnActive` は Kotlin（`MediaPopupFlagSync.kt` の `mediaPopupFlagScript`）が設定する。詳細は `android-notes.md`「メディアのポップアップ（複数カラム表示時）」。
 - Android の長押しの拡大表示用ブリッジの JS 名 `__mcxMediaPreviewBridge` は、`MainActivity.kt`（`MEDIA_PREVIEW_BRIDGE_JS_NAME`）と inject（`media_preview_touch.ts`）、`types.d.ts` で一致させる。ネイティブが呼び返す `window.__mcxMediaPreviewTouch`（`onPlaying` / `onClosed` / `onPopupSelected`）の名前は `MediaLayerController.kt` の `mediaPreviewCallbackScript` と一致させる。詳細は `android-notes.md`「メディアの拡大表示（長押し）」。
 - `window.__mcxVideoMenuInfo.popupUrl(element)` は、`video_long_press_menu.ts` が公開し `media_preview_touch.ts` が読む受け口（inject のエントリ間は import できないため）。動画ポップアップを開ける条件を満たすときだけ表示ページの URL を返す。ポップアップの起動スクリプトには `video_long_press_menu` が無いので、ポップアップ内のメニューに「ポップアップで表示」は出ない。表示ページの URL の `/video/<n>` の n は `findLongPressMediaIndex` が数える。数え方は `image_popup.ts` の `findMediaIndex` と同じ（`tweetPhoto` と、`tweetPhoto` に包まれない `previewInterstitial`）にする。
+- ページ内に作るメニュー（`video_long_press_menu.ts` の `#tv-video-long-press-menu`、`context_menu.ts` の `#tv-context-menu`）は、ページの移動（`popstate`、呼んだ後に `location.href` が変わる `pushState` / `replaceState`、非表示、`pagehide`）で閉じる。Android の戻る操作は `WebView.goBack()` で SPA の履歴が戻り `popstate` が起きるため、クリックでしか閉じないとビューアを閉じた後もメニューが残る。履歴フックは各ファイルの即時関数内で 1 回だけ包み、元の関数へ this・引数・戻り値をそのまま渡す（`return_to_last_read.ts` の履歴フックと共存させる）。URL が変わらない `replaceState`（X は `/mediaviewer` を `/mediaViewer` に書き換える）では閉じない。
 
 ### 既知の警告（対応不要）: X ページの DevTools に出る `ipc.localhost` の CSP 違反
 
@@ -65,6 +131,23 @@ inject の自前 UI 文言（ポップアップで開くメニュー、ヘッダ
 | おすすめ・リストタブ（ホーム）                      | 選択中タブの再クリック（`reselectTab`）        | 再クリックだけで `HomeTimeline` / `ListLatestTweetsTimeline` が発火する（実測）                                                                                                                                         |
 | フォロー中                                          | `focus` イベント＋新着ボタンのクリック         | タブ再クリックはドロップダウンが開くだけで取得できない                                                                                                                                                                  |
 | リスト詳細（`pageType: "list"`）                    | **自動更新の対象外**                           | 軽い再取得の手段が無い。設定パネルの自動更新設定・カウントダウンも出さない（`isAutoReloadSupported`）                                                                                                                   |
+
+### 新しい X の画面での更新方式（2026-12-20 実測）
+
+上の表は刷新前の X の実測。新しい X（`li[data-index]` のセル・`button[role=tab]`）では次のとおり変わる。**取得が起きたかは fetch（Playwright の `page.on('request')` など）で観測して判定する**（DOM の変化や画面だけでは新着が無かっただけと区別できない）。
+
+| ページ（新しい X）             | 方式                                                       | 実測                                                                                                                                                      |
+| ------------------------------ | ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| おすすめ・リストタブ（ホーム） | 選択中のボタンのタブの再クリック（`reselectTab`）          | `HomeTimeline` / `ListTimeline`（Windows・Android とも取得される）。`a[role=tab]`（探索ページなど）は押すと URL が変わるので押さない（`tagName !== "A"`） |
+| フォロー中（ピルが無いとき）   | Windows: 「.」キー / Android: プルして更新（タッチの再現） | `HomeLatestTimelineQuery`。focus・visibilitychange・スクロール往復では Windows・Android とも取得されない（0/N）                                           |
+| 検索                           | Windows: 「.」キー / Android: プルして更新（タッチの再現） | `SearchByRawQuery`。位置の読み出しのずらし・スクロール往復・選択中タブの再クリックでは取得されない                                                        |
+| 通知                           | `visibilitychange`（従来どおり）                           | `NotificationsTimeline`                                                                                                                                   |
+
+- 「.」キー（`dispatchRefreshShortcut`）: X の「新しいポストを読み込む」ショートカット。`document` へ keydown / keyup を送る。入力中（`isEditableTarget(activeElement)`）は送らない。**Android の新しい X は「.」を無視する**（ホーム・検索で取得 0）ので、Android（`__multiColumnXConfig.mediaPopupRequiresMultiColumn`）はプルを使う。
+- プルして更新（`dispatchPullToRefresh`）: `touchstart` → `touchmove` を 15px ずつ（約 16ms 間隔）450px 下へ → `touchend` を、指の位置（画面中央・y=400）にある**要素**へ送る。`document.body` / `section` / `main` へ送ると X は反応しない（実測: 要素 3/3、body は 1/4 以下）。先頭へ戻した直後（`triggerReload(true)` のスクロール直後）は X がスクロール位置を更新する前で無視されるため、250ms 待ってから始める（待ち 0ms: 1/3、100ms: 3/3、250ms: 3/3）。実測は Android エミュレータ（フォロー中 4/4、検索 3/3）。
+- 自前で送る入力（キー・タッチ）は `dispatchingOwnInput` の間だけユーザー操作・更新ローディングバーの合図・押下中の判定に数えない（数えるとプル後に自動更新が止まる／自動更新でバーが出る）。
+- 新しい X のタイムラインの判定は `isNewTimelineDom`（セルがあり `[data-testid="cellInnerDiv"]` が無い）。セルが無いときは従来の方式へ回る。旧 DOM の検索は従来どおり位置のずらし。
+- 検索は 15 分あたりの上限が小さい（`SearchByRawQuery` は 50 回程度）ので、実機の計測で連打しないこと。
 
 従来のスクロール往復（`triggerScrollRoundtrip`。**検索で必要な要素が見つからないときの退避用に残る**方式。通知からは使わない）の実測パラメータ（変更するときは必ず再計測すること）:
 
@@ -150,7 +233,11 @@ inject の自前 UI 文言（ポップアップで開くメニュー、ヘッダ
 
 ### 開発ビルドでの自動更新の二重実行（`useAutoReload`）
 
-`setRemaining` の更新関数の中で `invoke` していたため、`React.StrictMode`（`src/main.tsx`）の開発ビルドでは更新関数が 2 回実行され、自動更新ごとに `triggerReload` が同じミリ秒に 2 回呼ばれていた（2026-10-07 実測。リリースビルドでは 1 回）。残り秒数を ref で持ち、副作用は `setInterval` のコールバック本体で行う。state の更新関数に副作用を書かないこと。
+`setRemaining` の更新関数の中で `invoke` していたため、`React.StrictMode`（`src/main.tsx`）の開発ビルドでは更新関数が 2 回実行され、自動更新ごとに `triggerReload` が同じミリ秒に 2 回呼ばれていた（2026-10-07 実測。リリースビルドでは 1 回）。state の更新関数に副作用を書かないこと。現在の自動更新はフックごとのタイマーではなくスケジューラ（`autoReloadScheduler`）が 1 本の tick で発火し、`useAutoReload` は表示用の状態を購読するだけである（`auto-reload-throttle-notes.md`）。
+
+### タイムライン応答の報告（自動停止の入力）
+
+`auto_reload.ts` のタイムライン取得の観測（XHR は `installTimelineXhrObserver`、fetch は `installTimelineFetchObserver`）は、完了時（`loadend`）の `status` とレスポンスヘッダ（`headersRaw`）を `report_timeline_response` で報告する（Android は既存のレート制限ブリッジに `kind: "timelineResponse"` で載せる）。報告するのは 429・403 か、レート制限ヘッダが 3 つ揃った応答だけ。レート制限モニターの設定（`apiRateLimitMonitorEnabled`）が OFF でも動く。対象は URL が `*Timeline`（旧）または新しい X の `HomeLatestTimelineQuery` / `SearchByRawQuery` の取得（`UserTweets` / `TweetDetail` などは含めない。`refresh_loading_logic.ts` の `isTimelineRequestUrl`）。**新しい X はタイムライン取得に XHR ではなく fetch を使う**（実測: `HomeTimeline`・`HomeLatestTimelineQuery`（フォロー中）・`ListTimeline`・`NotificationsTimeline`・`SearchByRawQuery`（検索）。XHR は `flow/timeline.json` だけ）。fetch は応答の `status` とヘッダーだけを読み（本文は読まず clone もしない）、呼び出し側には元の Promise をそのまま返す。ヘッダーは `getAllResponseHeaders()` と同じ形式の文字列に直して XHR と同じ経路で報告する。レート制限モニター（`api_rate_limit_monitor.ts`）も fetch を観測する（`__fetchRateLimitPatched`）。
 
 ### 自動更新と手動更新
 
@@ -176,7 +263,7 @@ inject の自前 UI 文言（ポップアップで開くメニュー、ヘッダ
 - 対象は `triggerReload(true)`（手動更新）と、X 自身が処理する更新操作（下記）。自動更新（`triggerReload()`）とプルダウン更新は対象外。`isScrolling()` で更新自体がスキップされたときは出さない（`startRefreshLoading` は `isScrolling()` の直後）。
 - X 自身の更新操作（選択中タブの再クリック、新着ポストのピル、「.」キー）も `startWatchers()` が `window` の `click` / `keydown`（capture, passive）で検知してバーを出す。ページ種別の制限なし。選択中でないタブの切替は対象外。
 - 判定は `refresh_loading_logic.ts` の `isLoadingRefreshClickTarget` / `isLoadingRefreshShortcut` / `isEditableKeyTarget`。これは `return_to_last_read_logic.ts` の `isRefreshClickTarget` / `isRefreshShortcut` / `isEditableEventTarget` と**同じ条件の複製**。`return_to_last_read_logic.ts` は別 inject エントリのため `auto_reload.ts` から import できない（共有チャンクが生じ、`include_str!` 連結が壊れる）。連結後のトップレベル名の重複を避けるため別名にしている。**判定条件を変えるときは両方を揃えること**（前回の境目へ戻る機能側も同様）。
-- 終了条件は、手動更新の**後に始まった** GraphQL `*Timeline` の XHR がすべて完了（`loadend`）したら、最低表示 400ms 経過後に消える。取得が一度も始まらなければ 1.5 秒で消える。全体の上限は 15 秒。ページ遷移（`location.pathname` の変化）でも消える。
+- 終了条件は、手動更新の**後に始まった** GraphQL のタイムライン取得（XHR は `loadend`、fetch は応答の到着）がすべて完了したら、最低表示 400ms 経過後に消える。取得が一度も始まらなければ 1.5 秒で消える。全体の上限は 15 秒。ページ遷移（`location.pathname` の変化）でも消える。
 
 ### 実測（2026-11-05、WebView2 + CDP、実アカウント）
 
@@ -193,7 +280,7 @@ X の XHR ラッパーは `timeout` の既定が 0（無制限）で固定のタ
 
 ### 落とし穴
 
-- XHR パッチは `api_rate_limit_monitor.ts` とは**別のフラグ**（`__mcxLoadingXhrPatched`）で 1 回だけ行う（監視設定に左右されない）。再注入時はパッチを重ねず `window.__mcxTimelineXhrListener` を差し替える。
+- XHR・fetch のパッチは `api_rate_limit_monitor.ts` とは**別のフラグ**（`__mcxLoadingXhrPatched` / `__mcxLoadingFetchPatched`）で 1 回だけ行う（監視設定に左右されない）。再注入時はパッチを重ねず `window.__mcxTimelineXhrListener` を差し替える。
 - バーは `document.documentElement` 直下に置き、`pointer-events: none`・`aria-hidden="true"`。`prefers-reduced-motion` では静止表示にする。不確定アニメーションは `transform` のみでレイアウトを動かさない。
 - バーを隠すときは要素ごと `remove()` する（再表示時に作り直す。値が変わるときだけ代入して MutationObserver とのループを避ける）。
 - 手動更新の前から進行中だった取得は追跡しない（`requestStarted` は表示中のみ pending に入れる）。再度の手動更新ではバーは 1 本のまま、起点時刻だけ更新する。

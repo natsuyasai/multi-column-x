@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { useEffect, useLayoutEffect } from "react";
 import { expect, fn, userEvent, within } from "storybook/test";
 import { UpdateDialog } from "@/components/UpdateDialog/UpdateDialog";
+import i18n from "@/i18n";
 import type { AppUpdate } from "@/services/updater";
 import { installThemeTokens } from "@/test-utils/storyTheme";
 import {
@@ -90,12 +91,15 @@ async function expectFitsAndScrollable(dialog: HTMLElement) {
   if (dialog.scrollHeight > dialog.clientHeight) {
     await expect(getComputedStyle(dialog).overflowY).toMatch(/auto|scroll/);
   }
+  // 4つの選択肢のどれにもスクロールで到達でき、画面内に表示できる
   const buttons = dialog.querySelectorAll<HTMLElement>("button");
-  const last = buttons[buttons.length - 1];
-  last.scrollIntoView({ block: "end" });
-  const lastRect = last.getBoundingClientRect();
-  await expect(lastRect.top).toBeGreaterThanOrEqual(0);
-  await expect(lastRect.bottom).toBeLessThanOrEqual(window.innerHeight);
+  await expect(buttons.length).toBe(4);
+  for (const button of buttons) {
+    button.scrollIntoView({ block: "end" });
+    const buttonRect = button.getBoundingClientRect();
+    await expect(buttonRect.top).toBeGreaterThanOrEqual(0);
+    await expect(buttonRect.bottom).toBeLessThanOrEqual(window.innerHeight);
+  }
   await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(
     document.documentElement.clientWidth,
   );
@@ -118,6 +122,8 @@ const meta: Meta<typeof UpdateDialog> = {
     progress: null,
     onInstall: fn(),
     onLater: fn(),
+    onSnooze: fn(),
+    onSkip: fn(),
   },
 };
 
@@ -132,6 +138,11 @@ export const Default: Story = {
     // 「更新する」で onInstall が呼ばれる
     await userEvent.click(canvas.getByText("更新する"));
     await expect(args.onInstall).toHaveBeenCalled();
+    // 「しばらく表示しない」「このバージョンをスキップ」で各コールバックが呼ばれる
+    await userEvent.click(canvas.getByText("しばらく表示しない（3日間）"));
+    await expect(args.onSnooze).toHaveBeenCalled();
+    await userEvent.click(canvas.getByText("このバージョンをスキップ"));
+    await expect(args.onSkip).toHaveBeenCalled();
   },
 };
 
@@ -206,11 +217,16 @@ export const AndroidFitsLargeScale: Story = {
 };
 
 export const InstallingLooksDisabled: Story = {
-  name: "更新中は両方のボタンが無効で見た目でも無効だと分かる",
+  name: "更新中は4つの選択肢が無効で見た目でも無効だと分かる",
   args: { installing: true },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    for (const name of ["後で", "更新中..."]) {
+    for (const name of [
+      "このバージョンをスキップ",
+      "しばらく表示しない（3日間）",
+      "後で",
+      "更新中...",
+    ]) {
       const button = canvas.getByRole("button", { name });
       await expect(button).toBeDisabled();
       await expect(Number(getComputedStyle(button).opacity)).toBeLessThan(1);
@@ -238,7 +254,52 @@ export const KeyboardFocusShowsRing: Story = {
     const canvas = within(canvasElement);
     await userEvent.tab();
     const focused = document.activeElement as HTMLElement;
-    await expect(focused).toBe(canvas.getByRole("button", { name: "後で" }));
+    await expect(focused).toBe(
+      canvas.getByRole("button", { name: "このバージョンをスキップ" }),
+    );
     await expect(getComputedStyle(focused).outlineStyle).not.toBe("none");
+  },
+};
+
+// 上からスキップ・しばらく表示しない・（後で | 更新する）の3行に並ぶことを検査する
+async function expectThreeRows(canvasElement: HTMLElement, names: string[]) {
+  const canvas = within(canvasElement);
+  const [skip, snooze, later, install] = names.map((name) =>
+    canvas.getByRole("button", { name }).getBoundingClientRect(),
+  );
+  await expect(skip.bottom).toBeLessThanOrEqual(snooze.top);
+  await expect(snooze.bottom).toBeLessThanOrEqual(later.top);
+  await expect(later.top).toBe(install.top);
+  await expect(later.right).toBeLessThanOrEqual(install.left);
+}
+
+export const ThreeRowsOrder: Story = {
+  name: "選択肢がスキップ・しばらく表示しない・後でと更新するの順に3行で並ぶ",
+  play: async ({ canvasElement }) => {
+    await expectThreeRows(canvasElement, [
+      "このバージョンをスキップ",
+      "しばらく表示しない（3日間）",
+      "後で",
+      "更新する",
+    ]);
+  },
+};
+
+export const ThreeRowsOrderInEnglish: Story = {
+  name: "英語表示でも選択肢の3行の並びが崩れない",
+  decorators: [
+    (Story) => {
+      // グローバル decorator が適用する locale より後に評価されるため、ここで英語を強制する
+      void i18n.changeLanguage("en");
+      return <Story />;
+    },
+  ],
+  play: async ({ canvasElement }) => {
+    await expectThreeRows(canvasElement, [
+      "Skip this version",
+      "Don't show for 3 days",
+      "Later",
+      "Update",
+    ]);
   },
 };

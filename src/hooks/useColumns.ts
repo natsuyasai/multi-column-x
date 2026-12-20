@@ -8,6 +8,7 @@ import { evacuateColumnWebviews } from "./columnWebviewPlacement";
 import { useColumnAddition } from "./useColumnAddition";
 import { useColumnRecreation } from "./useColumnRecreation";
 import { useColumnRemoval } from "./useColumnRemoval";
+import { useDesktopColumnVisibility } from "./useColumnVisibility";
 import { useColumnWebviewRebuild } from "./useColumnWebviewRebuild";
 import { useDesktopColumns } from "./useDesktopColumns";
 import { useMobileColumns } from "./useMobileColumns";
@@ -51,8 +52,10 @@ export function useColumns() {
     setActiveColumn,
   });
 
+  useDesktopColumnVisibility({ columnBounds, containerRef, dialogOpenRef });
+
   const restoreColumns = useCallback(
-    async (topBarHeight: number) => {
+    async (topBarHeight: number, onReady?: () => void) => {
       if (!containerRef.current) return;
       const containerHeight = containerRef.current.clientHeight;
       const scrollLeft = scrollbarRef.current?.scrollLeft ?? 0;
@@ -63,7 +66,7 @@ export function useColumns() {
       } = useAppStore.getState();
 
       if (isMobile) {
-        await restoreMobileColumns(currentColumns, currentAccounts);
+        await restoreMobileColumns(currentColumns, currentAccounts, onReady);
         return;
       }
 

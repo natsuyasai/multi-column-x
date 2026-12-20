@@ -14,7 +14,8 @@ import type { GlobalSettings } from "@/types";
 
 interface UseMobileSwipeBarSyncArgs {
   isMobile: boolean;
-  columnsRestored: boolean;
+  /** 画面に表示されるカラムを作り終えたか（残りのカラムの作成は待たない） */
+  visibleColumnsReady: boolean;
   globalSettings: GlobalSettings;
   anyDialogOpen: boolean;
   resolvedTheme: ResolvedTheme;
@@ -22,7 +23,7 @@ interface UseMobileSwipeBarSyncArgs {
 
 export function useMobileSwipeBarSync({
   isMobile,
-  columnsRestored,
+  visibleColumnsReady,
   globalSettings,
   anyDialogOpen,
   resolvedTheme,
@@ -36,7 +37,7 @@ export function useMobileSwipeBarSync({
   // Gravity+bottomMargin ではなく絶対 y にするのは、IME表示・回転時のズレを避けるため）。
   // カラム復元前・非モバイルでは呼ばない。
   const syncMobileSwipeBar = useCallback(() => {
-    if (!isMobile || !columnsRestored) return;
+    if (!isMobile || !visibleColumnsReady) return;
     const swipeAreaHeight = resolveSwipeAreaHeight(globalSettings);
     const visible =
       globalSettings.mobileSwipeAreaEnabled &&
@@ -50,18 +51,24 @@ export function useMobileSwipeBarSync({
       globalSettings.mobileSwipeAreaOpacity,
       resolvedTheme === "dark",
     ).catch(logError("syncMobileSwipeBar"));
-  }, [isMobile, columnsRestored, globalSettings, anyDialogOpen, resolvedTheme]);
+  }, [
+    isMobile,
+    visibleColumnsReady,
+    globalSettings,
+    anyDialogOpen,
+    resolvedTheme,
+  ]);
 
-  // (a) 起動時: カラム復元完了後に初回反映する
+  // (a) 起動時: 画面に表示されるカラムの作成後に初回反映する
   useEffect(() => {
     syncMobileSwipeBar();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [columnsRestored]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- visibleColumnsReady 変化時のみ初回反映する（syncMobileSwipeBar の変化では再実行しない）
+  }, [visibleColumnsReady]);
 
   // (b) 設定変更時: スワイプ領域の有効/高さ/透過度が変わるたびに反映する
   useEffect(() => {
     syncMobileSwipeBar();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- スワイプ領域の設定値の変化時のみ反映し、globalSettings 全体の変化では再実行しない
   }, [
     globalSettings.mobileSwipeAreaEnabled,
     globalSettings.mobileSwipeAreaHeight,
@@ -72,7 +79,7 @@ export function useMobileSwipeBarSync({
   // OS配色変更にもライブ追従するため、この変化を見るだけで反映できる
   useEffect(() => {
     syncMobileSwipeBar();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- resolvedTheme 変化時のみ反映する（syncMobileSwipeBar の変化では再実行しない）
   }, [resolvedTheme]);
 
   // (e) 画面回転・ウィンドウリサイズ時: syncMobileSwipeBar 内の y は

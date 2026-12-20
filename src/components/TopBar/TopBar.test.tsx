@@ -5,6 +5,7 @@ import { createElement } from "react";
 import type { ComponentProps } from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import i18n from "@/i18n";
+import { useAutoReloadStore } from "@/store/useAutoReloadStore";
 import { expectAccessibleControls } from "@/test-utils/a11y";
 import { expectNoJapanese } from "@/test-utils/japanese";
 import type { Column, Account } from "../../types";
@@ -90,6 +91,7 @@ const defaultProps = {
   onAccountManager: vi.fn(),
   onAppSettings: vi.fn(),
   onReloadAll: vi.fn(),
+  reloadAllDisabled: false,
   onComposeTweet: vi.fn(),
   onOpenLinkPopup: vi.fn(),
   onJumpToColumn: vi.fn(),
@@ -98,7 +100,12 @@ const defaultProps = {
   apiRateLimitMonitorEnabled: true,
   apiRateLimits: {},
   onApiRateLimitPopoverOpenChange: vi.fn(),
+  onAutoReloadPausePopoverOpenChange: vi.fn(),
 };
+
+beforeEach(() => {
+  useAutoReloadStore.setState(useAutoReloadStore.getInitialState());
+});
 
 describe("TopBar", () => {
   it("ツイート作成ボタンをクリックすると onComposeTweet が呼ばれる", async () => {
@@ -159,6 +166,19 @@ describe("TopBar", () => {
     render(<TopBar {...defaultProps} onReloadAll={onReloadAll} />);
     await userEvent.click(screen.getByTitle("全カラムを再読み込み"));
     expect(onReloadAll).toHaveBeenCalledTimes(1);
+  });
+
+  it("reloadAllDisabledのとき全カラム更新ボタンがdisabledになり押しても呼ばれない", async () => {
+    const onReloadAll = vi.fn();
+    render(
+      <TopBar {...defaultProps} onReloadAll={onReloadAll} reloadAllDisabled />,
+    );
+    const button = screen.getByTitle(
+      "全カラム更新の直後は少し待つ必要があります",
+    );
+    expect(button).toBeDisabled();
+    await userEvent.click(button);
+    expect(onReloadAll).not.toHaveBeenCalled();
   });
 
   it("トップバーを展開しても全カラム再読み込みボタンが使える", async () => {
@@ -855,5 +875,33 @@ describe("TopBar 表示言語", () => {
     expect(screen.getByText("Add column")).toBeInTheDocument();
     expect(screen.getByTitle("Collapse toolbar (Ctrl+B)")).toBeInTheDocument();
     expect(screen.queryByText("カラム追加")).not.toBeInTheDocument();
+  });
+
+  it("自動更新の停止中のアカウントが無いときは停止中の表示が出ない", () => {
+    render(<TopBar {...defaultProps} />);
+    expect(
+      screen.queryByRole("button", { name: "自動更新の停止中の内容" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("自動停止中のアカウントがあるとAPIレート制限モニターが無効でも停止中の表示が出て開閉が通知される", async () => {
+    useAutoReloadStore
+      .getState()
+      .setSnapshot(
+        {},
+        { "acc-1": { until: Date.now() + 60_000, reason: "denied" } },
+      );
+    const onAutoReloadPausePopoverOpenChange = vi.fn();
+    render(
+      <TopBar
+        {...defaultProps}
+        apiRateLimitMonitorEnabled={false}
+        onAutoReloadPausePopoverOpenChange={onAutoReloadPausePopoverOpenChange}
+      />,
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "自動更新の停止中の内容" }),
+    );
+    expect(onAutoReloadPausePopoverOpenChange).toHaveBeenCalledWith(true);
   });
 });

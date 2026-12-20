@@ -14,6 +14,8 @@ import SettingsIcon from "../../assets/icons/settings.svg?react";
 import { useAutoReload } from "../../hooks/useAutoReload";
 import type { Column, Account, ApiRateLimitBucket } from "../../types";
 import { ApiRateLimitIndicator } from "../ApiRateLimitIndicator/ApiRateLimitIndicator";
+import { AutoReloadCountdown } from "../AutoReloadCountdown/AutoReloadCountdown";
+import { AutoReloadPauseIndicator } from "../AutoReloadPauseIndicator/AutoReloadPauseIndicator";
 import styles from "./MobileTabBar.module.scss";
 import { useMenuOverflowFade } from "./useMenuOverflowFade";
 
@@ -41,7 +43,7 @@ const TabItem: React.FC<TabItemProps> = ({
 }) => {
   const { t } = useTranslation();
   const isExternal = isExternalColumn(column);
-  const { remaining } = useAutoReload({
+  const { remaining, pause, queued } = useAutoReload({
     columnId: column.id,
     enabled: column.settings.autoReloadEnabled && isAutoReloadSupported(column),
     intervalSec: column.settings.autoReloadInterval,
@@ -128,7 +130,14 @@ const TabItem: React.FC<TabItemProps> = ({
         style={{ backgroundColor: account?.color ?? "#888" }}
       />
       <span className={styles.label}>{getColumnLabel(column, t)}</span>
-      {showCountdown && <span className={styles.countdown}>{remaining}s</span>}
+      {showCountdown && (
+        <AutoReloadCountdown
+          remaining={remaining}
+          pause={pause}
+          queued={queued}
+          className={styles.countdown}
+        />
+      )}
     </div>
   );
 };
@@ -247,6 +256,7 @@ interface Props {
   apiRateLimitMonitorEnabled: boolean;
   apiRateLimits: Record<string, Record<string, ApiRateLimitBucket>>;
   onApiRateLimitPopoverOpenChange: (isOpen: boolean) => void;
+  onAutoReloadPausePopoverOpenChange: (isOpen: boolean) => void;
 }
 
 export const MobileTabBar: React.FC<Props> = ({
@@ -265,6 +275,7 @@ export const MobileTabBar: React.FC<Props> = ({
   apiRateLimitMonitorEnabled,
   apiRateLimits,
   onApiRateLimitPopoverOpenChange,
+  onAutoReloadPausePopoverOpenChange,
 }) => {
   const { t } = useTranslation();
   const sorted = sortByOrder(columns);
@@ -306,6 +317,12 @@ export const MobileTabBar: React.FC<Props> = ({
           >
             <PencilIcon width={18} height={18} data-testid="icon-pencil" />
           </button>
+
+          <AutoReloadPauseIndicator
+            accounts={accounts}
+            isMobile
+            onOpenChange={onAutoReloadPausePopoverOpenChange}
+          />
 
           <button
             type="button"

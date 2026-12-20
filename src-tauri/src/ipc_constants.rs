@@ -30,6 +30,9 @@ pub mod events {
     pub const VIDEO_DOWNLOAD_PROGRESS: &str = "video-download-progress";
     /// APIレート制限残量通知（inject script invoke → TS listen）{ label, bucketKey, limit, remaining, reset }
     pub const WEBVIEW_API_RATE_LIMIT: &str = "webview-api-rate-limit";
+    /// タイムライン取得の応答通知（inject script invoke → TS listen）
+    /// payload { label, accountId, status, limit, remaining, reset }。
+    pub const WEBVIEW_TIMELINE_RESPONSE: &str = "webview-timeline-response";
     /// モバイルスワイプバーの遷移確定通知（Android JNI → TS listen）payload は "left" | "right"。
     pub const MOBILE_SWIPE_NAVIGATE: &str = "mobile-swipe-navigate";
     /// モバイルスワイプバーのスワイプ中進捗通知（Android JNI → TS listen）payload は "left" | "right" | ""。
@@ -118,6 +121,10 @@ mod tests {
             ("ACCOUNT_REAUTH_COMPLETE", events::ACCOUNT_REAUTH_COMPLETE),
             ("VIDEO_DOWNLOAD_PROGRESS", events::VIDEO_DOWNLOAD_PROGRESS),
             ("WEBVIEW_API_RATE_LIMIT", events::WEBVIEW_API_RATE_LIMIT),
+            (
+                "WEBVIEW_TIMELINE_RESPONSE",
+                events::WEBVIEW_TIMELINE_RESPONSE,
+            ),
             ("MOBILE_SWIPE_NAVIGATE", events::MOBILE_SWIPE_NAVIGATE),
             ("MOBILE_SWIPE_PROGRESS", events::MOBILE_SWIPE_PROGRESS),
             ("MOBILE_SWIPE_DOUBLE_TAP", events::MOBILE_SWIPE_DOUBLE_TAP),

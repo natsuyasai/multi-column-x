@@ -7,7 +7,8 @@ use super::format::{
     EXCLUDED_GLOBAL_SETTINGS_KEYS, MAX_COLUMNS, MAX_FILE_BYTES, SCHEMA_VERSION,
 };
 use crate::commands::settings::{
-    AppSettingsData, GlobalSettingsData, MediaPreviewMaxSize, PopupWindowBoundsMode,
+    AppSettingsData, AutoReloadTiming, GlobalSettingsData, MediaPreviewMaxSize,
+    PopupWindowBoundsMode,
 };
 
 const FORBIDDEN_KEYS: [&str; 6] = [
@@ -590,6 +591,130 @@ fn ポップアップの位置とサイズが不正な値のバックアップ�
             PopupWindowBoundsMode::Fixed,
             "{invalid}"
         );
+    }
+}
+
+#[test]
+fn バックアップに自動更新の動作の設定が含まれ復元で反映される() {
+    let mut settings = sample_settings();
+    settings.global_settings.auto_reload_timing = AutoReloadTiming::Strict;
+    settings.global_settings.auto_reload_skip_when_inactive = true;
+    settings.global_settings.auto_reload_skip_when_minimized = false;
+    settings.global_settings.auto_reload_skip_hidden_columns = true;
+
+    let file = build_export(&settings, "1.0.0", "2026-01-01T00:00:00Z");
+    let out: Value = serde_json::to_value(&file).unwrap();
+    assert_eq!(out["globalSettings"]["autoReloadTiming"], json!("strict"));
+    assert_eq!(
+        out["globalSettings"]["autoReloadSkipWhenInactive"],
+        json!(true)
+    );
+    assert_eq!(
+        out["globalSettings"]["autoReloadSkipWhenMinimized"],
+        json!(false)
+    );
+    assert_eq!(
+        out["globalSettings"]["autoReloadSkipHiddenColumns"],
+        json!(true)
+    );
+
+    let bytes = serde_json::to_vec(&file).unwrap();
+    let parsed = parse_backup(&bytes).expect("読み込める");
+    let restored = parsed
+        .global_settings
+        .apply_onto(&GlobalSettingsData::default());
+    assert_eq!(restored.auto_reload_timing, AutoReloadTiming::Strict);
+    assert!(restored.auto_reload_skip_when_inactive);
+    assert!(!restored.auto_reload_skip_when_minimized);
+    assert!(restored.auto_reload_skip_hidden_columns);
+}
+
+#[test]
+fn 新しい設定項目の無い古いバックアップを復元すると厳密で見送る条件がすべてオフになる() {
+    let mut v = envelope(vec![]);
+    v["globalSettings"] = json!({ "theme": "dark" });
+    let bytes = serde_json::to_vec(&v).unwrap();
+    let parsed = parse_backup(&bytes).expect("読み込める");
+
+    let current = GlobalSettingsData {
+        auto_reload_timing: AutoReloadTiming::Jitter,
+        auto_reload_skip_when_inactive: true,
+        auto_reload_skip_when_minimized: true,
+        auto_reload_skip_hidden_columns: true,
+        ..GlobalSettingsData::default()
+    };
+    let restored = parsed.global_settings.apply_onto(&current);
+
+    assert_eq!(restored.auto_reload_timing, AutoReloadTiming::Strict);
+    assert!(!restored.auto_reload_skip_when_inactive);
+    assert!(!restored.auto_reload_skip_when_minimized);
+    assert!(!restored.auto_reload_skip_hidden_columns);
+}
+
+#[test]
+fn バックアップから回数が復元される() {
+    let mut settings = sample_settings();
+    settings.global_settings.auto_reload_account_max_starts = 8;
+
+    let file = build_export(&settings, "1.0.0", "2026-01-01T00:00:00Z");
+    let out: Value = serde_json::to_value(&file).unwrap();
+    assert_eq!(
+        out["globalSettings"]["autoReloadAccountMaxStarts"],
+        json!(8)
+    );
+
+    let bytes = serde_json::to_vec(&file).unwrap();
+    let parsed = parse_backup(&bytes).expect("読み込める");
+    let current = GlobalSettingsData {
+        auto_reload_account_max_starts: 4,
+        ..GlobalSettingsData::default()
+    };
+    let restored = parsed.global_settings.apply_onto(&current);
+    assert_eq!(restored.auto_reload_account_max_starts, 8);
+}
+
+#[test]
+fn 回数の無い古いバックアップを復元すると4回になる() {
+    let mut v = envelope(vec![]);
+    v["globalSettings"] = json!({ "theme": "dark" });
+    let bytes = serde_json::to_vec(&v).unwrap();
+    let parsed = parse_backup(&bytes).expect("読み込める");
+
+    let current = GlobalSettingsData {
+        auto_reload_account_max_starts: 8,
+        ..GlobalSettingsData::default()
+    };
+    let restored = parsed.global_settings.apply_onto(&current);
+    assert_eq!(restored.auto_reload_account_max_starts, 4);
+}
+
+#[test]
+fn 回数が不正なバックアップも復元できる() {
+    let cases = [
+        (json!(99), 12),
+        (json!(0), 1),
+        (json!(3.6), 4),
+        (json!("文字列"), 4),
+        (Value::Null, 4),
+    ];
+    for (stored, expected) in cases {
+        let mut v = envelope(vec![]);
+        v["globalSettings"] = json!({
+            "theme": "dark",
+            "ngWords": ["foo"],
+            "autoReloadAccountMaxStarts": stored
+        });
+        let bytes = serde_json::to_vec(&v).unwrap();
+        let parsed = parse_backup(&bytes).expect("読み込める");
+        let restored = parsed
+            .global_settings
+            .apply_onto(&GlobalSettingsData::default());
+        assert_eq!(
+            restored.auto_reload_account_max_starts, expected,
+            "{stored}"
+        );
+        assert_eq!(restored.theme, "dark");
+        assert_eq!(restored.ng_words, vec!["foo".to_string()]);
     }
 }
 

@@ -26,15 +26,13 @@ class VideoDownloadForegroundService : Service() {
     when (intent?.action) {
       ACTION_START -> handleStart()
       ACTION_UPDATE -> intent.let { handleUpdate(it) }
-      ACTION_FINISH -> handleFinish()
+      ACTION_FINISH -> handleFinish(startId)
     }
     return START_NOT_STICKY
   }
 
   // フォアグラウンド昇格。通知チャンネルを作成してから startForeground する。
   private fun handleStart() {
-    // 前回の失敗の通知は、新しいダウンロードの進捗の通知に置き換える。
-    cancelVideoDownloadFailureNotification(this)
     ensureVideoDownloadNotificationChannel(this)
     val notification =
       buildNotificationBuilder(contentText = getString(R.string.video_download_preparing))
@@ -70,21 +68,26 @@ class VideoDownloadForegroundService : Service() {
   }
 
   // フォアグラウンド状態を解除して通知を消し、サービスを停止する。
-  private fun handleFinish() {
+  // 引数なしの stopSelf() だと、直後に届いた次の START ごと止めてしまい、startForeground が呼ばれずにクラッシュしうる。
+  // startId を渡せば、それより後に届いた開始が続いているときは停止しない（その開始で進捗の通知を出し直す）。
+  private fun handleFinish(startId: Int) {
     ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-    stopSelf()
+    stopSelf(startId)
   }
 
-  private fun buildNotificationBuilder(contentText: String): NotificationCompat.Builder =
-    NotificationCompat
+  private fun buildNotificationBuilder(contentText: String): NotificationCompat.Builder {
+    val spec = videoDownloadProgressNotificationSpec()
+    return NotificationCompat
       .Builder(this, VIDEO_DOWNLOAD_CHANNEL_ID)
       .setSmallIcon(android.R.drawable.stat_sys_download)
       .setContentTitle(getString(R.string.video_download_notification_title))
       .setContentText(contentText)
-      .setOngoing(true)
-      .setOnlyAlertOnce(true)
+      .setOngoing(spec.ongoing)
+      .setOnlyAlertOnce(spec.onlyAlertOnce)
+      .setForegroundServiceBehavior(spec.foregroundServiceBehavior)
       .setContentIntent(buildVideoDownloadContentIntent(this))
       .setPriority(NotificationCompat.PRIORITY_LOW)
+  }
 
   companion object {
     const val ACTION_START = "com.natsuyasai.multicolumnx.action.VIDEO_DOWNLOAD_START"

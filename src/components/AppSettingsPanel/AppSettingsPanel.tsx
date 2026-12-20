@@ -1,6 +1,7 @@
 import React, { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { ModalDialog } from "@/components/ModalDialog/ModalDialog";
+import type { AppTFunction } from "@/i18n/types";
 import {
   currentPlatformName,
   isExtensionsSupported,
@@ -31,6 +32,7 @@ import {
   OfficialSettingsSection,
 } from "./AppInfoSections";
 import styles from "./AppSettingsPanel.module.scss";
+import { AutoReloadSettingsSection } from "./AutoReloadSettingsSection";
 import { BackupTab } from "./BackupTab";
 import { ColumnDefaultsSections } from "./ColumnDefaultsSections";
 import { ColumnLayoutTab } from "./ColumnLayoutTab";
@@ -64,6 +66,10 @@ import {
 import { useAppSettingsDraft } from "./useAppSettingsDraft";
 import { useDataDirectoryDeletionRetry } from "./useDataDirectoryDeletionRetry";
 import { useSettingsCategoryNavigation } from "./useSettingsCategoryNavigation";
+import {
+  useVideoNotificationGuide,
+  type VideoNotificationGuide,
+} from "./useVideoNotificationGuide";
 
 interface AppSettingsPanelProps {
   settings: GlobalSettings;
@@ -118,6 +124,7 @@ interface CategoryRenderContext extends AppSettingsPanelProps {
   savePreset: (name: string) => void;
   deletePreset: (id: string) => void;
   backup: ReturnType<typeof useBackupFlow>;
+  notificationGuide: VideoNotificationGuide;
   dataDirectoryDeletionRetry: ReturnType<typeof useDataDirectoryDeletionRetry>;
 }
 
@@ -276,16 +283,31 @@ function renderCategory(
       return renderFilterCategory(ctx);
     case "media":
       return renderMediaCategory(ctx);
+    case "autoReload":
+      return (
+        <AutoReloadSettingsSection
+          draft={ctx.draft}
+          set={ctx.set}
+          isMobile={ctx.isMobile}
+        />
+      );
     case "columnDefaults":
       return (
         <ColumnDefaultsSections
           draft={ctx.draft}
           set={ctx.set}
           onApplyToAllColumns={ctx.onApplyDefaultsToAllColumns}
+          columns={ctx.columns}
         />
       );
     case "android":
-      return <AndroidSettingsSections draft={ctx.draft} set={ctx.set} />;
+      return (
+        <AndroidSettingsSections
+          draft={ctx.draft}
+          set={ctx.set}
+          notificationGuide={ctx.notificationGuide}
+        />
+      );
     case "layout":
       return renderLayoutCategory(ctx);
     case "presets":
@@ -306,6 +328,16 @@ function renderCategory(
         />
       );
   }
+}
+
+/** 一覧の行に出す注記。通知を表示できないときは「Android専用」に「通知オフ」を出す */
+function categoryNotices(
+  notificationsBlocked: boolean,
+  t: AppTFunction,
+): Partial<Record<SettingsCategoryId, string>> | undefined {
+  return notificationsBlocked
+    ? { android: t("settings:panel.notices.notificationsOff") }
+    : undefined;
 }
 
 /** カテゴリのページ本体。下書き対象のカテゴリは Enter で適用できるよう form で包む */
@@ -435,6 +467,8 @@ export const AppSettingsPanel: React.FC<AppSettingsPanelProps> = (props) => {
     isMobile,
   );
   const backup = useBackupFlow(onReplaceColumnsAndRecreate, onClose);
+  // 一覧と詳細で共有するため、パネルで 1 回だけ確認する（デスクトップでは問い合わせない）
+  const notificationGuide = useVideoNotificationGuide(isMobile);
 
   const categories = visibleCategories({ isMobile, extensionsSupported });
   const {
@@ -490,6 +524,7 @@ export const AppSettingsPanel: React.FC<AppSettingsPanelProps> = (props) => {
     savePreset,
     deletePreset,
     backup,
+    notificationGuide,
     dataDirectoryDeletionRetry,
   };
 
@@ -531,6 +566,7 @@ export const AppSettingsPanel: React.FC<AppSettingsPanelProps> = (props) => {
                 dirty={dirty}
                 errorCategory={errorCategory}
                 onOpen={setMobileDetail}
+                notices={categoryNotices(notificationGuide.blocked, t)}
               />
             )}
           </div>

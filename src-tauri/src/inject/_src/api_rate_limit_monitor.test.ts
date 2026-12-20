@@ -1,5 +1,5 @@
 // api_rate_limit_monitor.ts の純粋関数の単体テスト
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
   extractBucketKey,
   parseRateLimitHeaders,
@@ -105,5 +105,116 @@ describe("inject/api_rate_limit_monitor の純粋関数", () => {
     it("空文字列の場合はnullを返す", () => {
       expect(parseRateLimitHeaders("")).toBeNull();
     });
+  });
+});
+
+describe("inject/api_rate_limit_monitor の fetch の観測", () => {
+  const invokeMock = vi.fn((_cmd: string, _args?: Record<string, unknown>) =>
+    Promise.resolve<unknown>(undefined),
+  );
+  const originalFetch = window.fetch;
+  const RATE = {
+    "x-rate-limit-limit": "500",
+    "x-rate-limit-remaining": "20",
+    "x-rate-limit-reset": "1700000000",
+  };
+  let fakeFetch: ReturnType<typeof vi.fn>;
+
+  async function load(): Promise<void> {
+    vi.resetModules();
+    await import("./api_rate_limit_monitor");
+  }
+
+  beforeEach(() => {
+    invokeMock.mockClear();
+    fakeFetch = vi.fn();
+    window.fetch = fakeFetch as unknown as typeof window.fetch;
+    window.__fetchRateLimitPatched = undefined;
+    window.__xhrRateLimitPatched = undefined;
+    window.__multiColumnXConfig = undefined;
+    window.__TAURI_INTERNALS__ = {
+      invoke: invokeMock,
+    } as unknown as typeof window.__TAURI_INTERNALS__;
+  });
+
+  afterEach(() => {
+    window.fetch = originalFetch;
+    window.__fetchRateLimitPatched = undefined;
+    window.__xhrRateLimitPatched = undefined;
+    window.__TAURI_INTERNALS__ = undefined;
+    window.__multiColumnXConfig = undefined;
+  });
+
+  it("fetch の応答のレート制限ヘッダーを bucketKey 付きで報告する", async () => {
+    await load();
+    fakeFetch.mockResolvedValue(
+      new Response("{}", { status: 200, headers: RATE }),
+    );
+
+    await window.fetch("/i/api/graphql/abc/HomeLatestTimelineQuery?v=1");
+    await Promise.resolve();
+
+    expect(invokeMock).toHaveBeenCalledWith("report_api_rate_limit", {
+      bucketKey: "HomeLatestTimelineQuery",
+      limit: 500,
+      remaining: 20,
+      reset: 1700000000,
+    });
+  });
+
+  it("ヘッダーが無い応答は報告しない", async () => {
+    await load();
+    fakeFetch.mockResolvedValue(new Response("{}", { status: 200 }));
+
+    await window.fetch("/i/api/graphql/abc/HomeTimeline");
+    await Promise.resolve();
+
+    expect(invokeMock).not.toHaveBeenCalled();
+  });
+
+  it("元の Promise をそのまま返し、本文は読まない", async () => {
+    await load();
+    const response = new Response("{}", { status: 200, headers: RATE });
+    const promise = Promise.resolve(response);
+    fakeFetch.mockReturnValue(promise);
+
+    expect(window.fetch("/i/api/graphql/abc/HomeTimeline")).toBe(promise);
+    await promise;
+    expect(response.bodyUsed).toBe(false);
+  });
+
+  it("通信が失敗しても元の拒否が伝わり、報告はしない", async () => {
+    await load();
+    fakeFetch.mockRejectedValue(new TypeError("network"));
+
+    await expect(
+      window.fetch("/i/api/graphql/abc/HomeTimeline"),
+    ).rejects.toThrow("network");
+    expect(invokeMock).not.toHaveBeenCalled();
+  });
+
+  it("再読み込みしても二重にパッチせず二重に報告しない", async () => {
+    await load();
+    const patched = window.fetch;
+    await load();
+    fakeFetch.mockResolvedValue(
+      new Response("{}", { status: 200, headers: RATE }),
+    );
+
+    expect(window.fetch).toBe(patched);
+    await window.fetch("/i/api/graphql/abc/HomeTimeline");
+    await Promise.resolve();
+    expect(invokeMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("監視が無効のときは fetch をパッチしない", async () => {
+    window.__multiColumnXConfig = {
+      apiRateLimitMonitorEnabled: false,
+    } as typeof window.__multiColumnXConfig;
+    const before = window.fetch;
+
+    await load();
+
+    expect(window.fetch).toBe(before);
   });
 });

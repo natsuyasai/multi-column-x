@@ -176,6 +176,10 @@ class ActivityTeardownContractTest {
         "launchReauthAccount",
         "startBackupExport",
         "startBackupImport",
+        "requestVideoNotificationPermission",
+        "pickVideoDestination",
+        "writeVideoToDestination",
+        "deleteVideoDestination",
       )
     for (name in names) {
       for (fn in allDefinitions(name)) {

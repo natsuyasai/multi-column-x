@@ -22,6 +22,7 @@ const JA_EXPECTED: Record<string, string> = {
   "header.link.search": "調べたいものを検索",
   "header.link.notifications": "通知",
   "header.link.messages": "ダイレクトメッセージ",
+  "header.link.chat": "チャット",
   "header.link.lists": "リスト",
   "header.link.bookmarks": "ブックマーク",
   "header.link.communities": "コミュニティ",

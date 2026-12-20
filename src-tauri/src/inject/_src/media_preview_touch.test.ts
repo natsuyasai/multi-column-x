@@ -1,6 +1,7 @@
 // Android の長押しによる拡大表示の配線を検証する。重ね表示はネイティブが描くため、
 // ページの側はブリッジへの要求と、ネイティブから呼ばれる操作で確かめる。
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import "./x_dom";
 import {
   CARD_THUMBNAIL,
   GIF_THUMBNAIL,

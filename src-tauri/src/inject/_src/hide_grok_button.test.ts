@@ -174,4 +174,69 @@ describe("inject/hide_grok_button", () => {
 
     expect(document.head.querySelector(`#${STYLE_ID}`)).not.toBeNull();
   });
+
+  describe("新しい X の画面", () => {
+    // 新 DOM は div[role=article] の中の button が svg[data-icon="icon-logo-grok"] を持つ。
+    // aria-label は言語で変わり Grok を含まない（日本語: このポストを説明する）
+    function createIconButton(label: string, icon: string): HTMLButtonElement {
+      const button = document.createElement("button");
+      button.setAttribute("aria-label", label);
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.setAttribute("data-icon", icon);
+      button.appendChild(svg);
+      return button;
+    }
+
+    function addNewPostWith(...buttons: HTMLElement[]): HTMLElement {
+      const post = document.createElement("div");
+      post.setAttribute("role", "article");
+      const inner = document.createElement("article");
+      inner.setAttribute("role", "none");
+      for (const button of buttons) inner.appendChild(button);
+      post.appendChild(inner);
+      document.body.appendChild(post);
+      return post;
+    }
+
+    it("設定が ON のとき投稿内の Grok アイコンのボタンが aria-label に関わらず非表示になる", async () => {
+      const ja = createIconButton("このポストを説明する", "icon-logo-grok");
+      const en = createIconButton("Explain this post", "icon-logo-grok");
+      addNewPostWith(ja, en);
+
+      await importHideGrokButton(true);
+
+      expect(isHidden(ja)).toBe(true);
+      expect(isHidden(en)).toBe(true);
+    });
+
+    it("Grok 以外のアイコンのボタンは非表示にならない", async () => {
+      const like = createIconButton("いいね", "icon-heart");
+      addNewPostWith(like);
+
+      await importHideGrokButton(true);
+
+      expect(isHidden(like)).toBe(false);
+    });
+
+    it("投稿の外にある Grok アイコンのボタンは非表示にならない", async () => {
+      const nav = createIconButton("Grok", "icon-logo-grok");
+      document.body.appendChild(nav);
+      const inPost = createIconButton("このポストを説明する", "icon-logo-grok");
+      addNewPostWith(inPost);
+
+      await importHideGrokButton(true);
+
+      expect(isHidden(nav)).toBe(false);
+      expect(isHidden(inPost)).toBe(true);
+    });
+
+    it("設定が OFF のとき Grok アイコンのボタンは表示されたままになる", async () => {
+      const button = createIconButton("このポストを説明する", "icon-logo-grok");
+      addNewPostWith(button);
+
+      await importHideGrokButton(false);
+
+      expect(isHidden(button)).toBe(false);
+    });
+  });
 });

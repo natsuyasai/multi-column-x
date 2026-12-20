@@ -1,8 +1,15 @@
 import React, { type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { HelpPopover } from "@/components/HelpPopover/HelpPopover";
+import { IntervalNotice } from "@/components/IntervalNotice/IntervalNotice";
 import { StatusMark } from "@/components/StatusMark/StatusMark";
-import type { ColumnSettings } from "@/types";
+import {
+  countTargetColumns,
+  normalizeAutoReloadAccountMaxStarts,
+  shouldShowIntervalNotice,
+} from "@/lib/autoReloadScheduler";
+import { useAppStore } from "@/store/useAppStore";
+import type { Column, ColumnSettings } from "@/types";
 import styles from "./SettingsPanel.module.scss";
 
 type UpdateSetting = <K extends keyof ColumnSettings>(
@@ -43,12 +50,53 @@ interface LineListSectionProps {
   onChange: (value: string) => void;
 }
 
+interface AutoReloadSectionProps extends SettingsSectionProps {
+  column: Pick<Column, "id" | "accountId">;
+}
+
+/**
+ * 更新周期欄の注意の表示可否。このカラムは周期欄が出ている（= 自動更新オン）ので対象に数え、
+ * 他のカラムは保存済みの設定で数える。数値だけを購読して無関係な再描画を避ける。
+ */
+function useIntervalNoticeVisible(
+  column: Pick<Column, "id" | "accountId">,
+  intervalSec: number,
+): boolean {
+  const timing = useAppStore((s) => s.globalSettings.autoReloadTiming);
+  const accountMaxStarts = useAppStore((s) =>
+    normalizeAutoReloadAccountMaxStarts(
+      s.globalSettings.autoReloadAccountMaxStarts,
+    ),
+  );
+  const othersTotal = useAppStore((s) =>
+    countTargetColumns(s.columns.filter((c) => c.id !== column.id)),
+  );
+  const othersSameAccount = useAppStore((s) =>
+    countTargetColumns(
+      s.columns.filter((c) => c.id !== column.id),
+      column.accountId,
+    ),
+  );
+  return shouldShowIntervalNotice({
+    timing,
+    intervalSec,
+    targetCount: othersTotal + 1,
+    sameAccountCount: othersSameAccount + 1,
+    accountMaxStarts,
+  });
+}
+
 /** 「自動更新」セクション */
-export const AutoReloadSection: React.FC<SettingsSectionProps> = ({
+export const AutoReloadSection: React.FC<AutoReloadSectionProps> = ({
+  column,
   settings,
   updateSetting,
 }) => {
   const { t } = useTranslation();
+  const noticeVisible = useIntervalNoticeVisible(
+    column,
+    settings.autoReloadInterval,
+  );
   return (
     <section className={styles.section}>
       <h3 className={styles.sectionTitle}>
@@ -75,6 +123,7 @@ export const AutoReloadSection: React.FC<SettingsSectionProps> = ({
               }
             />
           </label>
+          <IntervalNotice visible={noticeVisible} />
           <SettingCheckbox
             checked={settings.showCountdown}
             onChange={(checked) => updateSetting("showCountdown", checked)}

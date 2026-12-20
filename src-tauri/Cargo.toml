@@ -1,6 +1,6 @@
 [package]
 name = "multicolumnx"
-version = "0.10.0"
+version = "0.11.0"
 edition = "2021"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
@@ -24,7 +24,6 @@ tauri-build = { version = "2.8", features = [] }
 [dependencies]
 tauri = { version = "2.13", features = ["devtools", "unstable"] }
 tauri-plugin-store = "2"
-tauri-plugin-shell = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-os = "2"
 serde = { version = "1", features = ["derive"] }

@@ -10,6 +10,9 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { act } from "@testing-library/react";
 // 画面文言の共有ハブ（window.__mcxI18n）を読み込む（日本語固定の既定言語で従来の文言を検証する）
 import "./i18n";
+// 新旧 DOM の要素特定の共有ハブ（window.__mcxXDom）
+import "./x_dom";
+import { buildHomeWide } from "./x_dom_test_dom";
 
 const CONTAINER_ID = "multi-column-x-header-customizer-root";
 
@@ -85,5 +88,67 @@ describe("inject/header_customizer のapplyAreaVisibility", () => {
     const secondContainer = getContainer();
     expect(secondContainer).not.toBeNull();
     expect(secondContainer).not.toBe(firstContainer);
+  });
+});
+
+describe("inject/header_customizer の新 DOM での設定の切り替え", () => {
+  beforeEach(() => {
+    document.head.innerHTML = "";
+    document.body.innerHTML = "";
+    delete window.__multiColumnXConfig;
+  });
+
+  afterEach(() => {
+    act(() => {
+      window.__multiColumnX?.applyAreaVisibility?.(false, false);
+    });
+  });
+
+  it("ホーム以外へ SPA 遷移すると投稿欄の印が外れ、ホームへ戻ると付く", async () => {
+    window.history.pushState({}, "", "/home");
+    document.body.appendChild(buildHomeWide());
+    const composer = document.querySelector("main form")!.parentElement!;
+    setConfig({ hideHeaderEnabled: false, hideTweetInputEnabled: true });
+    await importHeaderCustomizer();
+    expect(composer.hasAttribute("data-mcx-hide-tweet-input")).toBe(true);
+
+    window.history.pushState({}, "", "/messages/1");
+    document.body.appendChild(document.createElement("span"));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    });
+    expect(composer.hasAttribute("data-mcx-hide-tweet-input")).toBe(false);
+
+    window.history.pushState({}, "", "/home");
+    document.body.appendChild(document.createElement("span"));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    });
+    expect(composer.hasAttribute("data-mcx-hide-tweet-input")).toBe(true);
+    window.history.pushState({}, "", "/");
+  });
+
+  it("設定の切り替えを再読み込み無しで反映する", async () => {
+    window.history.pushState({}, "", "/home");
+    document.body.appendChild(buildHomeWide());
+    const left = document.querySelector("#app-frame > .grid > div")!;
+    const composer = document.querySelector("main form")!.parentElement!;
+    setConfig({ hideHeaderEnabled: true, hideTweetInputEnabled: true });
+    await importHeaderCustomizer();
+    expect(left.hasAttribute("data-mcx-hide-header")).toBe(true);
+    expect(composer.hasAttribute("data-mcx-hide-tweet-input")).toBe(true);
+
+    // 呼び出し側（src/constants/ipc.ts）は設定値を先に書き換えてから呼ぶ
+    setConfig({ hideHeaderEnabled: false, hideTweetInputEnabled: true });
+    act(() => {
+      window.__multiColumnX.applyAreaVisibility(false, true);
+    });
+
+    expect(left.hasAttribute("data-mcx-hide-header")).toBe(false);
+    expect(
+      document.getElementById("multi-column-x-header-hide-style"),
+    ).toBeNull();
+    expect(composer.hasAttribute("data-mcx-hide-tweet-input")).toBe(true);
+    window.history.pushState({}, "", "/");
   });
 });

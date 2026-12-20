@@ -54,6 +54,8 @@ function isTarget(path: string): boolean {
   if (/\.test\.tsx?$/.test(name) || /\.property\.test\.tsx?$/.test(name)) {
     return false;
   }
+  // テスト専用の合成 DOM（X の画面文言を再現するため日本語を含む。inject には連結されない）
+  if (/_test_dom\.tsx?$/.test(name)) return false;
   return true;
 }
 

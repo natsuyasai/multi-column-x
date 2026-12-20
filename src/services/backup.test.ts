@@ -300,16 +300,21 @@ describe("performRestore（復元の全体手順）", () => {
     ]);
   });
 
-  it("復元中に起きた設定の変更は保存を発行しない", async () => {
+  it("復元中に起きた設定の変更は復元中に保存を発行せず復元後に1回だけ保存する", async () => {
     mockInvoke.mockResolvedValue(restoredSettings());
+    let savesDuringRestore = -1;
     const duringRestore = vi.fn(async (apply: () => void) => {
       useAppStore.getState().updateGlobalSettings({ hideAdEnabled: false });
+      useAppStore.getState().updateGlobalSettings({ hideAdEnabled: true });
       apply();
+      savesDuringRestore = saveCalls().length;
     });
 
     await performRestore(makeContent(), { A: "acc-1" }, duringRestore);
+    await useAppStore.getState().flushPendingSaves();
 
-    expect(saveCalls()).toHaveLength(0);
+    expect(savesDuringRestore).toBe(0);
+    expect(saveCalls()).toHaveLength(1);
   });
 
   it("復元後は同じストアで通常どおり保存が再開される", async () => {

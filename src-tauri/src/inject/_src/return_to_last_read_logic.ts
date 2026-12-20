@@ -17,37 +17,27 @@ const SEARCH_EXTRA_STEPS_AFTER_SINGLE = 30;
 export const USER_INPUT_WINDOW_MS = 1000;
 
 /**
- * article 内の timestamp リンク（time 子要素を持つ status リンク）の href から
- * status ID（数字文字列）を抽出する。
- * auto_reload.ts の同名関数と同じ規則だが、共有チャンク化を避けるためここに複製している
- * （auto_reload.ts は IIFE の副作用を持つため import できない）。
- * ビルド後は auto_reload.js と単純連結されるため、auto_reload.ts の extractStatusId と
- * 関数名を分けてトップレベル宣言の重複（後勝ち上書き）を避けている。
+ * 投稿の status ID（数字文字列）を取り出す。X の要素の特定は共有ハブ（x_dom.ts）に任せる。
+ * 新: div[role=article] の data-href、または -time の href。
+ * 旧: time 子要素を持つ status リンクの href。
+ * auto_reload.ts の extractStatusId と同じ規則（共有チャンク化を避けるため別エントリから
+ * import せず、どちらもハブを呼ぶ）。ビルド後は auto_reload.js と単純連結されるため、
+ * トップレベル宣言の重複を避けて関数名を分けている。
  */
 export function extractArticleStatusId(article: Element): string | null {
-  const links = article.querySelectorAll<HTMLAnchorElement>(
-    'a[href*="/status/"]',
-  );
-  for (const link of Array.from(links)) {
-    if (!link.querySelector("time")) continue;
-    const href = link.getAttribute("href");
-    const match = href?.match(/\/status\/(\d+)/);
-    if (match) return match[1];
-  }
-  return null;
+  return (window.__mcxXDom as McxXDom).statusIdOf(article);
 }
 
-const AD_DATA_TESTID_SELECTOR = '[data-testid="placementTracking"]';
 const AD_TEXTS = ["Ad", "Promoted", "広告"];
 
 /**
- * 広告判定。hide_ad.ts と同じ規則（[data-testid="placementTracking"] を持つ、
- * または span のテキストが Ad/Promoted/広告 のいずれかに一致する）。
+ * 広告判定。hide_ad.ts と同じ規則（共有ハブの isPromoted: 新 -promoted の要素、
+ * 旧 [data-testid="placementTracking"]。または span のテキストが Ad/Promoted/広告 のいずれかに一致する）。
  * hide_ad.ts の visibility 判定（span.offsetParent !== null）は、jsdom が
  * レイアウトを持たず常に null を返すため使わない。
  */
 export function isAdArticle(article: Element): boolean {
-  if (article.querySelector(AD_DATA_TESTID_SELECTOR)) return true;
+  if ((window.__mcxXDom as McxXDom).isPromoted(article)) return true;
   const spans = article.querySelectorAll("span");
   for (const span of Array.from(spans)) {
     const text = span.textContent?.trim() ?? "";
@@ -59,28 +49,27 @@ export function isAdArticle(article: Element): boolean {
   return false;
 }
 
-function isHiddenByDisplayNone(el: Element): boolean {
+// 隠した要素か。新 DOM の畳んだセルは印の属性で、旧 DOM は display:none で判定する
+function isHidden(el: Element): boolean {
+  if ((window.__mcxXDom as McxXDom).isCellHidden(el)) return true;
   return (el as HTMLElement).style?.display === "none";
 }
 
 /**
- * section 内の [data-testid="cellInnerDiv"] 配下の article を、画面上の上→下順
- * （cell の getBoundingClientRect().top 昇順、同値は DOM 順を保つ安定ソート）で並べ、
- * 広告・status ID 無し・非表示（cell/article の style.display === "none"）を除いた
+ * section 内のセル（新: section の ul > li、旧: cellInnerDiv）配下の投稿（[role=article]）を、
+ * 画面上の上→下順（cell の getBoundingClientRect().top 昇順、同値は DOM 順を保つ安定ソート）で並べ、
+ * 広告・status ID 無し・非表示（畳んだ印の付いたセル、または cell/article の style.display === "none"）を除いた
  * status ID 列を返す。
  * jsdom はレイアウトを持たないため offsetParent は使わない（常に null になる）。
  */
 export function readTimelineIds(section: Element): string[] {
-  const cells = Array.from(
-    section.querySelectorAll<HTMLElement>('[data-testid="cellInnerDiv"]'),
-  );
-
+  const hub = window.__mcxXDom as McxXDom;
   const entries: { top: number; index: number; id: string }[] = [];
-  cells.forEach((cell, index) => {
-    if (isHiddenByDisplayNone(cell)) return;
-    const article = cell.querySelector("article");
+  hub.cellsIn(section).forEach((cell, index) => {
+    if (isHidden(cell)) return;
+    const article = hub.postsIn(cell)[0];
     if (!article) return;
-    if (isHiddenByDisplayNone(article)) return;
+    if (isHidden(article)) return;
     if (isAdArticle(article)) return;
     const id = extractArticleStatusId(article);
     if (id === null) return;
@@ -103,9 +92,7 @@ const LIST_TOP_TRANSFORM = "translateY(0px)";
  * 判定できないため true を返す（従来どおり許可する）。
  */
 export function isListTopRendered(section: Element): boolean {
-  const cells = Array.from(
-    section.querySelectorAll<HTMLElement>('[data-testid="cellInnerDiv"]'),
-  );
+  const cells = (window.__mcxXDom as McxXDom).cellsIn(section);
   const withTransform = cells.filter((cell) => cell.style.transform !== "");
   if (withTransform.length === 0) return true;
   return withTransform.some(
@@ -548,15 +535,10 @@ export function isPullRefreshGesture(g: PullGesture): boolean {
   return dy >= PULL_REFRESH_MIN_DISTANCE_PX && dy > dx;
 }
 
-// 入力欄（編集可能要素）か。keyboard_shortcut.ts の isEditableTarget とは
-// 連結後のトップレベル名が重複しないよう別名にしている。
+// 入力欄（編集可能要素）か。共有ハブの判定を使う（keyboard_shortcut.ts の isEditableTarget とは
+// 連結後のトップレベル名が重複しないよう別名にしている）。
 function isEditableEventTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof Element)) return false;
-  return (
-    target.closest(
-      'input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="textbox"]',
-    ) !== null
-  );
+  return (window.__mcxXDom as McxXDom).isEditableTarget(target);
 }
 
 // X の「新しいポストを読み込む」ショートカット（"."）。修飾キー無し・編集可能要素以外のとき。
@@ -575,26 +557,10 @@ export function isRefreshShortcut(event: {
   return !isEditableEventTarget(event.target);
 }
 
-// 更新操作となるクリック対象か。
-// (1) タイムライン内の新着ピル（投稿を含まないセル内の button[type=button]、UserCell 除く。
-//     auto_reload.ts の findNewPostsButton と同じ条件）
-// (2) 選択中で aria-expanded を持たないタブ（auto_reload の reselectTab と同じ条件）
+// 更新操作となるクリック対象か（共有ハブの判定。auto_reload の更新と同じ条件）。
+// (1) タイムライン内の新着ピル（新: role=status 内の button[aria-keyshortcuts="."]、
+//     旧: 投稿を含まないセル内の button[type=button]、UserCell・ぼかし切替を除く）
+// (2) 選択中でフォロー中でないタブ
 export function isRefreshClickTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof Element)) return false;
-
-  const tab = target.closest<HTMLElement>('div[role="tab"]');
-  if (tab) {
-    return (
-      tab.getAttribute("aria-selected") === "true" &&
-      !tab.hasAttribute("aria-expanded")
-    );
-  }
-
-  const button = target.closest<HTMLButtonElement>('button[type="button"]');
-  if (!button) return false;
-  if (button.getAttribute("data-testid") === "UserCell") return false;
-  if (button.hasAttribute("data-mcx-blur-toggle")) return false;
-  const cell = button.closest('[data-testid="cellInnerDiv"]');
-  if (!cell || cell.querySelector("article")) return false;
-  return cell.closest("section[aria-labelledby]") !== null;
+  return (window.__mcxXDom as McxXDom).isRefreshClickTarget(target);
 }

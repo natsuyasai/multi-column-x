@@ -1,7 +1,7 @@
 import type { SettingsDraft } from "./settingsDraft";
 
 export type DraftCategoryId =
-  "display" | "filter" | "media" | "columnDefaults" | "android";
+  "display" | "filter" | "media" | "autoReload" | "columnDefaults" | "android";
 export type SettingsCategoryId =
   | DraftCategoryId
   | "layout"
@@ -24,6 +24,7 @@ const SETTINGS_CATEGORIES: readonly SettingsCategoryDef[] = [
   { id: "display", group: "general", mode: "draft" },
   { id: "filter", group: "general", mode: "draft" },
   { id: "media", group: "general", mode: "draft" },
+  { id: "autoReload", group: "general", mode: "draft" },
   { id: "columnDefaults", group: "general", mode: "draft" },
   { id: "android", group: "general", mode: "draft" },
   { id: "layout", group: "columns", mode: "own" },
@@ -86,6 +87,11 @@ export const DRAFT_KEY_CATEGORY: Record<keyof SettingsDraft, DraftCategoryId> =
     uiScaleOverrideEnabled: "display",
     themeOverrideEnabled: "display",
     apiRateLimitMonitorEnabled: "display",
+    autoReloadTiming: "autoReload",
+    autoReloadSkipWhenInactive: "autoReload",
+    autoReloadSkipWhenMinimized: "autoReload",
+    autoReloadSkipHiddenColumns: "autoReload",
+    autoReloadAccountMaxStarts: "autoReload",
     globalNgWordsText: "filter",
     globalRepostHiddenUserIdsText: "filter",
     hideAdEnabled: "filter",

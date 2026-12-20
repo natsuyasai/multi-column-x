@@ -9,6 +9,7 @@ import SettingsIcon from "../../assets/icons/settings.svg?react";
 import { useAutoReload } from "../../hooks/useAutoReload";
 import type { Account, Column } from "../../types";
 import { getPageTypeLabel } from "../../types";
+import { AutoReloadCountdown } from "../AutoReloadCountdown/AutoReloadCountdown";
 import styles from "./ColumnHeader.module.scss";
 
 function resolveHeaderLabel(
@@ -50,7 +51,7 @@ export const ColumnHeader: React.FC<ColumnHeaderProps> = ({
   const { t } = useTranslation();
   const isExternal = isExternalColumn(column);
   const label = resolveHeaderLabel(column, account, t);
-  const { remaining, reset } = useAutoReload({
+  const { remaining, pause, queued } = useAutoReload({
     columnId: column.id,
     enabled: column.settings.autoReloadEnabled && isAutoReloadSupported(column),
     intervalSec: column.settings.autoReloadInterval,
@@ -58,11 +59,6 @@ export const ColumnHeader: React.FC<ColumnHeaderProps> = ({
 
   const showCountdown =
     !isExternal && column.settings.showCountdown && remaining !== null;
-
-  const withCountdownReset = (action: (columnId: string) => void) => () => {
-    action(column.id);
-    reset();
-  };
 
   return (
     <div
@@ -87,12 +83,13 @@ export const ColumnHeader: React.FC<ColumnHeaderProps> = ({
         />
       )}
       {showCountdown && (
-        <span
+        <AutoReloadCountdown
+          remaining={remaining}
+          pause={pause}
+          queued={queued}
           className={styles.countdown}
-          title={t("columns:header.nextReload")}
-        >
-          {remaining}s
-        </span>
+          showNextReloadTitle
+        />
       )}
       <div className={styles.actions}>
         {!isExternal && (
@@ -114,7 +111,7 @@ export const ColumnHeader: React.FC<ColumnHeaderProps> = ({
           <button
             type="button"
             className={styles.actionBtn}
-            onClick={withCountdownReset(onReload)}
+            onClick={() => onReload(column.id)}
             aria-label={t("columns:header.reload")}
             title={t("columns:header.reload")}
           >
@@ -124,7 +121,7 @@ export const ColumnHeader: React.FC<ColumnHeaderProps> = ({
         <button
           type="button"
           className={styles.actionBtn}
-          onClick={withCountdownReset(onReloadPage)}
+          onClick={() => onReloadPage(column.id)}
           aria-label={t("columns:header.reloadPage")}
           title={t("columns:header.reloadPage")}
         >

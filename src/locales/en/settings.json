@@ -1,4 +1,5 @@
 {
+  "intervalNotice": "The actual refresh interval may be longer than set (there are many columns, so refreshes run one after another with gaps between them).",
   "language": {
     "label": "Language",
     "hint": "The language of the app's screens. \"Auto\" follows your device's language. The display language inside columns (x.com) follows your X settings.",
@@ -34,6 +35,10 @@
       "media": {
         "label": "Media",
         "desc": "Video and popup windows"
+      },
+      "autoReload": {
+        "label": "Auto-reload",
+        "desc": "Reload timing and when to pause auto-reload"
       },
       "columnDefaults": {
         "label": "Column defaults",
@@ -71,6 +76,9 @@
     "status": {
       "unapplied": "Unapplied changes",
       "error": "Has input errors"
+    },
+    "notices": {
+      "notificationsOff": "Notifications off"
     }
   },
   "general": {
@@ -152,7 +160,11 @@
       "swipeHeight": "Swipe area height (px)",
       "swipeOpacity": "Swipe area opacity ({{value}}%)",
       "multiColumn": "Show multiple columns on wide screens (tablet / landscape)",
-      "columnCount": "Number of columns shown at once"
+      "columnCount": "Number of columns shown at once",
+      "notificationsTitle": "Notifications",
+      "notificationsOff": "Notifications are off, so the progress and results of video downloads are not shown.",
+      "openNotificationSettings": "Open notification settings",
+      "openNotificationSettingsFailed": "Could not open the notification settings. Turn on notifications for this app in your device settings."
     }
   },
   "display": {
@@ -366,6 +378,34 @@
       "nameSeparator": ", ",
       "none": "Nothing is linked, so nothing can be restored. Choose at least one destination.",
       "proceed": "Continue to confirmation"
+    }
+  },
+  "autoReload": {
+    "title": "Auto-reload behavior",
+    "timing": {
+      "label": "Reload timing",
+      "jitter": "Randomized",
+      "strict": "Exact",
+      "jitterHint": "Spreads reloads out: each interval varies by up to ±20%, and columns reload one at a time, at least 5 seconds apart. A column waiting its turn shows \"Wait\".",
+      "strictHint": "Reloads exactly on the set interval. Columns that come due together all reload at once, which may make X ask you to verify you are human.",
+      "guideLink": "See how it works (opens in your browser)",
+      "note": "Randomized timing is meant to make X's bot detection (human verification) less likely to trigger. It does not guarantee that X will stop asking you to verify."
+    },
+    "accountMaxStarts": {
+      "label": "Auto-reload limit per account (per 60 seconds)",
+      "option_one": "{{count}} time",
+      "option_other": "{{count}} times",
+      "hint": "The higher the limit, the more likely X is to ask for human verification. Columns still reload at least 5 seconds apart regardless of this setting."
+    },
+    "skip": {
+      "legend": "Auto-reload is paused when any of the following applies.",
+      "inactive": "Pause auto-reload while none of the app's windows has focus",
+      "minimized": {
+        "desktop": "Pause auto-reload while the app is minimized",
+        "mobile": "Pause auto-reload while the app is in the background"
+      },
+      "hidden": "Pause auto-reload for columns that are not on screen",
+      "hint": "When the condition no longer applies, a column that came due in the meantime is reloaded once."
     }
   }
 }

@@ -21,11 +21,22 @@
   },
   "reloadAll": {
     "title": "Reload all columns",
-    "label": "Reload all"
+    "label": "Reload all",
+    "waiting": "Please wait a moment after reloading all columns"
   },
   "collapse": "Collapse toolbar (Ctrl+B)",
   "expand": "Expand toolbar (Ctrl+B)",
   "closeColumn": "Close column",
   "label": "Toolbar",
-  "columnListLabel": "Columns"
+  "columnListLabel": "Columns",
+  "autoReloadPause": {
+    "trigger": "Auto-reload paused",
+    "triggerLabel": "Why auto-reload is paused",
+    "listLabel": "Accounts with auto-reload paused",
+    "reason": {
+      "rateLimit": "Rate limit",
+      "denied": "Request denied"
+    },
+    "resumeAt": "Resumes at {{time}}"
+  }
 }

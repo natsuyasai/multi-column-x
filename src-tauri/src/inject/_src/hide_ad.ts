@@ -4,38 +4,61 @@ import { hasAdTrackingHref, isAdLabelText } from "./hide_ad_matcher";
   const config = window.__multiColumnXConfig;
   if (!config?.hideAdEnabled) return;
 
-  const TWEET_CONTAINER_SELECTOR = 'article[role="article"]';
-  const AD_DATA_TESTID_SELECTOR = '[data-testid="placementTracking"]';
-  const TIMELINE_SELECTOR = 'main[role="main"]';
+  // main の role は新しい画面では無い。main[role=main] も main に一致する
+  const TIMELINE_SELECTOR = "main";
+  const AD_HIDDEN_ATTR = "data-mcx-ad-hidden";
 
-  function removeAdCell(el: HTMLElement): void {
-    let current: HTMLElement | null = el.parentElement;
-    while (current) {
-      if (
-        current.tagName === "SECTION" &&
-        current.getAttribute("role") === "region"
-      ) {
-        break;
-      }
-      if (
-        current.tagName === "DIV" &&
-        current.dataset.testid === "cellInnerDiv" &&
-        current.style.transform !== "" &&
-        current.style.position === "absolute"
-      ) {
-        current.remove();
-        return;
-      }
-      current = current.parentElement;
-    }
+  function xdom(): McxXDom {
+    return window.__mcxXDom as McxXDom;
+  }
+
+  function hideElement(el: HTMLElement): void {
+    el.setAttribute(AD_HIDDEN_ATTR, "");
     el.style.setProperty("display", "none", "important");
+  }
+
+  // 旧: 仮想リストのセル（cellInnerDiv）ごと取り除く
+  function isLegacyAbsoluteCell(cell: HTMLElement): boolean {
+    return (
+      cell.dataset.testid === "cellInnerDiv" &&
+      cell.style.transform !== "" &&
+      cell.style.position === "absolute"
+    );
+  }
+
+  // 新: 仮想リストの li は取り除かず、高さ 1px に畳む（display:none だと X が高さを測り直さず空白が残る。
+  // 畳むと X が測り直して後続を詰める）。旧 DOM の remove とセル以外の display:none は従来どおり
+  function removeAdCell(el: HTMLElement): void {
+    const cell = xdom().cellOf(el);
+    if (!cell) {
+      hideElement(el);
+      return;
+    }
+    if (cell.dataset.testid === "cellInnerDiv") {
+      if (isLegacyAbsoluteCell(cell)) cell.remove();
+      else hideElement(el);
+      return;
+    }
+    xdom().collapseCell(cell, "ad");
+  }
+
+  // 隠し済みか。新 DOM のセルは印の属性で判定する（畳んだ li には矩形が残るので rect では判定できない）。
+  // 印があるのに高さの指定が欠けていたら（li の使い回しなど）付け直す
+  function isAlreadyHidden(el: HTMLElement): boolean {
+    if (el.style.display === "none") return true;
+    const cell = xdom().cellOf(el);
+    if (!cell) return false;
+    if (cell.style.display === "none") return true;
+    if (!xdom().isCellHidden(cell)) return false;
+    if (cell.hasAttribute(AD_HIDDEN_ATTR)) xdom().collapseCell(cell, "ad");
+    return true;
   }
 
   function checkAndHideAd(tweetElement: Element): void {
     const el = tweetElement as HTMLElement;
-    if (el.style.display === "none") return;
+    if (isAlreadyHidden(el)) return;
 
-    if (el.querySelector(AD_DATA_TESTID_SELECTOR)) {
+    if (xdom().isPromoted(el)) {
       removeAdCell(el);
       return;
     }
@@ -61,12 +84,10 @@ import { hasAdTrackingHref, isAdLabelText } from "./hide_ad_matcher";
         continue;
       mutation.addedNodes.forEach((node) => {
         if (node.nodeType !== Node.ELEMENT_NODE) return;
-        const el = node as Element;
-        if (el.matches?.(TWEET_CONTAINER_SELECTOR)) {
-          checkAndHideAd(el);
-        } else {
-          el.querySelectorAll(TWEET_CONTAINER_SELECTOR).forEach(checkAndHideAd);
-        }
+        // 新: div[role=article]・詳細と通知の role の無い article、旧: article[role=article]
+        xdom()
+          .screenedPostsIn(node as Element)
+          .forEach(checkAndHideAd);
       });
     }
   }
@@ -77,7 +98,7 @@ import { hasAdTrackingHref, isAdLabelText } from "./hide_ad_matcher";
       setTimeout(startObserver, 500);
       return;
     }
-    document.querySelectorAll(TWEET_CONTAINER_SELECTOR).forEach(checkAndHideAd);
+    xdom().screenedPostsIn(document).forEach(checkAndHideAd);
     new MutationObserver(handleMutations).observe(target, {
       childList: true,
       subtree: true,

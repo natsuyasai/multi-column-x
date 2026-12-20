@@ -195,7 +195,8 @@ export function findLongPressMediaIndex(
   const photoSelector = 'div[data-testid="tweetPhoto"]';
   const interstitialSelector = 'div[data-testid="previewInterstitial"]';
   const item = el.closest(photoSelector) ?? el.closest(interstitialSelector);
-  const container = root ?? el.closest("article");
+  const container =
+    root ?? el.closest('[role="article"]') ?? el.closest("article");
   if (!item || !container) return 1;
   const items = Array.from(
     container.querySelectorAll(`${photoSelector}, ${interstitialSelector}`),
@@ -238,6 +239,11 @@ export function extractLongPressQuotedTweetId(
 
 /** 動画の表示ページの URL。投稿を特定できなければ null。 */
 export function resolveLongPressVideoPageUrl(el: Element): string | null {
+  // 新しい X の画面: 投稿・引用・投稿詳細・fiber からの特定は共有ハブが行う。旧 DOM の動画部品は従来どおり
+  if (!el.closest(VIDEO_PLAYER_SELECTOR)) {
+    const url = window.__mcxXDom?.videoPageUrlFor(el) ?? null;
+    if (url) return url;
+  }
   const quoted = findLongPressQuotedTweetContainer(el);
   if (quoted) {
     const quotedId = extractLongPressQuotedTweetId(quoted);
@@ -248,7 +254,7 @@ export function resolveLongPressVideoPageUrl(el: Element): string | null {
         )
       : null;
   }
-  const article = el.closest("article");
+  const article = el.closest('[role="article"]') ?? el.closest("article");
   const permalink = article ? findLongPressStatusPermalink(article) : null;
   return permalink
     ? buildLongPressVideoUrl(permalink, findLongPressMediaIndex(el))
@@ -488,6 +494,37 @@ export function shouldAutoDismissLongPressToast(
     }
   }
 
+  // ページの移動（戻る操作・URL の変化・非表示）でメニューを閉じる。
+  // 履歴フックはここで 1 回だけ包み、元の関数へ this・引数・戻り値をそのまま渡す。
+  // inject スクリプトはビルドエントリ間で import を共有できないため、このファイル内に置く。
+  function closeMenuOnNavigation(
+    isOpen: () => boolean,
+    close: () => void,
+  ): void {
+    const closeIfOpen = (): void => {
+      if (isOpen()) close();
+    };
+    window.addEventListener("popstate", closeIfOpen);
+    window.addEventListener("pagehide", closeIfOpen);
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") closeIfOpen();
+    });
+    for (const name of ["pushState", "replaceState"] as const) {
+      const original = history[name];
+      history[name] = function (
+        this: History,
+        ...args: Parameters<History["pushState"]>
+      ) {
+        const before = location.href;
+        const result = original.apply(this, args);
+        if (location.href !== before) closeIfOpen();
+        return result;
+      };
+    }
+  }
+
+  closeMenuOnNavigation(() => menu !== null, removeMenu);
+
   // Android ネイティブブリッジ（addWebMessageListener で公開される postMessage）へ、
   // 種類（type）と内容を含む JSON 文字列としてメッセージを送る。
   // inject スクリプトはビルドエントリ間で import を共有できないため、このファイル内に置く。
@@ -498,10 +535,26 @@ export function shouldAutoDismissLongPressToast(
     bridge?.postMessage(JSON.stringify(message));
   }
 
+  // ダウンロードする動画の variants と保存名。旧 DOM は再生部品の props、新しい画面は fiber の children.props
+  function findVideoDownloadInfo(
+    videoEl: Element,
+  ): { variants: LongPressVideoVariant[]; suggestedFileName: string } | null {
+    const legacy = extractLongPressVideoVariantsFromPlayer(videoEl);
+    if (legacy) {
+      return {
+        variants: legacy,
+        suggestedFileName: extractLongPressVideoIdFromPlayer(videoEl) ?? "",
+      };
+    }
+    const info = window.__mcxXDom?.videoInfoOf(videoEl);
+    if (!info || info.variants.length === 0) return null;
+    return { variants: info.variants, suggestedFileName: info.videoId ?? "" };
+  }
+
   function requestVideoDownload(videoEl: Element): void {
-    const variants = extractLongPressVideoVariantsFromPlayer(videoEl);
-    if (!variants) return;
-    const suggestedFileName = extractLongPressVideoIdFromPlayer(videoEl) ?? "";
+    const download = findVideoDownloadInfo(videoEl);
+    if (!download) return;
+    const { variants, suggestedFileName } = download;
     const invoke = resolveInvoke();
     const transport = chooseLongPressDownloadTransport({
       hasBridge: window.__mcxVideoDownloadBridge !== undefined,
@@ -641,7 +694,10 @@ export function shouldAutoDismissLongPressToast(
     function (e: MouseEvent) {
       const target = e.target as Element | null;
       if (!target) return;
-      const videoEl = target.closest(VIDEO_PLAYER_SELECTOR);
+      // 新しい X の画面は video の親が動画プレイヤー（動画も GIF も同じ形）
+      const videoEl =
+        target.closest(VIDEO_PLAYER_SELECTOR) ??
+        window.__mcxXDom?.videoPlayerOf(target);
       if (!videoEl) return;
 
       e.preventDefault();

@@ -7,3 +7,14 @@ export function isAutoReloadSupported(
 ): boolean {
   return !isExternalColumn(column) && column.pageType !== "list";
 }
+
+/** 自動更新の対象か（対応カラムで、自動更新オンで、周期が正）。 */
+export function isAutoReloadTarget(
+  column: Pick<Column, "pageType" | "settings">,
+): boolean {
+  return (
+    isAutoReloadSupported(column) &&
+    column.settings.autoReloadEnabled &&
+    column.settings.autoReloadInterval > 0
+  );
+}

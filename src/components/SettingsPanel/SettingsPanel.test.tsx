@@ -1,11 +1,13 @@
 import { act, render, screen, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactElement } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import i18n from "@/i18n";
+import { useAppStore } from "@/store/useAppStore";
 import { expectAccessibleControls } from "@/test-utils/a11y";
 import { expectNoJapanese } from "@/test-utils/japanese";
 import type { Column } from "../../types";
+import { DEFAULT_GLOBAL_SETTINGS } from "../../types";
 import { SettingsPanel } from "./SettingsPanel";
 
 const baseSettings = {
@@ -629,6 +631,90 @@ describe("SettingsPanel 自動更新セクションの表示", () => {
     const column: Column = { ...mockColumn, pageType };
     render(<SettingsPanel {...defaultProps} column={column} />);
     expect(screen.getByText("自動更新")).toBeInTheDocument();
+  });
+});
+
+describe("SettingsPanel 更新周期欄の注意", () => {
+  const targetColumn = (id: string, interval = 60): Column => ({
+    ...mockColumn,
+    id,
+    settings: {
+      ...baseSettings,
+      autoReloadEnabled: true,
+      autoReloadInterval: interval,
+    },
+  });
+  const NOTICE = "実際の更新間隔が設定より長くなることがあります";
+
+  const seedStore = (
+    autoReloadTiming: "jitter" | "strict",
+    columns: Column[],
+  ) => {
+    useAppStore.setState({
+      columns,
+      globalSettings: { ...DEFAULT_GLOBAL_SETTINGS, autoReloadTiming },
+    });
+  };
+
+  afterEach(() => {
+    useAppStore.setState({
+      columns: [],
+      globalSettings: { ...DEFAULT_GLOBAL_SETTINGS },
+    });
+  });
+
+  const fiveSameAccount = () =>
+    ["c1", "c2", "c3", "c4", "c5"].map((id) => targetColumn(id));
+
+  it("条件を満たすと更新周期欄に注意が表示される", () => {
+    const columns = fiveSameAccount();
+    seedStore("jitter", columns);
+    render(<SettingsPanel {...defaultProps} column={columns[0]} />);
+    expect(screen.getByRole("note").textContent).toContain(NOTICE);
+  });
+
+  it("周期を延ばして条件から外れると注意が消える", () => {
+    const columns = fiveSameAccount();
+    seedStore("jitter", columns);
+    render(<SettingsPanel {...defaultProps} column={columns[0]} />);
+    fireEvent.change(screen.getByLabelText(/更新間隔/), {
+      target: { value: "300" },
+    });
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+  });
+
+  it("設定した回数を増やすと同じアカウントの5つでは注意が表示されない", () => {
+    const columns = fiveSameAccount();
+    seedStore("jitter", columns);
+    useAppStore.setState({
+      globalSettings: {
+        ...DEFAULT_GLOBAL_SETTINGS,
+        autoReloadTiming: "jitter",
+        autoReloadAccountMaxStarts: 5,
+      },
+    });
+    render(<SettingsPanel {...defaultProps} column={columns[0]} />);
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+  });
+
+  it("厳密では注意が表示されない", () => {
+    const columns = fiveSameAccount();
+    seedStore("strict", columns);
+    render(<SettingsPanel {...defaultProps} column={columns[0]} />);
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+  });
+
+  it("自動更新をオフにしたカラムは対象数に含めない", () => {
+    const columns = [
+      ...["c1", "c2", "c3", "c4"].map((id) => targetColumn(id)),
+      {
+        ...targetColumn("c5"),
+        settings: { ...baseSettings, autoReloadEnabled: false },
+      },
+    ];
+    seedStore("jitter", columns);
+    render(<SettingsPanel {...defaultProps} column={columns[0]} />);
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
   });
 });
 

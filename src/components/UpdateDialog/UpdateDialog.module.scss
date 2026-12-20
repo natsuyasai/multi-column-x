@@ -114,6 +114,7 @@
 
 .actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: t.$space-2;
   margin-top: t.$space-3;
@@ -121,7 +122,7 @@
   @include m.android-button-gap;
 }
 
-.laterBtn,
+.secondaryBtn,
 .installBtn {
   padding: t.$space-2 t.$space-3;
   border-radius: t.$radius-sm;
@@ -131,7 +132,12 @@
   @include m.android-tap-target;
 }
 
-.laterBtn {
+// 「スキップ」「しばらく表示しない」は1行ずつ使い、「後で」「更新する」は下の行に並べる
+.fullRowBtn {
+  flex: 1 0 100%;
+}
+
+.secondaryBtn {
   background: transparent;
   border: 1px solid var(--mcx-border-strong);
   color: inherit;

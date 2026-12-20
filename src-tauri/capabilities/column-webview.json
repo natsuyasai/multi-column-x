@@ -14,8 +14,6 @@
   "permissions": [
     "core:event:allow-listen",
     "core:event:allow-unlisten",
-    "opener:default",
-    "opener:allow-default-urls",
     "allow-open-popup-window",
     "allow-open-link-popup-window",
     "allow-close-popup-window",
@@ -24,6 +22,7 @@
     "allow-report-new-posts-count",
     "allow-report-official-settings",
     "allow-report-api-rate-limit",
+    "allow-report-timeline-response",
     "allow-report-keyboard-shortcut",
     "allow-download-video",
     "allow-show-media-preview",

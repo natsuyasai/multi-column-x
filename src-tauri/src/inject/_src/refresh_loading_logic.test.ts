@@ -1,4 +1,10 @@
 import { afterEach, describe, expect, it } from "vitest";
+import "./x_dom";
+import {
+  buildPost,
+  buildTabList,
+  buildTimelineSection,
+} from "./x_dom_test_dom";
 
 import {
   INITIAL_LOADING_STATE,
@@ -127,6 +133,19 @@ describe("更新ローディングの状態遷移", () => {
       ).toBe(true);
     });
 
+    it("新しい X のフォロー中・検索・リスト・通知の取得も対象になる", () => {
+      for (const name of [
+        "HomeLatestTimelineQuery",
+        "SearchByRawQuery",
+        "ListTimeline",
+        "NotificationsTimeline",
+      ]) {
+        expect(
+          isTimelineRequestUrl(`/i/api/graphql/abc/${name}?variables=1`),
+        ).toBe(true);
+      }
+    });
+
     it("定期ポーリングや無関係な通信は対象外になる", () => {
       expect(isTimelineRequestUrl("/i/api/1.1/jot/client_event.json")).toBe(
         false,
@@ -138,6 +157,9 @@ describe("更新ローディングの状態遷移", () => {
         false,
       );
       expect(isTimelineRequestUrl("/i/api/graphql/abc/ViewerBadgeCounts")).toBe(
+        false,
+      );
+      expect(isTimelineRequestUrl("/i/api/graphql/abc/SearchByRawQueryX")).toBe(
         false,
       );
     });
@@ -274,6 +296,53 @@ describe("X 自身の更新操作の判定", () => {
       section.appendChild(div);
       expect(isLoadingRefreshClickTarget(lone)).toBe(false);
       expect(isLoadingRefreshClickTarget(div)).toBe(false);
+    });
+
+    describe("新しい X の画面", () => {
+      it("選択中のタブ（button / a）は更新操作と判定される", () => {
+        const home = buildTabList(["おすすめ", "フォロー中"], {
+          followingIndex: 1,
+        });
+        const notifications = buildTabList(["すべて", "メンション"], {
+          tag: "a",
+        });
+        document.body.append(home, notifications);
+
+        expect(
+          isLoadingRefreshClickTarget(home.querySelector('[role="tab"] span')),
+        ).toBe(true);
+        expect(
+          isLoadingRefreshClickTarget(notifications.querySelector("a")),
+        ).toBe(true);
+      });
+
+      it("フォロー中（aria-haspopup=menu）の選択中のタブは更新操作と判定されない", () => {
+        const list = buildTabList(["おすすめ", "フォロー中"], {
+          selectedIndex: 1,
+          followingIndex: 1,
+        });
+        document.body.appendChild(list);
+
+        expect(
+          isLoadingRefreshClickTarget(list.querySelectorAll('[role="tab"]')[1]),
+        ).toBe(false);
+      });
+
+      it("タイムラインの新着ピルは更新操作と判定され、投稿内のボタンは判定されない", () => {
+        const section = buildTimelineSection([buildPost()], { pill: 12 });
+        document.body.appendChild(section);
+
+        expect(
+          isLoadingRefreshClickTarget(
+            section.querySelector('button[aria-keyshortcuts="."]'),
+          ),
+        ).toBe(true);
+        expect(
+          isLoadingRefreshClickTarget(
+            section.querySelector('[role="group"] button'),
+          ),
+        ).toBe(false);
+      });
     });
 
     it("Element でない対象は更新操作と判定されない", () => {

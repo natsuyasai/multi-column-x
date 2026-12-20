@@ -28,11 +28,17 @@ interface UseAppColumnEvacuationArgs {
   >;
   startup: Pick<
     AppStartup,
-    "updater" | "whatsNew" | "h264Setup" | "uiScaleFactor" | "columnsRestored"
+    | "updater"
+    | "whatsNew"
+    | "h264Setup"
+    | "uiScaleFactor"
+    | "columnsRestored"
+    | "visibleColumnsReady"
   >;
   dialogOpen: DialogState["dialogOpen"];
   columnRemovalOpen: boolean;
   apiRateLimitPopoverOpen: boolean;
+  autoReloadPausePopoverOpen: boolean;
   resolvedTheme: ResolvedTheme;
 }
 
@@ -53,6 +59,7 @@ export function useAppColumnEvacuation({
   dialogOpen,
   columnRemovalOpen,
   apiRateLimitPopoverOpen,
+  autoReloadPausePopoverOpen,
   resolvedTheme,
 }: UseAppColumnEvacuationArgs): void {
   // ダイアログ表示中は列WebViewをオフスクリーンへ退避（native WebViewはz-indexを無視するため）
@@ -68,6 +75,7 @@ export function useAppColumnEvacuation({
     accountNoticeOpen: !!accountsApi.accountNotice,
     settingsLoadNoticeOpen: !!store.settingsLoadNotice,
     apiRateLimitPopoverOpen,
+    autoReloadPausePopoverOpen,
   });
 
   useColumnWebviewEvacuation({
@@ -75,6 +83,7 @@ export function useAppColumnEvacuation({
     topBarExpanded: store.topBarExpanded,
     uiScaleFactor: startup.uiScaleFactor,
     columnsRestored: startup.columnsRestored,
+    visibleColumnsReady: startup.visibleColumnsReady,
     isMobile: store.isMobile,
     globalSettings: store.globalSettings,
     resolvedTheme,
