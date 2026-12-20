@@ -131,6 +131,23 @@ inject の自前 UI 文言（ポップアップで開くメニュー、ヘッダ
 | フォロー中                                          | `focus` イベント＋新着ボタンのクリック         | タブ再クリックはドロップダウンが開くだけで取得できない                                                                                                                                                                  |
 | リスト詳細（`pageType: "list"`）                    | **自動更新の対象外**                           | 軽い再取得の手段が無い。設定パネルの自動更新設定・カウントダウンも出さない（`isAutoReloadSupported`）                                                                                                                   |
 
+### 新しい X の画面での更新方式（2026-12-20 実測）
+
+上の表は刷新前の X の実測。新しい X（`li[data-index]` のセル・`button[role=tab]`）では次のとおり変わる。**取得が起きたかは fetch（Playwright の `page.on('request')` など）で観測して判定する**（DOM の変化や画面だけでは新着が無かっただけと区別できない）。
+
+| ページ（新しい X）             | 方式                                                       | 実測                                                                                                                                                      |
+| ------------------------------ | ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| おすすめ・リストタブ（ホーム） | 選択中のボタンのタブの再クリック（`reselectTab`）          | `HomeTimeline` / `ListTimeline`（Windows・Android とも取得される）。`a[role=tab]`（探索ページなど）は押すと URL が変わるので押さない（`tagName !== "A"`） |
+| フォロー中（ピルが無いとき）   | Windows: 「.」キー / Android: プルして更新（タッチの再現） | `HomeLatestTimelineQuery`。focus・visibilitychange・スクロール往復では Windows・Android とも取得されない（0/N）                                           |
+| 検索                           | Windows: 「.」キー / Android: プルして更新（タッチの再現） | `SearchByRawQuery`。位置の読み出しのずらし・スクロール往復・選択中タブの再クリックでは取得されない                                                        |
+| 通知                           | `visibilitychange`（従来どおり）                           | `NotificationsTimeline`                                                                                                                                   |
+
+- 「.」キー（`dispatchRefreshShortcut`）: X の「新しいポストを読み込む」ショートカット。`document` へ keydown / keyup を送る。入力中（`isEditableTarget(activeElement)`）は送らない。**Android の新しい X は「.」を無視する**（ホーム・検索で取得 0）ので、Android（`__multiColumnXConfig.mediaPopupRequiresMultiColumn`）はプルを使う。
+- プルして更新（`dispatchPullToRefresh`）: `touchstart` → `touchmove` を 15px ずつ（約 16ms 間隔）450px 下へ → `touchend` を、指の位置（画面中央・y=400）にある**要素**へ送る。`document.body` / `section` / `main` へ送ると X は反応しない（実測: 要素 3/3、body は 1/4 以下）。先頭へ戻した直後（`triggerReload(true)` のスクロール直後）は X がスクロール位置を更新する前で無視されるため、250ms 待ってから始める（待ち 0ms: 1/3、100ms: 3/3、250ms: 3/3）。実測は Android エミュレータ（フォロー中 4/4、検索 3/3）。
+- 自前で送る入力（キー・タッチ）は `dispatchingOwnInput` の間だけユーザー操作・更新ローディングバーの合図・押下中の判定に数えない（数えるとプル後に自動更新が止まる／自動更新でバーが出る）。
+- 新しい X のタイムラインの判定は `isNewTimelineDom`（セルがあり `[data-testid="cellInnerDiv"]` が無い）。セルが無いときは従来の方式へ回る。旧 DOM の検索は従来どおり位置のずらし。
+- 検索は 15 分あたりの上限が小さい（`SearchByRawQuery` は 50 回程度）ので、実機の計測で連打しないこと。
+
 従来のスクロール往復（`triggerScrollRoundtrip`。**検索で必要な要素が見つからないときの退避用に残る**方式。通知からは使わない）の実測パラメータ（変更するときは必ず再計測すること）:
 
 - 距離: **取得に必要な距離はビューポート高さの約 21〜24%**（固定値ではない）。実測: Chrome（高さ 594px）で 120px は取得なし・140px は取得あり、実アプリの検索カラム（WebView2、高さ 1424px）で 250px・300px は取得なし・350px 以上は取得あり。固定の 250px では背の高いカラムで届かず更新されなかった（2026-09-20 に実アプリで再現・修正）。現在は `max(250px, ビューポート高さ × 0.5)`（実カラムで 712px が 2/2 取得）。通知カラムでも当時は同じ距離で動いたとしていた（高さ 416px は約 105ms 後に取得、1424px では 250px は取得なし・712px は取得あり）が、**2026-12-01 の再計測で通知ではスクロール往復が取得されない（0/6）ことが分かった**（下記）。この「約 105ms 後に取得」は検索の実測として扱い、通知には当てはまらない。
@@ -219,7 +236,7 @@ inject の自前 UI 文言（ポップアップで開くメニュー、ヘッダ
 
 ### タイムライン応答の報告（自動停止の入力）
 
-`auto_reload.ts` のタイムライン XHR の観測（`installTimelineXhrObserver`）は、完了時（`loadend`）の `status` とレスポンスヘッダ（`headersRaw`）を `report_timeline_response` で報告する（Android は既存のレート制限ブリッジに `kind: "timelineResponse"` で載せる）。報告するのは 429・403 か、レート制限ヘッダが 3 つ揃った応答だけ。レート制限モニターの設定（`apiRateLimitMonitorEnabled`）が OFF でも動く。対象は URL が `*Timeline` の XHR（`UserTweets` / `TweetDetail` などは含めない）。
+`auto_reload.ts` のタイムライン取得の観測（XHR は `installTimelineXhrObserver`、fetch は `installTimelineFetchObserver`）は、完了時（`loadend`）の `status` とレスポンスヘッダ（`headersRaw`）を `report_timeline_response` で報告する（Android は既存のレート制限ブリッジに `kind: "timelineResponse"` で載せる）。報告するのは 429・403 か、レート制限ヘッダが 3 つ揃った応答だけ。レート制限モニターの設定（`apiRateLimitMonitorEnabled`）が OFF でも動く。対象は URL が `*Timeline`（旧）または新しい X の `HomeLatestTimelineQuery` / `SearchByRawQuery` の取得（`UserTweets` / `TweetDetail` などは含めない。`refresh_loading_logic.ts` の `isTimelineRequestUrl`）。**新しい X はタイムライン取得に XHR ではなく fetch を使う**（実測: `HomeTimeline`・`HomeLatestTimelineQuery`（フォロー中）・`ListTimeline`・`NotificationsTimeline`・`SearchByRawQuery`（検索）。XHR は `flow/timeline.json` だけ）。fetch は応答の `status` とヘッダーだけを読み（本文は読まず clone もしない）、呼び出し側には元の Promise をそのまま返す。ヘッダーは `getAllResponseHeaders()` と同じ形式の文字列に直して XHR と同じ経路で報告する。レート制限モニター（`api_rate_limit_monitor.ts`）も fetch を観測する（`__fetchRateLimitPatched`）。
 
 ### 自動更新と手動更新
 
@@ -245,7 +262,7 @@ inject の自前 UI 文言（ポップアップで開くメニュー、ヘッダ
 - 対象は `triggerReload(true)`（手動更新）と、X 自身が処理する更新操作（下記）。自動更新（`triggerReload()`）とプルダウン更新は対象外。`isScrolling()` で更新自体がスキップされたときは出さない（`startRefreshLoading` は `isScrolling()` の直後）。
 - X 自身の更新操作（選択中タブの再クリック、新着ポストのピル、「.」キー）も `startWatchers()` が `window` の `click` / `keydown`（capture, passive）で検知してバーを出す。ページ種別の制限なし。選択中でないタブの切替は対象外。
 - 判定は `refresh_loading_logic.ts` の `isLoadingRefreshClickTarget` / `isLoadingRefreshShortcut` / `isEditableKeyTarget`。これは `return_to_last_read_logic.ts` の `isRefreshClickTarget` / `isRefreshShortcut` / `isEditableEventTarget` と**同じ条件の複製**。`return_to_last_read_logic.ts` は別 inject エントリのため `auto_reload.ts` から import できない（共有チャンクが生じ、`include_str!` 連結が壊れる）。連結後のトップレベル名の重複を避けるため別名にしている。**判定条件を変えるときは両方を揃えること**（前回の境目へ戻る機能側も同様）。
-- 終了条件は、手動更新の**後に始まった** GraphQL `*Timeline` の XHR がすべて完了（`loadend`）したら、最低表示 400ms 経過後に消える。取得が一度も始まらなければ 1.5 秒で消える。全体の上限は 15 秒。ページ遷移（`location.pathname` の変化）でも消える。
+- 終了条件は、手動更新の**後に始まった** GraphQL のタイムライン取得（XHR は `loadend`、fetch は応答の到着）がすべて完了したら、最低表示 400ms 経過後に消える。取得が一度も始まらなければ 1.5 秒で消える。全体の上限は 15 秒。ページ遷移（`location.pathname` の変化）でも消える。
 
 ### 実測（2026-11-05、WebView2 + CDP、実アカウント）
 
@@ -262,7 +279,7 @@ X の XHR ラッパーは `timeout` の既定が 0（無制限）で固定のタ
 
 ### 落とし穴
 
-- XHR パッチは `api_rate_limit_monitor.ts` とは**別のフラグ**（`__mcxLoadingXhrPatched`）で 1 回だけ行う（監視設定に左右されない）。再注入時はパッチを重ねず `window.__mcxTimelineXhrListener` を差し替える。
+- XHR・fetch のパッチは `api_rate_limit_monitor.ts` とは**別のフラグ**（`__mcxLoadingXhrPatched` / `__mcxLoadingFetchPatched`）で 1 回だけ行う（監視設定に左右されない）。再注入時はパッチを重ねず `window.__mcxTimelineXhrListener` を差し替える。
 - バーは `document.documentElement` 直下に置き、`pointer-events: none`・`aria-hidden="true"`。`prefers-reduced-motion` では静止表示にする。不確定アニメーションは `transform` のみでレイアウトを動かさない。
 - バーを隠すときは要素ごと `remove()` する（再表示時に作り直す。値が変わるときだけ代入して MutationObserver とのループを避ける）。
 - 手動更新の前から進行中だった取得は追跡しない（`requestStarted` は表示中のみ pending に入れる）。再度の手動更新ではバーは 1 本のまま、起点時刻だけ更新する。
