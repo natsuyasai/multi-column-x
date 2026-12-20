@@ -70,7 +70,7 @@
       },
       "about": {
         "label": "About",
-        "desc": "Version and updates"
+        "desc": "Version, updates and user guide"
       }
     },
     "status": {
@@ -281,10 +281,16 @@
     "app": {
       "title": "About the app",
       "version": "Current version: {{version}}",
+      "releases": "Open the releases page (opens in your browser)",
       "checking": "Checking...",
       "check": "Check for updates",
       "upToDate": "You're on the latest version",
       "checkFailed": "Failed to check for updates"
+    },
+    "guide": {
+      "title": "Help",
+      "hint": "The user guide covers the screen layout, settings, shortcuts and FAQ.",
+      "open": "Open the user guide (opens in your browser)"
     },
     "dataDir": {
       "title": "Delete data folders",
