@@ -898,8 +898,9 @@ export function createNotificationNewnessTracker(): NewnessTracker {
   type LoadingXhr = XMLHttpRequest & { __mcxLoadingUrl?: string };
   let nextTimelineXhrId = 1;
 
-  // 更新に伴うタイムライン取得の開始・完了を観測する。監視設定に左右されないよう、
-  // api_rate_limit_monitor とは別フラグで1回だけパッチし、再注入時は listener だけ差し替える。
+  // 更新に伴うタイムライン取得の開始・完了を観測する（旧 X は XHR、新しい X は fetch）。
+  // 監視設定に左右されないよう、api_rate_limit_monitor とは別フラグで1回だけパッチし、
+  // 再注入時は listener だけ差し替える。
   function installTimelineXhrObserver(): void {
     if (window.__mcxLoadingXhrPatched) return;
     window.__mcxLoadingXhrPatched = true;
@@ -961,6 +962,66 @@ export function createNotificationNewnessTracker(): NewnessTracker {
         ) => void
       ).apply(this, args);
     } as typeof XMLHttpRequest.prototype.send;
+  }
+
+  /** Headers を getAllResponseHeaders() と同じ形式（\r\n 区切り）の文字列にする。 */
+  function headersToRaw(headers: Headers): string {
+    let raw = "";
+    headers.forEach((value, key) => {
+      raw += `${key}: ${value}\r\n`;
+    });
+    return raw;
+  }
+
+  function fetchInputUrl(input: RequestInfo | URL): string {
+    if (typeof input === "string") return input;
+    if (input instanceof URL) return input.toString();
+    return input.url;
+  }
+
+  // 新しい X はタイムライン取得に fetch を使う。応答のステータスとヘッダーだけを読み
+  // （本文は読まない・clone しない）、呼び出し側には元の Promise をそのまま返す。
+  function installTimelineFetchObserver(): void {
+    if (window.__mcxLoadingFetchPatched) return;
+    if (typeof window.fetch !== "function") return;
+    window.__mcxLoadingFetchPatched = true;
+
+    const origFetch = window.fetch;
+    window.fetch = function (
+      this: unknown,
+      input: RequestInfo | URL,
+      init?: RequestInit,
+    ): Promise<Response> {
+      const promise = origFetch.call(this, input, init);
+      try {
+        const url = fetchInputUrl(input);
+        if (isTimelineRequestUrl(url)) {
+          const id = nextTimelineXhrId++;
+          window.__mcxTimelineXhrListener?.({ type: "start", id });
+          const finish = (status: number, headersRaw: string): void => {
+            try {
+              window.__mcxTimelineXhrListener?.({
+                type: "finish",
+                id,
+                status,
+                headersRaw,
+              });
+            } catch {
+              // 観測の失敗で元の通信を壊さない
+            }
+          };
+          // 拒否は finish に一本化する（元の Promise の拒否は呼び出し側へそのまま伝わる）。
+          promise.then(
+            (response) =>
+              finish(response.status, headersToRaw(response.headers)),
+            () => finish(0, ""),
+          );
+        }
+      } catch {
+        // 観測の失敗で元の通信を壊さない
+      }
+      return promise;
+    } as typeof window.fetch;
   }
 
   function triggerReload(scrollToTop?: boolean): void {
@@ -1088,6 +1149,7 @@ export function createNotificationNewnessTracker(): NewnessTracker {
   // 多重注入（単体テストでのモジュール再読み込みを含む）に備え、前回の監視を解除してから登録する。
   window.__multiColumnX.disposeAutoReloadWatchers?.();
   installTimelineXhrObserver();
+  installTimelineFetchObserver();
   window.__mcxTimelineXhrListener = handleTimelineXhrEvent;
   window.__multiColumnX.triggerReload = triggerReload;
   const disposeWatchers = startWatchers();

@@ -133,6 +133,19 @@ describe("更新ローディングの状態遷移", () => {
       ).toBe(true);
     });
 
+    it("新しい X のフォロー中・検索・リスト・通知の取得も対象になる", () => {
+      for (const name of [
+        "HomeLatestTimelineQuery",
+        "SearchByRawQuery",
+        "ListTimeline",
+        "NotificationsTimeline",
+      ]) {
+        expect(
+          isTimelineRequestUrl(`/i/api/graphql/abc/${name}?variables=1`),
+        ).toBe(true);
+      }
+    });
+
     it("定期ポーリングや無関係な通信は対象外になる", () => {
       expect(isTimelineRequestUrl("/i/api/1.1/jot/client_event.json")).toBe(
         false,
@@ -144,6 +157,9 @@ describe("更新ローディングの状態遷移", () => {
         false,
       );
       expect(isTimelineRequestUrl("/i/api/graphql/abc/ViewerBadgeCounts")).toBe(
+        false,
+      );
+      expect(isTimelineRequestUrl("/i/api/graphql/abc/SearchByRawQueryX")).toBe(
         false,
       );
     });

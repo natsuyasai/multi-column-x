@@ -157,6 +157,7 @@ declare global {
   interface McxXDomPosts {
     POST_SELECTOR: string;
     postsIn: (root: ParentNode) => HTMLElement[];
+    screenedPostsIn: (root: ParentNode) => HTMLElement[];
     postOf: (el: Element) => HTMLElement | null;
     statusIdOf: (post: Element) => string | null;
     statusPathOf: (post: Element) => string | null;
@@ -287,6 +288,8 @@ declare global {
     __mobileBottomInset?: number;
     __xhrRateLimitPatched?: boolean;
     __mcxLoadingXhrPatched?: boolean;
+    __mcxLoadingFetchPatched?: boolean;
+    __fetchRateLimitPatched?: boolean;
     __mcxTimelineXhrListener?: (event: {
       type: "start" | "finish";
       id: number;

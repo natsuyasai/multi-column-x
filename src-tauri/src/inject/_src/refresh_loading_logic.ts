@@ -32,10 +32,13 @@ export const INITIAL_LOADING_STATE: LoadingState = {
   path: "",
 };
 
-// GraphQL の「*Timeline」だけを対象にする。flow/timeline.json（約3秒ごとの定期ポーリング）や
-// viewer_context.json・ViewerBadgeCounts は更新と無関係なので対象外。
+// 更新に伴うタイムライン取得の GraphQL 操作だけを対象にする。flow/timeline.json（約3秒ごとの
+// 定期ポーリング）や viewer_context.json・ViewerBadgeCounts は更新と無関係なので対象外。
+// 旧: HomeTimeline / NotificationsTimeline / SearchTimeline など「*Timeline」。
+// 新しい X（実測）: HomeTimeline・ListTimeline・NotificationsTimeline に加え、
+// フォロー中は HomeLatestTimelineQuery、検索は SearchByRawQuery。
 const TIMELINE_REQUEST_PATTERN =
-  /\/graphql\/[^/?#]+\/[A-Za-z]*Timeline(?:[?#]|$)/;
+  /\/graphql\/[^/?#]+\/(?:[A-Za-z]*Timeline(?:Query)?|SearchByRawQuery)(?:[?#]|$)/;
 
 export function isTimelineRequestUrl(url: string): boolean {
   return TIMELINE_REQUEST_PATTERN.test(url);

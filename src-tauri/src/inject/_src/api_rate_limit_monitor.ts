@@ -1,9 +1,10 @@
 // src-tauri/src/inject/_src/api_rate_limit_monitor.ts
 //
-// X内部API（GraphQL/v1.1）のXHRレスポンスヘッダに含まれる
+// X内部API（GraphQL/v1.1）のXHR・fetchレスポンスヘッダに含まれる
 // x-rate-limit-limit / x-rate-limit-remaining / x-rate-limit-reset を監視し、
 // Rust側へ report_api_rate_limit で通知する。
-// fetchは使われていないことを実機検証で確認済みのため、XHRのみ対応する（YAGNI）。
+// 刷新前のXはXHRのみだった。新しいXはタイムライン取得（HomeTimeline・HomeLatestTimelineQuery・
+// ListTimeline・NotificationsTimeline・SearchByRawQuery）にfetchを使うため、fetchも観測する。
 
 // --- 純粋関数（vitest で単体テストする） ---
 
@@ -180,5 +181,44 @@ interface McxXhr extends XMLHttpRequest {
         ) => void
       ).apply(this, args);
     } as typeof XMLHttpRequest.prototype.send;
+  }
+
+  if (!window.__fetchRateLimitPatched && typeof window.fetch === "function") {
+    window.__fetchRateLimitPatched = true;
+
+    const origFetch = window.fetch;
+    window.fetch = function (
+      this: unknown,
+      input: RequestInfo | URL,
+      init?: RequestInit,
+    ): Promise<Response> {
+      const promise = origFetch.call(this, input, init);
+      try {
+        const url =
+          typeof input === "string"
+            ? input
+            : input instanceof URL
+              ? input.toString()
+              : input.url;
+        // 応答のヘッダーだけを読む（本文は読まない・clone しない）。元の Promise はそのまま返す。
+        promise.then(
+          (response) => {
+            try {
+              let headersRaw = "";
+              response.headers.forEach((value, key) => {
+                headersRaw += `${key}: ${value}\r\n`;
+              });
+              reportRateLimit(url, headersRaw);
+            } catch {
+              // 観測の失敗で元の通信を壊さない
+            }
+          },
+          () => {},
+        );
+      } catch {
+        // 観測の失敗で元の通信を壊さない
+      }
+      return promise;
+    } as typeof window.fetch;
   }
 })();

@@ -3468,3 +3468,227 @@ describe("inject/auto_reload 新しい X の画面の更新", () => {
     expect(document.getElementById("mcx-refresh-loading-bar")).not.toBeNull();
   });
 });
+
+describe("inject/auto_reload fetch によるタイムライン取得の観測", () => {
+  const BAR_ID = "mcx-refresh-loading-bar";
+  const HOME_URL = "/i/api/graphql/abc123/HomeTimeline?variables=%7B%7D";
+  const FOLLOWING_URL =
+    "/i/api/graphql/abc123/HomeLatestTimelineQuery?variables=%7B%7D";
+  const SEARCH_URL = "/i/api/graphql/abc123/SearchByRawQuery?variables=%7B%7D";
+  const RATE = {
+    "x-rate-limit-limit": "500",
+    "x-rate-limit-remaining": "20",
+    "x-rate-limit-reset": "1700000000",
+  };
+
+  const originalFetch = window.fetch;
+  let fakeFetch: ReturnType<typeof vi.fn>;
+
+  function getBar(): HTMLElement | null {
+    return document.getElementById(BAR_ID);
+  }
+
+  /** 解決を後から行える fetch の戻り値を作る。 */
+  function deferredResponse(): {
+    promise: Promise<Response>;
+    resolve: (response: Response) => void;
+    reject: (reason: unknown) => void;
+  } {
+    let resolve!: (response: Response) => void;
+    let reject!: (reason: unknown) => void;
+    const promise = new Promise<Response>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  }
+
+  beforeEach(async () => {
+    fakeFetch = vi.fn();
+    window.fetch = fakeFetch as unknown as typeof window.fetch;
+    window.__mcxLoadingFetchPatched = undefined;
+    window.__mcxLoadingXhrPatched = undefined;
+    window.__mcxTimelineXhrListener = undefined;
+    vi.resetModules();
+    await import("./auto_reload");
+    document.body.innerHTML = "";
+    invokeMock.mockClear();
+    setScrolling(0);
+    history.replaceState({}, "", "/home");
+    window.__TAURI_INTERNALS__ = {
+      invoke: invokeMock,
+    } as unknown as typeof window.__TAURI_INTERNALS__;
+    vi.useFakeTimers({
+      toFake: [
+        "setTimeout",
+        "clearTimeout",
+        "setInterval",
+        "clearInterval",
+        "Date",
+        "requestAnimationFrame",
+        "cancelAnimationFrame",
+        "performance",
+      ],
+    });
+  });
+
+  afterEach(() => {
+    window.__multiColumnX?.disposeAutoReloadWatchers?.();
+    vi.useRealTimers();
+    window.fetch = originalFetch;
+    window.__mcxLoadingFetchPatched = undefined;
+    window.__mcxLoadingXhrPatched = undefined;
+    window.__mcxTimelineXhrListener = undefined;
+    window.__TAURI_INTERNALS__ = undefined;
+    history.replaceState({}, "", "/");
+  });
+
+  it("fetch のタイムライン取得が終わるまでローディングバーが残り、終わると消える", async () => {
+    const d = deferredResponse();
+    fakeFetch.mockReturnValue(d.promise);
+    window.__multiColumnX.triggerReload(true);
+
+    void window.fetch(HOME_URL);
+    vi.advanceTimersByTime(5000);
+    expect(getBar()).not.toBeNull();
+
+    d.resolve(new Response("{}", { status: 200 }));
+    await vi.advanceTimersByTimeAsync(500);
+    expect(getBar()).toBeNull();
+  });
+
+  it.each([
+    ["フォロー中", FOLLOWING_URL],
+    ["検索", SEARCH_URL],
+  ])(
+    "%s の取得（新しい操作名）もローディングバーの対象になる",
+    async (_name, url) => {
+      const d = deferredResponse();
+      fakeFetch.mockReturnValue(d.promise);
+      window.__multiColumnX.triggerReload(true);
+
+      void window.fetch(url);
+      vi.advanceTimersByTime(5000);
+      expect(getBar()).not.toBeNull();
+
+      d.resolve(new Response("{}", { status: 200 }));
+      await vi.advanceTimersByTimeAsync(500);
+      expect(getBar()).toBeNull();
+    },
+  );
+
+  it("タイムライン以外の fetch はローディングバーを延ばさない", () => {
+    fakeFetch.mockReturnValue(new Promise(() => {}));
+    window.__multiColumnX.triggerReload(true);
+
+    void window.fetch("/i/api/graphql/abc123/CreateTweet");
+    vi.advanceTimersByTime(1600);
+
+    expect(getBar()).toBeNull();
+  });
+
+  it("Request オブジェクトで呼ばれたタイムライン取得も観測する", async () => {
+    const d = deferredResponse();
+    fakeFetch.mockReturnValue(d.promise);
+    window.__multiColumnX.triggerReload(true);
+
+    void window.fetch(new Request(`http://localhost${HOME_URL}`));
+    vi.advanceTimersByTime(5000);
+    expect(getBar()).not.toBeNull();
+
+    d.resolve(new Response("{}", { status: 200 }));
+    await vi.advanceTimersByTimeAsync(500);
+    expect(getBar()).toBeNull();
+  });
+
+  it("元の fetch の Promise をそのまま返す", () => {
+    const promise = Promise.resolve(new Response("{}"));
+    fakeFetch.mockReturnValue(promise);
+
+    expect(window.fetch(HOME_URL)).toBe(promise);
+  });
+
+  it("取得が失敗してもバーは消え、元の拒否はそのまま呼び出し側へ伝わる", async () => {
+    const d = deferredResponse();
+    fakeFetch.mockReturnValue(d.promise);
+    window.__multiColumnX.triggerReload(true);
+    const caught = vi.fn();
+
+    void window.fetch(HOME_URL).catch(caught);
+    vi.advanceTimersByTime(5000);
+    expect(getBar()).not.toBeNull();
+    d.reject(new TypeError("network"));
+    await vi.advanceTimersByTimeAsync(500);
+
+    expect(caught).toHaveBeenCalledTimes(1);
+    expect(getBar()).toBeNull();
+    expect(invokeMock).not.toHaveBeenCalled();
+  });
+
+  it("429 のタイムライン取得は status を付けて報告する", async () => {
+    fakeFetch.mockResolvedValue(new Response("{}", { status: 429 }));
+
+    await window.fetch(HOME_URL);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(invokeMock).toHaveBeenCalledWith("report_timeline_response", {
+      status: 429,
+    });
+  });
+
+  it("レート制限ヘッダーが揃った 200 の取得は値を付けて報告する", async () => {
+    fakeFetch.mockResolvedValue(
+      new Response("{}", { status: 200, headers: RATE }),
+    );
+
+    await window.fetch(FOLLOWING_URL);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(invokeMock).toHaveBeenCalledWith("report_timeline_response", {
+      status: 200,
+      limit: 500,
+      remaining: 20,
+      reset: 1700000000,
+    });
+  });
+
+  it("ヘッダーの無い通常の 200 の取得は報告しない", async () => {
+    fakeFetch.mockResolvedValue(new Response("{}", { status: 200 }));
+
+    await window.fetch(HOME_URL);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(invokeMock).not.toHaveBeenCalled();
+  });
+
+  it("応答の本文は読まない", async () => {
+    const response = new Response("{}", { status: 200, headers: RATE });
+    fakeFetch.mockResolvedValue(response);
+
+    await window.fetch(HOME_URL);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(response.bodyUsed).toBe(false);
+  });
+
+  it("モジュールを再読み込みしても fetch のパッチは1回のままで二重に報告しない", async () => {
+    const patched = window.fetch;
+    vi.resetModules();
+    await import("./auto_reload");
+    fakeFetch.mockResolvedValue(new Response("{}", { status: 429 }));
+
+    expect(window.fetch).toBe(patched);
+    await window.fetch(HOME_URL);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(invokeMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("fetch が無い環境でも読み込める", async () => {
+    window.fetch = undefined as unknown as typeof window.fetch;
+    window.__mcxLoadingFetchPatched = undefined;
+    vi.resetModules();
+
+    await expect(import("./auto_reload")).resolves.toBeDefined();
+  });
+});
