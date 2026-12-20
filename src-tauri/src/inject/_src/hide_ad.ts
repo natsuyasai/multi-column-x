@@ -85,7 +85,9 @@ import { hasAdTrackingHref, isAdLabelText } from "./hide_ad_matcher";
       mutation.addedNodes.forEach((node) => {
         if (node.nodeType !== Node.ELEMENT_NODE) return;
         // 新: div[role=article]・詳細と通知の role の無い article、旧: article[role=article]
-        xdom().screenedPostsIn(node as Element).forEach(checkAndHideAd);
+        xdom()
+          .screenedPostsIn(node as Element)
+          .forEach(checkAndHideAd);
       });
     }
   }

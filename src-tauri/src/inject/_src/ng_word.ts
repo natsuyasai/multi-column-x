@@ -83,7 +83,9 @@ import { shouldHideByRepostUser } from "./repost_hide_matcher";
       mutation.addedNodes.forEach((node) => {
         if (node.nodeType !== Node.ELEMENT_NODE) return;
         // 新: div[role=article]・詳細と通知の role の無い article、旧: article[role=article]
-        xdom().screenedPostsIn(node as Element).forEach(checkTweet);
+        xdom()
+          .screenedPostsIn(node as Element)
+          .forEach(checkTweet);
       });
     }
   }
