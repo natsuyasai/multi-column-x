@@ -199,7 +199,10 @@ declare global {
       doc?: Document,
       loc?: { pathname: string },
     ) => HTMLElement[];
-    inlineComposers: (doc?: Document) => HTMLElement[];
+    inlineComposers: (
+      doc?: Document,
+      loc?: { pathname: string },
+    ) => HTMLElement[];
     rightSidebar: (doc?: Document) => HTMLElement | null;
     primaryColumn: (doc?: Document) => HTMLElement | null;
   }

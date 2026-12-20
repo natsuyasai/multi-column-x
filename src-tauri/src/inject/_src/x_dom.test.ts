@@ -1011,10 +1011,10 @@ describe("inject/x_dom レイアウト", () => {
     expect(hub.headerTopRows()).toEqual([]);
   });
 
-  it("main 内の textarea を含む form の外枠をインライン投稿欄として特定する", () => {
+  it("ホーム（/home）の main 内の textarea を含む form の外枠をインライン投稿欄として特定する", () => {
     mount(buildHomeWide());
 
-    const composers = hub.inlineComposers();
+    const composers = hub.inlineComposers(document, { pathname: "/home" });
 
     expect(composers).toHaveLength(1);
     expect(composers[0].querySelector("form textarea")).not.toBeNull();
@@ -1024,7 +1024,27 @@ describe("inject/x_dom レイアウト", () => {
   it("投稿詳細の返信欄もインライン投稿欄に含める", () => {
     mount(buildStatusDetail("alice", "1900000000000000001"));
 
-    expect(hub.inlineComposers()).toHaveLength(1);
+    expect(
+      hub.inlineComposers(document, {
+        pathname: "/alice/status/1900000000000000001",
+      }),
+    ).toHaveLength(1);
+  });
+
+  it("ホームと投稿詳細以外（DM・Grok・検索・リスト）の入力欄は投稿欄として隠さない", () => {
+    mount(buildHomeWide());
+
+    for (const pathname of [
+      "/messages/123",
+      "/i/grok",
+      "/search",
+      "/i/lists/1",
+      "/alice",
+      "/home/extra",
+      "/alice/status/1900000000000000001/photo/1",
+    ]) {
+      expect(hub.inlineComposers(document, { pathname })).toEqual([]);
+    }
   });
 
   it("textarea を持たない form（検索欄）や main の外の form は投稿欄ではない", () => {
@@ -1033,7 +1053,7 @@ describe("inject/x_dom レイアウト", () => {
     outside.innerHTML = "<textarea></textarea>";
     document.body.appendChild(outside);
 
-    expect(hub.inlineComposers()).toEqual([]);
+    expect(hub.inlineComposers(document, { pathname: "/home" })).toEqual([]);
   });
 
   it("右サイドバーを main の兄弟の aside として特定する", () => {

@@ -104,7 +104,32 @@ describe("inject/header_customizer の新 DOM での設定の切り替え", () =
     });
   });
 
+  it("ホーム以外へ SPA 遷移すると投稿欄の印が外れ、ホームへ戻ると付く", async () => {
+    window.history.pushState({}, "", "/home");
+    document.body.appendChild(buildHomeWide());
+    const composer = document.querySelector("main form")!.parentElement!;
+    setConfig({ hideHeaderEnabled: false, hideTweetInputEnabled: true });
+    await importHeaderCustomizer();
+    expect(composer.hasAttribute("data-mcx-hide-tweet-input")).toBe(true);
+
+    window.history.pushState({}, "", "/messages/1");
+    document.body.appendChild(document.createElement("span"));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    });
+    expect(composer.hasAttribute("data-mcx-hide-tweet-input")).toBe(false);
+
+    window.history.pushState({}, "", "/home");
+    document.body.appendChild(document.createElement("span"));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    });
+    expect(composer.hasAttribute("data-mcx-hide-tweet-input")).toBe(true);
+    window.history.pushState({}, "", "/");
+  });
+
   it("設定の切り替えを再読み込み無しで反映する", async () => {
+    window.history.pushState({}, "", "/home");
     document.body.appendChild(buildHomeWide());
     const left = document.querySelector("#app-frame > .grid > div")!;
     const composer = document.querySelector("main form")!.parentElement!;
@@ -124,5 +149,6 @@ describe("inject/header_customizer の新 DOM での設定の切り替え", () =
       document.getElementById("multi-column-x-header-hide-style"),
     ).toBeNull();
     expect(composer.hasAttribute("data-mcx-hide-tweet-input")).toBe(true);
+    window.history.pushState({}, "", "/");
   });
 });

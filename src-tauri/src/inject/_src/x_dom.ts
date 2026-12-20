@@ -531,9 +531,18 @@
     return rows;
   }
 
-  // main 内の form で textarea を含むものの外枠（投稿詳細の返信欄も含む）
-  function inlineComposers(doc: Document = document): HTMLElement[] {
+  const STATUS_DETAIL_RE = /^\/[^/]+\/status\/\d+\/?$/;
+
+  // main 内の form で textarea を含むものの外枠。隠す対象はホームの投稿欄と投稿詳細の返信欄だけで、
+  // DM・Grok・検索・リストなど他のページの入力欄は含めない
+  function inlineComposers(
+    doc: Document = document,
+    loc: { pathname: string } = window.location,
+  ): HTMLElement[] {
     const outers = new Set<HTMLElement>();
+    const hidesComposer =
+      loc.pathname === "/home" || STATUS_DETAIL_RE.test(loc.pathname);
+    if (!hidesComposer) return [];
     doc.querySelectorAll("main form").forEach((form) => {
       if (form.querySelector("textarea") && form.parentElement) {
         outers.add(form.parentElement);
