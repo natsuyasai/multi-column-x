@@ -1,6 +1,9 @@
 import React, { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { StatusMark } from "@/components/StatusMark/StatusMark";
+import { logError } from "@/lib/log";
+import { userGuideTopUrl } from "@/lib/userGuide";
+import { openUserGuideTop } from "@/services/userGuidePage";
 import styles from "./AppSettingsPanel.module.scss";
 
 interface OfficialSettingsSectionProps {
@@ -161,6 +164,32 @@ export const AboutAppSection: React.FC<AboutAppSectionProps> = ({
           {t("settings:info.app.checkFailed")}
         </p>
       )}
+    </section>
+  );
+};
+
+/** 「ヘルプ」セクション（利用ガイドのトップページを既定ブラウザで開くリンク） */
+export const UserGuideSection: React.FC = () => {
+  const { t, i18n } = useTranslation();
+  return (
+    <section className={styles.section}>
+      <h3 className={styles.sectionTitle}>{t("settings:info.guide.title")}</h3>
+      <p className={styles.hint}>{t("settings:info.guide.hint")}</p>
+      <p className={styles.hintLinkRow}>
+        <a
+          className={styles.hintLink}
+          href={userGuideTopUrl(i18n.language)}
+          onClick={(e) => {
+            // WebView 内での遷移を防ぎ、既定ブラウザで開く（設定画面と未適用の変更はそのまま）
+            e.preventDefault();
+            openUserGuideTop(i18n.language).catch(
+              logError("AppInfoSections:openUserGuide"),
+            );
+          }}
+        >
+          {t("settings:info.guide.open")}
+        </a>
+      </p>
     </section>
   );
 };

@@ -2919,6 +2919,44 @@ describe("AppSettingsPanel カテゴリ構成", () => {
     ).toBeInTheDocument();
   });
 
+  it.each([
+    [
+      "日本語",
+      "ja",
+      "このアプリについて",
+      "利用ガイドを開く（ブラウザで開きます）",
+      "https://natsuyasai.github.io/multi-column-x/",
+    ],
+    [
+      "英語",
+      "en",
+      "About",
+      "Open the user guide (opens in your browser)",
+      "https://natsuyasai.github.io/multi-column-x/en/",
+    ],
+  ])(
+    "このアプリについてから表示言語に合わせた利用ガイドを既定のブラウザで開く（%s）",
+    async (_name, lang, category, linkText, url) => {
+      render(<AppSettingsPanel {...defaultProps} />);
+      await act(() => i18n.changeLanguage(lang));
+      try {
+        openCategory(category);
+        const link = screen.getByRole("link", { name: linkText });
+        expect(link).toHaveAttribute("href", url);
+        // WebView 内の遷移を防いでいる（既定の動作を止めている）
+        expect(fireEvent.click(link)).toBe(false);
+        await waitFor(() => expect(openUrl).toHaveBeenCalledTimes(1));
+        expect(vi.mocked(openUrl).mock.calls[0]).toEqual([url]);
+        // 設定画面は開いたまま
+        expect(
+          screen.getByRole("link", { name: linkText }),
+        ).toBeInTheDocument();
+      } finally {
+        await act(() => i18n.changeLanguage("ja"));
+      }
+    },
+  );
+
   it("このアプリについてで更新を確認すると結果が同じカテゴリに表示される", () => {
     const scrollSpy = vi
       .spyOn(Element.prototype, "scrollIntoView")

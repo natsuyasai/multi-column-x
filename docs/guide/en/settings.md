@@ -17,7 +17,7 @@ Click the **Settings** (gear icon) button on the toolbar (`Ctrl+,`) to open the 
 | Data & extensions | Extensions         | Add and manage Chrome / Edge extensions                                                   | Windows only                    |
 | Data & extensions | Backup             | Export and restore your settings and column setup                                         | All                             |
 | App               | Maintenance        | Recreate WebViews, delete data folders                                                    | All                             |
-| App               | About              | Current version and update check                                                          | All                             |
+| App               | About              | Current version, update check and user guide                                              | All                             |
 
 Differences between environments are also summarized in [Supported Environments and Features](./environments).
 
@@ -112,6 +112,8 @@ Shown only on Android. It includes items such as "Launch the X app with the post
 ### About
 
 Shows the current version and the **"Check for updates"** button ([Updating the App](./update)). The result is shown on the same page.
+
+Under **Help**, **"Open the user guide"** opens this user guide in your default browser (the Japanese version when the display language is Japanese, otherwise the English version).
 
 ## Presets (advanced)
 
