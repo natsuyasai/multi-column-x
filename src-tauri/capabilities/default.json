@@ -55,7 +55,9 @@
         },
         {
           "url": "https://natsuyasai.github.io/multi-column-x/en/auto-reload-timing"
-        }
+        },
+        { "url": "https://natsuyasai.github.io/multi-column-x/" },
+        { "url": "https://natsuyasai.github.io/multi-column-x/en/" }
       ]
     }
   ]

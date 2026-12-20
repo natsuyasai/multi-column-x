@@ -17,6 +17,7 @@ import {
   buildStatusDetail,
   buildTabList,
   buildTimelineSection,
+  collapseBottomNav,
 } from "./x_dom_test_dom";
 
 type Win = { __mcxXDom?: McxXDom };
@@ -876,6 +877,18 @@ describe("inject/x_dom レイアウト", () => {
       false,
       true,
     ]);
+  });
+
+  it("下へスクロールして縮んだ下部ナビ（リンクが button になる）も下部の枝として特定される", () => {
+    const frame = mount(buildHomeNarrow());
+    collapseBottomNav(frame);
+
+    const branches = hub.navBranches();
+
+    expect(hub.mainNavs()).toHaveLength(1);
+    expect(branches).toHaveLength(1);
+    expect(branches[0]).toBe(frame.querySelector(".contents"));
+    expect(hub.isBottomNavBranch(branches[0])).toBe(true);
   });
 
   it("main が無ければナビの枝は空になる", () => {

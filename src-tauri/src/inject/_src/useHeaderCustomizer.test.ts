@@ -32,6 +32,7 @@ import {
   buildHomeWide,
   buildNotificationsNarrow,
   buildStatusDetail,
+  collapseBottomNav,
 } from "./x_dom_test_dom";
 
 // 共有DOM監視ハブ(dom_observer.ts)は自身の内部MutationObserverを明示的に
@@ -540,6 +541,22 @@ describe("useHeaderCustomizer の新 DOM でのヘッダー・投稿欄の非表
     ).toBe(false);
     // 下部の枝ごとは隠さない（FAB は投稿欄の印で別に扱う）
     expect(bottomBranch().hasAttribute(HIDE_HEADER_ATTR)).toBe(false);
+  });
+
+  it("下へスクロールして下部ナビが縮んでも下部ナビと投稿ボタンを隠したままにする", async () => {
+    setConfig(true, true);
+    const frame = buildHomeNarrow();
+    document.body.appendChild(frame);
+    renderHook(() => useHeaderCustomizer());
+
+    collapseBottomNav(frame);
+
+    const nav = bottomBranch().querySelector("nav")!;
+    const fab = bottomBranch().querySelector(":scope > .sticky > button")!;
+    await waitFor(() => {
+      expect(isInsideMarked(nav, HIDE_HEADER_ATTR)).toBe(true);
+    });
+    expect(isInsideMarked(fab, HIDE_TWEET_INPUT_ATTR)).toBe(true);
   });
 
   it("通知ページのトップバー行を隠す", () => {

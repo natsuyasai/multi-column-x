@@ -369,7 +369,7 @@ mod tests {
     }
 
     #[test]
-    fn 開くことを許可する外部ページはリリース一覧と図解ページだけである() {
+    fn 開くことを許可する外部ページはリリース一覧と利用ガイドのページだけである() {
         let json: serde_json::Value =
             serde_json::from_str(include_str!("../capabilities/default.json"))
                 .expect("default.json のパースに失敗した");
@@ -400,17 +400,19 @@ mod tests {
             "https://github.com/natsuyasai/multi-column-x/releases",
             "https://natsuyasai.github.io/multi-column-x/auto-reload-timing",
             "https://natsuyasai.github.io/multi-column-x/en/auto-reload-timing",
+            "https://natsuyasai.github.io/multi-column-x/",
+            "https://natsuyasai.github.io/multi-column-x/en/",
         ];
         assert_eq!(
             allow.len(),
             expected.len(),
-            "許可 URL は 3 件だけでなければならない"
+            "許可 URL は 5 件だけでなければならない"
         );
         for (entry, url) in allow.iter().zip(expected) {
             assert_eq!(
                 *entry,
                 serde_json::json!({ "url": url }),
-                "許可 URL はリリース一覧と図解ページ（日本語版・英語版）の完全一致のみでなければならない"
+                "許可 URL はリリース一覧・図解ページ・利用ガイドのトップページ（日本語版・英語版）の完全一致のみでなければならない"
             );
             assert!(
                 !url.contains(['*', '?', '[', '{']),

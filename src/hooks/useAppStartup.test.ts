@@ -32,11 +32,11 @@ vi.mock("@/lib/androidBackHandler", () => ({
 }));
 vi.mock("@/services/releasePage", () => ({ openReleasePage: vi.fn() }));
 
-function render() {
+function render(isLoaded = true) {
   const store = {
     globalSettings: { uiScale: "auto" },
     isMobile: true,
-    isLoaded: true,
+    isLoaded,
     topBarExpanded: false,
   } as unknown as AppStoreState;
   const columnsApi = { columns: [] } as unknown as ColumnsController;
@@ -59,25 +59,34 @@ describe("useAppStartup（起動時の更新確認・案内のゲート）", () 
     });
   });
 
-  it("起動時の更新の確認と更新内容の表示は全カラムの作成が終わるまで始めない", () => {
-    render();
+  it("設定の読み込み前は起動時の更新の確認と更新内容の表示を始めない", () => {
+    vi.mocked(useAppBootstrap).mockReturnValue({
+      columnsRestored: false,
+      visibleColumnsReady: false,
+      appVersion: "1.0.0",
+    });
+    render(false);
     expect(vi.mocked(useAppUpdater).mock.calls[0][1]).toBe(false);
     expect(vi.mocked(useWhatsNew).mock.calls[0][0]).toBe(false);
     expect(vi.mocked(useH264Setup).mock.calls[0][0]).toBe(false);
-    expect(vi.mocked(usePendingDataDirectoryCleanup).mock.calls[0][0]).toBe(
-      false,
-    );
   });
 
-  it("全カラムの作成が終わると更新の確認と更新内容の表示を始める", () => {
+  it("起動時の更新の確認と更新内容の表示はカラムの作成を待たずに設定の読み込み後に始める", () => {
     vi.mocked(useAppBootstrap).mockReturnValue({
-      columnsRestored: true,
-      visibleColumnsReady: true,
+      columnsRestored: false,
+      visibleColumnsReady: false,
       appVersion: "1.0.0",
     });
     render();
     expect(vi.mocked(useAppUpdater).mock.calls[0][1]).toBe(true);
     expect(vi.mocked(useWhatsNew).mock.calls[0][0]).toBe(true);
     expect(vi.mocked(useH264Setup).mock.calls[0][0]).toBe(true);
+  });
+
+  it("残っているデータフォルダの削除は全カラムの作成が終わるまで始めない", () => {
+    render();
+    expect(vi.mocked(usePendingDataDirectoryCleanup).mock.calls[0][0]).toBe(
+      false,
+    );
   });
 });

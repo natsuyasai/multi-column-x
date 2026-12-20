@@ -430,11 +430,16 @@
 
   const TABLIST_SELECTOR = '[role="tablist"]';
 
-  // メインナビ: a[href="/home"] を含む nav（main の外にあるもの）。
+  // ホームを指す要素。下部ナビは下へスクロールすると縮み、リンク（a[href]）が button に
+  // 置き換わるので、ホームのアイコン（svg[data-icon]）でも判定する
+  const HOME_ITEM_SELECTOR =
+    'a[href="/home"], svg[data-icon="icon-home"], svg[data-icon="icon-home-fill"]';
+
+  // メインナビ: ホームを指す要素を含む nav（main の外にあるもの）。
   // 左カラム（幅 >=512）と下部ナビ（幅 <512）のどちらも該当する
   function mainNavs(doc: Document = document): HTMLElement[] {
     return Array.from(doc.querySelectorAll<HTMLElement>("nav")).filter(
-      (nav) => nav.querySelector('a[href="/home"]') && !nav.closest("main"),
+      (nav) => nav.querySelector(HOME_ITEM_SELECTOR) && !nav.closest("main"),
     );
   }
 

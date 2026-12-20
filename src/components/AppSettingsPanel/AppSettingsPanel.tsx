@@ -30,6 +30,7 @@ import {
   AboutAppSection,
   MaintenanceSections,
   OfficialSettingsSection,
+  UserGuideSection,
 } from "./AppInfoSections";
 import styles from "./AppSettingsPanel.module.scss";
 import { AutoReloadSettingsSection } from "./AutoReloadSettingsSection";
@@ -320,12 +321,15 @@ function renderCategory(
       return renderMaintenanceCategory(ctx);
     case "about":
       return (
-        <AboutAppSection
-          appVersion={ctx.appVersion}
-          updateChecking={ctx.updateChecking}
-          updateManualResult={ctx.updateManualResult}
-          onCheckUpdate={ctx.onCheckUpdate}
-        />
+        <>
+          <AboutAppSection
+            appVersion={ctx.appVersion}
+            updateChecking={ctx.updateChecking}
+            updateManualResult={ctx.updateManualResult}
+            onCheckUpdate={ctx.onCheckUpdate}
+          />
+          <UserGuideSection />
+        </>
       );
   }
 }

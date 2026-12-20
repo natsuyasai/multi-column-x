@@ -38,6 +38,7 @@ inject スクリプトは X(twitter.com) の実 DOM 構造に依存する。X �
   PC のカラム（幅 350px）でも狭い幅の表示になる。モバイル UA でも構造は同じ。
 
 - **ナビ**: 左カラムと下部ナビは、どちらも `a[href="/home"]` を含む `nav` を持ち、`main` を含まない枝にある。
+  - **下部ナビは下へスクロールすると縮む**（ホームのボタンだけが残る）。このときリンク（`a[href]`）が `button` に置き換わり、上へ戻すとリンクに戻る。そのためメインナビの判定はホームのアイコン（`svg[data-icon="icon-home"]` / `icon-home-fill`）でも行う（`mainNavs`）。`a[href="/home"]` だけで判定すると、縮んだ間だけ下部ナビと FAB が「ヘッダー・投稿欄を非表示」の対象から外れて表示される。
   - 下部ナビの枝は、`main` を含む兄弟より DOM 順で後ろにある（`isBottomNavBranch`）。幅の計測は使わない。
   - 印は属性（`data-mcx-hide-header` / `data-mcx-hide-tweet-input`）で付け、style 要素の有無を表示のスイッチにしている（`useHeaderCustomizer.ts`）。
 - **トップバー行を隠すのはホーム（`/home`）と通知（`/notifications` とその配下）だけ**（`headerTopRows`。URL の pathname で判定）。検索・ブックマーク・プロフィール・リストなどの `<header>` にも tablist と他の行があるので、構造だけで判定すると検索ボックス・戻るボタン・見出しの行まで隠れる（刷新前は左ナビ `header[role=banner]` だけが対象で、これらは隠れなかった）。URL が変わったら印を外す必要があるが、`useHeaderCustomizer` は DOM の変化のたびに判定し直すので、SPA 遷移の DOM 差し替えで追従する。
