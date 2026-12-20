@@ -160,6 +160,7 @@ fn column_init_script_params<'a>(
         hide_ad_enabled: script_settings.hide_ad_enabled,
         hide_grok_button_enabled: script_settings.hide_grok_button_enabled,
         api_rate_limit_monitor_enabled: script_settings.api_rate_limit_monitor_enabled,
+        emoji_font_fix_enabled: cfg!(target_os = "linux"),
         image_popup_enabled: script_settings.image_popup_enabled,
         video_popup_enabled: script_settings.video_popup_enabled,
         media_preview_enabled: script_settings.media_preview_enabled,
