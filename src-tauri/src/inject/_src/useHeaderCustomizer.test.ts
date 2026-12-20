@@ -24,6 +24,15 @@ import {
 import { fallbackNavLinks, useHeaderCustomizer } from "./useHeaderCustomizer";
 // 画面文言の共有ハブ（window.__mcxI18n）を読み込む（日本語固定の既定言語で従来の文言を検証する）
 import "./i18n";
+// 新旧 DOM の要素特定の共有ハブ（window.__mcxXDom）。useHeaderCustomizer はこれ経由でナビ・トップバー行・投稿欄を特定する
+import "./x_dom";
+import {
+  buildAppFrame,
+  buildHomeNarrow,
+  buildHomeWide,
+  buildNotificationsNarrow,
+  buildStatusDetail,
+} from "./x_dom_test_dom";
 
 // 共有DOM監視ハブ(dom_observer.ts)は自身の内部MutationObserverを明示的に
 // disconnectしない常駐前提の設計のため、ハブが作るMutationObserverを追跡し、
@@ -448,6 +457,408 @@ describe("fallbackNavLinks", () => {
     const [firstKey, secondKey] = Object.keys(DEFAULT_NAV_LINKS);
     expect(fallbackNavLinks([secondKey, "存在しないリンク", firstKey])).toEqual(
       [DEFAULT_NAV_LINKS[secondKey], DEFAULT_NAV_LINKS[firstKey]],
+    );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 新 DOM（刷新後の X）
+// ---------------------------------------------------------------------------
+
+const HIDE_HEADER_ATTR = "data-mcx-hide-header";
+const HIDE_TWEET_INPUT_ATTR = "data-mcx-hide-tweet-input";
+
+function setConfig(hideHeader: boolean, hideTweetInput: boolean): void {
+  window.__multiColumnXConfig = {
+    hideHeaderEnabled: hideHeader,
+    hideTweetInputEnabled: hideTweetInput,
+  } as Window["__multiColumnXConfig"];
+}
+
+function marked(attr: string): HTMLElement[] {
+  return Array.from(document.querySelectorAll<HTMLElement>(`[${attr}]`));
+}
+
+function isInsideMarked(el: Element, attr: string): boolean {
+  return el.closest(`[${attr}]`) !== null;
+}
+
+function leftBranch(): HTMLElement {
+  return document.querySelector("#app-frame > .grid > div:first-child")!;
+}
+
+function bottomBranch(): HTMLElement {
+  return document.querySelector("#app-frame > .contents")!;
+}
+
+describe("useHeaderCustomizer の新 DOM でのヘッダー・投稿欄の非表示", () => {
+  beforeEach(() => {
+    window.history.replaceState(null, "", "/home");
+    document.head.innerHTML = "";
+    document.body.innerHTML = "";
+    window.__multiColumnXConfig = undefined;
+  });
+
+  afterEach(() => {
+    cleanup();
+    window.__multiColumnXConfig = undefined;
+  });
+
+  it("幅が広いとき左ナビを隠す", () => {
+    setConfig(true, true);
+    document.body.appendChild(buildHomeWide());
+
+    renderHook(() => useHeaderCustomizer());
+
+    expect(leftBranch().hasAttribute(HIDE_HEADER_ATTR)).toBe(true);
+    expect(
+      isInsideMarked(document.querySelector("main")!, HIDE_HEADER_ATTR),
+    ).toBe(false);
+    expect(
+      isInsideMarked(
+        document.querySelector('[role="tablist"]')!,
+        HIDE_HEADER_ATTR,
+      ),
+    ).toBe(false);
+  });
+
+  it("幅が狭いとき下部ナビとトップバー行を隠す", () => {
+    setConfig(true, true);
+    document.body.appendChild(buildHomeNarrow());
+
+    renderHook(() => useHeaderCustomizer());
+
+    const nav = bottomBranch().querySelector("nav")!;
+    expect(isInsideMarked(nav, HIDE_HEADER_ATTR)).toBe(true);
+    const topbar = document.querySelector("main header .topbar")!;
+    expect(topbar.hasAttribute(HIDE_HEADER_ATTR)).toBe(true);
+    expect(
+      isInsideMarked(
+        document.querySelector('[role="tablist"]')!,
+        HIDE_HEADER_ATTR,
+      ),
+    ).toBe(false);
+    // 下部の枝ごとは隠さない（FAB は投稿欄の印で別に扱う）
+    expect(bottomBranch().hasAttribute(HIDE_HEADER_ATTR)).toBe(false);
+  });
+
+  it("通知ページのトップバー行を隠す", () => {
+    window.history.replaceState(null, "", "/notifications");
+    setConfig(true, true);
+    document.body.appendChild(buildNotificationsNarrow());
+
+    renderHook(() => useHeaderCustomizer());
+
+    const topbar = document.querySelector("main header .topbar")!;
+    expect(topbar.hasAttribute(HIDE_HEADER_ATTR)).toBe(true);
+    expect(
+      isInsideMarked(
+        document.querySelector('[role="tablist"]')!,
+        HIDE_HEADER_ATTR,
+      ),
+    ).toBe(false);
+  });
+
+  it("ホームから検索へ遷移したらトップバー行の印を外す", async () => {
+    setConfig(true, true);
+    document.body.appendChild(buildHomeNarrow());
+    renderHook(() => useHeaderCustomizer());
+    const topbar = document.querySelector("main header .topbar")!;
+    expect(topbar.hasAttribute(HIDE_HEADER_ATTR)).toBe(true);
+
+    window.history.replaceState(null, "", "/search?q=test");
+    // X は遷移で DOM を差し替える
+    document.body.appendChild(document.createElement("div"));
+
+    await waitFor(() => {
+      expect(topbar.hasAttribute(HIDE_HEADER_ATTR)).toBe(false);
+    });
+  });
+
+  it("tablist の無いページ見出しは隠さない", () => {
+    setConfig(true, true);
+    document.body.appendChild(
+      buildStatusDetail("alice", "1900000000000000001"),
+    );
+
+    renderHook(() => useHeaderCustomizer());
+
+    const heading = document.querySelector("main .sticky")!;
+    expect(isInsideMarked(heading, HIDE_HEADER_ATTR)).toBe(false);
+    expect(isInsideMarked(heading, HIDE_TWEET_INPUT_ATTR)).toBe(false);
+  });
+
+  it.each([
+    { header: true, input: true },
+    { header: true, input: false },
+    { header: false, input: true },
+  ])(
+    "2つの設定の組み合わせで隠す対象が決まる（ヘッダー=$header 投稿欄=$input）",
+    ({ header, input }) => {
+      setConfig(header, input);
+      document.body.appendChild(
+        buildAppFrame({
+          leftColumn: true,
+          bottomBranch: true,
+          inlineComposer: true,
+          pill: null,
+        }),
+      );
+
+      renderHook(() => useHeaderCustomizer());
+
+      const left = leftBranch();
+      const nav = bottomBranch().querySelector("nav")!;
+      const topbar = document.querySelector("main header .topbar")!;
+      const fab = bottomBranch().querySelector(":scope > .sticky > button")!;
+      const composer = document.querySelector("main form")!.parentElement!;
+      expect(left.hasAttribute(HIDE_HEADER_ATTR)).toBe(header);
+      expect(isInsideMarked(nav, HIDE_HEADER_ATTR)).toBe(header);
+      expect(topbar.hasAttribute(HIDE_HEADER_ATTR)).toBe(header);
+      expect(isInsideMarked(fab, HIDE_TWEET_INPUT_ATTR)).toBe(input);
+      expect(composer.hasAttribute(HIDE_TWEET_INPUT_ATTR)).toBe(input);
+      // 隠す指定のない側の要素に、もう一方の印は付かない
+      expect(isInsideMarked(fab, HIDE_HEADER_ATTR)).toBe(false);
+      expect(isInsideMarked(composer, HIDE_HEADER_ATTR)).toBe(false);
+    },
+  );
+
+  it("印は style 要素の有無で効き、CSS は印の属性を display:none にする", () => {
+    setConfig(true, true);
+    document.body.appendChild(buildHomeWide());
+
+    renderHook(() => useHeaderCustomizer());
+
+    expect(
+      document.getElementById(HEADER_HIDE_STYLE_ID)?.textContent,
+    ).toContain(`[${HIDE_HEADER_ATTR}]`);
+    expect(
+      document.getElementById(TWEET_INPUT_HIDE_STYLE_ID)?.textContent,
+    ).toContain(`[${HIDE_TWEET_INPUT_ATTR}]`);
+  });
+
+  it("投稿ボタンのトグルで投稿欄の非表示 style を外し、もう一度押すと付け直す", () => {
+    setConfig(true, true);
+    document.body.appendChild(buildHomeWide());
+    const { result } = renderHook(() => useHeaderCustomizer());
+    expect(document.getElementById(TWEET_INPUT_HIDE_STYLE_ID)).not.toBeNull();
+
+    act(() => {
+      result.current.toggleTweetInputArea();
+    });
+    expect(document.getElementById(TWEET_INPUT_HIDE_STYLE_ID)).toBeNull();
+
+    act(() => {
+      result.current.toggleTweetInputArea();
+    });
+    expect(
+      document.getElementById(TWEET_INPUT_HIDE_STYLE_ID)?.textContent,
+    ).toContain(`[${HIDE_TWEET_INPUT_ATTR}]`);
+    expect(marked(HIDE_TWEET_INPUT_ATTR).length).toBeGreaterThan(0);
+  });
+
+  it("アンマウントすると付けた印をすべて外す", () => {
+    setConfig(true, true);
+    document.body.appendChild(buildHomeWide());
+    const { unmount } = renderHook(() => useHeaderCustomizer());
+    expect(marked(HIDE_HEADER_ATTR).length).toBeGreaterThan(0);
+
+    unmount();
+
+    expect(marked(HIDE_HEADER_ATTR)).toEqual([]);
+    expect(marked(HIDE_TWEET_INPUT_ATTR)).toEqual([]);
+  });
+
+  it("広い幅から狭い幅に変わっても隠す対象が追従する", async () => {
+    setConfig(true, true);
+    const frame = buildAppFrame({
+      leftColumn: true,
+      inlineComposer: true,
+      pill: null,
+    });
+    document.body.appendChild(frame);
+    renderHook(() => useHeaderCustomizer());
+    expect(leftBranch().hasAttribute(HIDE_HEADER_ATTR)).toBe(true);
+
+    // X が下部の枝を描画する
+    const narrow = buildAppFrame({ bottomBranch: true });
+    frame.appendChild(narrow.querySelector(".contents")!);
+
+    await waitFor(() => {
+      expect(
+        isInsideMarked(bottomBranch().querySelector("nav")!, HIDE_HEADER_ATTR),
+      ).toBe(true);
+    });
+    await waitFor(() => {
+      expect(
+        isInsideMarked(
+          bottomBranch().querySelector(":scope > .sticky > button")!,
+          HIDE_TWEET_INPUT_ATTR,
+        ),
+      ).toBe(true);
+    });
+  });
+
+  it("DOM が変化しても対象の変わらない印は付け直さない", async () => {
+    setConfig(true, true);
+    document.body.appendChild(buildHomeWide());
+    renderHook(() => useHeaderCustomizer());
+    const records: MutationRecord[] = [];
+    const observer = new MutationObserver((r) => records.push(...r));
+    observer.observe(document.body, { attributes: true, subtree: true });
+
+    document.body.appendChild(document.createElement("div"));
+    await new Promise((resolve) => setTimeout(resolve, 80));
+
+    observer.disconnect();
+    expect(
+      records.filter(
+        (r) =>
+          r.attributeName === HIDE_HEADER_ATTR ||
+          r.attributeName === HIDE_TWEET_INPUT_ATTR,
+      ),
+    ).toEqual([]);
+  });
+
+  it("対象でなくなった要素の印は外す", async () => {
+    setConfig(true, true);
+    const frame = buildHomeWide();
+    document.body.appendChild(frame);
+    renderHook(() => useHeaderCustomizer());
+    const stale = document.createElement("div");
+    stale.setAttribute(HIDE_HEADER_ATTR, "");
+    document.body.appendChild(stale);
+
+    await waitFor(() => {
+      expect(stale.hasAttribute(HIDE_HEADER_ATTR)).toBe(false);
+    });
+  });
+});
+
+/** 新 DOM の nav（a[href][aria-label] と svg）を持つ app-frame を作り、リンク抽出の結果を返す。 */
+function renderNavLinkHook(config: Record<string, unknown>) {
+  window.__multiColumnXConfig = {
+    hideHeaderEnabled: true,
+    hideTweetInputEnabled: true,
+    ...config,
+  } as unknown as Window["__multiColumnXConfig"];
+  return renderHook(() => useHeaderCustomizer());
+}
+
+describe("useHeaderCustomizer の新 DOM でのリンク抽出", () => {
+  beforeEach(() => {
+    document.head.innerHTML = "";
+    document.body.innerHTML = "";
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    window.__multiColumnXConfig = undefined;
+  });
+
+  it("カスタムメニューのリンクを新しいナビから集める", () => {
+    document.body.appendChild(buildHomeNarrow());
+
+    const { result } = renderNavLinkHook({});
+    act(() => {
+      vi.advanceTimersByTime(100);
+    });
+
+    expect(result.current.navLinks.map((link) => link.href)).toEqual([
+      "/home",
+      "/explore",
+      "/notifications",
+      "/i/chat",
+      "/i/grok",
+      // 新しいナビには投稿ボタンが無いので、表示対象の指定が空のときだけ既定リンクで補う
+      "/compose/post",
+    ]);
+    // 既定リンクへのフォールバックではなく nav の svg を使う
+    expect(result.current.navLinks[0].svgContent).toBe("<svg></svg>");
+  });
+
+  it("幅 350 の下部ナビだけでも選択済みのリンクがすべて出る", () => {
+    document.body.appendChild(buildHomeNarrow());
+    const visibleLinks = [
+      "ホーム",
+      "調べたいものを検索",
+      "通知",
+      "ダイレクトメッセージ",
+      "リスト",
+      "ポストする",
+    ];
+
+    const { result } = renderNavLinkHook({ visibleLinks });
+    act(() => {
+      vi.advanceTimersByTime(100);
+    });
+
+    expect(result.current.navLinks.map((link) => link.href).sort()).toEqual(
+      [
+        "/home",
+        "/explore",
+        "/notifications",
+        "/i/chat",
+        "/i/lists",
+        "/compose/post",
+      ].sort(),
+    );
+    // 抽出できたリンク（チャットを含む）は nav のもの、抽出できなかったものは既定リンク
+    expect(
+      result.current.navLinks.find((link) => link.href === "/i/chat")
+        ?.svgContent,
+    ).toBe("<svg></svg>");
+    expect(
+      result.current.navLinks.find((link) => link.href === "/i/lists")
+        ?.svgContent,
+    ).toBe(DEFAULT_NAV_LINKS["リスト"].svgContent);
+  });
+
+  it("ダイレクトメッセージとチャットは同じリンクとして扱う", () => {
+    document.body.appendChild(buildHomeNarrow());
+
+    const { result } = renderNavLinkHook({ visibleLinks: ["チャット"] });
+    act(() => {
+      vi.advanceTimersByTime(100);
+    });
+
+    expect(result.current.navLinks.map((link) => link.href)).toEqual([
+      "/i/chat",
+    ]);
+  });
+
+  it("描画されている nav を優先し、どれも描画されていなければ DOM 順で最初の nav を使う", () => {
+    const frame = buildAppFrame({
+      leftColumn: true,
+      bottomBranch: true,
+      pill: null,
+    });
+    document.body.appendChild(frame);
+    const bottomNav = frame.querySelector(".contents nav")!;
+    bottomNav.querySelector('a[href="/i/grok"]')!.remove();
+    const leftNav = frame.querySelector(".grid nav")!;
+    leftNav.querySelector('a[href="/i/chat"]')!.remove();
+    vi.spyOn(Element.prototype, "getClientRects").mockImplementation(function (
+      this: Element,
+    ) {
+      return (this.closest(".contents") ? [{}] : []) as unknown as DOMRectList;
+    });
+
+    const { result } = renderNavLinkHook({});
+    act(() => {
+      vi.advanceTimersByTime(100);
+    });
+
+    expect(result.current.navLinks.map((link) => link.href)).toContain(
+      "/i/chat",
+    );
+    expect(result.current.navLinks.map((link) => link.href)).not.toContain(
+      "/i/grok",
     );
   });
 });

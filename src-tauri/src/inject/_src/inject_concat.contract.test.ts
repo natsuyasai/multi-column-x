@@ -8,6 +8,7 @@ import { describe, it, expect } from "vitest";
 const CONCAT_TARGETS = [
   "dom_observer",
   "i18n",
+  "x_dom",
   "tab_selector",
   "header_customizer",
   "auto_reload",
@@ -37,6 +38,7 @@ const CONCAT_TARGETS = [
 const POPUP_CONCAT_TARGETS = [
   "dom_observer",
   "i18n",
+  "x_dom",
   "popup_toolbar_space",
   "popup_toolbar",
   "popup_video_autoplay",

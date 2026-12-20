@@ -138,6 +138,118 @@ declare global {
     onChange: (cb: (lang: string) => void) => () => void;
   }
 
+  // X の要素（投稿・セル・タブ・レイアウトの枝など）を新旧 DOM の両方で特定する共有ハブ。
+  // x_dom.ts が公開する。各エントリは独立した IIFE のため ES import で共有できない。
+  type McxPostPart =
+    | "promoted"
+    | "social"
+    | "author"
+    | "time"
+    | "text"
+    | "attachments"
+    | "counts"
+    | "reply"
+    | "tombstone";
+
+  /** 仮想リストのセルを隠した理由（広告 / NG ワード）。印の属性が理由ごとに分かれる */
+  type McxHideReason = "ad" | "ng";
+
+  interface McxXDomPosts {
+    POST_SELECTOR: string;
+    postsIn: (root: ParentNode) => HTMLElement[];
+    screenedPostsIn: (root: ParentNode) => HTMLElement[];
+    postOf: (el: Element) => HTMLElement | null;
+    statusIdOf: (post: Element) => string | null;
+    statusPathOf: (post: Element) => string | null;
+    labelledPart: (post: Element, suffix: McxPostPart) => HTMLElement | null;
+    isPromoted: (post: Element) => boolean;
+    socialContextHrefs: (post: Element) => string[];
+    cellOf: (el: Element) => HTMLElement | null;
+    cellsIn: (root: ParentNode) => HTMLElement[];
+    timelineSection: (doc?: Document) => HTMLElement | null;
+    snowflakeToTimeMs: (id: string) => number | null;
+    statusIdFromLocation: (loc?: { pathname: string }) => string | null;
+    isMediaViewerPathname: (pathname: string) => boolean;
+    isMediaViewerOpen: (doc?: Document, loc?: { pathname: string }) => boolean;
+    collapseCell: (cell: HTMLElement, reason: McxHideReason) => void;
+    expandCell: (cell: HTMLElement, reason: McxHideReason) => void;
+    isCellHidden: (el: Element) => boolean;
+  }
+
+  interface McxXDomTabs {
+    TAB_SELECTOR: string;
+    tabsIn: (root?: ParentNode) => HTMLElement[];
+    selectedTab: (root?: ParentNode) => HTMLElement | null;
+    tabLabel: (tab: Element) => string;
+    isFollowingTab: (tab: Element) => boolean;
+    tablistOf: (root?: ParentNode) => HTMLElement | null;
+    newPostsButtonIn: (section: ParentNode) => HTMLButtonElement | null;
+    findNewPostsButton: (section: ParentNode) => HTMLButtonElement | null;
+    isRefreshClickTarget: (target: EventTarget | null) => boolean;
+    isEditableTarget: (target: EventTarget | null) => boolean;
+  }
+
+  interface McxXDomLayout {
+    mainNavs: (doc?: Document) => HTMLElement[];
+    navBranches: (doc?: Document) => HTMLElement[];
+    isBottomNavBranch: (branch: Element) => boolean;
+    hasLegacyBottomBar: (doc?: Document) => boolean;
+    fabIn: (branch: Element) => HTMLElement | null;
+    headerTopRows: (
+      doc?: Document,
+      loc?: { pathname: string },
+    ) => HTMLElement[];
+    inlineComposers: (
+      doc?: Document,
+      loc?: { pathname: string },
+    ) => HTMLElement[];
+    rightSidebar: (doc?: Document) => HTMLElement | null;
+    primaryColumn: (doc?: Document) => HTMLElement | null;
+  }
+
+  interface McxVideoVariant {
+    contentType: string;
+    url: string;
+    bitrate?: number;
+  }
+
+  /** 動画の fiber の props から取った、再生と保存に必要な情報。 */
+  interface McxVideoInfo {
+    /** 保存に使う variants（HLS を含む）。無ければ mp4 の URL 1 本 */
+    variants: McxVideoVariant[];
+    /** 保存名に使う投稿 ID（content.tweetId、無ければ mediaPermalink の ID） */
+    videoId: string | null;
+    /** https://x.com/<user>/status/<id>/video/<n> */
+    permalink: string | null;
+    poster: string | null;
+  }
+
+  interface McxXDomMedia {
+    isPhotoLink: (el: Element) => boolean;
+    photoLinksIn: (root: ParentNode) => HTMLAnchorElement[];
+    photoIndexOf: (link: Element) => number;
+    videoPlayerOf: (node: Element) => HTMLElement | null;
+    playButtonOf: (video: Element) => HTMLButtonElement | null;
+    overlayButtonOf: (video: Element) => HTMLButtonElement | null;
+    isPrePlay: (video: Element) => boolean;
+    playButtonFromTarget: (node: Element) => HTMLButtonElement | null;
+    playButtonForTap: (node: Element) => HTMLButtonElement | null;
+    isOnPlayerControl: (node: Element) => boolean;
+    isMediaViewerVideo: (video: Element) => boolean;
+    quoteContainerOf: (el: Element) => HTMLElement | null;
+    quotedStatusIdOf: (container: Element) => string | null;
+    statusPathFor: (el: Element) => string | null;
+    mediaIndexOf: (el: Element) => number;
+    videoInfoOf: (start: Element) => McxVideoInfo | null;
+    videoPageUrlFor: (el: Element) => string | null;
+    isCardImage: (el: Element) => boolean;
+    cardImagesIn: (root: ParentNode) => HTMLImageElement[];
+    isInDock: (node: Element) => boolean;
+  }
+
+  interface McxXDom
+    extends McxXDomPosts, McxXDomTabs, McxXDomLayout, McxXDomMedia {}
+
   interface McxMediaPreviewApi {
     id: string;
     onClosed: (requestId: number) => void;
@@ -179,6 +291,8 @@ declare global {
     __mobileBottomInset?: number;
     __xhrRateLimitPatched?: boolean;
     __mcxLoadingXhrPatched?: boolean;
+    __mcxLoadingFetchPatched?: boolean;
+    __fetchRateLimitPatched?: boolean;
     __mcxTimelineXhrListener?: (event: {
       type: "start" | "finish";
       id: number;
@@ -188,6 +302,7 @@ declare global {
       headersRaw?: string;
     }) => void;
     __mcxDomObserver?: McxDomObserver;
+    __mcxXDom?: McxXDom;
     /**
      * ツールバーの高さ分だけページ下端の領域を空ける。popup_toolbar_space.ts が公開し、
      * 戻り値は解除関数。addEndSpace は、ページの末尾にも同じ高さの余白を足すかどうか。

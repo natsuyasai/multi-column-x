@@ -186,6 +186,29 @@ function mcxPreviewSearchFiber(
   }
 }
 
+/**
+ * 新しい X の画面: 動画プレイヤー（video の親）の fiber の children.props から、variants（mp4 の
+ * progressiveSrc / downloadUrl だけの場合を含む）と投稿の id を取る。旧 DOM では何も足さない
+ */
+function mcxPreviewAddNewVideoInfo(
+  target: McxPreviewTarget,
+  found: McxPreviewFound,
+): void {
+  const hub = window.__mcxXDom;
+  const video = target.element.querySelector("video");
+  const player = video ? hub?.videoPlayerOf(video) : null;
+  const info = player ? hub?.videoInfoOf(player) : null;
+  if (!info) return;
+  if (found.player.length === 0) {
+    found.player = info.variants.map((variant) => ({
+      contentType: variant.contentType,
+      url: variant.url,
+      bitrate: variant.bitrate ?? 0,
+    }));
+  }
+  if (found.statusId === "") found.statusId = info.videoId ?? "";
+}
+
 /** GIF はサムネイルの名前から動画の URL が決まる。 */
 function mcxPreviewGifUrl(key: string): string | null {
   const id = key.match(/^\/tweet_video_thumb\/([A-Za-z0-9_-]+)$/)?.[1];
@@ -221,6 +244,7 @@ export function mcxPreviewVideoData(
       mcxPreviewSearchFiber(player, target.key, true, found);
     });
   mcxPreviewSearchFiber(target.element, target.key, false, found);
+  mcxPreviewAddNewVideoInfo(target, found);
   const variants = mcxPreviewSelectVariants(target, found);
   return {
     variants,

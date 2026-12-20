@@ -8,6 +8,14 @@ export function isMediaViewerPath(pathname: string): boolean {
 
 const VIDEO_CONTROL_PLAYER_SELECTOR = '[data-testid="videoComponent"]';
 
+// 自動再生停止の対象外にする動画か。ビューアが開いている（[role=dialog] がある）ときは dialog の中の動画だけで、
+// 裏に残っているタイムライン・投稿詳細の動画は止める。dialog が無い旧 DOM のときだけ URL（/mediaviewer）で判定する
+function isMediaViewerVideo(video: Element): boolean {
+  const hub = window.__mcxXDom;
+  if (hub?.isMediaViewerOpen()) return hub.isMediaViewerVideo(video);
+  return isMediaViewerPath(window.location.pathname);
+}
+
 (function () {
   // ユーザーが動画コンテナを明示的にクリックして再生操作を行った動画は、以降
   // タイムライン仮想リストの再マウントでXが自動 play() を呼んでも止めない。
@@ -24,7 +32,7 @@ const VIDEO_CONTROL_PLAYER_SELECTOR = '[data-testid="videoComponent"]';
   HTMLMediaElement.prototype.play = function (this: HTMLMediaElement) {
     if (
       this instanceof HTMLVideoElement &&
-      !isMediaViewerPath(window.location.pathname) &&
+      !isMediaViewerVideo(this) &&
       !unlockedVideos.has(this)
     ) {
       if (firstPlayDone.has(this)) {
@@ -53,7 +61,7 @@ const VIDEO_CONTROL_PLAYER_SELECTOR = '[data-testid="videoComponent"]';
 
   function blockFirstAutoplay(video: HTMLVideoElement): void {
     // mediaviewer ではブロックしない（処理時点の URL でその都度判定する）
-    if (isMediaViewerPath(window.location.pathname)) {
+    if (isMediaViewerVideo(video)) {
       return;
     }
     if (!firstPlayPassing.has(video)) {
@@ -77,7 +85,10 @@ const VIDEO_CONTROL_PLAYER_SELECTOR = '[data-testid="videoComponent"]';
     if (!(target instanceof Element)) {
       return null;
     }
-    const container = target.closest(VIDEO_CONTROL_PLAYER_SELECTOR);
+    // 新しい X の画面は video を直下に持つ祖先が動画プレイヤー
+    const container =
+      target.closest(VIDEO_CONTROL_PLAYER_SELECTOR) ??
+      window.__mcxXDom?.videoPlayerOf(target);
     if (!container) {
       return null;
     }

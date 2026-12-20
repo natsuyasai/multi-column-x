@@ -195,7 +195,8 @@ export function findLongPressMediaIndex(
   const photoSelector = 'div[data-testid="tweetPhoto"]';
   const interstitialSelector = 'div[data-testid="previewInterstitial"]';
   const item = el.closest(photoSelector) ?? el.closest(interstitialSelector);
-  const container = root ?? el.closest("article");
+  const container =
+    root ?? el.closest('[role="article"]') ?? el.closest("article");
   if (!item || !container) return 1;
   const items = Array.from(
     container.querySelectorAll(`${photoSelector}, ${interstitialSelector}`),
@@ -238,6 +239,11 @@ export function extractLongPressQuotedTweetId(
 
 /** 動画の表示ページの URL。投稿を特定できなければ null。 */
 export function resolveLongPressVideoPageUrl(el: Element): string | null {
+  // 新しい X の画面: 投稿・引用・投稿詳細・fiber からの特定は共有ハブが行う。旧 DOM の動画部品は従来どおり
+  if (!el.closest(VIDEO_PLAYER_SELECTOR)) {
+    const url = window.__mcxXDom?.videoPageUrlFor(el) ?? null;
+    if (url) return url;
+  }
   const quoted = findLongPressQuotedTweetContainer(el);
   if (quoted) {
     const quotedId = extractLongPressQuotedTweetId(quoted);
@@ -248,7 +254,7 @@ export function resolveLongPressVideoPageUrl(el: Element): string | null {
         )
       : null;
   }
-  const article = el.closest("article");
+  const article = el.closest('[role="article"]') ?? el.closest("article");
   const permalink = article ? findLongPressStatusPermalink(article) : null;
   return permalink
     ? buildLongPressVideoUrl(permalink, findLongPressMediaIndex(el))
@@ -498,10 +504,26 @@ export function shouldAutoDismissLongPressToast(
     bridge?.postMessage(JSON.stringify(message));
   }
 
+  // ダウンロードする動画の variants と保存名。旧 DOM は再生部品の props、新しい画面は fiber の children.props
+  function findVideoDownloadInfo(
+    videoEl: Element,
+  ): { variants: LongPressVideoVariant[]; suggestedFileName: string } | null {
+    const legacy = extractLongPressVideoVariantsFromPlayer(videoEl);
+    if (legacy) {
+      return {
+        variants: legacy,
+        suggestedFileName: extractLongPressVideoIdFromPlayer(videoEl) ?? "",
+      };
+    }
+    const info = window.__mcxXDom?.videoInfoOf(videoEl);
+    if (!info || info.variants.length === 0) return null;
+    return { variants: info.variants, suggestedFileName: info.videoId ?? "" };
+  }
+
   function requestVideoDownload(videoEl: Element): void {
-    const variants = extractLongPressVideoVariantsFromPlayer(videoEl);
-    if (!variants) return;
-    const suggestedFileName = extractLongPressVideoIdFromPlayer(videoEl) ?? "";
+    const download = findVideoDownloadInfo(videoEl);
+    if (!download) return;
+    const { variants, suggestedFileName } = download;
     const invoke = resolveInvoke();
     const transport = chooseLongPressDownloadTransport({
       hasBridge: window.__mcxVideoDownloadBridge !== undefined,
@@ -641,7 +663,10 @@ export function shouldAutoDismissLongPressToast(
     function (e: MouseEvent) {
       const target = e.target as Element | null;
       if (!target) return;
-      const videoEl = target.closest(VIDEO_PLAYER_SELECTOR);
+      // 新しい X の画面は video の親が動画プレイヤー（動画も GIF も同じ形）
+      const videoEl =
+        target.closest(VIDEO_PLAYER_SELECTOR) ??
+        window.__mcxXDom?.videoPlayerOf(target);
       if (!videoEl) return;
 
       e.preventDefault();

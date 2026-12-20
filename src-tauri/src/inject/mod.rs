@@ -55,6 +55,11 @@ const DOM_OBSERVER_HUB: &str = include_str!("dom_observer.js");
 // 初期言語は直前に出力する window.__mcxLang から読む。
 const I18N_HUB: &str = include_str!("i18n.js");
 
+// X の要素（投稿・セル・タブ・ナビの枝など）を新旧 DOM の両方で特定する共有ハブ（window.__mcxXDom）。
+// I18N_HUB の直後・他のどのスクリプトよりも前に連結する（カラム・ポップアップの両方）。
+// minimal_injection（外部サイトのカラム）には含めない。
+const X_DOM_HUB: &str = include_str!("x_dom.js");
+
 /// 表示言語を `window.__mcxLang = "ja";` として埋め込む断片を返す。
 fn language_script(language: &str) -> String {
     format!("window.{} = {};", globals::MCX_LANG, js_string(language))
@@ -264,10 +269,11 @@ pub fn build_init_script(params: &InitScriptParams) -> String {
     let parts = script_parts(params);
 
     let mut script = format!(
-        "{}\n{}\n{}\n{}\n{}",
+        "{}\n{}\n{}\n{}\n{}\n{}",
         DOM_OBSERVER_HUB,
         language_script(params.language),
         I18N_HUB,
+        X_DOM_HUB,
         config,
         parts.concat()
     );
@@ -291,10 +297,11 @@ pub fn build_popup_init_script(
     let popup_toolbar = include_str!("popup_toolbar.js");
     let popup_video_autoplay = include_str!("popup_video_autoplay.js");
     format!(
-        "{}\n{}\n{}\nwindow.{}={};window.{}={};window.{}={};window.{}={};\n{}\n{}\n{}",
+        "{}\n{}\n{}\n{}\nwindow.{}={};window.{}={};window.{}={};window.{}={};\n{}\n{}\n{}",
         DOM_OBSERVER_HUB,
         language_script(language),
         I18N_HUB,
+        X_DOM_HUB,
         globals::MCX_ACCOUNTS,
         accounts_json,
         globals::MCX_CURRENT_ACCOUNT_ID,
@@ -1179,6 +1186,34 @@ mod tests {
     }
 
     #[test]
+    fn カラムの注入スクリプトでxdomハブはi18nハブの直後かつ他のスクリプトより前に連結される() {
+        let script = build_init_script(&default_params());
+        let i18n_pos = script
+            .find("window.__mcxI18n = api")
+            .expect("i18n hub marker not found");
+        let x_dom_pos = script
+            .find("window.__mcxXDom = Object.assign")
+            .expect("x dom hub marker not found");
+        let config_pos = script
+            .find("window.__multiColumnXConfig = ")
+            .expect("config marker not found");
+        let tab_selector_pos = script
+            .find(include_str!("tab_selector.js"))
+            .expect("tab selector not found");
+        assert!(i18n_pos < x_dom_pos);
+        assert!(x_dom_pos < config_pos);
+        assert!(x_dom_pos < tab_selector_pos);
+    }
+
+    #[test]
+    fn minimal_injectionのときはxdomハブも含まれない() {
+        let mut params = default_params();
+        params.minimal_injection = true;
+        let script = build_init_script(&params);
+        assert!(!script.contains("__mcxXDom"));
+    }
+
+    #[test]
     fn minimal_injectionのときは表示言語もi18nハブも含まれない() {
         let mut params = default_params();
         params.minimal_injection = true;
@@ -1217,5 +1252,26 @@ mod tests {
         assert!(lang_pos < i18n_pos);
         assert!(i18n_pos < accounts_pos);
         assert!(accounts_pos < toolbar_pos);
+    }
+
+    #[test]
+    fn ポップアップの注入スクリプトでxdomハブはi18nハブの直後かつ他のスクリプトより前に連結される()
+    {
+        let script = build_popup_init_script("[]", "acc1", "", true, "ja");
+        let i18n_pos = script
+            .find("window.__mcxI18n = api")
+            .expect("i18n hub marker not found");
+        let x_dom_pos = script
+            .find("window.__mcxXDom = Object.assign")
+            .expect("x dom hub marker not found");
+        let accounts_pos = script
+            .find("window.__mcxAccounts=")
+            .expect("accounts marker not found");
+        let toolbar_pos = script
+            .find("tv-popup-toolbar")
+            .expect("popup toolbar marker not found");
+        assert!(i18n_pos < x_dom_pos);
+        assert!(x_dom_pos < accounts_pos);
+        assert!(x_dom_pos < toolbar_pos);
     }
 }

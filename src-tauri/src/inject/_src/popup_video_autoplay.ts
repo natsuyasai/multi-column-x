@@ -25,9 +25,18 @@ export function shouldAutoplay(targetHref: string | undefined): boolean {
   // 拡大表示のメディア領域。デスクトップでは X のメディアモーダル（aria-modal）の中、Android では
   // 全画面ページ（main）の中にある。デスクトップのポップアップには裏の投稿詳細ページ（main）も描画され、
   // そちらの再生ボタンを押すと音声が二重になるため、対象はこの領域の中に限る。
+  // 新しい X の画面は、メディアビューアが [role=dialog]（URL が /video/N のとき）として描画される。
+  // 再生ボタンは video の次の兄弟の中の button:not([tabindex="-1"]）（共有ハブの playButtonOf）
   const MEDIA_AREA_SELECTOR = '[data-testid="swipe-to-dismiss"]';
   const playButtonSelector = `${MEDIA_AREA_SELECTOR} button[data-testid="playButton"]`;
-  const videoSelector = `${MEDIA_AREA_SELECTOR} video`;
+  const videoSelector = `${MEDIA_AREA_SELECTOR} video, [role="dialog"] video`;
+
+  // 画面内の再生ボタン: 旧 DOM は拡大表示領域の playButton、新しい画面は対象の動画の再生ボタン
+  const findPlayButton = (
+    video: HTMLVideoElement | null,
+  ): HTMLButtonElement | null =>
+    document.querySelector<HTMLButtonElement>(playButtonSelector) ??
+    (video ? (window.__mcxXDom?.playButtonOf(video) ?? null) : null);
 
   // GIF の表示ページでは、再生ボタンのクリックで video が現れて再生が始まった直後に
   // X が画面を再描画し、video が消えて再生ボタンが元に戻ることがある (Android 実測)。
@@ -66,8 +75,7 @@ export function shouldAutoplay(targetHref: string | undefined): boolean {
     if (video && !attemptedVideos.has(video)) {
       tryPlayVideo(video);
     }
-    const playButton =
-      document.querySelector<HTMLButtonElement>(playButtonSelector);
+    const playButton = findPlayButton(video);
     if (playButton && !clickedButtons.has(playButton)) {
       clickedButtons.add(playButton);
       playButton.click();

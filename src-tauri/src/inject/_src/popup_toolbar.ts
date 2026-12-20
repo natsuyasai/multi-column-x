@@ -129,20 +129,40 @@ function toPlayerVideoVariants(rawVariants: unknown[]): PopupVideoVariant[] {
 }
 
 /**
+ * 新しい X の画面の動画プレイヤー（video の親）。メディアビューアの dialog の動画を、
+ * 裏に残る投稿詳細の動画より優先する。
+ */
+function findNewVideoPlayer(): Element | null {
+  const video =
+    document.querySelector('[role="dialog"] video') ??
+    document.querySelector("video");
+  return video ? (window.__mcxXDom?.videoPlayerOf(video) ?? null) : null;
+}
+
+/** 新しい X の画面の動画の情報（fiber の children.props）。無ければ null。 */
+function findNewVideoInfo(startEl?: Element | null): McxVideoInfo | null {
+  const player = startEl ?? findNewVideoPlayer();
+  return player ? (window.__mcxXDom?.videoInfoOf(player) ?? null) : null;
+}
+
+/**
  * 動画詳細ページのVideoPlayerコンポーネントから、React Fiber経由でvariants一覧を抽出する。
+ * 旧 DOM は videoComponent の props、新しい画面は動画プレイヤーの fiber の children.props から取る。
  * 見つからなければ null（動画を一度も再生していない等でvideoComponentが未マウントの場合を含む）。
  */
 function extractVideoVariantsFromPlayer(
   startEl?: Element | null,
 ): PopupVideoVariant[] | null {
   const el = startEl ?? document.querySelector(VIDEO_PLAYER_SELECTOR);
-  if (!el) return null;
-
-  const props = findAncestorProps(el, (p) => Array.isArray(p.variants));
-  if (!props) return null;
-
-  const variants = toPlayerVideoVariants(props.variants as unknown[]);
-  return variants.length > 0 ? variants : null;
+  if (el) {
+    const props = findAncestorProps(el, (p) => Array.isArray(p.variants));
+    const variants = props
+      ? toPlayerVideoVariants(props.variants as unknown[])
+      : [];
+    if (variants.length > 0) return variants;
+  }
+  const info = findNewVideoInfo(startEl);
+  return info && info.variants.length > 0 ? info.variants : null;
 }
 
 /** pathname が "/settings" で始まるかどうかを判定する（公式設定ページの検出用）。 */
@@ -205,15 +225,14 @@ export function readNightModeCookie(cookieString: string): string | null {
 /** VideoPlayerコンポーネントのprops（videoId: { id }）からツイートID相当の文字列を取得する。 */
 function extractVideoIdFromPlayer(startEl?: Element | null): string | null {
   const el = startEl ?? document.querySelector(VIDEO_PLAYER_SELECTOR);
-  if (!el) return null;
-
-  const props = findAncestorProps(
-    el,
-    (p) => isPopupRecord(p.videoId) && typeof p.videoId.id === "string",
-  );
-  if (!props) return null;
-
-  return (props.videoId as Record<string, unknown>).id as string;
+  const props = el
+    ? findAncestorProps(
+        el,
+        (p) => isPopupRecord(p.videoId) && typeof p.videoId.id === "string",
+      )
+    : null;
+  if (props) return (props.videoId as Record<string, unknown>).id as string;
+  return findNewVideoInfo(startEl)?.videoId ?? null;
 }
 
 (function () {

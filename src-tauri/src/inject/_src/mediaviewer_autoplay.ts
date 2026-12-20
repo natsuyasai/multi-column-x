@@ -5,6 +5,9 @@
 
 const AUTOPLAY_TIMEOUT_MS = 10000;
 const PLAY_BUTTON_SELECTOR = 'button[data-testid="playButton"]';
+// 新しい X の画面のメディアビューアは URL が /status/<id>/(photo|video)/N の [role=dialog]。
+// 裏には投稿詳細の動画が残っているので、動画は dialog の中だけを対象にする
+const DIALOG_VIDEO_SELECTOR = '[role="dialog"] video';
 
 /**
  * パスが動画の拡大表示 (末尾セグメントが mediaviewer) かどうかを判定する純粋関数。
@@ -127,9 +130,24 @@ interface Visit {
     }
   };
 
-  const tryPlay = (target: Visit): void => {
+  // 旧 DOM は画面内の playButton、新しい画面は対象の動画の次の兄弟の中の再生ボタン
+  const findPlayButton = (
+    video: HTMLVideoElement | null,
+    inDialog: boolean,
+  ): HTMLButtonElement | null => {
+    if (!inDialog) {
+      return document.querySelector<HTMLButtonElement>(PLAY_BUTTON_SELECTOR);
+    }
+    return video ? (window.__mcxXDom?.playButtonOf(video) ?? null) : null;
+  };
+
+  const tryPlay = (target: Visit, inDialog: boolean): void => {
     const video = pickMostVisibleVideo(
-      Array.from(document.querySelectorAll<HTMLVideoElement>("video")),
+      Array.from(
+        document.querySelectorAll<HTMLVideoElement>(
+          inDialog ? DIALOG_VIDEO_SELECTOR : "video",
+        ),
+      ),
       window.innerWidth,
       window.innerHeight,
     );
@@ -140,8 +158,7 @@ interface Visit {
     if (video && !target.attemptedVideos.has(video)) {
       tryPlayVideo(target, video);
     }
-    const playButton =
-      document.querySelector<HTMLButtonElement>(PLAY_BUTTON_SELECTOR);
+    const playButton = findPlayButton(video, inDialog);
     if (playButton && !target.clickedButtons.has(playButton)) {
       target.clickedButtons.add(playButton);
       playButton.click();
@@ -151,7 +168,10 @@ interface Visit {
   // DOM 変化・履歴操作のたびに呼ばれる。mediaviewer 以外のパスではパス比較だけで戻る。
   const onChange = (): void => {
     const path = window.location.pathname;
-    if (!isMediaViewerPath(path)) {
+    // dialog があるビューアは dialog 内だけを対象にする。dialog が無い旧 DOM だけ URL のみで判定する
+    const dialogViewer = window.__mcxXDom?.isMediaViewerOpen() === true;
+    const legacyViewer = !dialogViewer && isMediaViewerPath(path);
+    if (!legacyViewer && !dialogViewer) {
       leaveVisit();
       return;
     }
@@ -159,7 +179,7 @@ interface Visit {
       leaveVisit();
       visit = enterVisit(path);
     }
-    if (!visit.done) tryPlay(visit);
+    if (!visit.done) tryPlay(visit, dialogViewer);
   };
 
   // 共有DOM監視ハブ(dom_observer.ts, window.__mcxDomObserver)経由でDOM変化を購読する。

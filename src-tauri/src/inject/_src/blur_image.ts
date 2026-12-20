@@ -46,8 +46,42 @@
   const ROOT_SELECTOR =
     "div[data-testid='tweetPhoto'], div[data-testid='card.wrapper'], div[data-testid='previewInterstitial']";
 
+  // 新しい X の画面の動画プレイヤー: video を直下に持つ div（動画も GIF も同じ形）
+  function isNewPlayer(el: Element): el is HTMLDivElement {
+    return (
+      el instanceof HTMLDivElement &&
+      Array.from(el.children).some((child) => child.tagName === "VIDEO") &&
+      // 旧 DOM の videoPlayer の内側（videoComponent など）は、外側の videoPlayer が対象
+      !el.closest(VIDEO_PLAYER_SELECTOR)
+    );
+  }
+
   function isVideoPlayer(el: Element): boolean {
-    return el instanceof HTMLDivElement && el.matches(VIDEO_PLAYER_SELECTOR);
+    return (
+      (el instanceof HTMLDivElement && el.matches(VIDEO_PLAYER_SELECTOR)) ||
+      isNewPlayer(el)
+    );
+  }
+
+  // 新しい X の画面の画像: 写真のリンク（/status/<id>/photo/<n>）の中の img と、リンクカードの画像。
+  // 動画プレイヤーの重ね表示の画像（poster）は、外側のプレイヤーがぼかされるので対象にしない
+  function isNewImageTarget(el: Element): el is HTMLImageElement {
+    const hub = window.__mcxXDom;
+    if (!hub || !(el instanceof HTMLImageElement)) return false;
+    if (hub.videoPlayerOf(el)) return false;
+    if (hub.isCardImage(el)) return true;
+    const link = el.closest("a");
+    return link !== null && hub.isPhotoLink(link);
+  }
+
+  // 新しい画面の走査の起点: 写真のリンクと、リンクカードの画像の親
+  function getNewRoots(): HTMLElement[] {
+    const hub = window.__mcxXDom;
+    if (!hub) return [];
+    const cardParents = hub
+      .cardImagesIn(document.body)
+      .flatMap((image) => (image.parentElement ? [image.parentElement] : []));
+    return [...hub.photoLinksIn(document.body), ...cardParents];
   }
 
   // 再生前のサムネイル: 背景画像を持ち、兄弟に IMG がある div
@@ -65,11 +99,12 @@
   // （二重にぼけるのと、切替ボタンが再生部品の内側と親側に重複するのを避ける）
   function isBlurTarget(el: Element): el is HTMLElement {
     if (isVideoPlayer(el)) return true;
-    return isThumbnail(el) && !el.closest(VIDEO_PLAYER_SELECTOR);
+    if (isThumbnail(el)) return !el.closest(VIDEO_PLAYER_SELECTOR);
+    return isNewImageTarget(el);
   }
 
   function getBlurTargets(root: HTMLElement): HTMLElement[] {
-    return Array.from(root.querySelectorAll("div")).filter(isBlurTarget);
+    return Array.from(root.querySelectorAll("div, img")).filter(isBlurTarget);
   }
 
   // host（ぼかし対象の親要素。メディアと同じ大きさ）の直下にある対象
@@ -113,10 +148,15 @@
   }
 
   // 解除状態のキー。サムネイルと再生部品の poster は同じ画像を指すため、同じキーになる
+  // 新しい画面の画像は src の pathname（拡張子なし）をキーにする
+  function getImageKey(image: HTMLImageElement): string {
+    return mediaKey(image.src) ?? elementKey(image);
+  }
+
   function getTargetKey(target: HTMLElement): string {
-    return isVideoPlayer(target)
-      ? getPlayerKey(target)
-      : getThumbnailKey(target);
+    if (isVideoPlayer(target)) return getPlayerKey(target);
+    if (target instanceof HTMLImageElement) return getImageKey(target);
+    return getThumbnailKey(target);
   }
 
   function isUnblurred(target: HTMLElement): boolean {
@@ -447,7 +487,11 @@
   // 走査の起点（tweetPhoto など）の内側の対象を同期し、親要素（host）を集める。
   // 入れ子の起点は同じ host を指すため、host 単位にまとめる
   function syncRoots(hosts: Set<HTMLElement>): void {
-    document.body.querySelectorAll(ROOT_SELECTOR).forEach((image) => {
+    const roots = [
+      ...Array.from(document.body.querySelectorAll<HTMLElement>(ROOT_SELECTOR)),
+      ...getNewRoots(),
+    ];
+    roots.forEach((image) => {
       const targets = getBlurTargets(image as HTMLElement);
       if (targets.length === 0) return;
       if (!processed.has(image)) {
@@ -465,7 +509,18 @@
   // 打ち消し、context_menu.ts / video_long_press_menu.ts と干渉するため）。
   // 起点の内側の再生部品は、その起点の長押しが効くので何もしない
   function syncPlayers(hosts: Set<HTMLElement>): void {
-    document.body.querySelectorAll(VIDEO_PLAYER_SELECTOR).forEach((player) => {
+    const newPlayers = Array.from(
+      document.body.querySelectorAll("video"),
+    ).flatMap((video) =>
+      video.parentElement && isNewPlayer(video.parentElement)
+        ? [video.parentElement]
+        : [],
+    );
+    const players = [
+      ...Array.from(document.body.querySelectorAll(VIDEO_PLAYER_SELECTOR)),
+      ...newPlayers,
+    ];
+    players.forEach((player) => {
       const target = player as HTMLElement;
       syncBlur(target);
       if (target.parentElement) hosts.add(target.parentElement);
@@ -499,7 +554,7 @@
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ["style", "poster"],
+      attributeFilter: ["style", "poster", "src"],
     });
   }
 

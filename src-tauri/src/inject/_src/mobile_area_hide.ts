@@ -120,8 +120,24 @@
     document.head.appendChild(style);
   }
 
+  const SAFE_AREA_STYLE_ID = "multi-column-x-safe-area-reset-style";
+
+  // 刷新後の X は viewport-fit=cover と env(safe-area-inset-*) の変数（--safe-area-*）を
+  // body の余白・ヘッダの上余白・ページ高さに使う。Android の WebView はカラムが画面端に
+  // 無くてもステータスバー等の inset を報告するため、タブ列の上に空白が残る。
+  // 旧 X はこの変数を使っていなかった（事実上 0）ので、0 に上書きして旧版の位置へ戻す。
+  function applySafeAreaReset(): void {
+    if (document.getElementById(SAFE_AREA_STYLE_ID)) return;
+
+    const style = document.createElement("style");
+    style.id = SAFE_AREA_STYLE_ID;
+    style.textContent = `:root { --safe-area-top:0px !important; --safe-area-right:0px !important; --safe-area-bottom:0px !important; --safe-area-left:0px !important; }`;
+    document.head.appendChild(style);
+  }
+
   function apply(): void {
     applyNarrowLayoutFix();
+    applySafeAreaReset();
     applyTopNavHide();
     applyLayersHide();
     applyHeaderHeightSync();

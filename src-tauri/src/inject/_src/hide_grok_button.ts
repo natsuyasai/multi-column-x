@@ -3,9 +3,12 @@
   if (!config?.hideGrokButtonEnabled) return;
 
   const STYLE_ID = "multi-column-x-hide-grok-button";
-  // ポスト内（article 配下）で、aria-label に grok を含み、Grok のロゴ SVG（path の d が M12.745 20.54 で始まる）
-  // を持つボタンだけを隠す。言語に依存しない。ポスト外（Grok ドロワー・画像生成）は article の外なので対象外。
+  // 新: 投稿（[role=article]）内で、Grok のアイコン（svg[data-icon="icon-logo-grok"]）を持つボタン。
+  //     aria-label は言語で変わり Grok を含まないため使わない。
+  // 旧: 投稿（article）内で、aria-label に grok を含み、Grok のロゴ SVG（path の d が M12.745 20.54 で始まる）を持つボタン。
+  // どちらも言語に依存せず、ポスト外（Grok ドロワー・画像生成・ナビ）は投稿の外なので対象外。
   const HIDE_GROK_BUTTON_CSS =
+    ':is(article, [role="article"]) button:has(svg[data-icon="icon-logo-grok"]), ' +
     'article button[aria-label*="grok" i]:has(svg path[d^="M12.745 20.54"]) { display: none !important; }';
 
   function createStyleElement(): void {
