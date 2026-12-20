@@ -488,7 +488,8 @@ export function createNotificationNewnessTracker(): NewnessTracker {
 
   function reselectTab(): void {
     const tab = xdom().selectedTab();
-    if (tab && !xdom().isFollowingTab(tab)) tab.click();
+    // リンクのタブ（a[role=tab]。探索ページなど）は押すと URL が変わるので押さない。
+    if (tab && !xdom().isFollowingTab(tab) && tab.tagName !== "A") tab.click();
   }
 
   function isSearchPage(): boolean {

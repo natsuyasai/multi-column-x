@@ -3692,3 +3692,55 @@ describe("inject/auto_reload fetch によるタイムライン取得の観測", 
     await expect(import("./auto_reload")).resolves.toBeDefined();
   });
 });
+
+describe("inject/auto_reload 新しい X のリンクのタブ", () => {
+  beforeEach(async () => {
+    vi.resetModules();
+    await import("./auto_reload");
+    document.body.innerHTML = "";
+    setScrolling(0);
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    window.__multiColumnX?.disposeAutoReloadWatchers?.();
+    vi.useRealTimers();
+    history.replaceState({}, "", "/");
+  });
+
+  function mountTabs(tag: "a" | "button"): HTMLElement[] {
+    const main = document.createElement("main");
+    const list = buildTabList(["ニュース", "スポーツ"], {
+      selectedIndex: 0,
+      tag,
+    });
+    main.appendChild(list);
+    main.appendChild(buildTimelineSection([buildPost({ id: "1" })]));
+    document.body.appendChild(main);
+    return Array.from(list.querySelectorAll<HTMLElement>('[role="tab"]'));
+  }
+
+  it("探索ページのように選択中のタブがリンク（a[role=tab]）のときは押さない", async () => {
+    history.replaceState({}, "", "/explore/tabs/for-you");
+    const tabs = mountTabs("a");
+    const click = vi.fn();
+    tabs[0].addEventListener("click", click);
+
+    window.__multiColumnX.triggerReload();
+    await vi.runAllTimersAsync();
+
+    expect(click).not.toHaveBeenCalled();
+  });
+
+  it("ホームのように選択中のタブがボタン（button[role=tab]）のときは押す", async () => {
+    history.replaceState({}, "", "/home");
+    const tabs = mountTabs("button");
+    const click = vi.fn();
+    tabs[0].addEventListener("click", click);
+
+    window.__multiColumnX.triggerReload();
+    await vi.runAllTimersAsync();
+
+    expect(click).toHaveBeenCalledTimes(1);
+  });
+});
