@@ -552,6 +552,29 @@ describe("inject/return_to_last_read", () => {
       expect(btn?.style.minHeight).toBe("48px");
     });
 
+    it("カラム幅が狭くても戻るボタンの文言は改行されず1行で表示される", async () => {
+      // left:50% の固定配置は縮小幅が画面幅の半分に制限されるため、
+      // 幅を内容に合わせ、文言を折り返さないことで 1 行に収める。
+      const tablist = addTablist();
+      addTab(tablist, "おすすめ", true);
+      const section = addSection();
+      setTimeline(section, ["1", "2", "3", "4", "5"]);
+
+      await importReturnToLastRead({ enabled: true });
+      window.__multiColumnX.triggerReload?.();
+
+      setTimeline(section, ["100", "1", "2", "3", "4"]);
+      window.dispatchEvent(new Event("scroll"));
+
+      const container = getContainer();
+      expect(container?.style.width).toBe("max-content");
+      expect(container?.style.maxWidth).toBe("calc(-16px + 100vw)");
+      const btn = getButton();
+      expect(btn?.style.whiteSpace).toBe("nowrap");
+      expect(btn?.style.overflow).toBe("hidden");
+      expect(btn?.style.textOverflow).toBe("ellipsis");
+    });
+
     it("戻るボタンが表示されているときはその隣に閉じるボタンが表示される", async () => {
       const tablist = addTablist();
       addTab(tablist, "おすすめ", true);
@@ -859,6 +882,36 @@ describe("inject/return_to_last_read", () => {
       const toast = getToast();
       expect(toast).not.toBeNull();
       expect(toast?.style.bottom).toBe("52px");
+    }, 15000);
+  });
+
+  describe("トーストの見た目", () => {
+    it("カラム幅が狭くても見つからなかったことの表示は改行されず1行で表示される", async () => {
+      const tablist = addTablist(53);
+      addTab(tablist, "おすすめ", true);
+      const section = addSection();
+      setTimeline(section, ["11", "12", "13", "14", "15"]);
+
+      await importReturnToLastRead({ enabled: true });
+      window.__multiColumnX.triggerReload?.();
+
+      setTimeline(section, ["101", "11", "12", "13", "14"]);
+      window.dispatchEvent(new Event("scroll"));
+
+      setTimeline(section, ["901"]);
+      setClampedScrollingElement(300, 300);
+
+      vi.useFakeTimers();
+      getButton()?.click();
+      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(3300);
+
+      const toast = getToast();
+      expect(toast?.style.width).toBe("max-content");
+      expect(toast?.style.maxWidth).toBe("calc(-16px + 100vw)");
+      expect(toast?.style.whiteSpace).toBe("nowrap");
+      expect(toast?.style.overflow).toBe("hidden");
+      expect(toast?.style.textOverflow).toBe("ellipsis");
     }, 15000);
   });
 

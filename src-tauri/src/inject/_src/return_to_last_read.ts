@@ -127,20 +127,27 @@ function tr(key: string, params?: Record<string, string | number>): string {
     return BOTTOM_OFFSET_BASE_PX + navInset + swipeAreaOffset;
   }
 
+  // left:50% の固定配置は、幅を指定しないと縮小幅が「画面幅 − left」＝画面幅の半分に
+  // 制限される。PC の 1 カラムは幅が狭く、文言が常に折り返されていたため、
+  // 幅は内容に合わせ（max-content）、画面からはみ出さない上限だけを付ける。
+  const ONE_LINE_WIDTH_STYLE = `width:max-content; max-width:calc(100vw - 16px);`;
+  // 文言を折り返さず、上限を超える極端に狭い幅では末尾を省略して 1 行に収める。
+  const ONE_LINE_TEXT_STYLE = `white-space:nowrap; overflow:hidden; text-overflow:ellipsis;`;
+
   function containerStyle(): string {
-    return `position:fixed; left:50%; transform:translateX(-50%); bottom: ${bottomOffset()}px; z-index:2147483000; display:flex; gap:8px; align-items:center;`;
+    return `position:fixed; left:50%; transform:translateX(-50%); bottom: ${bottomOffset()}px; z-index:2147483000; display:flex; gap:8px; align-items:center; ${ONE_LINE_WIDTH_STYLE}`;
   }
 
   function buttonStyle(): string {
-    return `background:#1d9bf0; color:#fff; border:none; border-radius:9999px; min-height:48px; padding:12px 24px; font:bold 16px/1.2 system-ui, sans-serif; box-shadow:0 2px 8px rgba(0,0,0,.3); cursor:pointer;`;
+    return `background:#1d9bf0; color:#fff; border:none; border-radius:9999px; min-height:48px; padding:12px 24px; font:bold 16px/1.2 system-ui, sans-serif; box-shadow:0 2px 8px rgba(0,0,0,.3); cursor:pointer; min-width:0; ${ONE_LINE_TEXT_STYLE}`;
   }
 
   function closeButtonStyle(): string {
-    return `width:48px; height:48px; border-radius:9999px; background:rgba(0,0,0,.6); color:#fff; border:none; font:bold 24px/1 system-ui, sans-serif; cursor:pointer; display:flex; align-items:center; justify-content:center; padding:0; line-height:1;`;
+    return `width:48px; height:48px; border-radius:9999px; background:rgba(0,0,0,.6); color:#fff; border:none; font:bold 24px/1 system-ui, sans-serif; cursor:pointer; display:flex; align-items:center; justify-content:center; padding:0; line-height:1; flex-shrink:0;`;
   }
 
   function toastStyle(): string {
-    return `position:fixed; left:50%; transform:translateX(-50%); bottom: ${bottomOffset()}px; z-index:2147483000; background:rgba(0,0,0,.8); color:#fff; border-radius:9999px; padding:8px 16px; font:bold 14px/1.2 system-ui, sans-serif;`;
+    return `position:fixed; left:50%; transform:translateX(-50%); bottom: ${bottomOffset()}px; z-index:2147483000; background:rgba(0,0,0,.8); color:#fff; border-radius:9999px; padding:8px 16px; font:bold 14px/1.2 system-ui, sans-serif; ${ONE_LINE_WIDTH_STYLE} box-sizing:border-box; ${ONE_LINE_TEXT_STYLE}`;
   }
 
   function ensureContainer(): HTMLElement {
