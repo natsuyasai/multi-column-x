@@ -10,6 +10,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import "./x_dom";
 import {
   buildCell,
+  buildMobileNewPostsPill,
   buildNotificationLink,
   buildPost,
   buildTabList,
@@ -3272,6 +3273,7 @@ describe("inject/auto_reload 新しい X の画面の更新", () => {
   function mountHome(options: {
     selectedIndex: number;
     pill: number | null;
+    mobilePill?: number;
     posts: HTMLElement[];
   }): { tabs: HTMLElement[]; section: HTMLElement } {
     const list = buildTabList(["おすすめ", "フォロー中"], {
@@ -3280,7 +3282,10 @@ describe("inject/auto_reload 新しい X の画面の更新", () => {
     });
     const main = document.createElement("main");
     main.appendChild(list);
-    const section = buildTimelineSection(options.posts, { pill: options.pill });
+    const section = buildTimelineSection(options.posts, {
+      pill: options.pill,
+      mobilePill: options.mobilePill,
+    });
     main.appendChild(section);
     document.body.appendChild(main);
     return {
@@ -3306,6 +3311,57 @@ describe("inject/auto_reload 新しい X の画面の更新", () => {
     await vi.runAllTimersAsync();
 
     expect(tabClick).not.toHaveBeenCalled();
+    expect(pillClick).toHaveBeenCalledTimes(1);
+  });
+
+  it("おすすめで更新するとモバイル版の新着ピルを押す", async () => {
+    const { section } = mountHome({
+      selectedIndex: 0,
+      pill: null,
+      mobilePill: 35,
+      posts: [buildPost({ id: "1900000000000000001" })],
+    });
+    const pillClick = vi.fn();
+    section.querySelector("button")!.addEventListener("click", pillClick);
+
+    window.__multiColumnX.triggerReload();
+    await vi.runAllTimersAsync();
+
+    expect(pillClick).toHaveBeenCalledTimes(1);
+  });
+
+  it("フォロー中で更新するとモバイル版の新着ピルを押す", async () => {
+    const { section } = mountHome({
+      selectedIndex: 1,
+      pill: null,
+      mobilePill: 35,
+      posts: [buildPost({ id: "1900000000000000001" })],
+    });
+    const pillClick = vi.fn();
+    section.querySelector("button")!.addEventListener("click", pillClick);
+
+    window.__multiColumnX.triggerReload();
+    await vi.runAllTimersAsync();
+
+    expect(pillClick).toHaveBeenCalledTimes(1);
+  });
+
+  it("モバイル版の新着ピルが更新後に遅れて出ても押す", async () => {
+    const { section } = mountHome({
+      selectedIndex: 0,
+      pill: null,
+      posts: [buildPost({ id: "1900000000000000001" })],
+    });
+    const pill = buildMobileNewPostsPill(5);
+    const pillClick = vi.fn();
+    pill.querySelector("button")!.addEventListener("click", pillClick);
+
+    window.__multiColumnX.triggerReload();
+    section
+      .querySelector(".rel")!
+      .insertBefore(pill, section.querySelector(".rel")!.firstChild);
+    await vi.runAllTimersAsync();
+
     expect(pillClick).toHaveBeenCalledTimes(1);
   });
 

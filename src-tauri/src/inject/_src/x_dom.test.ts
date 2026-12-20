@@ -11,7 +11,6 @@ import {
   buildLegacyHome,
   buildLegacyPost,
   buildLegacyTabList,
-  buildNewPostsPill,
   buildNotificationsNarrow,
   buildPost,
   buildStatusDetail,
@@ -512,17 +511,55 @@ describe("inject/x_dom タブと新着ピル", () => {
     expect(pill?.textContent).toContain("103");
   });
 
-  it("role=status の外のボタンや aria-keyshortcuts の無いボタンは新着ピルではない", () => {
-    const section = mount(buildTimelineSection([buildPost()], { pill: null }));
-    const status = buildNewPostsPill(null);
-    const plain = document.createElement("button");
-    status.appendChild(plain);
-    section.querySelector("[data-suspense-reveal]")?.appendChild(status);
-    const outside = document.createElement("button");
-    outside.setAttribute("aria-keyshortcuts", ".");
-    section.appendChild(outside);
+  it("role=status が無くても aria-keyshortcuts のあるリスト外の button を新着ピルとして見つける", () => {
+    const section = mount(
+      buildTimelineSection([buildPost()], {
+        mobilePill: 6,
+        mobilePillShortcut: true,
+      }),
+    );
+
+    expect(hub.newPostsButtonIn(section)?.textContent).toContain("6");
+    expect(hub.isRefreshClickTarget(hub.newPostsButtonIn(section))).toBe(true);
+  });
+
+  it("aria-keyshortcuts のあるボタンでも投稿の中にあれば新着ピルではない", () => {
+    const section = mount(buildTimelineSection([buildPost()]));
+    const inList = document.createElement("button");
+    inList.setAttribute("aria-keyshortcuts", ".");
+    section.querySelector("li")?.appendChild(inList);
 
     expect(hub.newPostsButtonIn(section)).toBeNull();
+  });
+
+  it("モバイル版の形（リストの外の button）の新着ピルを見つける", () => {
+    const section = mount(
+      buildTimelineSection([buildPost()], { mobilePill: 35 }),
+    );
+
+    const pill = hub.newPostsButtonIn(section);
+
+    expect(pill?.textContent).toContain("35");
+  });
+
+  it("モバイル版の判定で ul の中の button・article の中の button・ぼかし切替は新着ピルではない", () => {
+    const section = mount(buildTimelineSection([buildPost()]));
+    const li = section.querySelector("li") as HTMLElement;
+    const inList = document.createElement("button");
+    li.appendChild(inList);
+    const blur = document.createElement("button");
+    blur.setAttribute("data-mcx-blur-toggle", "");
+    section.querySelector(".rel")?.appendChild(blur);
+
+    expect(hub.newPostsButtonIn(section)).toBeNull();
+  });
+
+  it("PC 版の新着ピルがあればモバイル版の判定より優先する", () => {
+    const section = mount(
+      buildTimelineSection([buildPost()], { pill: 4, mobilePill: 9 }),
+    );
+
+    expect(hub.newPostsButtonIn(section)?.textContent).toContain("4");
   });
 
   it("セルの li の中にある投稿は新着ピルの対象外である", () => {
@@ -568,6 +605,14 @@ describe("inject/x_dom 更新操作の判定", () => {
       expect(hub.findNewPostsButton(section)).toBe(
         hub.newPostsButtonIn(section),
       );
+    });
+
+    it("モバイル版の新着ピルを返す", () => {
+      const section = mount(
+        buildTimelineSection([buildPost()], { mobilePill: 8 }),
+      );
+
+      expect(hub.findNewPostsButton(section)?.textContent).toContain("8");
     });
 
     it("新しい画面で li の中のボタンは新着ピルとして返さない", () => {
@@ -631,6 +676,30 @@ describe("inject/x_dom 更新操作の判定", () => {
 
       expect(hub.isRefreshClickTarget(pill)).toBe(true);
       expect(hub.isRefreshClickTarget(pill.querySelector("span"))).toBe(true);
+    });
+
+    it("モバイル版の新着ピル（内側の img を含む）は更新操作である", () => {
+      const section = mount(
+        buildTimelineSection([buildPost()], { mobilePill: 3 }),
+      );
+      const pill = hub.newPostsButtonIn(section) as HTMLElement;
+
+      expect(hub.isRefreshClickTarget(pill)).toBe(true);
+      expect(hub.isRefreshClickTarget(pill.querySelector("img"))).toBe(true);
+    });
+
+    it("モバイル版の判定で投稿の中のボタンとぼかし切替は更新操作ではない", () => {
+      const section = mount(buildTimelineSection([buildPost()]));
+      const blur = document.createElement("button");
+      blur.setAttribute("data-mcx-blur-toggle", "");
+      section.querySelector(".rel")?.appendChild(blur);
+
+      expect(
+        hub.isRefreshClickTarget(
+          section.querySelector('[role="group"] button'),
+        ),
+      ).toBe(false);
+      expect(hub.isRefreshClickTarget(blur)).toBe(false);
     });
 
     it("新しい画面の投稿の中のボタンは更新操作ではない", () => {

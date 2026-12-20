@@ -189,10 +189,29 @@ export function buildNewPostsPill(count: number | null): HTMLElement {
   );
 }
 
+/**
+ * モバイル版（狭い幅）の新着ピル。role=status も aria-keyshortcuts も無く、
+ * 投稿のリスト（ul）の外の absolute な div の中に、アバターの img を持つ button として置かれる。
+ */
+export function buildMobileNewPostsPill(
+  count: number,
+  withShortcut = false,
+): HTMLElement {
+  return html(
+    `<div style="position:absolute"><div><button type="button"${withShortcut ? ' aria-keyshortcuts="."' : ""} tabindex="0"><img src="https://pbs.twimg.com/profile_images/1/a.jpg"><img src="https://pbs.twimg.com/profile_images/2/b.jpg"><img src="https://pbs.twimg.com/profile_images/3/c.jpg"><span>${count}件のポストを表示</span></button></div></div>`,
+  );
+}
+
 /** タイムラインの section。posts は投稿（または通知など li の中身）で、先頭から data-index を振る。 */
 export function buildTimelineSection(
   contents: Element[],
-  options: { pill?: number | null; label?: string } = {},
+  options: {
+    pill?: number | null;
+    mobilePill?: number;
+    /** モバイル版のピルに aria-keyshortcuts="." を付ける（role=status は無い PC の狭いカラム） */
+    mobilePillShortcut?: boolean;
+    label?: string;
+  } = {},
 ): HTMLElement {
   const section = html(
     `<section aria-labelledby="tl-heading"><h2 id="tl-heading"></h2><div data-suspense-reveal><div class="rel"><div><ul style="position:relative"></ul></div></div></div></section>`,
@@ -200,6 +219,13 @@ export function buildTimelineSection(
   const reveal = section.querySelector("[data-suspense-reveal]") as HTMLElement;
   if (options.pill !== undefined) {
     reveal.insertBefore(buildNewPostsPill(options.pill), reveal.firstChild);
+  }
+  if (options.mobilePill !== undefined) {
+    const rel = section.querySelector(".rel") as HTMLElement;
+    rel.insertBefore(
+      buildMobileNewPostsPill(options.mobilePill, options.mobilePillShortcut),
+      rel.firstChild,
+    );
   }
   const ul = section.querySelector("ul") as HTMLElement;
   contents.forEach((c, i) => ul.appendChild(buildCell(i, c)));

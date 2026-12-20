@@ -306,14 +306,6 @@
     );
   }
 
-  // 新 DOM の新着ピルは section 内の sticky な role=status の中の button[aria-keyshortcuts="."]。
-  // 旧 DOM（article を含まないセルの button）の判定は利用側に残っている
-  function newPostsButtonIn(section: ParentNode): HTMLButtonElement | null {
-    return section.querySelector<HTMLButtonElement>(
-      '[role="status"] button[aria-keyshortcuts="."]',
-    );
-  }
-
   const LEGACY_CELL_SELECTOR = '[data-testid="cellInnerDiv"]';
   const TIMELINE_SECTION_SELECTOR = "section[aria-labelledby]";
   const EDITABLE_SELECTOR =
@@ -328,7 +320,39 @@
     return cell.closest(TIMELINE_SECTION_SELECTOR) !== null;
   }
 
-  // 新着ピルを探す。新: sticky な role=status の中の button[aria-keyshortcuts="."]、旧: 投稿を含まないセルの button
+  // 投稿のリスト（セル li[data-index] を直接の子に持つ ul）の中か
+  function isInPostList(el: Element): boolean {
+    let ul = el.closest("ul");
+    while (ul) {
+      if (ul.querySelector(":scope > li[data-index]")) return true;
+      ul = ul.parentElement?.closest("ul") ?? null;
+    }
+    return false;
+  }
+
+  // 新 DOM の新着ピルの候補: 投稿のリスト・投稿・旧 DOM のセルの外にある、アプリ自身のボタンではない button
+  function isNewPillCandidate(button: Element): boolean {
+    if (button.hasAttribute("data-mcx-blur-toggle")) return false;
+    if (button.closest('[role="article"], article')) return false;
+    if (button.closest(LEGACY_CELL_SELECTOR)) return false;
+    return !isInPostList(button);
+  }
+
+  // 新 DOM の新着ピル。PC 版は role=status 内の button[aria-keyshortcuts="."]、狭い幅では role=status が無いこともあるため、
+  // (1) aria-keyshortcuts="." の button、(2) 無ければ section 内でリストの外にある最初の button（言語非依存）
+  function newPostsButtonIn(section: ParentNode): HTMLButtonElement | null {
+    const withShortcut = section.querySelectorAll<HTMLButtonElement>(
+      'button[aria-keyshortcuts="."]',
+    );
+    const found = Array.from(withShortcut).find(isNewPillCandidate);
+    if (found) return found;
+    // 旧 DOM（リストの無い section）のセル外ボタンを誤検出しないよう、新 DOM のリストがあるときだけ
+    if (!section.querySelector("ul > li[data-index]")) return null;
+    const buttons = section.querySelectorAll<HTMLButtonElement>("button");
+    return Array.from(buttons).find(isNewPillCandidate) ?? null;
+  }
+
+  // 新着ピルを探す。新: リストの外の button、旧: 投稿を含まないセルの button
   function findNewPostsButton(section: ParentNode): HTMLButtonElement | null {
     const pill = newPostsButtonIn(section);
     if (pill) return pill;
@@ -348,10 +372,10 @@
         tab.getAttribute("aria-selected") === "true" && !isFollowingTab(tab)
       );
     }
-    const pill = target.closest<HTMLElement>(
-      '[role="status"] button[aria-keyshortcuts="."]',
-    );
-    if (pill?.closest(TIMELINE_SECTION_SELECTOR)) return true;
+    const anyButton = target.closest<HTMLButtonElement>("button");
+    const pillSection = anyButton?.closest(TIMELINE_SECTION_SELECTOR);
+    if (anyButton && pillSection && newPostsButtonIn(pillSection) === anyButton)
+      return true;
     const button = target.closest<HTMLElement>('button[type="button"]');
     return button !== null && isLegacyPillButton(button);
   }

@@ -53,7 +53,7 @@ inject スクリプトは X(twitter.com) の実 DOM 構造に依存する。X �
   - GIF は `video[src*="/tweet_video/"]`。
 - **メディアビューア**: `[role=dialog]`。写真のビューアは `/status/<id>/photo/N`。実機の Android の動画ビューアは今も `/<user>/status/<id>/mediaviewer`（`?source=home` 付き。中身は `[role=dialog]` で、縦の動画フィードとして video が複数あり、裏の `main` のタイムラインの video も DOM に残る）。どちらも dialog 内の動画だけを対象にする（`isMediaViewerOpen` / `isMediaViewerVideo`。dialog が無い旧 DOM のときだけ URL のみで判定する）。
   - 自動再生の停止と自動再生は、dialog の中の動画に限る（裏の投稿詳細の動画は止める）。
-- **新着ピル**: `[role=status]` の中の `button[aria-keyshortcuts="."]`。
+- **新着ピル**: 幅の広い PC 版は `[role=status]` の中の `button[aria-keyshortcuts="."]`。狭い幅（Android・狭いカラム）では `role=status` が無く、`aria-keyshortcuts` も無いことがある（中は img のアバター、svg なし）。判定は言語非依存で、(1) `button[aria-keyshortcuts="."]`（role=status の有無を問わない）、(2) 無ければ section 内でリスト（`li[data-index]` を子に持つ `ul`）と `[role=article]` の外にある最初の `button`。`data-mcx-blur-toggle` と旧 DOM のセル内は除く。更新操作のクリック検出も同じ判定（ハブの `newPostsButtonIn`）。
 - **タブ**: タブのラベルは二重に描画される（`textContent` は「おすすめおすすめ」）。`tabLabel` で取る。
 - **通知の新着**: `time` が無いため、識別子の集合で判定する。識別子は fiber の `notification-<id>`、メンションは status ID。
 - **隠した投稿の空白**: X の仮想リストは li の高さを測って後続の `translateY` を決めるが、**高さ 0 の測定値は無視する**。そのため `display:none` でも `remove()` でも空白が残る。
