@@ -494,6 +494,37 @@ export function shouldAutoDismissLongPressToast(
     }
   }
 
+  // ページの移動（戻る操作・URL の変化・非表示）でメニューを閉じる。
+  // 履歴フックはここで 1 回だけ包み、元の関数へ this・引数・戻り値をそのまま渡す。
+  // inject スクリプトはビルドエントリ間で import を共有できないため、このファイル内に置く。
+  function closeMenuOnNavigation(
+    isOpen: () => boolean,
+    close: () => void,
+  ): void {
+    const closeIfOpen = (): void => {
+      if (isOpen()) close();
+    };
+    window.addEventListener("popstate", closeIfOpen);
+    window.addEventListener("pagehide", closeIfOpen);
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") closeIfOpen();
+    });
+    for (const name of ["pushState", "replaceState"] as const) {
+      const original = history[name];
+      history[name] = function (
+        this: History,
+        ...args: Parameters<History["pushState"]>
+      ) {
+        const before = location.href;
+        const result = original.apply(this, args);
+        if (location.href !== before) closeIfOpen();
+        return result;
+      };
+    }
+  }
+
+  closeMenuOnNavigation(() => menu !== null, removeMenu);
+
   // Android ネイティブブリッジ（addWebMessageListener で公開される postMessage）へ、
   // 種類（type）と内容を含む JSON 文字列としてメッセージを送る。
   // inject スクリプトはビルドエントリ間で import を共有できないため、このファイル内に置く。
