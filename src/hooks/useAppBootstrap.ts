@@ -46,12 +46,11 @@ export function useAppBootstrap({
   columns,
   columnScale,
 }: UseAppBootstrapArgs): UseAppBootstrapResult {
-  // カラム（ネイティブ WebView）の復元が完了したかどうか。
-  // 起動時の更新チェックは復元完了後にゲートし、UpdateDialog がカラムの裏に隠れるのを防ぐ。
+  // カラム（ネイティブ WebView）の復元が完了したかどうか（残っているデータフォルダの削除のゲート）。
   const [columnsRestored, setColumnsRestored] = useState(false);
   // 画面に表示されるカラムの作成が終わったかどうか。Android は残りのカラムを 1 秒間隔で
   // 順に作るため、全カラムの復元（columnsRestored）より先に立つ。スワイプバーの同期だけが
-  // こちらを使い、更新確認・更新内容の表示などは全カラムの作成後（columnsRestored）に行う。
+  // こちらを使う。更新確認・更新内容の表示などはどちらも待たない（useAppStartup を参照）。
   const [visibleColumnsReady, setVisibleColumnsReady] = useState(false);
   const [appVersion, setAppVersion] = useState("");
 
@@ -86,7 +85,7 @@ export function useAppBootstrap({
   // isLoaded の true 遷移時のみ実行し、topBarHeight 変化で再復元させない
   useEffect(() => {
     if (isLoaded) {
-      // 復元が一巡したら（成功・失敗どちらでも）フラグを立て、起動時更新チェックを解放する
+      // 復元が一巡したら（成功・失敗どちらでも）フラグを立てる
       restoreColumns(topBarHeight, () => setVisibleColumnsReady(true))
         .catch(logError("useAppBootstrap:restoreColumns"))
         .finally(() => {

@@ -49,7 +49,7 @@ export function shouldShowH264Prompt({
 
 /**
  * H.264 デコーダの取得案内と取得操作の状態管理。
- * `ready` が true になってから一度だけ判定する（カラム復元前にダイアログが裏へ隠れるのを防ぐ）。
+ * `ready`（設定の読み込み後）が true になってから一度だけ判定する。
  */
 export function useH264Setup(ready: boolean) {
   const dismissed = useAppStore(
