@@ -18,6 +18,7 @@ import { AutoReloadCountdown } from "../AutoReloadCountdown/AutoReloadCountdown"
 import { AutoReloadPauseIndicator } from "../AutoReloadPauseIndicator/AutoReloadPauseIndicator";
 import styles from "./MobileTabBar.module.scss";
 import { useMenuOverflowFade } from "./useMenuOverflowFade";
+import { useRevealActiveTab } from "./useRevealActiveTab";
 
 interface TabItemProps {
   column: Column;
@@ -285,10 +286,12 @@ export const MobileTabBar: React.FC<Props> = ({
     apiRateLimitMonitorEnabled,
   );
 
+  const tabsRef = useRevealActiveTab(activeColumnId, sorted.length);
+
   return (
     <nav className={styles.tabBar} aria-label={t("mobile:tabBarLabel")}>
       {swipeState && <SwipeIndicator swipeState={swipeState} />}
-      <div className={styles.tabs}>
+      <div ref={tabsRef} className={styles.tabs}>
         {sorted.map((col) => {
           const account = accounts.find((a) => a.id === col.accountId);
           const isActive = col.id === activeColumnId;

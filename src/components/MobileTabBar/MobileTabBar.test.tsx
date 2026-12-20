@@ -956,7 +956,11 @@ function mockTabsLayout() {
   return () => {
     Element.prototype.getBoundingClientRect = originalRect;
     if (originalScrollLeft)
-      Object.defineProperty(Element.prototype, "scrollLeft", originalScrollLeft);
+      Object.defineProperty(
+        Element.prototype,
+        "scrollLeft",
+        originalScrollLeft,
+      );
     else
       delete (Element.prototype as unknown as Record<string, unknown>)
         .scrollLeft;
