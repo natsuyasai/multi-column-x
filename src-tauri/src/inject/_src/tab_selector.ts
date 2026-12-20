@@ -21,31 +21,56 @@
     return null;
   }
 
+  // 同じタブを続けてクリックしない間隔（クリックが効くまで間があるため、早すぎるクリックは無視される）
+  const CLICK_RETRY_INTERVAL_MS = 500;
+  // 選択状態になってから、X が保存済みのタブへ戻す動きを見張る時間
+  const STABLE_WAIT_MS = 2000;
+  const POLLING_INTERVAL_MS = 300;
+  const GIVE_UP_MS = 60000;
+
+  // 前回の試行（observer・interval・timeout）を片付ける関数
+  let cancelActiveAttempt: (() => void) | null = null;
+
   // タブ名は tabLabel で取る（新しい画面はラベルが二重の span で描かれ textContent が二重になる）
-  function selectTab(tabName: string): boolean {
+  function findTab(tabName: string): HTMLElement | null {
     const xdom = window.__mcxXDom as McxXDom;
-    for (const tab of xdom.tabsIn()) {
-      if (xdom.tabLabel(tab) === tabName) {
-        tab.click();
-        return true;
-      }
-    }
-    return false;
+    return xdom.tabsIn().find((tab) => xdom.tabLabel(tab) === tabName) ?? null;
   }
 
-  function trySelectWithObserver(tabName: string): void {
-    // 既に選択できれば即終了
-    if (selectTab(tabName)) return;
+  function isSelected(tab: HTMLElement): boolean {
+    return tab.getAttribute("aria-selected") === "true";
+  }
 
-    let done = false;
+  // 成功条件は「指定タブが選択状態になり、安定待ちの間それが続いた」こと
+  function trySelectWithObserver(tabName: string): void {
+    let lastClickAt = -Infinity;
+    let selectedSince: number | null = null;
+
+    // true を返したら終了
+    function step(): boolean {
+      const tab = findTab(tabName);
+      const now = Date.now();
+      if (tab && isSelected(tab)) {
+        selectedSince ??= now;
+        return now - selectedSince >= STABLE_WAIT_MS;
+      }
+      selectedSince = null;
+      if (tab && now - lastClickAt >= CLICK_RETRY_INTERVAL_MS) {
+        lastClickAt = now;
+        tab.click();
+      }
+      return false;
+    }
+
+    function finish(): void {
+      observer.disconnect();
+      clearInterval(polling);
+      clearTimeout(giveUp);
+      if (cancelActiveAttempt === finish) cancelActiveAttempt = null;
+    }
 
     function attempt(): void {
-      if (done) return;
-      if (selectTab(tabName)) {
-        done = true;
-        observer.disconnect();
-        clearInterval(polling);
-      }
+      if (step()) finish();
     }
 
     // DOM 変化のたびに試行（タブリスト出現・内容更新を検知）
@@ -54,21 +79,18 @@
     if (observeTarget) {
       observer.observe(observeTarget, { childList: true, subtree: true });
     }
-
-    // MutationObserver が拾えないケースへの 300ms ポーリングフォールバック
-    const polling = setInterval(attempt, 300);
-
+    // MutationObserver が拾えないケースと、安定待ちの経過を見るためのポーリング
+    const polling = setInterval(attempt, POLLING_INTERVAL_MS);
     // 60 秒経過で諦める
-    setTimeout(function () {
-      if (!done) {
-        done = true;
-        observer.disconnect();
-        clearInterval(polling);
-      }
-    }, 60000);
+    const giveUp = setTimeout(finish, GIVE_UP_MS);
+
+    cancelActiveAttempt?.();
+    cancelActiveAttempt = finish;
+    attempt();
   }
 
   function initializeTab(): void {
+    cancelActiveAttempt?.();
     const tabName = getTabNameFromURL();
     if (!tabName) return;
     trySelectWithObserver(tabName);

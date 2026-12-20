@@ -24,6 +24,7 @@ inject スクリプトは X(twitter.com) の実 DOM 構造に依存する。X �
 - ハブは `dom_observer` → 言語 → `i18n` の直後に、カラムとポップアップの両方へ連結する（`mod.rs` の `X_DOM_HUB`）。`minimal_injection` には入れない。
 - エントリ間で共有する判定は、ES import ではなくハブに置く（共有チャンクで連結が壊れるため。前節の制約）。
 - テストでハブを読むときは `delete window.__mcxXDom` と `vi.resetModules()` の後に `import "./x_dom"` する（`x_dom.test.ts` の `loadHub`）。fixture は `x_dom_test_dom.ts`。
+- タブ（`tab_selector.ts`）は、描画されてからクリックが効くまで間があり、早すぎるクリックは無視される（クリックしても X が保存済みのタブ（フォロー中）のままになる）。成功条件は `aria-selected="true"` になること（新旧どちらの DOM も持つ）で、選択されるまで 500ms 間隔でクリックし直し、選択後も 2 秒は X が戻すのを見張る。選択中のタブのクリックは更新になるので、すでに選択済みならクリックしない。
 
 要素特定の方針: role / aria の構造 / `data-href` / `aria-labelledby` の ID 接尾辞 / `svg[data-icon]` / href / `nav` と `main` の位置関係を使う。Tailwind のクラス名と、言語依存の aria-label は使わない。
 
