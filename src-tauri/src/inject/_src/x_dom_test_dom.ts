@@ -290,6 +290,20 @@ function topBarRowHtml(title?: string): string {
   return `<div class="topbar"><div><button aria-label="アカウントメニュー"></button></div>${heading}${trailing}</div>`;
 }
 
+/**
+ * 狭い幅の下部ナビを、下へスクロールしたときの縮んだ形にする（実測 2026-12-20、Chrome 幅 360）。
+ * X はリンク（a[href]）を button に置き換え、ホーム以外を幅 0 にする。nav には data-bottom-bar があり、
+ * アイコンは svg[data-icon] で区別できる。
+ */
+export function collapseBottomNav(frame: HTMLElement): void {
+  const nav = frame.querySelector<HTMLElement>(".contents nav");
+  if (!nav) return;
+  nav.setAttribute("data-bottom-bar", "");
+  nav.innerHTML = `<div><button type="button" aria-label="ホーム"><svg data-icon="icon-home-fill"></svg></button></div>
+    <div inert><button type="button" aria-label="話題を検索"><svg data-icon="icon-search"></svg></button></div>
+    <div inert><button type="button" aria-label="通知"><svg data-icon="icon-bell"></svg></button></div>`;
+}
+
 export interface AppFrameOptions {
   /** 左カラムの枝（幅 >=512 で描画。狭い幅では nav を持たない） */
   leftColumn?: boolean;
