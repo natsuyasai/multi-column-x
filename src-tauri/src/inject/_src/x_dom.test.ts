@@ -31,6 +31,7 @@ let hub: McxXDom;
 
 beforeEach(async () => {
   document.body.innerHTML = "";
+  window.history.replaceState(null, "", "/home");
   hub = await loadHub();
 });
 
@@ -870,6 +871,7 @@ describe("inject/x_dom レイアウト", () => {
   });
 
   it("通知のトップバー行（アバター/見出し/設定リンク）を特定する", () => {
+    window.history.replaceState(null, "", "/notifications");
     mount(buildNotificationsNarrow());
 
     const rows = hub.headerTopRows();
@@ -878,6 +880,37 @@ describe("inject/x_dom レイアウト", () => {
     expect(
       rows[0].querySelector('a[href="/settings/notifications"]'),
     ).not.toBeNull();
+  });
+
+  it("通知の配下のページ（メンション）でもトップバー行を特定する", () => {
+    window.history.replaceState(null, "", "/notifications/mentions");
+    mount(buildNotificationsNarrow());
+
+    expect(hub.headerTopRows()).toHaveLength(1);
+  });
+
+  it("検索ページの tablist を持つ header は検索ボックスの行を隠さない", () => {
+    window.history.replaceState(null, "", "/search?q=test");
+    mount(buildHomeNarrow());
+
+    expect(hub.headerTopRows()).toEqual([]);
+  });
+
+  it("ブックマークの見出し行は隠さない", () => {
+    window.history.replaceState(null, "", "/i/bookmarks");
+    mount(buildHomeNarrow());
+
+    expect(hub.headerTopRows()).toEqual([]);
+  });
+
+  it("ホームと通知のどちらでもないページ（プロフィール・リスト）では行を隠さない", () => {
+    for (const path of ["/alice", "/i/lists/1", "/homework", "/notificationsx"]) {
+      window.history.replaceState(null, "", path);
+      document.body.innerHTML = "";
+      mount(buildHomeNarrow());
+
+      expect(hub.headerTopRows(), path).toEqual([]);
+    }
   });
 
   it("tablist の無いページ見出し（投稿詳細・検索）は対象にならない", () => {

@@ -493,6 +493,7 @@ function bottomBranch(): HTMLElement {
 
 describe("useHeaderCustomizer の新 DOM でのヘッダー・投稿欄の非表示", () => {
   beforeEach(() => {
+    window.history.replaceState(null, "", "/home");
     document.head.innerHTML = "";
     document.body.innerHTML = "";
     window.__multiColumnXConfig = undefined;
@@ -542,6 +543,7 @@ describe("useHeaderCustomizer の新 DOM でのヘッダー・投稿欄の非表
   });
 
   it("通知ページのトップバー行を隠す", () => {
+    window.history.replaceState(null, "", "/notifications");
     setConfig(true, true);
     document.body.appendChild(buildNotificationsNarrow());
 
@@ -555,6 +557,22 @@ describe("useHeaderCustomizer の新 DOM でのヘッダー・投稿欄の非表
         HIDE_HEADER_ATTR,
       ),
     ).toBe(false);
+  });
+
+  it("ホームから検索へ遷移したらトップバー行の印を外す", async () => {
+    setConfig(true, true);
+    document.body.appendChild(buildHomeNarrow());
+    renderHook(() => useHeaderCustomizer());
+    const topbar = document.querySelector("main header .topbar")!;
+    expect(topbar.hasAttribute(HIDE_HEADER_ATTR)).toBe(true);
+
+    window.history.replaceState(null, "", "/search?q=test");
+    // X は遷移で DOM を差し替える
+    document.body.appendChild(document.createElement("div"));
+
+    await waitFor(() => {
+      expect(topbar.hasAttribute(HIDE_HEADER_ATTR)).toBe(false);
+    });
   });
 
   it("tablist の無いページ見出しは隠さない", () => {

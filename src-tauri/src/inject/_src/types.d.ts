@@ -194,7 +194,10 @@ declare global {
     isBottomNavBranch: (branch: Element) => boolean;
     hasLegacyBottomBar: (doc?: Document) => boolean;
     fabIn: (branch: Element) => HTMLElement | null;
-    headerTopRows: (doc?: Document) => HTMLElement[];
+    headerTopRows: (
+      doc?: Document,
+      loc?: { pathname: string },
+    ) => HTMLElement[];
     inlineComposers: (doc?: Document) => HTMLElement[];
     rightSidebar: (doc?: Document) => HTMLElement | null;
     primaryColumn: (doc?: Document) => HTMLElement | null;

@@ -480,10 +480,25 @@
     );
   }
 
+  // トップバー行（アバター・ロゴ・設定リンクの行）を隠してよいのは、ホームと通知だけ。
+  // 検索・プロフィール・ブックマークなどの header にも tablist と他の行があり、構造だけで判定すると
+  // 検索ボックスや戻るボタン、見出しの行まで隠れる
+  function hasHideableTopBar(pathname: string): boolean {
+    return (
+      pathname === "/home" ||
+      pathname === "/notifications" ||
+      pathname.startsWith("/notifications/")
+    );
+  }
+
   // main header の直下の子のうち tablist を含まない行（同じ header の別の子に tablist があるときだけ）。
   // sr-only の見出し（h1 など）は行ではない
-  function headerTopRows(doc: Document = document): HTMLElement[] {
+  function headerTopRows(
+    doc: Document = document,
+    loc: { pathname: string } = window.location,
+  ): HTMLElement[] {
     const rows: HTMLElement[] = [];
+    if (!hasHideableTopBar(loc.pathname)) return rows;
     doc.querySelectorAll("main header").forEach((header) => {
       const children = Array.from(header.children) as HTMLElement[];
       if (!children.some(hasTablist)) return;
