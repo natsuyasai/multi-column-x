@@ -12,9 +12,10 @@ Multi Column X — TweetDeck スタイルの Twitter/X クライアント（Taur
 
 - 必ず日本語で回答する。テストケース名も日本語にする
 - **Rust のテスト関数名に ASCII 大文字を含めない**（例: `ngWordsは…` は NG → `ngwordsは…`）。`non_snake_case` 警告が `cargo clippy -- -D warnings` でエラーになる。日本語部分は対象外
-- 設計は Robert C. Martin、TDD は t-wada、リファクタリングは Martin Fowler の進め方に従う（確定した Gherkin 仕様から導出するテストの例外は `tdd` スキル）
+- 設計は Robert C. Martin、TDD は t-wada、リファクタリングは Martin Fowler の進め方に従う（確定した Gherkin 仕様から導出するテストの例外は `subagent-tdd-implementation` スキル）
 - 新規コードで警告を増やさない。`eslint-disable` は理由を必ず書く
 - 繰り返し使う手順は `.claude/skills/` にスキルとして保存する
+- 同じミスの指摘が2回出たら、一般化した再発防止ルールを書く。全体に効くものは CLAUDE.md、領域固有のものは `.claude/rules/` か `docs/development/`、手順は該当スキルに書き、ユーザーに伝える
 
 ## サブエージェント運用（実装委譲の基本ルール）
 
