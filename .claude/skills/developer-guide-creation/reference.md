@@ -265,7 +265,7 @@ common.js が生成: タイトル / 検索ボックス `.cat-search`（`type=sea
 
 ## 8. 見出し索引の生成（`scripts/build-index.mjs`）
 
-`node .claude/skills/developer-guide-creation/scripts/build-index.mjs`（リポジトリルート）。`docs/developer-guide/<page>.html`（存在するものだけ）の `<h2|h3 ... id="...">` を抽出し（タグ除去・実体参照のデコード・空白正規化）、`assets/data/index.js` の begin / end マーカー間を `window.MCX_DATA.index.push(...)` で置換する。`assets/data/index.js` が無いと分かりやすいエラーで終了する（`templates/data-index.js` をコピーしてから実行）。`index.js` を書き換えるだけなので、実行後は prettier を通す（生成直後の整形は prettier と異なる）。
+`node .claude/skills/developer-guide-creation/scripts/build-index.mjs`（リポジトリルート）。`docs/developer-guide/<page>.html`（存在するものだけ）の `<h2|h3 ... id="...">` を抽出し（タグ除去・実体参照のデコード・空白正規化）、`assets/data/index.js` の begin / end マーカー間を `window.MCX_DATA.index.push(...)` で置換する。`assets/data/index.js` が無いと分かりやすいエラーで終了する（`templates/data-index.js` をコピーしてから実行）。`index.js` を書き換えるだけなので、実行後は oxfmt を通す（生成直後の整形は oxfmt と異なる）。
 
 ## 9. 書くときの正確性ルール
 

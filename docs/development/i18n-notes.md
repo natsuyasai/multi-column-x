@@ -22,7 +22,7 @@
 10. **日本語文言は一字一句変えない**（日本語表示の回帰ゼロ）。コメント内の日本語は触らない。
 11. UI 寸法は rem（px 禁止）。
 
-画面コードへの日本語の直書きは ESLint（`no-restricted-syntax`）の **error** で検出される（対象は `src` の TS/TSX。テスト・Story・`src/locales`・`src/i18n` は除外）。翻訳対象でない純データなどで `eslint-disable-next-line no-restricted-syntax -- <理由>` を使う場合は、理由を `--` の後ろに必ず書く（原則使わない）。`src/lib/i18nLint.contract.test.ts` が検出とプロジェクト全体の残存 0 件を検査する。
+画面コードへの日本語の直書きは oxlint の独自ルール `mcx/no-japanese-literal`（`tools/oxlint-plugin-mcx.js`）の **error** で検出される（対象は `src` の TS/TSX。テスト・Story・`src/locales`・`src/i18n` は除外）。翻訳対象でない純データなどで `oxlint-disable-next-line mcx/no-japanese-literal -- <理由>` を使う場合は、理由を `--` の後ろに必ず書く（原則使わない）。`src/lib/i18nLint.contract.test.ts` が検出とプロジェクト全体の残存 0 件を検査する。
 
 ## 名前空間
 

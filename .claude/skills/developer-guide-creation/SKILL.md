@@ -43,7 +43,7 @@ argument-hint: "（省略可）作成範囲（all / index / react / rust / andro
 4. **索引生成**: 見出しを追加・変更・削除するたびに（最低でも最後に）`node .claude/skills/developer-guide-creation/scripts/build-index.mjs`。`assets/data/index.js` の索引ブロックは手で編集しない。
 5. **検査**: `node .claude/skills/developer-guide-creation/scripts/check-guide.mjs`。エラー 0 件にし、警告（コマンド差分・h3 の索引漏れ）も 0 件にする。検査項目は `reference.md` の「検査」節。`--json` で機械可読な出力。
 6. **ブラウザ確認**: 全 6 ページを `file://` で開き、赤い「執筆ミス」表示とコンソールエラーが無いこと、構成図ノードのクリック → 詳細パネル、フローの再生・コマ送り・← →、一覧の検索・チップ・行展開、チェックリストの保存、全体検索（他ページの見出しへ遷移）、テーマ切替、狭い幅（900px 未満）の目次・詳細パネルを確認する。
-7. **整形**: `pnpm exec prettier --write docs/developer-guide`、続けて `pnpm exec prettier --check .`（build-index の出力は整形前なので、索引再生成のあとに毎回かける）。
+7. **整形**: `pnpm exec oxfmt docs/developer-guide`、続けて `pnpm exec oxfmt --check`（build-index の出力は整形前なので、索引再生成のあとに毎回かける）。
 8. **コミット**: `docs: 開発者ガイドを作成` のように。`CLAUDE.md` のコミット末尾のトレーラー規約に従う。
 
 ## 書き方の原則
@@ -71,7 +71,7 @@ argument-hint: "（省略可）作成範囲（all / index / react / rust / andro
 ガイドを作り直しても、追従の仕組みが無ければまたすぐ古くなる。運用を再開すると決めたときだけ、次を足す（足さない場合はガイドが古くなる前提で、作成日と同期コミットを冒頭に明記して運用する）。
 
 1. **`CLAUDE.md` の「プロジェクト概要」に追従ルールを書く**（削除前の記述の趣旨）: 「初めての人向けの全体像・各層の設計・機能追加レシピは `docs/developer-guide/index.html`（ブラウザで直接開くインタラクティブな HTML）にまとめている。コマンド・イベント・設定・ブリッジ・モジュール構成などを変えたら、ガイドを追従させること（`check-guide.mjs` がずれを検出する）」。追従のやり方（このスキルの検査スクリプト、`mcx-synced-commit` の更新）を同じ場所から辿れるようにする。
-2. **追従手順を残す**: 追従用のスキル（例: `developer-guide-maintenance`。同期基準 `mcx-synced-commit` からの `git diff --stat` で影響ページを特定 → 検査 → 更新 → 同期基準を HEAD に更新 → 検査・prettier → コミット `docs: 開発者ガイドを <短縮ハッシュ> に追従`）を、上の「ソース対応表」を使って書く。起動条件は定期（リリースごと）と「ソース対応表の範囲を変える PR の完了前」。
+2. **追従手順を残す**: 追従用のスキル（例: `developer-guide-maintenance`。同期基準 `mcx-synced-commit` からの `git diff --stat` で影響ページを特定 → 検査 → 更新 → 同期基準を HEAD に更新 → 検査・oxfmt → コミット `docs: 開発者ガイドを <短縮ハッシュ> に追従`）を、上の「ソース対応表」を使って書く。起動条件は定期（リリースごと）と「ソース対応表の範囲を変える PR の完了前」。
 3. **`docs/release/pre-release-checklist.md` に検査項目を足す**: 「`node .claude/skills/developer-guide-creation/scripts/check-guide.mjs`（追従スキルに移したら新しいパス）がエラー 0・警告 0 で通る」「ガイドの各ページが file:// で開いて、赤い執筆ミス表示が無い」。結果・実施日は書かない（チェックリストの規約）。
 4. **`docs/development/README.md`** の冒頭に、初学者向けにガイドへ誘導する一文を置く（`docs/developer-guide/index.html` へのリンク。リンク先の存在は `pnpm docs:build` では見ないので手で確認）。`README.md` の開発者向けの導線にも入れる。
 5. **スクリプトの置き場**: 運用を再開するなら `scripts/` のコメントの「作成時専用」注記を外す（またはスクリプトを追従用スキルへ移す）。

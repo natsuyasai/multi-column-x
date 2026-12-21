@@ -138,7 +138,7 @@ node scripts/open.cjs media link compose --account=account-<uuid> --id=<accountI
 - **スクラッチの appdata 退避は約 3GB になることがある**（EBWebView が大きい）。退避にはログイン情報（Cookie 等）が含まれるため、試験後に不要ならユーザーに確認したうえで削除する
 - **試験対象ブランチの exe が古いことがある**: exe の更新時刻と HEAD のコミット時刻を比べ、古ければ再ビルドしてから試験する
 - **アプリ起動中に退避・`settings.json` 編集をしない**: 事前に `tasklist` で `multicolumnx.exe` が無いことを確認する
-- **vitest / prettier が `.claude/worktrees/` を拾う**: ワークツリーを作った状態で `pnpm test` / `prettier --check .` を回すと、そちらも走る。対象パスを明示するか、不要なワークツリーを片付ける
+- **vitest / oxfmt が `.claude/worktrees/` を拾う**: ワークツリーを作った状態で `pnpm test` / `oxfmt --check` を回すと、そちらも走る。対象パスを明示するか、不要なワークツリーを片付ける
 - **computer-use はビルド版 exe の許可が得られない**ことがある。Windows の操作は CDP 方式を使う（computer-use に頼らない）
 - **auto mode の分類器がアプリ内の削除確定などのタップを拒否することがある**。ユーザーへ許可を求め、他のエージェントに代行させない（SKILL.md「分類器に拒否された場合」）
 - `pnpm tauri:build` は署名鍵が無く NSIS 段階で失敗するが、exe は生成される。更新時刻で最新か確認する
