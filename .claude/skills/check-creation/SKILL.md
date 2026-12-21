@@ -23,7 +23,7 @@ pnpm typecheck
 # 3. Lint（フロント src と inject の src-tauri/src/inject/_src）。自動修正可能なものは lint:fix で
 pnpm lint
 #    自動整列: pnpm lint:fix
-#    warn（max-lines-per-function / sonarjs/cognitive-complexity など）は段階解消中。新規コードでは増やさない
+#    関数の行数・複雑度の超過は error。warn は既存コード由来の a11y などに限る。新規コードでは増やさない
 
 # 3.5 未使用の export・ファイル・依存の検出（knip。CI でも実行）
 pnpm lint:unused
