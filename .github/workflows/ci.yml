@@ -19,7 +19,7 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec prettier --check .
+      - run: pnpm exec oxfmt --check
       - run: pnpm lint
       - run: pnpm lint:unused
       - run: pnpm typecheck

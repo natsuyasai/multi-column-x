@@ -1,7 +1,12 @@
 import type { SettingsDraft } from "./settingsDraft";
 
 export type DraftCategoryId =
-  "display" | "filter" | "media" | "autoReload" | "columnDefaults" | "android";
+  | "display"
+  | "filter"
+  | "media"
+  | "autoReload"
+  | "columnDefaults"
+  | "android";
 export type SettingsCategoryId =
   | DraftCategoryId
   | "layout"

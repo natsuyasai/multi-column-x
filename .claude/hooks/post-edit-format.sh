@@ -19,7 +19,7 @@ case "$file_path" in
     pnpm run format:kotlin >/dev/null 2>&1
     ;;
   *.ts|*.tsx|*.js|*.jsx|*.json|*.md|*.scss|*.css|*.yml|*.yaml)
-    pnpm exec prettier --write "$file_path" >/dev/null 2>&1
+    pnpm exec oxfmt --no-error-on-unmatched-pattern "$file_path" >/dev/null 2>&1
     ;;
 esac
 
