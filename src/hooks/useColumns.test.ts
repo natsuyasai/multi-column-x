@@ -379,7 +379,7 @@ describe("useColumns mobile", () => {
       (c) => c[0] === "resize_column_webview" && (c[1] as any).bounds.x === 0,
     );
     const lastShown = shownCalls[shownCalls.length - 1];
-    expect((lastShown?.[1] as any).bounds.columnId).toBe("col-2");
+    expect((lastShown![1] as any).bounds.columnId).toBe("col-2");
   });
 
   it("handleRemoveColumn でアクティブ列を削除すると order が最小の列がアクティブになる", async () => {
@@ -428,7 +428,7 @@ describe("useColumns mobile", () => {
     expect(col1Call?.[1]).toMatchObject({
       bounds: { columnId: "col-1", x: 0 },
     });
-    expect((col3Call?.[1] as any).bounds.x).toBeGreaterThanOrEqual(0);
+    expect((col3Call![1] as any).bounds.x).toBeGreaterThanOrEqual(0);
   });
 
   it("2カラム表示中にアクティブカラムを削除すると、従来どおり次のカラムに切り替わる", async () => {
@@ -524,7 +524,7 @@ describe("useColumns mobile", () => {
         c[0] === "resize_column_webview" &&
         (c[1] as any).bounds.columnId === "col-3",
     );
-    expect((col3Call?.[1] as any)?.bounds.x).toBeGreaterThanOrEqual(0);
+    expect((col3Call![1] as any)?.bounds.x).toBeGreaterThanOrEqual(0);
   });
 
   it("ダイアログを閉じた後の配置し直しでも表示中のカラムの組は変わらない", async () => {
@@ -1137,7 +1137,7 @@ describe("useColumns handleAddColumn", () => {
     );
     expect(createCall).toBeDefined();
     expect(
-      (createCall?.[1] as { args: { dataDirectory: string } }).args
+      (createCall![1] as { args: { dataDirectory: string } }).args
         .dataDirectory,
     ).toBe("/data/external/col-external");
     expect(
@@ -1226,7 +1226,7 @@ describe("useColumns handleAddColumn", () => {
     );
     expect(createCall).toBeDefined();
     // topBarExpanded: true のとき y は TopBar 展開高さ(64) + ヘッダー高さ(36) = 100
-    expect((createCall?.[1] as { args: { y: number } }).args.y).toBe(100);
+    expect((createCall![1] as { args: { y: number } }).args.y).toBe(100);
   });
 });
 
@@ -1298,7 +1298,7 @@ describe("useColumns handleAddColumn mobile", () => {
       (c) => c[0] === "create_column_webview",
     );
     expect(createCall).toBeDefined();
-    expect((createCall?.[1] as { args: { x: number } }).args.x).toBe(
+    expect((createCall![1] as { args: { x: number } }).args.x).toBe(
       OFFSCREEN.MOBILE_X,
     );
   });
@@ -1444,7 +1444,7 @@ describe("useColumns desktop recreateColumnWebview", () => {
     );
     expect(createCall).toBeDefined();
     // topBarExpanded: true のとき y は TopBar 展開高さ(64) + ヘッダー高さ(36) = 100
-    expect((createCall?.[1] as { args: { y: number } }).args.y).toBe(100);
+    expect((createCall![1] as { args: { y: number } }).args.y).toBe(100);
   });
 
   it("デスクトップでカラムを作り直すと作成後に全カラムの位置を再計算する", async () => {

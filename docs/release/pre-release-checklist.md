@@ -50,9 +50,9 @@
 | No.  | チェック                | コマンド                                                                          | 合格基準                                           |
 | ---- | ----------------------- | --------------------------------------------------------------------------------- | -------------------------------------------------- |
 | X-01 | format                  | `pnpm format`（TS / Rust / Kotlin）                                               | 実行後に `git status` で差分が出ないこと           |
-| X-02 | prettier --check        | `pnpm exec prettier --check .`                                                    | エラー 0                                           |
+| X-02 | oxfmt --check           | `pnpm exec oxfmt --check`                                                         | エラー 0                                           |
 | X-03 | typecheck               | `pnpm typecheck`                                                                  | エラー 0                                           |
-| X-04 | lint（ESLint）          | `pnpm lint`                                                                       | エラー・警告 0                                     |
+| X-04 | lint（oxlint）          | `pnpm lint`                                                                       | エラー・警告 0                                     |
 | X-05 | 単体テスト              | `pnpm test`                                                                       | 全件 pass（契約テストを含む）                      |
 | X-06 | プロパティテスト        | `pnpm test:property`                                                              | 全件 pass                                          |
 | X-07 | Storybook play function | `pnpm test:story`                                                                 | 全件 pass（chromium が必要）                       |
@@ -148,6 +148,7 @@
 5. 旧版で更新を実行する。異常系は `node scripts/updater-test/server.mjs --bad-digest`（APK ハッシュ不一致）や別鍵で署名した新版（署名不一致）で確認する
 
 **下書きを公開する前の更新確認（W-59 / A-64 向け）**: Release アクションが下書きを作った後、公開する前に、下書きの本物の成果物で更新を確認する。`pnpm updater-test:fetch-draft`（下書きを `gh` で取得）→ 旧版を `pnpm updater-test:build --target <windows|android> --role old --draft --version <下書きより小さい版>` でビルドして導入 → `pnpm updater-test:serve` → 旧版で更新する。手順の詳細は `.claude/skills/updater-test`（(C) 下書きリリースでの更新試験）。
+
 6. 注意: 試験用ビルドは本番と同じ identifier で普段使いのインストールと設定を共有し、更新後は GitHub から更新されない。試験後は GitHub Releases から正式版を入れ直す。Android は debug 署名のため、正式版が入っている端末では先にアンインストールが必要
 
 ## 4. Android

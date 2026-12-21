@@ -15,6 +15,7 @@
 - [ui-design-principles-notes.md](ui-design-principles-notes.md) — UI デザイン原則をアプリ向けに翻訳した理由、契約テストの方針と例外、ダイアログ a11y、Storybook の落とし穴
 - [ui-scale-notes.md](ui-scale-notes.md) — アプリ UI の表示サイズ：`<html>` の font-size による倍率、rem 規約、ネイティブ bounds、Android のパネル型ダイアログ全画面化
 - [settings-file-crash-safety-notes.md](settings-file-crash-safety-notes.md) — settings.json のアトミック書き込み、起動時の検査と復旧、`.prev` 世代、読み込み失敗時の保存ガード
+- [typescript-version-notes.md](typescript-version-notes.md) — TypeScript 7 だけにした経緯、ESLint・Prettier から oxlint・oxfmt への移行で決めたことと落とし穴
 - [user-guide-site-notes.md](user-guide-site-notes.md) — ユーザーガイドサイト（VitePress）の公開範囲・サイドバー・リンクのルール
 
 ## 画面・機能

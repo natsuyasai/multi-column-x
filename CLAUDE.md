@@ -173,14 +173,15 @@ Windows の WebView2 に Chrome 拡張を読み込む機能。`src-tauri/src/com
 
 - 画面文言は `src/locales/{ja,en}/<名前空間>.json` に集約し、`t("ns:key")` の名前空間付き完全キーで参照する（`useTranslation()` は引数なし）。React 外は `i18n.t` を呼び出し時に評価、純粋関数は `t` を引数で受ける。
 - ja と en のキー集合・補間変数は契約テストで一致を保証。辞書の未使用キーも `src/i18n/unusedKeys.contract.test.ts` が失敗にする。
-- 画面コードへの日本語直書きは ESLint（`no-restricted-syntax`）の **error** で検出する（`eslint-disable` を使う場合は理由必須）。React UI（`src`）の文言は辞書化済み。**Rust は文章を返さない**: エラーは `AppError`（種別コード＋詳細。`codes` に集約し `messages:rustError.*` で翻訳。契約テストあり）、ウィンドウタイトル等は `src-tauri/src/commands/ui_language.rs` の `ui_text`、開発者向けログは固定の英語（契約テストあり）。inject の文言は `window.__mcxI18n` 経由（ES import しない）で辞書化済みで、X の画面と照合する日本語は契約テストの許可リストで明示する。Android ネイティブの文言（動画ダウンロード通知）は `res/values{,-ja}/strings.xml` の文字列リソースで、アプリ設定ではなく端末の言語に従う（詳細は `docs/development/android-notes.md`）。
+- 画面コードへの日本語直書きは oxlint の独自ルール（`mcx/no-japanese-literal`）の **error** で検出する（`oxlint-disable` を使う場合は理由必須）。React UI（`src`）の文言は辞書化済み。**Rust は文章を返さない**: エラーは `AppError`（種別コード＋詳細。`codes` に集約し `messages:rustError.*` で翻訳。契約テストあり）、ウィンドウタイトル等は `src-tauri/src/commands/ui_language.rs` の `ui_text`、開発者向けログは固定の英語（契約テストあり）。inject の文言は `window.__mcxI18n` 経由（ES import しない）で辞書化済みで、X の画面と照合する日本語は契約テストの許可リストで明示する。Android ネイティブの文言（動画ダウンロード通知）は `res/values{,-ja}/strings.xml` の文字列リソースで、アプリ設定ではなく端末の言語に従う（詳細は `docs/development/android-notes.md`）。
 - 設定 `language`（auto/ja/en）の既定値は Rust `impl Default`・TS・`contracts/default-settings.json` の3点同期（上記の既定値ルールに従う）。
 - 規約・名前空間・用語集・追加手順の詳細は `docs/development/i18n-notes.md` を参照。
 
-### フロントエンドの品質ツール（ESLint / Storybook / プロパティテスト）
+### フロントエンドの品質ツール（oxlint / oxfmt / Storybook / プロパティテスト）
 
-- **ESLint**（flat config: `eslint.config.js`）はフロント `src` の TS/TSX と inject ソース `src-tauri/src/inject/_src` を対象にする（inject には react 系・i18n 直書き禁止は適用しない）。`import-x/order` で import 順を統一し、`@/` は internal グループ。`pnpm lint` / 自動整列は `pnpm lint:fix`。
-  - **構造系ルール（error）**: `no-nested-ternary`・`max-depth`(4)・`complexity`(20)・`max-params`(5)・`no-else-return`・`no-lonely-if`、`eslint-plugin-sonarjs`（一部 warn/off。理由は `eslint.config.js` のコメント）。`pageType` と `"external"` の直接比較は禁止で `isExternalColumn`（`src/lib/columnKind.ts`）を使う。
+- **oxlint**（設定: `.oxlintrc.json`）はフロント `src` の TS/TSX と inject ソース `src-tauri/src/inject/_src` を対象にする（inject には react 系・i18n 直書き禁止は適用しない）。oxlint に無い sonarjs・storybook・import-x の `order` は ESLint プラグインを JS プラグイン（`jsPlugins`）として読み込み、ESLint の `no-restricted-syntax` は独自プラグイン `tools/oxlint-plugin-mcx.js` で置き換えている。`import-x-js/order` で import 順を統一し、`@/` は internal グループ。`pnpm lint` / 自動整列は `pnpm lint:fix`。抑止コメントは `// oxlint-disable-next-line <ルール> -- <理由>`。
+- **oxfmt**（設定: `.oxfmtrc.json`。Prettier の既定に合わせて printWidth 80）で TS / JS / JSON / MD / SCSS / YAML を整形する。CI は `pnpm exec oxfmt --check`。ESLint・Prettier・typescript-eslint を外した理由は `docs/development/typescript-version-notes.md`。
+  - **構造系ルール（error）**: `no-nested-ternary`・`max-depth`(4)・`complexity`(20)・`max-params`(5)・`no-else-return`・`no-lonely-if`、`eslint-plugin-sonarjs`（一部 warn/off。理由は `.oxlintrc.json` のコメント）。`pageType` と `"external"` の直接比較は禁止で `isExternalColumn`（`src/lib/columnKind.ts`）を使う。
   - **ラチェット（error）**: `max-lines-per-function`(150行)・`sonarjs/cognitive-complexity`(15)。現状の超過は 0 件で、超えるとエラーになる。
   - **未使用検出**: `pnpm lint:unused`（knip。`knip.json` に inject のエントリを列挙しているので、inject エントリを追加したら `vite.inject.config.ts` と同期する）。
 - **Rust の clippy**: `src-tauri/Cargo.toml` の `[lints.clippy]` と `src-tauri/clippy.toml`（`too_many_lines`・`cognitive_complexity`・`excessive_nesting` の閾値）で、クリーンコード系の lint を有効化している。閾値は現状を上限とするラチェットなので緩めないこと。CI の clippy は Linux で実行されるため、Linux 限定コードも新ルールに従う。
@@ -201,7 +202,7 @@ pnpm tauri:build:debug     # デバッグビルド
 pnpm tauri:android:build   # Android ビルド
 pnpm format                # フォーマット（TS/Rust/Kotlin。TS のみは format:ts）
 pnpm typecheck             # 型チェック（tsc --noEmit）
-pnpm lint                  # ESLint（src と inject の _src）/ pnpm lint:fix で自動修正
+pnpm lint                  # oxlint（src と inject の _src）/ pnpm lint:fix で自動修正
 pnpm docs:dev              # ユーザーガイド（VitePress）の開発サーバー
 pnpm docs:build            # ユーザーガイド（VitePress）のビルド。リンク切れ検出を兼ねる
 pnpm lint:unused           # knip（未使用の export / ファイル / 依存の検出。設定は knip.json）

@@ -4,7 +4,11 @@ import type { AppUpdate, Updater, UpdateProgressCallback } from "./updater";
 const MOCK_MARKER = "mcx-updater-mock";
 
 export type MockUpdaterKind =
-  "available" | "none" | "check-error" | "install-error" | "slow-progress";
+  | "available"
+  | "none"
+  | "check-error"
+  | "install-error"
+  | "slow-progress";
 
 const KINDS: readonly MockUpdaterKind[] = [
   "available",

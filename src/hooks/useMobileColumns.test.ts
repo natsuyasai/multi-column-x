@@ -489,7 +489,7 @@ describe("useMobileColumns", () => {
     );
     expect(createCall).toBeDefined();
     expect(
-      (createCall?.[1] as { args: { dataDirectory: string } }).args
+      (createCall![1] as { args: { dataDirectory: string } }).args
         .dataDirectory,
     ).toBe("/data/external/col-external");
   });

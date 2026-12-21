@@ -38,7 +38,7 @@ export const HelpPopover: React.FC<HelpPopoverProps> = ({
     // Esc は document ではなくここで受ける。ModalDialog 内では Esc が document まで伝わらないうえ、
     // preventDefault により「ポップオーバーだけ閉じてダイアログは閉じない」を ModalDialog に伝えるため。
     // キーボード操作はトリガー / ポップオーバー内の子要素が担うので、コンテナ自体は操作対象ではない。
-    // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- 子要素で起きた Esc を受ける委譲ハンドラで、コンテナ自体は操作対象ではない
+    // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- 子要素で起きた Esc を受ける委譲ハンドラで、コンテナ自体は操作対象ではない
     <div
       className={styles.container}
       ref={containerRef}

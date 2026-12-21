@@ -47,7 +47,7 @@ export function useColumnWebviewEvacuation({
     if (anyDialogOpen) return;
     recalculateAllBounds();
     // topBarExpanded 変化時のみ実行する（他の依存で再実行させない）
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- topBarExpanded 変化時のみ実行し、他の依存で再実行させない
+    // oxlint-disable-next-line react/exhaustive-deps -- topBarExpanded 変化時のみ実行し、他の依存で再実行させない
   }, [topBarExpanded]);
 
   // モバイルスワイプバー（ネイティブオーバーレイ）の状態を Kotlin 側へ同期するフック。
@@ -71,7 +71,7 @@ export function useColumnWebviewEvacuation({
     // (d) ダイアログ開閉時: 開いていれば visible=false になる（syncMobileSwipeBar 内で判定）
     syncMobileSwipeBar();
     // anyDialogOpen 変化時のみ退避/復元する（他の依存で再実行させない）
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- anyDialogOpen 変化時のみ退避・復元し、他の依存で再実行させない
+    // oxlint-disable-next-line react/exhaustive-deps -- anyDialogOpen 変化時のみ退避・復元し、他の依存で再実行させない
   }, [anyDialogOpen]);
 
   // アプリUI倍率が変わったら、rem 由来の高さ（TopBar 等）が変わるので全カラムの bounds を取り直す。
@@ -84,6 +84,6 @@ export function useColumnWebviewEvacuation({
     recalculateAllBounds();
     syncMobileSwipeBar();
     // 倍率変化時のみ実行する（他の依存で再実行させない）
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- uiScaleFactor 変化時のみ実行し、他の依存で再実行させない
+    // oxlint-disable-next-line react/exhaustive-deps -- uiScaleFactor 変化時のみ実行し、他の依存で再実行させない
   }, [uiScaleFactor]);
 }

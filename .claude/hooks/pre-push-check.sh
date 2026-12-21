@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # PreToolUse (Bash) で `git push` を検知したら、push 前に CI の軽量チェック
-# （prettier / lint / typecheck / cargo fmt）を実行し、失敗したら push をブロックする。
+# （oxfmt / lint / typecheck / cargo fmt）を実行し、失敗したら push をブロックする。
 # CI の frontend / rust ジョブが落ちる典型原因（整形漏れ・型・lint）を手元で先に潰すのが目的。
 # テスト全体は時間がかかるため含めない（必要なら手動で pnpm test を実行すること）。
 # 変更ファイルは origin/develop との差分に限定して高速化する。
@@ -24,10 +24,10 @@ fi
 fail=0
 report() { printf '%s\n' "$1" >&2; fail=1; }
 
-prettier_files=$(printf '%s\n' "$changed" | grep -E '\.(ts|tsx|js|jsx|json|md|scss|css|yml|yaml)$' | grep -v '^\.claude/worktrees/')
-if [ -n "$prettier_files" ]; then
-  out=$(printf '%s\n' "$prettier_files" | xargs pnpm exec prettier --check 2>&1) \
-    || report "[pre-push] prettier --check が失敗しました。pnpm exec prettier --write で整形してください:
+fmt_files=$(printf '%s\n' "$changed" | grep -E '\.(ts|tsx|js|jsx|json|md|scss|css|yml|yaml)$' | grep -v '^\.claude/worktrees/')
+if [ -n "$fmt_files" ]; then
+  out=$(printf '%s\n' "$fmt_files" | xargs pnpm exec oxfmt --check --no-error-on-unmatched-pattern 2>&1) \
+    || report "[pre-push] oxfmt --check が失敗しました。pnpm exec oxfmt <対象> で整形してください:
 $out"
 fi
 

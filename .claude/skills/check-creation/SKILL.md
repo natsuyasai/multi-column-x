@@ -1,5 +1,5 @@
 ---
-description: "品質チェック（format, prettier --check, typecheck, lint, lint:unused, test, story, property, build, docs:build）をまとめて実行する"
+description: "品質チェック（format, oxfmt --check, typecheck, lint, lint:unused, test, story, property, build, docs:build）をまとめて実行する"
 user-invocable: true
 argument-hint: "（省略可）絞り込みたいチェック対象。省略時は下記手順を上から順にすべて実行する"
 ---
@@ -44,12 +44,12 @@ pnpm test:property
 ### 6.5 CI と同じ整形チェック（必須）
 
 ```bash
-pnpm exec prettier --check .
+pnpm exec oxfmt --check
 ```
 
 - CI（`.github/workflows/ci.yml`）と同じコマンド。**docs・md・CLAUDE.md・SKILL.md だけの変更でも必ず実行する。**
 - PostToolUse hook が整形するのは Edit/Write したファイルだけで、`git mv` で生じた変更や hook が効かない経路は漏れる（整形漏れで CI が落ちた実績あり）。
-- 失敗したら `pnpm exec prettier --write <対象>` で直す。
+- 失敗したら `pnpm exec oxfmt <対象>` で直す。
 
 ### 6.6 ユーザーガイドのビルド（`docs/guide/` を変更した場合は必須）
 
@@ -98,12 +98,12 @@ pnpm build
 1. **型エラー (typecheck)**: 最優先。型定義の不整合はビルドエラーに直結する
 2. **Lintエラー (lint)**: 次に修正。import順は `pnpm lint:fix` で自動整列できる
 3. **テスト失敗 (test / test:story / test:property)**: テストコードまたは実装コードを修正
-4. **フォーマット (format)**: Prettier / cargo fmt / ktlint で自動修正
+4. **フォーマット (format)**: oxfmt / cargo fmt / ktlint で自動修正
 
 ## 禁止事項
 
-- `eslint-disable` コメントは可能な限り使用しない
-- やむを得ず使用する場合は、必ず理由を明記したコメントを付与する（例: `// eslint-disable-next-line jsx-a11y/no-static-element-interactions -- コンテキストメニューのトリガーで onContextMenu が必須`）
+- `oxlint-disable` コメントは可能な限り使用しない
+- やむを得ず使用する場合は、必ず理由を明記したコメントを付与する（例: `// oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- コンテキストメニューのトリガーで onContextMenu が必須`）
 - `@ts-ignore` / `@ts-expect-error` も同様に最小限にする
 
 ## 完了条件
