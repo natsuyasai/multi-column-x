@@ -25,6 +25,8 @@ pub struct InitScriptParams<'a> {
     pub hide_ad_enabled: bool,
     pub hide_grok_button_enabled: bool,
     pub api_rate_limit_monitor_enabled: bool,
+    /// Linux のときだけ true（WebKitGTK で ASCII が絵文字フォントで描かれるのを防ぐ）。
+    pub emoji_font_fix_enabled: bool,
     pub image_popup_enabled: bool,
     pub video_popup_enabled: bool,
     pub media_preview_enabled: bool,
@@ -253,7 +255,14 @@ fn script_parts(params: &InitScriptParams) -> Vec<Cow<'static, str>> {
         Cow::Borrowed(video_long_press_menu),
         Cow::Borrowed(media_preview),
         Cow::Borrowed(api_rate_limit_monitor),
+        Cow::Borrowed(emoji_font_fix_script(params.emoji_font_fix_enabled)),
     ]
+}
+
+/// Linux（WebKitGTK）で X のページの ASCII（数字・#・スペース）が Noto Color Emoji で描かれ、
+/// 字送りが広がるのを防ぐスクリプト。`enabled` が false なら空文字列。
+pub fn emoji_font_fix_script(enabled: bool) -> &'static str {
+    include_if(enabled, include_str!("emoji_font_fix.js"))
 }
 
 pub fn build_init_script(params: &InitScriptParams) -> String {
@@ -432,6 +441,7 @@ mod tests {
             hide_ad_enabled: false,
             hide_grok_button_enabled: false,
             api_rate_limit_monitor_enabled: true,
+            emoji_font_fix_enabled: false,
             image_popup_enabled: true,
             video_popup_enabled: true,
             media_preview_enabled: false,
@@ -948,6 +958,36 @@ mod tests {
     fn build_popup_init_script_esc_close_disabled() {
         let script = build_popup_init_script("[]", "acc1", "", false, "ja");
         assert!(script.contains("false"));
+    }
+
+    const EMOJI_FONT_FIX_MARKER: &str = "U+0080-10FFFF";
+
+    #[test]
+    fn linuxのカラムの起動スクリプトに数字を絵文字フォントから外す指定が含まれる() {
+        let mut params = default_params();
+        params.emoji_font_fix_enabled = true;
+        assert!(build_init_script(&params).contains(EMOJI_FONT_FIX_MARKER));
+    }
+
+    #[test]
+    fn linux以外のカラムの起動スクリプトには数字を絵文字フォントから外す指定が含まれない() {
+        let mut params = default_params();
+        params.emoji_font_fix_enabled = false;
+        assert!(!build_init_script(&params).contains(EMOJI_FONT_FIX_MARKER));
+    }
+
+    #[test]
+    fn linuxのポップアップと投稿ウィンドウの起動スクリプトにも含まれる() {
+        assert!(emoji_font_fix_script(true).contains(EMOJI_FONT_FIX_MARKER));
+        assert_eq!(emoji_font_fix_script(false), "");
+    }
+
+    #[test]
+    fn 外部サイトのカラムの起動スクリプトには含まれない() {
+        let mut params = default_params();
+        params.minimal_injection = true;
+        params.emoji_font_fix_enabled = true;
+        assert!(!build_init_script(&params).contains(EMOJI_FONT_FIX_MARKER));
     }
 
     #[test]

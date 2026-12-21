@@ -188,6 +188,9 @@ pub(super) fn build_popup_init(
         load_media_preview_enabled(app),
         cfg!(mobile),
     ));
+    init_script.push_str(crate::inject::emoji_font_fix_script(cfg!(
+        target_os = "linux"
+    )));
     PopupInit {
         label: format!("{}{}", label_prefix, uuid::Uuid::new_v4()),
         init_script,

@@ -174,3 +174,22 @@ CPU 使用率の参考値（WebKitWebProcess 合計、5 秒間隔 12 サンプ�
 **テスト方針**: 環境整理・起動方法の判定・作業ディレクトリ選択・fd 選別は純粋関数に切り出して単体テストとプロパティテスト（proptest）で検証する。`relaunch_app` の登録は ACL の契約テスト（`acl_contract.rs`）が検査する。実プロセスの再起動は自動化できないため手動で確認する。
 
 **検証方法**: 実プロセスの再起動後、新プロセスの PID の環境変数・fd・maps に旧マウント（`/tmp/.mount_*`）が残っていないこと、旧 runtime が残っていないことを確認する（手順: `.claude/skills/linux-wsl-test/appimage-procedures.md`）。
+
+## X のページの数字が絵文字フォントで描かれる（WebKitGTK）
+
+**現象**: X のページの数字・`#`・半角スペースの字送りが約 1.25em に広がり、「3 5」のように見えていた。Chromium で x.com を開いたときは起きない。
+
+**原因**: X のフォント指定（`XEmojiOverrides, "Segoe UI", Meiryo, system-ui, …, "Apple Color Emoji", "Noto Color Emoji", …, sans-serif`）のうち、Linux に実在するのは `Noto Color Emoji` と `sans-serif` だけ。WebKitGTK は ASCII の字形を持つ最初のフォントとして `Noto Color Emoji` を選ぶ。Chromium は ASCII を絵文字フォントで描かない。スタックから `"Noto Color Emoji"` だけを外すと幅が戻ることを実機で確かめた（13px の「35」が 32.4px → 14.4px）。
+
+**対処**: Linux のときだけ、X のページ（カラム・ポップアップ・投稿ウィンドウ）に `inject/_src/emoji_font_fix.ts` を注入する。同名の `@font-face{font-family:"Noto Color Emoji";src:local("Noto Color Emoji");unicode-range:U+0080-10FFFF;}` で、ASCII を絵文字フォントの対象から外す。注入するかは Rust が `cfg!(target_os = "linux")` で決める（`InitScriptParams.emoji_font_fix_enabled`、`emoji_font_fix_script`）。外部サイトのカラム（最小注入）には入れない。
+
+**副作用**: キーキャップ絵文字（`#️⃣` など、数字 + U+FE0F + U+20E3）は絵文字フォントで描かれなくなる。
+
+**採らなかった案**:
+
+- X の `font-family` を CSS で上書きする: X は各所でフォントを指定しているので上書き範囲が広く、X の変更で壊れやすい。
+- スタック中の名前（`"Segoe UI"` など）に別名を定義して、数字だけ特定のフォントにする: フォント名の決め打ちになり、そのフォントが無い環境では効かない。
+- WebKitGTK の既定フォント設定: ページがフォントを明示しているので効かない。
+- アプリ専用の fontconfig（`FONTCONFIG_FILE`）で絵文字フォントの ASCII を除外する: メイン UI を含むアプリ全体のフォント解決が変わる。ユーザーの fontconfig の引き継ぎや AppImage の環境変数まで絡み、影響が大きい。
+
+**検証方法**: WebKit インスペクタ（`autonomous-manual-test` の `wk.cjs`）でカラムに接続し、`document.fonts` とフォント指定ごとの文字幅を測る。数字の要素の幅が通常の文字幅（13px で 1 桁約 7px）になっていることを確認する。
