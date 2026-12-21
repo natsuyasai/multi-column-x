@@ -1,7 +1,6 @@
 package com.natsuyasai.multicolumnx.column
 
 import android.annotation.SuppressLint
-import android.content.Context
 import android.util.Log
 import android.view.MotionEvent
 import android.view.View
@@ -18,7 +17,7 @@ import com.natsuyasai.multicolumnx.bridge.exposeBridge
 import com.natsuyasai.multicolumnx.bridge.shouldExposeBridge
 import com.natsuyasai.multicolumnx.media.MediaLayerHost
 import com.natsuyasai.multicolumnx.util.UiThread
-import com.natsuyasai.multicolumnx.util.dpToPx
+import com.natsuyasai.multicolumnx.util.cssPxToPx
 import com.natsuyasai.multicolumnx.web.WebViewFactory
 import com.natsuyasai.multicolumnx.web.detachAndDestroy
 import java.util.concurrent.ConcurrentHashMap
@@ -28,14 +27,13 @@ import java.util.concurrent.ConcurrentHashMap
  * 指の操作の観測・描画プロセスの異常終了からの復旧を管理する。
  * JNI スレッドから呼ばれる入口は [UiThread] で UI スレッドへ同期する。管理表は UI スレッドからのみ操作する。
  *
- * @param context 画面（Activity）。dp から px への変換に使う
  * @param contentRoot 画面全体（content）の FrameLayout。Activity の初期化後でないと取れないため、呼び出し時に取得する
  * @param windowWidth 画面（ウィンドウ）の幅 px。呼び出し時に取得する
  * @param isDestroyed 画面が破棄済みか
+ * @param cssScale メイン UI の CSS px を px へ変換する倍率。UI スレッドで呼び出す
  * @param restoreOverlayOrder View の重なり順の不変条件を復元する（MainActivity が保持する）
  */
 class ColumnWebViewManager(
-  private val context: Context,
   private val webViewFactory: WebViewFactory,
   private val mediaLayerHost: MediaLayerHost,
   private val uiThread: UiThread,
@@ -43,6 +41,7 @@ class ColumnWebViewManager(
   private val windowWidth: () -> Int,
   private val isDestroyed: () -> Boolean,
   private val restoreOverlayOrder: () -> Unit,
+  private val cssScale: () -> Float,
 ) {
   private val columnWebViews = ConcurrentHashMap<String, WebView>()
 
@@ -122,7 +121,8 @@ class ColumnWebViewManager(
           }
         }
 
-      val params = FrameLayout.LayoutParams(context.dpToPx(widthDp), context.dpToPx(heightDp))
+      val scale = cssScale()
+      val params = FrameLayout.LayoutParams(cssPxToPx(widthDp, scale), cssPxToPx(heightDp, scale))
 
       contentRoot().addView(webView, params)
       restoreOverlayOrder()
@@ -208,7 +208,7 @@ class ColumnWebViewManager(
     mediaLayerHost.unregisterColumn(id)
   }
 
-  // カラム WebView を表示し、位置・サイズを更新する（xDp/yDp は CSS px = dp）。
+  // カラム WebView を表示し、位置・サイズを更新する（xDp/yDp/widthDp/heightDp はメイン UI の CSS px）。
   // onResume() で JS タイマーを再開してから表示する。
   fun showColumnWebView(
     id: String,
@@ -222,10 +222,11 @@ class ColumnWebViewManager(
       activeColumnWebViewId = id
       columnWebViews[id]?.let { wv ->
         (wv.layoutParams as? FrameLayout.LayoutParams)?.let { params ->
-          params.width = context.dpToPx(widthDp)
-          params.height = context.dpToPx(heightDp)
-          params.leftMargin = context.dpToPx(xDp)
-          params.topMargin = context.dpToPx(yDp)
+          val scale = cssScale()
+          params.width = cssPxToPx(widthDp, scale)
+          params.height = cssPxToPx(heightDp, scale)
+          params.leftMargin = cssPxToPx(xDp, scale)
+          params.topMargin = cssPxToPx(yDp, scale)
           wv.layoutParams = params
         }
         wv.onResume()
