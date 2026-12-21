@@ -146,8 +146,8 @@ describe("inject/small_image", () => {
       expect(quote.style.width).toBe("");
       expect(
         (
-          quote.querySelector("a[href*='/photo/']")!.closest("div")
-            ?.parentElement as HTMLElement
+          quote.querySelector("a[href*='/photo/']")!.closest("div")!
+            .parentElement as HTMLElement
         ).style.width,
       ).toBe("");
     });

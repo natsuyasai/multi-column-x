@@ -321,7 +321,7 @@ describe("useDesktopColumns", () => {
     );
     expect(col1Resize).toBeDefined();
     // col-1 は gridCol=1 のため xOffset=0。scrollLeft(50) を引いた x になる
-    expect((col1Resize?.[1] as { bounds: { x: number } }).bounds.x).toBe(-50);
+    expect((col1Resize![1] as { bounds: { x: number } }).bounds.x).toBe(-50);
   });
 
   it("restoreDesktopColumnsはカラムごとにWebViewを作成し最後に全体を再配置する", async () => {
@@ -410,7 +410,7 @@ describe("useDesktopColumns", () => {
     );
     expect(createCall).toBeDefined();
     expect(
-      (createCall?.[1] as { args: { dataDirectory: string } }).args
+      (createCall![1] as { args: { dataDirectory: string } }).args
         .dataDirectory,
     ).toBe("/data/external/col-external");
   });

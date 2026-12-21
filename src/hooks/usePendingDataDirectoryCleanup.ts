@@ -24,6 +24,6 @@ export function usePendingDataDirectoryCleanup(
       return;
     }
     retry().catch(logError("pendingDataDirectoryCleanup"));
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- 起動時1回のみ（ranRef）。retry の参照変化で再実行させない
+    // oxlint-disable-next-line react/exhaustive-deps -- 起動時1回のみ（ranRef）。retry の参照変化で再実行させない
   }, [ready, restoreInProgress]);
 }
