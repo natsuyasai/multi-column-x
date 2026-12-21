@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PreToolUse (Bash) で `git push` を検知したら、push 前に CI の軽量チェック
+# PreToolUse (Bash / PowerShell) で `git push` を検知したら、push 前に CI の軽量チェック
 # （prettier / lint / typecheck / cargo fmt）を実行し、失敗したら push をブロックする。
 # CI の frontend / rust ジョブが落ちる典型原因（整形漏れ・型・lint）を手元で先に潰すのが目的。
 # テスト全体は時間がかかるため含めない（必要なら手動で pnpm test を実行すること）。
