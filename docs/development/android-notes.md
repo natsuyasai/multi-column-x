@@ -148,6 +148,15 @@ Google の実クラウドバックアップ・実機間 D2D 転送を使わず�
 - `pm clear` 直後や、署名の異なるビルドの入れ替え直後はアプリが force-stopped 状態になり、`bmgr backupnow` が `Backup is not allowed` で失敗する。事前に一度 `am start` で前面起動する。
 - **既知の制約**: 実際の Google アカウントのクラウドバックアップおよび実機間 D2D（Quick Switch / ケーブル移行）が `BackupAgent.onFullBackup()` を同一経路で通るかは、ローカルトランスポートの検証だけでは裏付けられていない（Android バージョンによる挙動差の可能性）。また、これまでの検証はダミーファイル・空マーカーによる合成データのみで、**ログイン済みの複数アカウントを持つ状態でのバックアップ→復元ラウンドトリップは未実施**。リリース前に実機 2 台で端末移行フローを手動確認する際に併せて確認すること。
 
+## カラムとスワイプバーの配置値の px 換算
+
+- Rust 経由で届くカラムとスワイプバーの配置値は、メイン UI の CSS px。`resources.displayMetrics.density` ではなく、メイン WebView の実際の倍率（`WebView.scale`）で px に換算する（`util/CssPx.kt`。倍率の取得元は `MainActivity.mainCssScale`）。倍率が使えない値のときだけ density に戻す。
+- 理由: 折りたたみ端末の左右分割で、メイン UI の倍率は 2.625 なのに 2.0 倍で配置されて小さく表示された画像が報告された（カラム幅 854px = 427×2.0。正しくは 1120px）。この端末がなぜ 2.0 を渡すのかは未確認。
+- 再現: Android 16 エミュレータの標準の画面分割では食い違いは起きず、アプリの resources の密度だけを 320dpi に上書きすると再現した。その状態でも `WebView.scale` は起動直後・分割直後とも 2.625 で、`devicePixelRatio` と一致した。
+- `SwipeBarOverlayView` / `MediaLayerView` / メイン UI 異常終了の案内の dp は、ネイティブ側だけで完結する寸法なので対象外。
+- `onInsets` の dp 換算は resources の密度のままだが、今は画面側で使われていない（`get_mobile_insets` の呼び出しが無い）。使い始めるときは見直す。
+- 換算の取得元は `CssPxScaleContractTest` が検査する。
+
 ## 複数カラム表示（列数設定）
 
 - 有効列数 = `min(設定値, floor(幅dp / 300), 登録数)`。設定値は 2〜6 にクランプ。幅 600dp 未満は常に 1 列。
