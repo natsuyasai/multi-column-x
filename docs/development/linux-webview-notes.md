@@ -49,8 +49,8 @@ AppImage に同梱された古い `usr/lib/libwayland-{client,cursor,egl,server}
   - スクリプトは**両方の配置にラッパーを置く**（arch は `STRIP_WAYLAND_ARCH`、既定 `x86_64`）。ラッパーは `tools/` へコピーされても動くよう、実体を**絶対パスで埋め込む**（`HERE/.real` の相対参照だとコピー先で実体が見つからず `failed to run linuxdeploy` になる）。実体の調達順は既存 `.real` → 新配置 → 旧配置 → 旧 `*.AppImage.real` → ダウンロード。ラッパーは先頭の目印 `STRIP_APPIMAGE_WAYLAND_WRAPPER` で判定し、実体として退避しない。
   - Tauri CLI を更新したら、`bundle/appimage/tools/` に実行時にコピーされるプラグインがラッパーであること（`verify-appimage-media.sh` の検査 E が通ること）を確認する。bundler のソース（`src/bundle/linux/appimage/linuxdeploy.rs` の `prepare_tools`）でキャッシュ配置が変わっていないかも見る。
 - **退避先をキャッシュ直下（`*.AppImage.real`）にしてはいけない**: linuxdeploy は直下の `linuxdeploy-plugin-*` を正規表現 `^linuxdeploy-plugin-([^\s\.-]+)(?:-[^\.]+)?(?:\..+)?$` でプラグイン名（`appimage`）に解決するため、`.real` も同名で重複登録され、どちらが呼ばれるかがディレクトリ走査順（ランナーごとに不定）で決まる。実体が呼ばれると libwayland が残り、検査 E が失敗する（直前まで成功していたのに急に落ちた原因）。旧方式（直下の `*.AppImage.real`）のキャッシュは再実行時に自動で移行する。
-- `release.yml` の ubuntu ジョブで、事前検査ビルド・`tauri-action` の**前**にこのスクリプトを実行する（両方のビルドに効く）。
-- `verify-appimage-media.sh` の検査 E が `usr/lib/libwayland-*` の混入を NG にする（事前検査と出荷物の再検査の両方）。
+- `release.yml` の ubuntu ジョブで、`tauri-action` の**前**にこのスクリプトを実行する。
+- `verify-appimage-media.sh` の検査 E が `usr/lib/libwayland-*` の混入を NG にする。
 - ローカルで AppImage をビルドするときも、同じスクリプトを先に実行すれば再現できる（`~/.cache/tauri` を書き換える。戻し方は手順ファイル参照）。ホスト（新しい Ubuntu など）では `build-linux-codec-plugins.sh` が GStreamer の meson subprojects 解決で失敗することがあるため、フルビルドは CI 相当の Docker（ubuntu 24.04）で行う（手順: `.claude/skills/linux-wsl-test/appimage-procedures.md`）。
 
 ### libva はホストのものを使う
@@ -100,12 +100,11 @@ AAC-LC プロファイルのコア特許は失効済み（Fedora が2017年以�
 
 リリースランナーは `ubuntu-24.04` に固定する。理由は、実行時に取得する Cisco 配布の OpenH264 2.4.1（`libopenh264.so.7`）と、ビルド環境の `libopenh264-7` の soname を一致させるため（`ubuntu-latest` = 26.04 は 2.6.0 / `.so.8`）。`ubuntu-latest` に戻す場合は、`OPENH264_VERSION`・`libopenh264-N` パッケージ名・`verify-appimage-media.sh` の `libopenh264.so.7` を同時に更新すること。
 
-`release.yml` の `desktop` ジョブ（ubuntu のみ）では、検査を 2 回実行する。
+`release.yml` の `desktop` ジョブ（ubuntu のみ）では、tauri-action の**後**に、アップロードした AppImage そのもの（`src-tauri/target/release/bundle/appimage/`）を検査する（`Verify AppImage media bundle`）。
 
-- **事前ゲート（`Build and verify AppImage media bundle`）**: tauri-action の**前**に、`createUpdaterArtifacts:false` で AppImage をビルドして検査する。失敗するとジョブがそこで止まり、tauri-action に到達しないため AppImage はアップロードされない。署名鍵は渡さない。
-- **出荷物の再検査（`Re-verify uploaded AppImage media bundle`）**: tauri-action の**後**に、アップロード済みの AppImage（`src-tauri/target/release/bundle/appimage/`）を再度検査する。
+以前は tauri-action の前にも検査専用の AppImage をビルドしていた（事前ゲート）が、廃止した。同じアプリを 2 回フルビルドして約 4 分余計にかかるうえ、tauri-action が別途ビルドし直すため、事前に検査したものと出荷物が同一である保証も無かった。
 
-既知の制約: tauri-action は別途再バンドルするため、事前に検査した AppImage と出荷物はバイト一致しない可能性がある。そのため事後の再検査も行う。事後検査が失敗した場合、アップロードは済んでいるが、リリースは draft のままで（`publish-release` も自動公開はせず `draft: true` で更新するだけ）、ジョブが赤くなるため、メンテナが公開前に気づける。
+その代わり、**検査に落ちた AppImage も下書きリリースには載る**。検査に失敗すると `desktop` ジョブが失敗し、`rewrite-updater-json` と `publish-release` も動かない。リリースは draft のままで自動公開はされないが、手動の公開操作は止められないため、公開前に全ジョブの成功を必ず確認する。
 
 ### ローカルでのフルビルド
 
