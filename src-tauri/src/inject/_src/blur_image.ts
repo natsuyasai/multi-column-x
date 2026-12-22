@@ -31,6 +31,8 @@
 
   const unblurredKeys = new Set<string>();
   const processed = new WeakSet<Element>();
+  // このスクリプトがぼかしを付けた要素
+  const selfBlurred = new WeakSet<Element>();
   let disarmClickSuppression: (() => void) | null = null;
   const claimedPresses = new WeakSet<Event>();
 
@@ -53,6 +55,21 @@
       Array.from(el.children).some((child) => child.tagName === "VIDEO") &&
       // 旧 DOM の videoPlayer の内側（videoComponent など）は、外側の videoPlayer が対象
       !el.closest(VIDEO_PLAYER_SELECTOR)
+    );
+  }
+
+  // 動画・写真を開いた再生画面（旧 DOM の印）
+  const LEGACY_VIEWER_SELECTOR =
+    "[data-testid='swipe-to-dismiss'], [data-testid='vss-scroll-view']";
+
+  // 再生画面に大きく表示中のメディアか。ぼかさず、X の閉じるボタンと重なる切替ボタンも出さない。
+  // 再生画面に並ぶ返信などの投稿の中のメディアは含めない
+  function isViewerMedia(el: Element): boolean {
+    if (el.closest(LEGACY_VIEWER_SELECTOR)) return true;
+    if (!window.__mcxXDom?.isMediaViewerOpen()) return false;
+    return (
+      el.closest('[role="dialog"]') !== null &&
+      el.closest('article, [role="article"]') === null
     );
   }
 
@@ -98,9 +115,11 @@
   // 再生部品の内側のサムネイル（overlay）は、外側の再生部品がぼかされるので対象にしない
   // （二重にぼけるのと、切替ボタンが再生部品の内側と親側に重複するのを避ける）
   function isBlurTarget(el: Element): el is HTMLElement {
-    if (isVideoPlayer(el)) return true;
-    if (isThumbnail(el)) return !el.closest(VIDEO_PLAYER_SELECTOR);
-    return isNewImageTarget(el);
+    if (isVideoPlayer(el)) return !isViewerMedia(el);
+    if (isThumbnail(el)) {
+      return !el.closest(VIDEO_PLAYER_SELECTOR) && !isViewerMedia(el);
+    }
+    return isNewImageTarget(el) && !isViewerMedia(el);
   }
 
   function getBlurTargets(root: HTMLElement): HTMLElement[] {
@@ -167,6 +186,13 @@
   function syncBlur(target: HTMLElement): void {
     const value = isUnblurred(target) ? "" : `blur(${BLUR_AMOUNT})`;
     if (target.style.filter !== value) target.style.filter = value;
+    if (value) selfBlurred.add(target);
+    else selfBlurred.delete(target);
+  }
+
+  // 再生画面と分かる前に付けたぼかしを戻す。X が付けた filter は消さない
+  function releaseBlur(target: HTMLElement): void {
+    if (selfBlurred.delete(target)) target.style.filter = "";
   }
 
   function createSvgElement(
@@ -522,6 +548,10 @@
     ];
     players.forEach((player) => {
       const target = player as HTMLElement;
+      if (isViewerMedia(target)) {
+        releaseBlur(target);
+        return;
+      }
       syncBlur(target);
       if (target.parentElement) hosts.add(target.parentElement);
       if (processed.has(target) || target.closest(ROOT_SELECTOR)) return;
