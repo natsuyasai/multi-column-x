@@ -521,6 +521,10 @@ x.com を広い幅で読み込んだ後に狭い幅へ切り替えると（折�
 - `mouseup` / `pointerup` / `touchend` は止めない。メディアで押してボタンの上で離したときに、メディア側の長押しタイマーを取り消せなくなる。
 - ボタンは `button[type="button"]` で、`article` の無いセルにあると「新着を読み込むボタン」の判定に当たりうる。該当する判定（`auto_reload.ts` / `refresh_loading_logic.ts` / `return_to_last_read_logic.ts`）と、写真閲覧の記録（`return_to_last_read.ts`。同じ `window` capture に先に登録されるため `stopImmediatePropagation` で止まらない）は `data-mcx-blur-toggle` を除外する。**ぼかし対象の中にボタンや `a` を判定する処理を足すときは、このボタンを除外すること。**
 - ボタンの中身は状態が変わったときだけ書き換える。毎回差し替えると、自身の `childList` の変化で再走査が続く。
+- **再生画面（メディアを開いた全画面）に大きく表示中のメディアは、ぼかしも切替ボタンも出さない**（`isViewerMedia`）。全画面では左上の切替ボタンが X の閉じるボタンと重なる。
+  - 条件は、旧 DOM の `swipe-to-dismiss` / `vss-scroll-view` の内側か、`isMediaViewerOpen()`（URL と `div[role=dialog]`）のときの dialog の内側。再生画面に並ぶ返信などの投稿（`article` / `[role=article]` の内側）のメディアは対象のまま。裏のタイムラインも変えない。
+  - Android の実 DOM（2026-12-22）: URL は `/<user>/status/<id>/mediaviewer?source=home`、`div[role=dialog] > main > section > …` に動画が 3 本（前後の動画）並び、いずれも `article` の外。裏の `main` の `article` に元の動画が残る。
+  - URL が変わる前に走査されると dialog の動画がいったんぼかされる。次の走査で、このスクリプトが付けた動画の `filter` とボタンだけを戻す。走査のきっかけは DOM の変化なので、URL だけが変わった場合は次の DOM 変化まで残る。
 
 x.com の実 DOM（2026-12-05、PC の Chrome）:
 
