@@ -1,15 +1,24 @@
 name: CI
 
 on:
-  # マージ前の pull_request で検証するため、マージ後の push では二重実行しない
+  # 検証はマージ前の pull_request で行う。main / develop への push はキャッシュを作るためのもので
+  # (PR で保存したキャッシュは他の PR から使えない)、キャッシュに関係ないジョブは push では省く。
+  push:
+    branches: [main, develop]
   pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# 同じ PR の古い実行だけを中止する。push / 手動実行は run_id でグループが一意になり中止されない。
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  frontend:
+  frontend-static:
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -24,8 +33,33 @@ jobs:
       - run: pnpm lint:unused
       - run: pnpm typecheck
       - run: pnpm docs:build
+
+  frontend-unit:
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
       - run: pnpm build:inject
       - run: pnpm test
+
+  # Playwright のブラウザキャッシュを作るため、push でも動かす。
+  frontend-story:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build:inject
       # Storybook の play function は vitest ブラウザモード(chromium)で実行するため
       # Playwright のブラウザを先に用意する。ブラウザバイナリはキャッシュし、
       # ダウンロードをスキップする(OS依存パッケージのインストールは毎回実行する)。
@@ -90,10 +124,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           toolchain: stable
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: src-tauri
-          save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop' }}
+      # Rust のキャッシュは置かない。このジョブは cargo metadata しか使わないうえ、
+      # 既定キーが release.yml の android ジョブと同じになり、target の無いキャッシュで上書きしてしまう。
       # tauri.settings.gradle / app/tauri.build.gradle.kts は Tauri が build/dev 時に生成する
       # glue で、gitignore かつローカル絶対パスを含むため CI には無い。
       # ktlint と単体テストはネイティブ(NDK/cargo)非依存なので、APK をビルドせず
