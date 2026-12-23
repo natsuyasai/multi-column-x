@@ -87,15 +87,32 @@ pub struct CreateWebviewArgs {
     pub height: f64,
 }
 
+/// 投稿フォームだけを表示する投稿専用カラムかどうかを判定する。
+fn is_compose_column(column: &ColumnData) -> bool {
+    column.page_type == "compose"
+}
+
 /// 投稿専用カラム（page_type == "compose"）ではインライン投稿フォームが本体機能のため、
 /// ユーザーが `hideTweetInputEnabled` を true にしていても投稿欄を隠さない（常に false 扱い）。
 /// それ以外のカラム種別では設定値をそのまま反映する。
 fn effective_hide_tweet_input_enabled(column: &ColumnData) -> bool {
-    if column.page_type == "compose" {
+    if is_compose_column(column) {
         false
     } else {
         column.settings.hide_tweet_input_enabled
     }
+}
+
+/// 投稿専用カラムには縮小する対象のタイムラインが無いため、保存値に関わらず無効にする
+/// （保存値は書き換えない）。
+fn effective_small_image_enabled(column: &ColumnData) -> bool {
+    !is_compose_column(column) && column.settings.small_image_enabled
+}
+
+/// 投稿専用カラムでは添付画像をぼかさないよう、保存値に関わらず無効にする
+/// （保存値は書き換えない）。
+fn effective_blur_image_enabled(column: &ColumnData) -> bool {
+    !is_compose_column(column) && column.settings.blur_image_enabled
 }
 
 /// 「前回の境目へ戻る」ボタンの inject スクリプトを注入するカラム種別かどうかを判定する。
@@ -108,7 +125,7 @@ fn is_return_to_last_read_target(column: &ColumnData) -> bool {
 /// 写真閲覧後のスクロール位置復元は、画像縮小表示が有効なときだけ有効にする。
 /// 縮小表示がOFFのときは復元設定がONでも無効として扱う。
 fn effective_scroll_pos_restore_enabled(column: &ColumnData) -> bool {
-    column.settings.scroll_pos_restore_enabled && column.settings.small_image_enabled
+    column.settings.scroll_pos_restore_enabled && effective_small_image_enabled(column)
 }
 
 /// モバイルかつスワイプ切替領域が有効なときだけ、その高さ(px/dp)を返す。
@@ -153,9 +170,9 @@ fn column_init_script_params<'a>(
         show_custom_menu: column.settings.show_custom_menu,
         scroll_pos_restore_enabled: effective_scroll_pos_restore_enabled(column),
         video_auto_play_stop_enabled: script_settings.video_auto_play_stop_enabled,
-        small_image_enabled: column.settings.small_image_enabled,
+        small_image_enabled: effective_small_image_enabled(column),
         small_image_width: &column.settings.small_image_width,
-        blur_image_enabled: column.settings.blur_image_enabled,
+        blur_image_enabled: effective_blur_image_enabled(column),
         blur_image_amount: &column.settings.blur_image_amount,
         hide_ad_enabled: script_settings.hide_ad_enabled,
         hide_grok_button_enabled: script_settings.hide_grok_button_enabled,
@@ -173,7 +190,7 @@ fn column_init_script_params<'a>(
         whitelist_enabled: column.settings.whitelist_enabled,
         whitelist_words: &column.settings.whitelist_words,
         // 投稿カラム（/home 表示）ではインライン投稿フォーム以外を隠す。
-        compose_only_enabled: column.page_type == "compose",
+        compose_only_enabled: is_compose_column(column),
         minimal_injection: column.page_type == "external",
         return_to_last_read_included: is_return_to_last_read_target(column),
         return_to_last_read_enabled: column.settings.return_to_last_read_enabled,
@@ -1192,6 +1209,50 @@ mod tests {
             mobile_swipe_area_enabled,
             mobile_swipe_area_height,
         }
+    }
+
+    fn image_settings_column(page_type: &str) -> ColumnData {
+        let mut col = column(page_type);
+        col.settings.small_image_enabled = true;
+        col.settings.blur_image_enabled = true;
+        col.settings.scroll_pos_restore_enabled = true;
+        col
+    }
+
+    #[test]
+    fn 画像の設定がオンで保存された投稿カラムでも画像ブラーは適用されない() {
+        let col = image_settings_column("compose");
+        let settings = script_settings(true, 28);
+        let params = column_init_script_params(&col, false, &settings, "ja");
+        assert!(!params.blur_image_enabled);
+        assert!(col.settings.blur_image_enabled);
+    }
+
+    #[test]
+    fn 画像の設定がオンで保存された投稿カラムでも画像縮小は適用されない() {
+        let col = image_settings_column("compose");
+        let settings = script_settings(true, 28);
+        let params = column_init_script_params(&col, false, &settings, "ja");
+        assert!(!params.small_image_enabled);
+        assert!(col.settings.small_image_enabled);
+    }
+
+    #[test]
+    fn 画像縮小が適用されない投稿カラムでは写真閲覧後のスクロール位置復元も無効になる() {
+        let col = image_settings_column("compose");
+        let settings = script_settings(true, 28);
+        let params = column_init_script_params(&col, false, &settings, "ja");
+        assert!(!params.scroll_pos_restore_enabled);
+    }
+
+    #[test]
+    fn 画像の設定がオンのホームカラムではこれまでどおり適用される() {
+        let col = image_settings_column("home");
+        let settings = script_settings(true, 28);
+        let params = column_init_script_params(&col, false, &settings, "ja");
+        assert!(params.blur_image_enabled);
+        assert!(params.small_image_enabled);
+        assert!(params.scroll_pos_restore_enabled);
     }
 
     #[test]
