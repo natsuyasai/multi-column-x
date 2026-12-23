@@ -44,6 +44,8 @@
 
 対象外は、`html` / `body`（スクロールロックで全高の固定表示になることがある）、バー自身とその子孫、`offsetParent` を持つ `fixed`（ビューポート以外が基準）。`bottom` の指定値が `auto` の要素は `bottom` の印を付けない。`fixed` の `bottom: auto` は `getComputedStyle` だと実寸の px になるため、`computedStyleMap()` の指定値で見分ける（この確認は `full` の判定より後）。
 
+**`sticky` の基準はスクロール領域**: `sticky` の `bottom` は画面ではなく、最も近いスクロール領域の下端が基準になる。`html` / `body` より内側にスクロール領域がある `sticky` は、その領域の下端がバーの上端より下にあるときだけ `bottom` の印を付ける。一律に持ち上げると、X の投稿ダイアログ（内側のスクロール領域の下端に `sticky` のボタン行がある）で、ボタン行が入力欄に重なって入力できなくなる（2026-12-23、Windows の投稿ウィンドウで実測。領域の下端 202px、バーの上端 540px）。表示倍率による端数のため、差が 1px 未満なら同じ位置とみなす。
+
 **再判定**: `MutationObserver`（要素の追加、`class` / `style` 属性）、`transitionend` / `animationend`、`resize` をきっかけに、`requestAnimationFrame` で 1 フレームにまとめて判定し直す。`html` / `body` の属性変化と `resize` は全要素を見る。印が付いた要素の再判定は次の順で行う。
 
 1. `scrollTop` / `scrollLeft` を控える（印を外す間に要素の高さが伸びると、末尾まで送ったスクロールが戻されるため）。
