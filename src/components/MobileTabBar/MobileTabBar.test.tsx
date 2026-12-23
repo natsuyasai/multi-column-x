@@ -318,6 +318,25 @@ describe("MobileTabBar", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("投稿カラムにはカウントダウンが表示されない（Android のカラム切替タブ）", () => {
+    const composeCol: Column = { ...col1, pageType: "compose" };
+    setColumnView("col-1", {
+      remaining: baseSettings.autoReloadInterval,
+      pause: null,
+      queued: false,
+    });
+    render(
+      <MobileTabBar
+        {...defaultProps}
+        columns={[composeCol]}
+        activeColumnId="col-1"
+      />,
+    );
+    expect(
+      screen.queryByText(`${baseSettings.autoReloadInterval}s`),
+    ).not.toBeInTheDocument();
+  });
+
   it("モバイルのタブバーでもリスト詳細カラムは自動更新されない", () => {
     const listCol: Column = { ...col1, pageType: "list" };
     setColumnView("col-1", {

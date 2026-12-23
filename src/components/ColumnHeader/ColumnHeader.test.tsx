@@ -522,3 +522,39 @@ describe("ColumnHeader 表示言語", () => {
     expect(screen.getByText("External: example.com")).toBeInTheDocument();
   });
 });
+
+describe("ColumnHeader 投稿カラム", () => {
+  const composeColumn: Column = { ...mockColumn, pageType: "compose" };
+
+  beforeEach(() => {
+    useAutoReloadStore.setState(useAutoReloadStore.getInitialState());
+  });
+
+  it("投稿カラムにはカウントダウンが表示されない（カラムのヘッダー）", () => {
+    useAutoReloadStore.getState().setSnapshot(
+      {
+        [composeColumn.id]: { remaining: 30, pause: null, queued: false },
+      },
+      {},
+    );
+    render(<ColumnHeader {...defaultProps} column={composeColumn} />);
+    expect(screen.queryByTitle("次の自動更新まで")).not.toBeInTheDocument();
+  });
+
+  it("投稿カラムを手動で再読み込みできる（カラムのヘッダー）", () => {
+    const onReload = vi.fn();
+    const onReloadPage = vi.fn();
+    render(
+      <ColumnHeader
+        {...defaultProps}
+        column={composeColumn}
+        onReload={onReload}
+        onReloadPage={onReloadPage}
+      />,
+    );
+    fireEvent.click(screen.getByLabelText("更新"));
+    fireEvent.click(screen.getByLabelText("ページを再読み込み"));
+    expect(onReload).toHaveBeenCalledWith("col-1");
+    expect(onReloadPage).toHaveBeenCalledWith("col-1");
+  });
+});

@@ -243,7 +243,7 @@ export function shouldShowIntervalNotice(args: {
   return byGap || byQuota;
 }
 
-/** 自動更新の対象カラム（自動更新オン・対応カラム。compose を含む）の数。accountId を渡すとそのアカウントだけ */
+/** 自動更新の対象カラム（自動更新オン・対応カラム）の数。accountId を渡すとそのアカウントだけ */
 export function countTargetColumns(
   columns: readonly Pick<Column, "accountId" | "pageType" | "settings">[],
   accountId?: string,

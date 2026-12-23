@@ -502,6 +502,30 @@ describe("useNewPostsNotification", () => {
     });
   }
 
+  it("通知がオンで保存された投稿カラムに新着があっても通知と未読バッジは出ない", async () => {
+    isPermissionGrantedMock.mockResolvedValue(true);
+    useAppStore.setState({
+      columns: [
+        makeColumn({
+          id: "col-1",
+          pageType: "compose",
+          settings: {
+            ...DEFAULT_COLUMN_SETTINGS,
+            autoReloadEnabled: true,
+            desktopNotifyEnabled: true,
+          },
+        }),
+      ],
+    });
+    const setUnreadCount = vi.fn();
+    renderHook(() => useNewPostsNotification(setUnreadCount));
+    await act(async () => {
+      emitNewPosts("column-col-1", 3);
+    });
+    expect(setUnreadCount).not.toHaveBeenCalled();
+    expect(sendNotificationMock).not.toHaveBeenCalled();
+  });
+
   it("label から column- プレフィックスを除いた columnId で setUnreadCount を呼ぶ", async () => {
     isPermissionGrantedMock.mockResolvedValue(false);
     requestPermissionMock.mockResolvedValue("denied");

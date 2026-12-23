@@ -814,6 +814,16 @@ describe("自動更新スケジューラの実運用の起動", () => {
     stop();
   });
 
+  it("自動更新がオンで保存された投稿カラムは自動更新されない", () => {
+    useAppStore.setState({
+      columns: [{ ...column("c1", "a1"), pageType: "compose" }],
+    });
+    const stop = startAutoReloadRuntime();
+    vi.advanceTimersByTime(120_000);
+    expect(evalCalls()).toHaveLength(0);
+    stop();
+  });
+
   it("起動が二重に呼ばれても更新は1回だけ送られる", () => {
     const stopA = startAutoReloadRuntime();
     const stopB = startAutoReloadRuntime();
