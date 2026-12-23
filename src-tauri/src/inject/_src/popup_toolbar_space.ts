@@ -10,6 +10,23 @@
     return value !== "" && Number.isFinite(px) ? px : null;
   }
 
+  function isRoot(el: Element): boolean {
+    return el === document.documentElement || el === document.body;
+  }
+
+  function findInnerScrollArea(el: Element): Element | null {
+    // html / body の overflow は画面のスクロールに使われるため、内側の領域に含めない。
+    for (
+      let area = el.parentElement;
+      area && !isRoot(area);
+      area = area.parentElement
+    ) {
+      const { overflowY } = getComputedStyle(area);
+      if (["auto", "scroll", "hidden"].includes(overflowY)) return area;
+    }
+    return null;
+  }
+
   function reserve(
     toolbar: Element,
     height: number,
@@ -36,8 +53,10 @@
       return px !== null && px >= 0 && px < height;
     }
 
-    function isRoot(el: Element): boolean {
-      return el === document.documentElement || el === document.body;
+    function reachesUnderToolbar(area: Element): boolean {
+      // innerHeight は整数に丸められ、表示倍率によって同じ位置でも 1px 未満の差が出る。
+      const barTop = window.innerHeight - height;
+      return area.getBoundingClientRect().bottom - barTop >= 1;
     }
 
     function judge(el: Element): "full" | "bottom" | null {
@@ -54,6 +73,9 @@
       if (el.computedStyleMap?.().get("bottom")?.toString() === "auto") {
         return null;
       }
+      // sticky の bottom は画面ではなく、最も近いスクロール領域の下端が基準になる。
+      const area = fixed ? null : findInnerScrollArea(el);
+      if (area && !reachesUnderToolbar(area)) return null;
       return "bottom";
     }
 
