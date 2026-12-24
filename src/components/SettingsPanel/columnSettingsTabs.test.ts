@@ -31,6 +31,10 @@ describe("columnSettingsTabs", () => {
     expect(columnSettingsTabs({ pageType: "external" })).toBeNull();
   });
 
+  it("投稿カラムではタブを表示しない", () => {
+    expect(columnSettingsTabs({ pageType: "compose" })).toBeNull();
+  });
+
   it("カラム設定を開いたときは基本タブが選ばれている", () => {
     expect(INITIAL_COLUMN_SETTINGS_TAB).toBe("basic");
   });

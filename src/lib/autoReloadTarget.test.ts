@@ -8,7 +8,7 @@ describe("isAutoReloadSupported", () => {
     ["search", true],
     ["notifications", true],
     ["custom", true],
-    ["compose", true],
+    ["compose", false],
     ["list", false],
     ["external", false],
   ];
@@ -62,5 +62,15 @@ describe("isAutoReloadTarget", () => {
         settings: settings(true, 60),
       }),
     ).toBe(false);
+  });
+});
+
+describe("投稿カラムの自動更新", () => {
+  it("自動更新がオンで保存された投稿カラムは自動更新されない", () => {
+    const settings = {
+      autoReloadEnabled: true,
+      autoReloadInterval: 60,
+    } as Column["settings"];
+    expect(isAutoReloadTarget({ pageType: "compose", settings })).toBe(false);
   });
 });

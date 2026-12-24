@@ -12,6 +12,7 @@ import {
   hasColumnSettingsChanges,
   type ColumnSettingsFormState,
 } from "./columnSettingsChanges";
+import { columnSettingsTabs } from "./columnSettingsTabs";
 import {
   nextLineListErrors,
   validateLineListInputs,
@@ -103,6 +104,14 @@ export function useColumnSettingsForm({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const apply = (next: ColumnSettings) =>
+      onApply(column.id, next, width, normalizeColumnLabel(labelText));
+    // 行リスト欄を表示しないカラムは、保存値を検証せずそのまま残す
+    if (columnSettingsTabs(column) === null) {
+      apply(settings);
+      return;
+    }
+
     const result = validateLineListInputs(lineListTexts, t);
     setLineListErrors((prev) => nextLineListErrors(prev, result));
     if (result.kind === "invalid") {
@@ -110,12 +119,7 @@ export function useColumnSettingsForm({
       return;
     }
 
-    onApply(
-      column.id,
-      { ...settings, ...result.values },
-      width,
-      normalizeColumnLabel(labelText),
-    );
+    apply({ ...settings, ...result.values });
   };
 
   const hasLineListError = Object.values(lineListErrors).some(

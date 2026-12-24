@@ -288,6 +288,36 @@ export const ExternalColumnWithoutTabs: Story = {
   },
 };
 
+const composeColumnStory = (theme: "light" | "dark"): Story => ({
+  args: { column: { ...column, pageType: "compose" } },
+  decorators: [
+    (Story) => (
+      <ThemeRoot theme={theme}>
+        <Story />
+      </ThemeRoot>
+    ),
+  ],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.queryByRole("tab")).not.toBeInTheDocument();
+    const headings = canvas.getAllByRole("heading", { level: 3 });
+    await expect(headings.map((h) => h.textContent)).toEqual([
+      "カラム",
+      "カスタム CSS",
+    ]);
+  },
+});
+
+export const ComposeColumnLight: Story = {
+  ...composeColumnStory("light"),
+  name: "投稿カラム（タブなし）ライト",
+};
+
+export const ComposeColumnDark: Story = {
+  ...composeColumnStory("dark"),
+  name: "投稿カラム（タブなし）ダーク",
+};
+
 export const WhitelistEnabled: Story = {
   name: "ホワイトリスト有効",
   args: {
