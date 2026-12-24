@@ -1,6 +1,11 @@
 // src-tauri/src/inject/_src/auto_reload.ts
 
 import {
+  createLocalStorageRecordStore,
+  mergeNotificationIds,
+  type NotificationRecordStore,
+} from "./notification_record";
+import {
   INITIAL_LOADING_STATE,
   POLL_INTERVAL_MS,
   evaluate,
@@ -101,8 +106,9 @@ export interface NewnessTracker {
 export function createNewnessTracker<T>(
   readMax: (section: Element) => T | null,
   compare: (a: T, b: T) => number,
+  initial: T | null = null,
 ): NewnessTracker {
-  let session: T | null = null;
+  let session: T | null = initial;
   return {
     absorb(section: Element): boolean {
       const current = readMax(section);
@@ -192,9 +198,17 @@ function firstNotificationCell(cells: HTMLElement[]): HTMLElement | null {
  * 最初の取り込みは基準（集合）にするだけ。同じ識別子の描き直し・スクロールによる入れ替え・
  * 先頭の削除（2 件目が先頭になる）は新着にしない。識別子の取れる li が無ければ何もしない。
  */
-export function createSeenIdentifierTracker(): NewnessTracker {
-  const seen = new Set<string>();
-  let primed = false;
+export function createSeenIdentifierTracker(
+  recordedFiberIds: string[] = [],
+  onAbsorb: (ids: string[], headIsFiber: boolean) => void = () => {},
+): NewnessTracker {
+  const seen = new Set<string>(recordedFiberIds);
+  // X はサーバー生成の一覧を先に出し、React が結び付くと識別子が fiber の ID へ変わるため、
+  // 基準の有無は識別子の種類ごとに持つ（変わっただけの通知を新着にしない）。
+  const primedKinds = new Set<boolean>();
+  const isFiberId = (id: string): boolean =>
+    id.startsWith(NOTIFICATION_FIBER_ID_PREFIX);
+  if (recordedFiberIds.length > 0) primedKinds.add(true);
   return {
     absorb(section: Element): boolean {
       const cells = (window.__mcxXDom as McxXDom).cellsIn(section);
@@ -206,29 +220,87 @@ export function createSeenIdentifierTracker(): NewnessTracker {
       if (ids.size === 0) return false;
       const first = firstNotificationCell(cells);
       const firstId = first ? (ids.get(first) ?? null) : null;
-      const isNew = primed && firstId !== null && !seen.has(firstId);
+      onAbsorb([...ids.values()], firstId !== null && isFiberId(firstId));
+      const isNew =
+        firstId !== null &&
+        primedKinds.has(isFiberId(firstId)) &&
+        !seen.has(firstId);
       ids.forEach((id) => seen.add(id));
-      primed = true;
+      // 組み立ては先頭が最後のため、基準にするのは先頭の識別子の種類だけにする。
+      if (firstId !== null) primedKinds.add(isFiberId(firstId));
       return isNew;
     },
   };
 }
 
-/** 通知ページの新着。時刻（time[datetime]・メンションの snowflake）と識別子の集合のどちらかで検知する。 */
-export function createNotificationNewnessTracker(): NewnessTracker {
-  const byTime = createNewnessTracker<number>(
-    collectMaxNotificationTimeMs,
-    (a, b) => {
-      if (a === b) return 0;
-      return a > b ? 1 : -1;
-    },
-  );
-  const byIdentifier = createSeenIdentifierTracker();
+/**
+ * 通知ページの新着。時刻（time[datetime]・メンションの snowflake）と識別子の集合のどちらかで検知する。
+ * store を渡すと前回の記録を基準にするため、閉じている間に増えた分は起動時に新着になる。
+ */
+export function createNotificationNewnessTracker(
+  store?: NotificationRecordStore,
+): NewnessTracker {
+  let headIsFiber = false;
+  let visibleIds: string[] = [];
+  let maxTimeMs: number | null = null;
+  let recordedIds: string[] = [];
+  let savedRecord = "";
+  let fiberHeadSeen = false;
+  // 組み立て前に時刻で知らせた起動時の新着を、組み立て後に識別子でもう一度知らせないための印。
+  let reportedByTimeBeforeAssembly = false;
+
+  function restore() {
+    const record = store?.load() ?? null;
+    maxTimeMs = record?.maxTimeMs ?? null;
+    recordedIds = record?.ids ?? [];
+    return {
+      restored: record !== null,
+      byTime: createNewnessTracker<number>(
+        collectMaxNotificationTimeMs,
+        (a, b) => {
+          if (a === b) return 0;
+          return a > b ? 1 : -1;
+        },
+        record?.maxTimeMs ?? null,
+      ),
+      byIdentifier: createSeenIdentifierTracker(record?.ids, (ids, isFiber) => {
+        // fiber の ID 以外は読み込みの途中で変わるため記録しない。
+        visibleIds = ids.filter((id) =>
+          id.startsWith(NOTIFICATION_FIBER_ID_PREFIX),
+        );
+        headIsFiber = isFiber;
+      }),
+    };
+  }
+
+  let trackers: ReturnType<typeof restore> | null = null;
   return {
     absorb(section: Element): boolean {
+      // IIFE の実行時は WebView のラベルがまだ無いことがあるため、記録は最初の取り込みで読む。
+      trackers ??= restore();
       // どちらの基準も必ず更新する（短絡評価で片方の取り込みを飛ばさない）
-      const foundByTime = byTime.absorb(section);
-      const foundByIdentifier = byIdentifier.absorb(section);
+      const foundByTime = trackers.byTime.absorb(section);
+      let foundByIdentifier = trackers.byIdentifier.absorb(section);
+      if (!fiberHeadSeen) {
+        if (headIsFiber) {
+          fiberHeadSeen = true;
+          if (reportedByTimeBeforeAssembly) foundByIdentifier = false;
+        } else if (trackers.restored && foundByTime) {
+          reportedByTimeBeforeAssembly = true;
+        }
+      }
+      const currentMax = collectMaxNotificationTimeMs(section);
+      if (currentMax !== null) {
+        maxTimeMs = Math.max(currentMax, maxTimeMs ?? currentMax);
+      }
+      recordedIds = mergeNotificationIds(visibleIds, recordedIds);
+      // DOM が変わるたびに呼ばれるため、内容が変わったときだけ書き込む。
+      const record = { ids: recordedIds, maxTimeMs };
+      const serialized = JSON.stringify(record);
+      if (serialized !== savedRecord) {
+        savedRecord = serialized;
+        store?.save(record);
+      }
       return foundByTime || foundByIdentifier;
     },
   };
@@ -383,8 +455,10 @@ export function createNotificationNewnessTracker(): NewnessTracker {
     compareStatusIds,
   );
   // 通知ページ: 通知の時刻（いいね通知等は status リンクを持たないため ID は使えない）と、
-  // 時刻の無い通知のための識別子の集合
-  const notificationTracker = createNotificationNewnessTracker();
+  // 時刻の無い通知のための識別子の集合。前回の記録は起動をまたいで引き継ぐ。
+  const notificationTracker = createNotificationNewnessTracker(
+    createLocalStorageRecordStore(),
+  );
 
   function isNotificationsPage(): boolean {
     return /^\/notifications(\/mentions)?\/?$/.test(location.pathname);
