@@ -6,7 +6,7 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import com.natsuyasai.multicolumnx.AppBridge
 import com.natsuyasai.multicolumnx.util.UiThread
-import com.natsuyasai.multicolumnx.util.dpToPx
+import com.natsuyasai.multicolumnx.util.cssPxToPx
 
 /**
  * スワイプバーのネイティブオーバーレイ（[SwipeBarOverlayView]）の生成・更新・撤去。
@@ -14,6 +14,7 @@ import com.natsuyasai.multicolumnx.util.dpToPx
  *
  * @param contentRoot 画面全体（content）の FrameLayout。Activity の初期化後でないと取れないため、呼び出し時に取得する
  * @param isDestroyed 画面が破棄済みか
+ * @param cssScale メイン UI の CSS px を px へ変換する倍率。UI スレッドで呼び出す
  * @param restoreOverlayOrder View の重なり順の不変条件を復元する（MainActivity が保持する）
  */
 class SwipeBarController(
@@ -22,6 +23,7 @@ class SwipeBarController(
   private val isDestroyed: () -> Boolean,
   private val uiThread: UiThread,
   private val restoreOverlayOrder: () -> Unit,
+  private val cssScale: () -> Float,
 ) {
   private var swipeBarOverlay: SwipeBarOverlayView? = null
 
@@ -39,6 +41,7 @@ class SwipeBarController(
   ) {
     uiThread.runOnUiThread {
       if (isDestroyed()) return@runOnUiThread
+      val scale = cssScale()
       val overlay =
         swipeBarOverlay ?: SwipeBarOverlayView(
           context,
@@ -48,14 +51,14 @@ class SwipeBarController(
           view.onProgress = { direction -> AppBridge.onSwipeProgress(direction ?: "") }
           contentRoot().addView(
             view,
-            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, context.dpToPx(heightDp)),
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, cssPxToPx(heightDp, scale)),
           )
           swipeBarOverlay = view
         }
 
       (overlay.layoutParams as? FrameLayout.LayoutParams)?.let { params ->
-        params.height = context.dpToPx(heightDp)
-        params.topMargin = context.dpToPx(yDp)
+        params.height = cssPxToPx(heightDp, scale)
+        params.topMargin = cssPxToPx(yDp, scale)
         overlay.layoutParams = params
       }
       overlay.alpha = opacityPercent / 100f

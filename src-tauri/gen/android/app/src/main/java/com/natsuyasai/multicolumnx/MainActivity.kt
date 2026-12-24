@@ -33,6 +33,7 @@ import com.natsuyasai.multicolumnx.swipe.SwipeBarController
 import com.natsuyasai.multicolumnx.update.ApkInstaller
 import com.natsuyasai.multicolumnx.util.ActivityUiThread
 import com.natsuyasai.multicolumnx.util.WebViewTeardown
+import com.natsuyasai.multicolumnx.util.cssPxScale
 import com.natsuyasai.multicolumnx.util.dpToPx
 import com.natsuyasai.multicolumnx.videodownload.VideoDownloadController
 import com.natsuyasai.multicolumnx.web.FileChooserLauncher
@@ -81,6 +82,7 @@ class MainActivity : TauriActivity() {
       isDestroyed = { isDestroyed },
       uiThread = uiThread,
       restoreOverlayOrder = { restoreOverlayOrder() },
+      cssScale = { mainCssScale() },
     )
 
   private val videoDownloadController =
@@ -113,7 +115,6 @@ class MainActivity : TauriActivity() {
 
   private val columnWebViewManager: ColumnWebViewManager =
     ColumnWebViewManager(
-      context = this,
       webViewFactory = webViewFactory,
       mediaLayerHost = mediaLayerHost,
       uiThread = uiThread,
@@ -121,6 +122,7 @@ class MainActivity : TauriActivity() {
       windowWidth = { window.decorView.width },
       isDestroyed = { isDestroyed },
       restoreOverlayOrder = { restoreOverlayOrder() },
+      cssScale = { mainCssScale() },
     )
 
   private val popupWebViewManager: PopupWebViewManager =
@@ -303,6 +305,11 @@ class MainActivity : TauriActivity() {
 
   // メイン画面の WebView（戻る操作の問い合わせ先）。WryActivity.onWebViewCreate で保持する
   private var mainWebView: WebView? = null
+
+  // メイン UI の CSS px を px へ変換する倍率。画面分割などで resources の density はメイン WebView の
+  // 実際の倍率と食い違うことがあるため、非推奨の WebView.scale を使う。UI スレッドから呼ぶこと。
+  @Suppress("DEPRECATION")
+  private fun mainCssScale(): Float = cssPxScale(mainWebView?.scale, resources.displayMetrics.density)
 
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)

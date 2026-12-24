@@ -8,7 +8,7 @@ import {
 } from "@tauri-apps/plugin-notification";
 import { useEffect, useRef } from "react";
 import i18n from "@/i18n";
-import { isExternalColumn } from "@/lib/columnKind";
+import { isComposeColumn, isExternalColumn } from "@/lib/columnKind";
 import { IPC_EVENTS, WEBVIEW_LABELS, WEBVIEW_SCRIPTS } from "../constants/ipc";
 import { sanitizeOfficialSettingsSnapshot } from "../lib/officialSettingsSnapshot";
 import { autoReloadScheduler } from "../services/autoReloadScheduler";
@@ -107,6 +107,8 @@ export function useNewPostsNotification(
           .getState()
           .columns.find((c) => c.id === columnId);
         if (!col?.settings.desktopNotifyEnabled) return;
+        // 投稿カラムは通知の設定を表示しないため、保存値がオンでも通知しない
+        if (isComposeColumn(col)) return;
 
         setUnreadCount(columnId, count);
 
@@ -197,9 +199,7 @@ export function pickOfficialSettingsTargetColumn(
 ): Column | undefined {
   return columns.find(
     (c) =>
-      c.accountId === accountId &&
-      c.pageType !== "compose" &&
-      !isExternalColumn(c),
+      c.accountId === accountId && !isComposeColumn(c) && !isExternalColumn(c),
   );
 }
 

@@ -1806,3 +1806,145 @@ describe("SettingsPanel 未適用の変更があるときの確認メッセー�
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
+
+const ALL_SECTION_HEADINGS_BY_TAB: ReadonlyArray<[string, RegExp[]]> = [
+  ["基本", [/^カラム$/, /^自動更新$/, /^通知$/]],
+  ["表示", [/^表示$/, /^画像$/, /^画像ブラー$/]],
+  [
+    "フィルタ",
+    [/^NGワード/, /^リポストを非表示にするユーザー/, /^ホワイトリスト/],
+  ],
+  ["カスタム CSS", [/^カスタム CSS$/]],
+];
+
+const composeColumn: Column = { ...mockColumn, pageType: "compose" };
+
+const headingNames = () =>
+  screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
+
+describe("SettingsPanel 投稿カラム", () => {
+  const apply = () =>
+    userEvent.click(screen.getByRole("button", { name: "適用" }));
+
+  it("投稿カラムの設定を開くとカラムとカスタムCSSだけがタブなしで表示される", () => {
+    render(<SettingsPanel {...defaultProps} column={composeColumn} />);
+    expect(screen.queryByRole("tab")).not.toBeInTheDocument();
+    expect(headingNames()).toEqual(["カラム", "カスタム CSS"]);
+  });
+
+  it("投稿カラムの設定を適用しても非表示の設定値は変わらない", async () => {
+    const onApply = vi.fn();
+    const settings = {
+      ...baseSettings,
+      autoReloadEnabled: true,
+      ngWords: ["スパム"],
+      smallImageEnabled: true,
+    };
+    render(
+      <SettingsPanel
+        {...defaultProps}
+        column={{ ...composeColumn, settings }}
+        onApply={onApply}
+      />,
+    );
+    await userEvent.type(
+      screen.getByRole("textbox", { name: "表示名" }),
+      "下書き",
+    );
+    await userEvent.type(
+      screen.getByPlaceholderText("/* カスタムCSSを入力 */"),
+      "body",
+    );
+    await apply();
+    expect(onApply).toHaveBeenCalledWith(
+      "col-1",
+      { ...settings, customCSS: "body" },
+      350,
+      "下書き",
+    );
+  });
+
+  it.each<[string, Column["pageType"]]>([
+    ["投稿カラム", "compose"],
+    ["外部サイトカラム", "external"],
+  ])(
+    "非表示のフィルタに不正な値があっても設定を適用できる（%s）",
+    async (_name, pageType) => {
+      const onApply = vi.fn();
+      const settings = { ...baseSettings, ngWords: ["/[[/"] };
+      render(
+        <SettingsPanel
+          {...defaultProps}
+          column={{ ...mockColumn, pageType, settings }}
+          onApply={onApply}
+        />,
+      );
+      await userEvent.type(
+        screen.getByRole("textbox", { name: "表示名" }),
+        "変更後",
+      );
+      await apply();
+      expect(onApply).toHaveBeenCalledWith("col-1", settings, 350, "変更後");
+    },
+  );
+
+  it("投稿カラムを手動で再読み込みできる（カラムの設定画面）", async () => {
+    const onReload = vi.fn();
+    render(
+      <SettingsPanel
+        {...defaultProps}
+        column={composeColumn}
+        onReload={onReload}
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "再読み込み" }));
+    expect(onReload).toHaveBeenCalledWith("col-1");
+  });
+
+  it("ホームカラムの設定にはこれまでどおりすべての項目が表示される", () => {
+    render(<SettingsPanel {...defaultProps} />);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(
+      ALL_SECTION_HEADINGS_BY_TAB.map(([tab]) => tab),
+    );
+    for (const [tab, headings] of ALL_SECTION_HEADINGS_BY_TAB) {
+      openTab(tab);
+      for (const name of headings) {
+        expect(screen.getByRole("heading", { name })).toBeInTheDocument();
+      }
+    }
+  });
+});
+
+describe("SettingsPanel 更新間隔の注意と投稿カラム", () => {
+  const settings = {
+    ...baseSettings,
+    autoReloadEnabled: true,
+    autoReloadInterval: 15,
+  };
+  const home: Column = { ...mockColumn, settings };
+  const renderWithOther = (pageType: Column["pageType"]) => {
+    useAppStore.setState({
+      columns: [home, { ...home, id: "col-2", pageType }],
+      globalSettings: {
+        ...DEFAULT_GLOBAL_SETTINGS,
+        autoReloadTiming: "jitter",
+        autoReloadAccountMaxStarts: 4,
+      },
+    });
+    render(<SettingsPanel {...defaultProps} column={home} />);
+  };
+
+  afterEach(() => {
+    useAppStore.setState(useAppStore.getInitialState());
+  });
+
+  it("更新間隔の注意の判定に投稿カラムを含めない", () => {
+    renderWithOther("compose");
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+  });
+
+  it("同じ条件でもう1つが自動更新の対象カラムなら更新間隔の注意が表示される", () => {
+    renderWithOther("home");
+    expect(screen.getByRole("note")).toBeInTheDocument();
+  });
+});

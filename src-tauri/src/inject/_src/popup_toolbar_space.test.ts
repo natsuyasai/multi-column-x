@@ -46,6 +46,19 @@ function showToolbar({ addEndSpace = true } = {}): HTMLElement {
   return toolbar;
 }
 
+/** jsdom はレイアウトを持たないため、領域の下端の位置はスタブで与える。 */
+function addScrollArea(
+  bottom: number,
+  overflowY = "auto",
+): { area: HTMLElement; sticky: HTMLElement } {
+  const area = addElement(`overflow-y: ${overflowY}`);
+  vi.spyOn(area, "getBoundingClientRect").mockReturnValue({
+    bottom,
+  } as DOMRect);
+  const sticky = addElement("position: sticky; bottom: 0", area);
+  return { area, sticky };
+}
+
 /** MutationObserver の通知と requestAnimationFrame の処理が終わるまで待つ。 */
 async function settle(): Promise<void> {
   for (let i = 0; i < 2; i++) {
@@ -108,6 +121,74 @@ describe("inject/popup_toolbar_space のバー分の領域確保", () => {
     await settle();
 
     expect(getComputedStyle(el).bottom).toBe("40px");
+  });
+
+  it("下部バーに届かない内側のスクロール領域のとき、下端に貼り付く部品の位置は変わらない", async () => {
+    const { sticky } = addScrollArea(202);
+
+    showToolbar();
+    await settle();
+
+    expect(getComputedStyle(sticky).bottom).toBe("0px");
+  });
+
+  it("内側のスクロール領域が下部バーの裏まで続くとき、下端に貼り付く部品はバーの上に持ち上がる", async () => {
+    const { sticky } = addScrollArea(window.innerHeight);
+
+    showToolbar();
+    await settle();
+
+    expect(getComputedStyle(sticky).bottom).toBe("40px");
+  });
+
+  it("内側のスクロール領域の下端が下部バーの上端と同じとき、下端に貼り付く部品の位置は変わらない", async () => {
+    const { sticky } = addScrollArea(window.innerHeight - TOOLBAR_HEIGHT);
+
+    showToolbar();
+    await settle();
+
+    expect(getComputedStyle(sticky).bottom).toBe("0px");
+  });
+
+  it("内側のスクロール領域の下端が下部バーの上端を端数だけ超えるとき、下端に貼り付く部品の位置は変わらない", async () => {
+    const { sticky } = addScrollArea(window.innerHeight - TOOLBAR_HEIGHT + 0.8);
+
+    showToolbar();
+    await settle();
+
+    expect(getComputedStyle(sticky).bottom).toBe("0px");
+  });
+
+  it.each(["scroll", "hidden"])(
+    "下部バーに届かない内側の領域の overflow-y が %s でも、下端に貼り付く部品の位置は変わらない",
+    async (overflowY) => {
+      const { sticky } = addScrollArea(202, overflowY);
+
+      showToolbar();
+      await settle();
+
+      expect(getComputedStyle(sticky).bottom).toBe("0px");
+    },
+  );
+
+  it("body が overflow: hidden でも、画面の下端に貼り付く部品はバーの上に持ち上がる", async () => {
+    document.body.style.overflowY = "hidden";
+    const el = addElement("position: sticky; bottom: 0");
+
+    showToolbar();
+    await settle();
+
+    expect(getComputedStyle(el).bottom).toBe("40px");
+    document.body.removeAttribute("style");
+  });
+
+  it("overflow-y: clip の内側の要素はスクロール領域とみなさず、下端に貼り付く部品はバーの上に持ち上がる", async () => {
+    const { sticky } = addScrollArea(202, "clip");
+
+    showToolbar();
+    await settle();
+
+    expect(getComputedStyle(sticky).bottom).toBe("40px");
   });
 
   it("上端を基準に置かれて下端に届く固定要素は変えない", async () => {

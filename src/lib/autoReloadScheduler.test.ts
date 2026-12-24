@@ -588,7 +588,7 @@ describe("countTargetColumns", () => {
       col("a2", "home", false),
       col("a2", "search", true),
     ];
-    expect(countTargetColumns(columns)).toBe(3);
+    expect(countTargetColumns(columns)).toBe(2);
   });
 
   it("アカウントを渡すとそのアカウントの対象カラムだけを数える", () => {

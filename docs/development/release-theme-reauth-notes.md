@@ -25,6 +25,13 @@
 - Linux の自動更新対象は AppImage のみ（deb/rpm パッケージは Tauri updater 非対応）。
 - リリース CI のデスクトップビルドは Windows と Linux のみ（macOS は対象外）。Windows のコード署名は行わない方針（SmartScreen 等の警告は許容している）。
 
+## CI のキャッシュ
+
+- **`ci.yml` は `develop` / `main` への push でも動かす**: GitHub Actions のキャッシュは、その PR 自身・マージ先・デフォルトブランチで作られたものしか復元できない。PR の実行だけでは他の PR と共有できず、同じ内容が PR ごとに保存されて容量（既定 10GB）を圧迫する。リリース PR（develop → main）からは `develop` のキャッシュが見えないため、`main` でも作る。
+- push の実行はキャッシュを作るのが目的なので、キャッシュに関係しない `frontend-static` / `frontend-unit` は省く。
+- **依存を更新した PR**: Rust は直前のキャッシュを土台に、更新したクレートとそれに依存するクレートだけを作り直す。pnpm / Gradle / Playwright はキーの完全一致でだけ復元するため、変わったものは取得し直す。
+- **`ci.yml` の `android` ジョブに rust-cache を付けない**: キーには既定でジョブ ID が入るため、`release.yml` の `android` と同じキーになる。CI 側（`cargo metadata` だけで `target` が無い）が先に保存すると、Release の Android ビルドがキャッシュなしと同じ遅さになる。同じジョブ ID で rust-cache を使うときは `shared-key` などでキーを分ける。
+
 ## テーマ切替
 
 - 色をトークン化する際は用途ベースで判断すること。同じ16進数値でも背景・境界・テキストなど用途が異なれば別トークンに割り当てる必要があり、機械的な文字列置換で済ませてはいけない。

@@ -27,6 +27,10 @@ import {
   extractNotificationTimeMs,
   collectMaxNotificationTimeMs,
 } from "./auto_reload";
+import type {
+  NotificationRecord,
+  NotificationRecordStore,
+} from "./notification_record";
 
 const invokeMock = vi.fn((_cmd: string, _args?: Record<string, unknown>) =>
   Promise.resolve<unknown>(undefined),
@@ -329,6 +333,11 @@ describe("inject/auto_reload の純粋関数", () => {
       expect(collectMaxNotificationTimeMs(section)).toBeNull();
     });
   });
+});
+
+// 通知の記録（localStorage）をテストの間で持ち越さない。
+beforeEach(() => {
+  localStorage.clear();
 });
 
 describe("inject/auto_reload", () => {
@@ -2276,6 +2285,21 @@ describe("inject/auto_reload 通知・検索ページの常時監視", () => {
     expect(invokeMock).not.toHaveBeenCalled();
   });
 
+  it("前回の記録が無いとき、表示の途中で画面が組み立て直されても新着として知らせない", async () => {
+    const cells = [unassembledCell(0, "A"), unassembledCell(1, "B")];
+    const section = addSection();
+    const ul = document.createElement("ul");
+    cells.forEach((cell) => ul.appendChild(cell));
+    section.appendChild(ul);
+    await flushDomChanges();
+
+    assembleCell(cells[0], "A");
+    assembleCell(cells[1], "B");
+    await flushDomChanges();
+
+    expect(invokeMock).not.toHaveBeenCalled();
+  });
+
   it("同じ新着は 1 回だけ報告される", async () => {
     const section = await showBaseline();
     WATCHED_PAGES[0].addNewer(section);
@@ -2983,35 +3007,52 @@ describe("inject/auto_reload の更新ローディング表示", () => {
   });
 });
 
+/** React の fiber に通知 ID の context を持たせる（X の実 DOM と同じく親へ .return で辿る）。 */
+function attachNotificationFiber(el: Element, id: string): void {
+  const provider = {
+    memoizedProps: { value: `notification-${id}` },
+    return: null,
+  };
+  const inner = {
+    memoizedProps: {},
+    return: { memoizedProps: {}, return: provider },
+  };
+  (el as unknown as Record<string, unknown>)["__reactFiber$test"] = inner;
+}
+
+function notificationCell(
+  index: number,
+  id: string,
+  options: { fiber?: boolean } = {},
+): HTMLElement {
+  const content = buildNotificationLink(id);
+  if (options.fiber !== false) attachNotificationFiber(content, id);
+  return buildCell(index, content);
+}
+
+/** 表示直後の通知（React が結び付く前。fiber が無い）。 */
+function unassembledCell(index: number, id: string): HTMLElement {
+  const cell = notificationCell(index, id, { fiber: false });
+  setNotificationLabel(cell, `${id}さんがいいねしました`);
+  return cell;
+}
+
+/** 画面の組み立ての完了。実機では fiber が付くのと同時に通知の文言も変わる。 */
+function assembleCell(cell: HTMLElement, id: string): void {
+  attachNotificationFiber(cell.firstElementChild as Element, id);
+  setNotificationLabel(cell, `${id}さんがあなたのポストをいいねしました`);
+}
+
+function setNotificationLabel(cell: HTMLElement, label: string): void {
+  (cell.querySelector("span[id]") as HTMLElement).textContent = label;
+}
+
 describe("inject/auto_reload 新しい X の画面の純粋関数", () => {
   function mountMain(section: HTMLElement): HTMLElement {
     const main = document.createElement("main");
     main.appendChild(section);
     document.body.appendChild(main);
     return section;
-  }
-
-  /** React の fiber に通知 ID の context を持たせる（X の実 DOM と同じく親へ .return で辿る）。 */
-  function attachNotificationFiber(el: Element, id: string): void {
-    const provider = {
-      memoizedProps: { value: `notification-${id}` },
-      return: null,
-    };
-    const inner = {
-      memoizedProps: {},
-      return: { memoizedProps: {}, return: provider },
-    };
-    (el as unknown as Record<string, unknown>)["__reactFiber$test"] = inner;
-  }
-
-  function notificationCell(
-    index: number,
-    id: string,
-    options: { fiber?: boolean } = {},
-  ): HTMLElement {
-    const content = buildNotificationLink(id);
-    if (options.fiber !== false) attachNotificationFiber(content, id);
-    return buildCell(index, content);
   }
 
   function mountNotifications(cells: HTMLElement[]): HTMLElement {
@@ -3190,6 +3231,50 @@ describe("inject/auto_reload 新しい X の画面の純粋関数", () => {
       expect(tracker.absorb(section)).toBe(true);
     });
 
+    it("前回の記録が無いとき、表示の途中で画面が組み立て直されても新着として知らせない", () => {
+      const cells = [unassembledCell(0, "A"), unassembledCell(1, "B")];
+      const section = mountNotifications(cells);
+      const tracker = createSeenIdentifierTracker();
+      tracker.absorb(section);
+
+      assembleCell(cells[0], "A");
+      assembleCell(cells[1], "B");
+
+      expect(tracker.absorb(section)).toBe(false);
+    });
+
+    it("先頭以外の通知から順に組み立てが完了しても新着として知らせない", () => {
+      const ids = ["A", "B", "C", "D", "E"];
+      const cells = ids.map((id, index) => unassembledCell(index, id));
+      const section = mountNotifications(cells);
+      const tracker = createSeenIdentifierTracker();
+      tracker.absorb(section);
+      // 実機で確認した順（4 件目以降 → 2・3 件目 → 先頭）
+      const steps = [[3, 4], [1, 2], [0]];
+
+      const results = steps.map((indexes) => {
+        indexes.forEach((i) => assembleCell(cells[i], ids[i]));
+        return tracker.absorb(section);
+      });
+
+      expect(results).toEqual([false, false, false]);
+    });
+
+    it("起動後に新しい通知が届くと新着として知らせる", () => {
+      const cells = [unassembledCell(0, "A"), unassembledCell(1, "B")];
+      const section = mountNotifications(cells);
+      const tracker = createSeenIdentifierTracker();
+      tracker.absorb(section);
+      assembleCell(cells[0], "A");
+      assembleCell(cells[1], "B");
+      tracker.absorb(section);
+
+      replaceCells(section, [notificationCell(0, "N"), ...cells]);
+
+      expect(tracker.absorb(section)).toBe(true);
+      expect(tracker.absorb(section)).toBe(false);
+    });
+
     it("識別子の取れる li が無いときは基準を作らない", () => {
       const section = mountNotifications([
         buildCell(0, document.createElement("div")),
@@ -3247,6 +3332,170 @@ describe("inject/auto_reload 新しい X の画面の純粋関数", () => {
       ]);
 
       expect(tracker.absorb(section)).toBe(false);
+    });
+  });
+
+  describe("通知の前回の記録", () => {
+    /** 記録をメモリに持つ store。次の起動は同じ store で tracker を作り直す。 */
+    function memoryStore(
+      initial: NotificationRecord | null,
+    ): NotificationRecordStore {
+      let record = initial;
+      return {
+        load: () => record,
+        save: (next) => {
+          record = next;
+        },
+      };
+    }
+
+    function recordOf(...ids: string[]): NotificationRecord {
+      return { ids: ids.map((id) => `notification-${id}`), maxTimeMs: null };
+    }
+
+    it("前回見た通知から増えていないとき、起動しても新着として知らせない", () => {
+      const ids = ["A", "B"];
+      const cells = ids.map((id, index) => unassembledCell(index, id));
+      const section = mountNotifications(cells);
+      const tracker = createNotificationNewnessTracker(
+        memoryStore(recordOf(...ids)),
+      );
+
+      const beforeAssembly = tracker.absorb(section);
+      cells.forEach((cell, i) => assembleCell(cell, ids[i]));
+      const afterAssembly = tracker.absorb(section);
+
+      expect([beforeAssembly, afterAssembly]).toEqual([false, false]);
+    });
+
+    it("アプリを閉じている間にいいねの通知が増えたとき、起動時に1回だけ新着として知らせる", () => {
+      const ids = ["N", "A", "B"];
+      const cells = ids.map((id, index) => unassembledCell(index, id));
+      const section = mountNotifications(cells);
+      const tracker = createNotificationNewnessTracker(
+        memoryStore(recordOf("A", "B")),
+      );
+
+      const beforeAssembly = tracker.absorb(section);
+      cells.forEach((cell, i) => assembleCell(cell, ids[i]));
+      const afterAssembly = tracker.absorb(section);
+
+      expect([beforeAssembly, afterAssembly]).toEqual([false, true]);
+      expect(tracker.absorb(section)).toBe(false);
+    });
+
+    it("アプリを閉じている間に返信の通知が増えたとき、起動時に1回だけ新着として知らせる", () => {
+      // 返信は投稿の時刻（status ID）でも比べられるため、組み立て前に検知される
+      const replyIds = ["1900000001000000000", "1900000000000000008"];
+      const cells = replyIds.map((id, index) =>
+        buildCell(index, buildPost({ id })),
+      );
+      const section = mountNotifications(cells);
+      const tracker = createNotificationNewnessTracker(
+        memoryStore({
+          ids: ["notification-A"],
+          maxTimeMs: extractNotificationTimeMs(
+            buildPost({ id: "1900000000000000008" }),
+          ),
+        }),
+      );
+
+      const beforeAssembly = tracker.absorb(section);
+      ["N", "A"].forEach((id, i) =>
+        attachNotificationFiber(cells[i].firstElementChild as Element, id),
+      );
+      const afterAssembly = tracker.absorb(section);
+
+      expect([beforeAssembly, afterAssembly]).toEqual([true, false]);
+    });
+
+    it("起動時に知らせた新着は、次の起動では知らせない", () => {
+      const store = memoryStore(recordOf("A"));
+      /** 起動して、組み立て前と後の一覧を取り込む。 */
+      function startApp(): boolean[] {
+        document.body.innerHTML = "";
+        const ids = ["N", "A"];
+        const cells = ids.map((id, index) => unassembledCell(index, id));
+        const section = mountNotifications(cells);
+        const tracker = createNotificationNewnessTracker(store);
+        const beforeAssembly = tracker.absorb(section);
+        cells.forEach((cell, i) => assembleCell(cell, ids[i]));
+        return [beforeAssembly, tracker.absorb(section)];
+      }
+
+      expect(startApp()).toEqual([false, true]);
+      expect(startApp()).toEqual([false, false]);
+    });
+
+    it("起動時に時刻で知らせた返信は、次の起動では知らせない", () => {
+      const store = memoryStore({
+        ids: ["notification-A"],
+        maxTimeMs: extractNotificationTimeMs(
+          buildPost({ id: "1900000000000000008" }),
+        ),
+      });
+      function startApp(): boolean {
+        document.body.innerHTML = "";
+        const section = mountNotifications([
+          buildCell(0, buildPost({ id: "1900000001000000000" })),
+        ]);
+        return createNotificationNewnessTracker(store).absorb(section);
+      }
+
+      expect(startApp()).toBe(true);
+      expect(startApp()).toBe(false);
+    });
+
+    it("組み立て前の識別子は記録しない", () => {
+      const store = memoryStore(null);
+      const section = mountNotifications([
+        notificationCell(0, "A"),
+        unassembledCell(1, "B"),
+      ]);
+
+      createNotificationNewnessTracker(store).absorb(section);
+
+      expect(store.load()?.ids).toEqual(["notification-A"]);
+    });
+
+    it("今は画面に見えていない以前の記録も残す", () => {
+      const store = memoryStore(recordOf("A", "B"));
+      const section = mountNotifications([notificationCell(0, "N")]);
+
+      createNotificationNewnessTracker(store).absorb(section);
+
+      expect(store.load()?.ids).toEqual([
+        "notification-N",
+        "notification-A",
+        "notification-B",
+      ]);
+    });
+
+    it("内容が変わったときだけ記録を保存する", () => {
+      const save = vi.fn();
+      const section = mountNotifications([notificationCell(0, "A")]);
+      const tracker = createNotificationNewnessTracker({
+        load: () => null,
+        save,
+      });
+
+      tracker.absorb(section);
+      tracker.absorb(section);
+
+      expect(save).toHaveBeenCalledTimes(1);
+    });
+
+    it("前回の先頭の通知が消えていても新着として知らせない", () => {
+      const cells = [unassembledCell(0, "B")];
+      const section = mountNotifications(cells);
+      const tracker = createNotificationNewnessTracker(
+        memoryStore(recordOf("A", "B")),
+      );
+
+      const beforeAssembly = tracker.absorb(section);
+      assembleCell(cells[0], "B");
+
+      expect([beforeAssembly, tracker.absorb(section)]).toEqual([false, false]);
     });
   });
 });
@@ -4221,5 +4470,74 @@ describe("inject/auto_reload Android の新しい X の更新（プルして更�
 
     expect(touchLog).toEqual([]);
     expect(keyLog).toEqual(["keydown"]);
+  });
+});
+
+describe("inject/auto_reload 通知の前回の記録（起動をまたぐ）", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    history.replaceState({}, "", "/");
+  });
+
+  /**
+   * アプリを起動して通知カラムを表示し、画面の組み立てが完了するまで進める。
+   * モジュールの読み込み直しを起動とみなし、localStorage は起動をまたいで残る。
+   * 戻り値はこの起動で新着を報告した回数。
+   */
+  async function launch(ids: string[], label = "column-1"): Promise<number> {
+    await setUpAutoReloadPage();
+    window.__TAURI_INTERNALS__ = { metadata: { currentWebview: { label } } };
+    history.replaceState({}, "", "/notifications");
+    const cells = ids.map((id, index) => unassembledCell(index, id));
+    const section = addSection();
+    const ul = document.createElement("ul");
+    cells.forEach((cell) => ul.appendChild(cell));
+    section.appendChild(ul);
+    await flushDomChanges();
+
+    cells.forEach((cell, i) => assembleCell(cell, ids[i]));
+    await flushDomChanges();
+
+    return invokeMock.mock.calls.filter(
+      ([cmd]) => cmd === "report_new_posts_count",
+    ).length;
+  }
+
+  it("アプリを閉じている間に通知が増えたとき、起動時に1回だけ新着として知らせる", async () => {
+    expect(await launch(["A", "B"])).toBe(0);
+
+    expect(await launch(["N", "A", "B"])).toBe(1);
+  });
+
+  it("前回見た通知から増えていないとき、起動しても新着として知らせない", async () => {
+    await launch(["A", "B"]);
+
+    expect(await launch(["A", "B"])).toBe(0);
+  });
+
+  it("起動時に知らせた新着は、次の起動では知らせない", async () => {
+    await launch(["A"]);
+    expect(await launch(["N", "A"])).toBe(1);
+
+    expect(await launch(["N", "A"])).toBe(0);
+  });
+
+  it("前回の先頭の通知が消えていても新着として知らせない", async () => {
+    await launch(["A", "B"]);
+
+    expect(await launch(["B"])).toBe(0);
+  });
+
+  it("前回の記録が読み取れないとき、初回と同じく新着として知らせない", async () => {
+    localStorage.setItem("mcx-notification-record:column-1", "{壊れている");
+
+    expect(await launch(["N", "A"])).toBe(0);
+  });
+
+  it("通知カラムが複数あるとき、記録は互いに影響しない", async () => {
+    await launch(["A"], "column-1");
+
+    expect(await launch(["N", "A"], "column-2")).toBe(0);
+    expect(await launch(["N", "A"], "column-1")).toBe(1);
   });
 });
