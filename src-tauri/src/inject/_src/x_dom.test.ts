@@ -11,6 +11,7 @@ import {
   buildLegacyHome,
   buildLegacyPost,
   buildLegacyTabList,
+  buildLegacyWhoToFollowCell,
   buildNotificationLink,
   buildNotificationsNarrow,
   buildPost,
@@ -636,6 +637,16 @@ describe("inject/x_dom タブと新着ピル", () => {
     expect(hub.newPostsButtonIn(section)).toBeNull();
   });
 
+  it("リストの外でもリンクの行の中のボタンは新着ピルではない", () => {
+    const section = mount(buildTimelineSection([buildPost()]));
+    const row = document.createElement("div");
+    row.setAttribute("role", "link");
+    row.appendChild(document.createElement("button"));
+    section.appendChild(row);
+
+    expect(hub.newPostsButtonIn(section)).toBeNull();
+  });
+
   it("PC 版の新着ピルがあればモバイル版の判定より優先する", () => {
     const section = mount(
       buildTimelineSection([buildPost()], { pill: 4, mobilePill: 9 }),
@@ -726,6 +737,33 @@ describe("inject/x_dom 更新操作の判定", () => {
     });
   });
 
+  describe("おすすめユーザーのフォローボタン", () => {
+    it("data-testid が -follow で終わるボタンは新着ピルとして返さない", () => {
+      const section = legacySection();
+      legacyPillCell(section).dataset.testid = "123-follow";
+
+      expect(hub.findNewPostsButton(section)).toBeNull();
+    });
+
+    it("data-testid が -unfollow で終わるボタンは新着ピルとして返さない", () => {
+      const section = legacySection();
+      legacyPillCell(section).dataset.testid = "123-unfollow";
+
+      expect(hub.findNewPostsButton(section)).toBeNull();
+    });
+
+    it("UserCell を含むセルの別のボタンは新着ピルとして返さない", () => {
+      const section = legacySection();
+      const { cell } = buildLegacyWhoToFollowCell();
+      const other = document.createElement("button");
+      other.type = "button";
+      cell.appendChild(other);
+      section.appendChild(cell);
+
+      expect(hub.findNewPostsButton(section)).toBeNull();
+    });
+  });
+
   describe("isRefreshClickTarget", () => {
     it("新しい画面の選択中のタブ（button / a）は更新操作である", () => {
       const list = mount(buildTabList(["おすすめ", "フォロー中"]));
@@ -791,6 +829,14 @@ describe("inject/x_dom 更新操作の判定", () => {
       const counts = section.querySelector('[role="group"] button');
 
       expect(hub.isRefreshClickTarget(counts)).toBe(false);
+    });
+
+    it("フォローボタンを自分で押しても更新操作として扱われない", () => {
+      const section = legacySection();
+      const { cell, follow } = buildLegacyWhoToFollowCell();
+      section.appendChild(cell);
+
+      expect(hub.isRefreshClickTarget(follow)).toBe(false);
     });
 
     it("刷新前の画面の新着ピルは更新操作である", () => {

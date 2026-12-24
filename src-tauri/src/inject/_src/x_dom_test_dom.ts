@@ -554,6 +554,25 @@ export function buildLegacyCell(content: Element, index = 0): HTMLElement {
   return cell;
 }
 
+/**
+ * 旧 DOM のおすすめユーザーのセル。行の button[data-testid=UserCell] の中にフォローボタンが入る。
+ * button の入れ子は innerHTML では崩れるので createElement で組み立てる。
+ */
+export function buildLegacyWhoToFollowCell(userId = "123"): {
+  cell: HTMLElement;
+  follow: HTMLButtonElement;
+} {
+  const row = document.createElement("button");
+  row.type = "button";
+  row.dataset.testid = "UserCell";
+  const follow = document.createElement("button");
+  follow.type = "button";
+  follow.dataset.testid = `${userId}-follow`;
+  follow.textContent = "フォロー";
+  row.appendChild(follow);
+  return { cell: buildLegacyCell(row), follow };
+}
+
 /** 旧 DOM のタブ列（div[role=tab] > div > span）。フォロー中は aria-expanded を持つ。 */
 export function buildLegacyTabList(
   labels: string[],

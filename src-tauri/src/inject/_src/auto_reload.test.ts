@@ -10,6 +10,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import "./x_dom";
 import {
   buildCell,
+  buildLegacyWhoToFollowCell,
   buildMobileNewPostsPill,
   buildNotificationLink,
   buildPost,
@@ -450,6 +451,83 @@ describe("inject/auto_reload", () => {
 
     expect(toggleSpy).not.toHaveBeenCalled();
     expect(clickSpy).toHaveBeenCalledTimes(1);
+  });
+
+  describe("おすすめタブのおすすめユーザー欄", () => {
+    function addWhoToFollow(section: HTMLElement) {
+      const { cell, follow } = buildLegacyWhoToFollowCell();
+      const followSpy = vi.fn();
+      follow.addEventListener("click", followSpy);
+      section.appendChild(cell);
+      return followSpy;
+    }
+
+    it("おすすめユーザーが表示されているとき更新してもフォローボタンは押されない", async () => {
+      addTab(true, false);
+      const followSpy = addWhoToFollow(addSection());
+
+      triggerReload(true);
+      await vi.runAllTimersAsync();
+
+      expect(followSpy).not.toHaveBeenCalled();
+    });
+
+    it("おすすめユーザーが表示されているとき自動更新でもフォローボタンは押されない", async () => {
+      addTab(true, false);
+      const followSpy = addWhoToFollow(addSection());
+
+      triggerReload();
+      await vi.runAllTimersAsync();
+
+      expect(followSpy).not.toHaveBeenCalled();
+    });
+
+    it("更新後におすすめユーザーが遅れて表示されてもフォローボタンは押されない", async () => {
+      addTab(true, false);
+      const section = addSection();
+
+      triggerReload(true);
+      const followSpy = addWhoToFollow(section);
+      await vi.runAllTimersAsync();
+
+      expect(followSpy).not.toHaveBeenCalled();
+    });
+
+    it("おすすめユーザーより後ろに新着ボタンがあるとき新着ボタンだけが押される", async () => {
+      addTab(true, false);
+      const section = addSection();
+      const followSpy = addWhoToFollow(section);
+      const clickSpy = vi.fn();
+      addNewPostsButton(section, "新しいポストを見る").addEventListener(
+        "click",
+        clickSpy,
+      );
+
+      triggerReload(true);
+      await vi.runAllTimersAsync();
+
+      expect(followSpy).not.toHaveBeenCalled();
+      expect(clickSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it("新しい画面でユーザーの行が投稿の一覧の外にあってもフォローボタンは押されない", async () => {
+      addTab(true, false);
+      const section = buildTimelineSection([buildPost()]);
+      document.body.appendChild(section);
+      const row = document.createElement("div");
+      row.dataset.testid = "UserCell";
+      const follow = document.createElement("button");
+      follow.type = "button";
+      row.appendChild(follow);
+      section.appendChild(row);
+      const followSpy = vi.fn();
+      follow.addEventListener("click", followSpy);
+
+      triggerReload(true);
+      await vi.runAllTimersAsync();
+
+      expect(followSpy).not.toHaveBeenCalled();
+    });
   });
 
   it("フォロー中タブがアクティブで新着ボタンクリック後に tweetText が変化しない場合は報告されない", async () => {
