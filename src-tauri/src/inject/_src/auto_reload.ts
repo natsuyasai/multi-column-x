@@ -194,7 +194,11 @@ function firstNotificationCell(cells: HTMLElement[]): HTMLElement | null {
  */
 export function createSeenIdentifierTracker(): NewnessTracker {
   const seen = new Set<string>();
-  let primed = false;
+  // X はサーバー生成の一覧を先に出し、React が結び付くと識別子が fiber の ID へ変わるため、
+  // 基準の有無は識別子の種類ごとに持つ（変わっただけの通知を新着にしない）。
+  const primedKinds = new Set<boolean>();
+  const isFiberId = (id: string): boolean =>
+    id.startsWith(NOTIFICATION_FIBER_ID_PREFIX);
   return {
     absorb(section: Element): boolean {
       const cells = (window.__mcxXDom as McxXDom).cellsIn(section);
@@ -206,9 +210,13 @@ export function createSeenIdentifierTracker(): NewnessTracker {
       if (ids.size === 0) return false;
       const first = firstNotificationCell(cells);
       const firstId = first ? (ids.get(first) ?? null) : null;
-      const isNew = primed && firstId !== null && !seen.has(firstId);
+      const isNew =
+        firstId !== null &&
+        primedKinds.has(isFiberId(firstId)) &&
+        !seen.has(firstId);
       ids.forEach((id) => seen.add(id));
-      primed = true;
+      // 組み立ては先頭が最後のため、基準にするのは先頭の識別子の種類だけにする。
+      if (firstId !== null) primedKinds.add(isFiberId(firstId));
       return isNew;
     },
   };
