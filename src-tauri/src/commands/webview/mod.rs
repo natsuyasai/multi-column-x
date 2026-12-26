@@ -5,6 +5,7 @@
 mod builder;
 mod column;
 mod compose;
+mod compose_pin;
 pub(crate) mod external_link;
 mod popup;
 #[cfg(desktop)]
@@ -12,6 +13,7 @@ pub(crate) mod popup_bounds;
 
 pub use column::*;
 pub use compose::*;
+pub use compose_pin::*;
 #[cfg(any(target_os = "android", test))]
 pub(crate) use popup::validate_media_page_url;
 pub use popup::*;

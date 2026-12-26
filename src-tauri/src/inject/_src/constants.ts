@@ -15,6 +15,10 @@ export const INJECT_COMMANDS = {
   OPEN_LINK_POPUP_WINDOW: "open_link_popup_window",
   /** ポップアップウィンドウを閉じる */
   CLOSE_POPUP_WINDOW: "close_popup_window",
+  /** 投稿ウィンドウのピンの現在値を問い合わせる */
+  GET_COMPOSE_KEEP_OPEN: "get_compose_keep_open",
+  /** 投稿ウィンドウのピンの切り替えを要求する */
+  SET_COMPOSE_KEEP_OPEN: "set_compose_keep_open",
   /** ポップアップウィンドウのセッション（アカウント）を切り替える */
   SWITCH_POPUP_SESSION: "switch_popup_session",
   /** 横スクロール量をメインウィンドウに報告する */

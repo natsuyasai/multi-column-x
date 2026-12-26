@@ -31,6 +31,7 @@
     "allow-close-window",
     "allow-detect-account-user-ids",
     "allow-open-compose-window",
+    "allow-sync-compose-keep-open",
     "allow-install-apk-update",
     "allow-check-media-codec-support",
     "allow-download-and-enable-h264",

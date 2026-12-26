@@ -51,6 +51,7 @@
     "popupToolbar.exit": "終了",
 
     "composeWindow.backToComposer": "投稿欄に戻る",
+    "composeWindow.keepOpen": "投稿後も開いておく",
 
     "lastRead.notFound": "前回の位置が見つかりませんでした",
     "lastRead.aria": "前回の続きへ戻る",
@@ -97,6 +98,7 @@
     "popupToolbar.exit": "Exit",
 
     "composeWindow.backToComposer": "Back to composer",
+    "composeWindow.keepOpen": "Keep open after posting",
 
     "lastRead.notFound": "Couldn't find your last position",
     "lastRead.aria": "Back to where you left off",

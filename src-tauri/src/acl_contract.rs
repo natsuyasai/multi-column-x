@@ -168,11 +168,13 @@ mod tests {
         // src-tauri/src/inject/_src/ 配下で invoke() されているコマンドのみを列挙する。
         // （context_menu.ts / image_popup.ts / popup_toolbar.ts / video_long_press_menu.ts /
         //   scroll_event.ts / auto_reload.ts / keyboard_shortcut.ts / api_rate_limit_monitor.ts /
-        //   media_preview_desktop.ts を grep して確認済み）
+        //   media_preview_desktop.ts / compose_window.ts を grep して確認済み）
         let expected_commands = [
             "open_popup_window",
             "open_link_popup_window",
             "close_popup_window",
+            "get_compose_keep_open",
+            "set_compose_keep_open",
             "switch_popup_session",
             "report_webview_scroll",
             "report_new_posts_count",

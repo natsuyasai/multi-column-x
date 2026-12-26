@@ -47,6 +47,10 @@ pub mod events {
     /// Rust emit → TS listen／Android: MainActivity破棄経路 → JNI → Rust emit → TS listen）。
     /// アカウント切替による内部的な閉じ直しは含まない（追跡ラベルの付け替えで区別する）。
     pub const OFFICIAL_SETTINGS_POPUP_CLOSED: &str = "official-settings-popup-closed";
+    /// 投稿ウィンドウのピンが押された通知（desktop: Rust emit_to main → TS listen）payload は bool。
+    pub const COMPOSE_KEEP_OPEN_REQUESTED: &str = "compose-keep-open-requested";
+    /// ピンの値の配布（desktop: Rust emit_to 投稿ウィンドウ → inject listen）payload は bool。
+    pub const COMPOSE_KEEP_OPEN_CHANGED: &str = "compose-keep-open-changed";
 }
 
 /// WebView / ウィンドウラベルのプレフィックス
@@ -138,6 +142,14 @@ mod tests {
             (
                 "OFFICIAL_SETTINGS_POPUP_CLOSED",
                 events::OFFICIAL_SETTINGS_POPUP_CLOSED,
+            ),
+            (
+                "COMPOSE_KEEP_OPEN_REQUESTED",
+                events::COMPOSE_KEEP_OPEN_REQUESTED,
+            ),
+            (
+                "COMPOSE_KEEP_OPEN_CHANGED",
+                events::COMPOSE_KEEP_OPEN_CHANGED,
             ),
         ];
         assert_eq!(
