@@ -54,7 +54,8 @@
     "install_apk_update",
     "check_media_codec_support",
     "download_and_enable_h264",
-    "relaunch_app"
+    "relaunch_app",
+    "save_window_state"
   ],
   "events": {
     "ACCOUNT_LOGIN_COMPLETE": "account-login-complete",

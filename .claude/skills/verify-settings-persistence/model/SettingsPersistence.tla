@@ -10,11 +10,13 @@ CONSTANTS
   MaxBoundsSaves,       \* save_window_bounds の回数
   MaxPopupSaves,        \* ポップアップの位置とサイズの記憶の回数
   MaxKills,             \* 強制終了の回数
+  MaxExits,             \* 通常の終了（RunEvent::Exit）の回数
   MaxCorrupt,           \* settings.json が外的要因で壊れる回数
   FixBoundsAtomic,      \* 仮の修正: appSettings の読み取りと書き戻しを不可分にする
   MutSkipValidCheck,    \* 壊し: main の正常性を確かめずに prev へコピー
   MutDirectWrite,       \* 壊し: tmp + rename をやめて main へ直接書く
-  MutNoPrevRestore      \* 壊し: 復旧で prev を使わない
+  MutNoPrevRestore,     \* 壊し: 復旧で prev を使わない
+  MutPluginExitSave     \* 壊し: 終了時にストアプラグインが main へ直接書く
 
 Writers == {"user", "ext", "bounds", "popup"}
 
@@ -28,7 +30,7 @@ Broken == [k |-> "broken", c |-> Defaults]
 Ok(content) == [k |-> "ok", c |-> content]
 
 VARIABLES
-  phase,        \* "running" | "down" | "recovering"
+  phase,        \* "running" | "exiting" | "down" | "recovering"
   mem,          \* プラグインのストア（メモリ）
   main,         \* settings.json
   prev,         \* settings.json.prev
@@ -36,8 +38,8 @@ VARIABLES
   pc,           \* 各書き手の次のステップ
   snap,         \* 各書き手が書こうとしている内容（store.entries()）
   got,          \* save_window_bounds が store.get で読んだ値
-  rpc,          \* 復旧の次のステップ
-  count,        \* 各書き手の開始回数
+  rpc,          \* 復旧、または終了処理の次のステップ
+  count,        \* 各書き手の開始回数と、通常の終了の回数（"exit"）
   kills,
   corrupted,
   hurt,         \* 外的破損がまだ直っていない
@@ -64,7 +66,7 @@ Init ==
   /\ snap = [w \in Writers |-> Defaults]
   /\ got = Defaults
   /\ rpc = "none"
-  /\ count = [w \in Writers |-> 0]
+  /\ count = [w \in Writers \cup {"exit"} |-> 0]
   /\ kills = 0
   /\ corrupted = 0
   /\ hurt = FALSE
@@ -201,25 +203,60 @@ DirectTruncate(w) ==
 
 DirectFinish(w) == phase = "running" /\ pc[w] = "directFinish" /\ Commit(w)
 
-(* ------------------------------ 障害 ------------------------------------- *)
+(* ------------------------------ 終了と障害 ------------------------------- *)
 
-\* プロセスの強制終了。メモリと SAVE_LOCK は失われ、ファイルは残る
-Kill ==
-  /\ phase # "down" /\ kills < MaxKills
+\* プロセスが無くなる。メモリと SAVE_LOCK は失われ、ファイルは残る
+ProcessGone ==
   /\ phase' = "down"
-  /\ kills' = kills + 1
   /\ mem' = Defaults
   /\ lock' = "free"
   /\ pc' = [w \in Writers |-> "idle"]
   /\ snap' = [w \in Writers |-> Defaults]
   /\ got' = Defaults
   /\ rpc' = "none"
+
+\* 通常の終了（RunEvent::Exit）。プラグインは登録済みのストアの save() を呼ぶが、
+\* lib.rs settings_store_builder の serialize が必ず Err を返すため、何も書かずに終わる
+Exit ==
+  /\ phase = "running" /\ count["exit"] < MaxExits
+  /\ count' = [count EXCEPT !["exit"] = @ + 1]
+  /\ IF MutPluginExitSave
+     THEN /\ phase' = "exiting"
+          /\ rpc' = "exitTruncate"
+          /\ UNCHANGED <<mem, lock, pc, snap, got>>
+     ELSE ProcessGone
+  /\ UNCHANGED <<main, prev, kills, corrupted, hurt, userAccepted, lastDisk,
+                 oldDisk, bootOk>>
+
+\* MutPluginExitSave のときだけ到達する。プラグインの Store::save は fs::write で、
+\* SAVE_LOCK も prev も tmp も使わない
+ExitTruncate ==
+  /\ phase = "exiting" /\ rpc = "exitTruncate"
+  /\ main' = Broken
+  /\ rpc' = "exitFinish"
+  /\ UNCHANGED <<phase, mem, prev, lock, pc, snap, got, count, kills,
+                 corrupted, hurt, userAccepted, lastDisk, oldDisk, bootOk>>
+
+ExitFinish ==
+  /\ phase = "exiting" /\ rpc = "exitFinish"
+  /\ main' = Ok(mem)
+  /\ lastDisk' = Ok(mem)
+  /\ oldDisk' = lastDisk
+  /\ hurt' = FALSE
+  /\ ProcessGone
+  /\ UNCHANGED <<prev, count, kills, corrupted, userAccepted, bootOk>>
+
+\* プロセスの強制終了
+Kill ==
+  /\ phase # "down" /\ kills < MaxKills
+  /\ kills' = kills + 1
+  /\ ProcessGone
   /\ UNCHANGED <<main, prev, count, corrupted, hurt, userAccepted, lastDisk,
                  oldDisk, bootOk>>
 
 \* 外的要因による main の破損。前提: prev が無事で、保存の最中ではない
 Corrupt ==
-  /\ corrupted < MaxCorrupt /\ phase # "recovering"
+  /\ corrupted < MaxCorrupt /\ phase \notin {"recovering", "exiting"}
   /\ lock = "free" /\ main.k = "ok" /\ prev.k = "ok"
   /\ main' = Broken
   /\ hurt' = TRUE
@@ -297,6 +334,9 @@ Next ==
        \/ Rename(w)
        \/ DirectTruncate(w)
        \/ DirectFinish(w)
+  \/ Exit
+  \/ ExitTruncate
+  \/ ExitFinish
   \/ Kill
   \/ Corrupt
   \/ Start

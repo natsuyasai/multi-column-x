@@ -55,7 +55,7 @@ function overlayButtonIn(root: ParentNode, index = 0): HTMLElement {
 }
 
 function lastBridgeMessage(): unknown {
-  const raw = bridgePostMessage.mock.calls.at(-1)?.[0];
+  const raw = bridgePostMessage.mock.lastCall?.[0];
   return typeof raw === "string" ? JSON.parse(raw) : undefined;
 }
 

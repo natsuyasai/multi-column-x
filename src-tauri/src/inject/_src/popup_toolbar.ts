@@ -64,69 +64,7 @@ export function formatVideoDownloadProgressText(
   });
 }
 
-// 動画情報（variants）の抽出は image_popup.ts の extractQuotedTweetId と同じ
-// React Fiber 解析パターンを使う。inject スクリプトはビルドエントリ間で ES module の
-// import ができない構造のため（docs/development/inject-ipc-shortcuts-notes.md 参照）、
-// このファイル内に独立実装する。
-
-interface PopupVideoVariant {
-  contentType: string;
-  bitrate?: number;
-  url: string;
-}
-
-interface PopupReactFiberNode {
-  memoizedProps?: Record<string, unknown> | null;
-  return?: PopupReactFiberNode | null;
-}
-
-function getPopupReactFiber(el: Element): PopupReactFiberNode | null {
-  const key = Object.keys(el).find((k) => k.startsWith("__reactFiber$"));
-  return key
-    ? ((el as unknown as Record<string, unknown>)[key] as PopupReactFiberNode)
-    : null;
-}
-
-function isPopupRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
-
 const VIDEO_PLAYER_SELECTOR = '[data-testid="videoComponent"]';
-
-/**
- * 指定要素からReact Fiberの return チェーンを遡り、predicate を満たす最初の
- * memoizedProps を返す（最大50段）。
- */
-function findAncestorProps(
-  el: Element,
-  predicate: (props: Record<string, unknown>) => boolean,
-): Record<string, unknown> | null {
-  let fiber = getPopupReactFiber(el);
-  let depth = 0;
-  while (fiber && depth < 50) {
-    const props = fiber.memoizedProps;
-    if (isPopupRecord(props) && predicate(props)) {
-      return props;
-    }
-    fiber = fiber.return ?? null;
-    depth++;
-  }
-  return null;
-}
-
-/** VideoPlayerコンポーネントの variants（`{ type, src, bitrate }` 形式）を変換する。 */
-function toPlayerVideoVariants(rawVariants: unknown[]): PopupVideoVariant[] {
-  const variants: PopupVideoVariant[] = [];
-  for (const raw of rawVariants) {
-    if (!isPopupRecord(raw)) continue;
-    const { type, src, bitrate } = raw;
-    if (typeof type !== "string" || typeof src !== "string") continue;
-    const variant: PopupVideoVariant = { contentType: type, url: src };
-    if (typeof bitrate === "number") variant.bitrate = bitrate;
-    variants.push(variant);
-  }
-  return variants;
-}
 
 /**
  * 新しい X の画面の動画プレイヤー（video の親）。メディアビューアの dialog の動画を、
@@ -139,30 +77,21 @@ function findNewVideoPlayer(): Element | null {
   return video ? (window.__mcxXDom?.videoPlayerOf(video) ?? null) : null;
 }
 
-/** 新しい X の画面の動画の情報（fiber の children.props）。無ければ null。 */
-function findNewVideoInfo(startEl?: Element | null): McxVideoInfo | null {
-  const player = startEl ?? findNewVideoPlayer();
-  return player ? (window.__mcxXDom?.videoInfoOf(player) ?? null) : null;
-}
-
 /**
- * 動画詳細ページのVideoPlayerコンポーネントから、React Fiber経由でvariants一覧を抽出する。
- * 旧 DOM は videoComponent の props、新しい画面は動画プレイヤーの fiber の children.props から取る。
- * 見つからなければ null（動画を一度も再生していない等でvideoComponentが未マウントの場合を含む）。
+ * ページの動画の情報（保存に使う variants と投稿 ID）。旧 DOM は videoComponent、新しい画面は
+ * 動画プレイヤーから取る。取れなければ null（動画を一度も再生していない場合を含む）。
  */
-function extractVideoVariantsFromPlayer(
-  startEl?: Element | null,
-): PopupVideoVariant[] | null {
-  const el = startEl ?? document.querySelector(VIDEO_PLAYER_SELECTOR);
-  if (el) {
-    const props = findAncestorProps(el, (p) => Array.isArray(p.variants));
-    const variants = props
-      ? toPlayerVideoVariants(props.variants as unknown[])
-      : [];
-    if (variants.length > 0) return variants;
-  }
-  const info = findNewVideoInfo(startEl);
-  return info && info.variants.length > 0 ? info.variants : null;
+function findVideoDownloadInfo(): McxLegacyVideoInfo | null {
+  const hub = window.__mcxXDom;
+  if (!hub) return null;
+  const legacyPlayer = document.querySelector(VIDEO_PLAYER_SELECTOR);
+  const legacy = legacyPlayer && hub.legacyVideoInfoOf(legacyPlayer);
+  if (legacy?.videoId && legacy.variants.length > 0) return legacy;
+  const player = findNewVideoPlayer();
+  const info = player && hub.videoInfoOf(player);
+  const variants = legacy?.variants.length ? legacy.variants : info?.variants;
+  if (!variants?.length) return null;
+  return { variants, videoId: legacy?.videoId ?? info?.videoId ?? null };
 }
 
 /** pathname が "/settings" で始まるかどうかを判定する（公式設定ページの検出用）。 */
@@ -222,19 +151,6 @@ export function readNightModeCookie(cookieString: string): string | null {
   return match ? decodeURIComponent(match[1]) : null;
 }
 
-/** VideoPlayerコンポーネントのprops（videoId: { id }）からツイートID相当の文字列を取得する。 */
-function extractVideoIdFromPlayer(startEl?: Element | null): string | null {
-  const el = startEl ?? document.querySelector(VIDEO_PLAYER_SELECTOR);
-  const props = el
-    ? findAncestorProps(
-        el,
-        (p) => isPopupRecord(p.videoId) && typeof p.videoId.id === "string",
-      )
-    : null;
-  if (props) return (props.videoId as Record<string, unknown>).id as string;
-  return findNewVideoInfo(startEl)?.videoId ?? null;
-}
-
 (function () {
   const rawAccounts = readAndClearPopupAccounts(window);
   const accounts = filterPopupAccountsByHostname(
@@ -288,23 +204,25 @@ function extractVideoIdFromPlayer(startEl?: Element | null): string | null {
   // 対象リンクが現れるのを待つ最大時間（ms）。
   const AUTO_CLICK_TIMEOUT_MS = 10000;
 
+  // 結果（成功したか）を onSettled に渡す。invoke が無い・同期で throw した場合も失敗として扱う。
   function tauriInvoke(
     cmd: string,
     args: Record<string, unknown>,
-    onSettled?: () => void,
+    onSettled?: (succeeded: boolean) => void,
   ): void {
     const invoke = resolveInvoke();
-    if (invoke) {
-      invoke(cmd, args)
-        .catch(function (err: unknown) {
-          console.error("[popup_toolbar]", err);
-        })
-        .finally(function () {
-          onSettled?.();
-        });
-    } else {
-      onSettled?.();
+    if (!invoke) {
+      onSettled?.(false);
+      return;
     }
+    const request = async (): Promise<unknown> => invoke(cmd, args);
+    request().then(
+      () => onSettled?.(true),
+      (err: unknown) => {
+        console.error("[popup_toolbar]", err);
+        onSettled?.(false);
+      },
+    );
   }
 
   // Android ネイティブブリッジ（addWebMessageListener で公開される postMessage）へ、
@@ -429,7 +347,7 @@ function extractVideoIdFromPlayer(startEl?: Element | null): string | null {
     // 実ブラウザではポップアップが閉じられるとJS実行コンテキストごと破棄されるため
     // 到達しないが、テストのノイズ防止のためガードする。
     if (typeof document === "undefined") return;
-    const hasVideo = extractVideoVariantsFromPlayer() !== null;
+    const hasVideo = findVideoDownloadInfo() !== null;
     // 投稿ウィンドウの投稿欄のページは裏のタイムラインを隠しているだけなので、その動画には反応しない
     const onHiddenTimeline =
       window.__mcxComposeMode === "window" &&
@@ -438,25 +356,36 @@ function extractVideoIdFromPlayer(startEl?: Element | null): string | null {
       hasVideo && !onHiddenTimeline && canRequestVideoDownload() ? "" : "none";
   }
 
-  /** downloadStatus を一定時間後に空にする（メッセージ自体は呼び出し側で設定済みの前提）。 */
-  function clearDownloadFeedbackAfterDelay(): void {
-    setTimeout(() => {
+  // 表示を差し替えたら前の消去タイマーを取り消す（新しい表示を途中で消さないため）。
+  let downloadFeedbackTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function setDownloadStatus(message: string, autoClear: boolean): void {
+    clearTimeout(downloadFeedbackTimer);
+    downloadStatus.textContent = message;
+    if (!autoClear) return;
+    downloadFeedbackTimer = setTimeout(() => {
       downloadStatus.textContent = "";
     }, FEEDBACK_CLEAR_DELAY_MS);
   }
 
-  function showDownloadFeedback(message: string): void {
-    downloadStatus.textContent = message;
-    clearDownloadFeedbackAfterDelay();
+  // 現在のダウンロードで最後に受け取った進捗。
+  let lastDownloadPhase: VideoDownloadProgressPayload["phase"] | null = null;
+
+  function onDownloadSettled(succeeded: boolean): void {
+    downloadButton.disabled = false;
+    // 失敗の進捗（ファイル番号付き）が表示済みなら、そちらを優先する
+    if (succeeded || lastDownloadPhase === "failed") return;
+    setDownloadStatus(tr("popupToolbar.download.failed", { file: "" }), true);
   }
 
   downloadButton.addEventListener("click", function () {
-    const variants = extractVideoVariantsFromPlayer();
-    if (!variants) {
-      showDownloadFeedback(tr("popupToolbar.playBeforeDownload"));
+    const info = findVideoDownloadInfo();
+    if (!info) {
+      setDownloadStatus(tr("popupToolbar.playBeforeDownload"), true);
       return;
     }
-    const suggestedFileName = extractVideoIdFromPlayer() ?? "";
+    const { variants } = info;
+    const suggestedFileName = info.videoId ?? "";
     // Android のネイティブ WebView には Tauri IPC が無いため、カラムの長押しメニューと
     // 同じ形（payload は JSON 文字列）でブリッジへ送り、同じ Rust の保存処理を使う。
     // 進捗と結果は Android の通知に出るため、ボタンは無効化しない。
@@ -469,9 +398,12 @@ function extractVideoIdFromPlayer(startEl?: Element | null): string | null {
       return;
     }
     downloadButton.disabled = true;
-    tauriInvoke(DOWNLOAD_VIDEO, { variants, suggestedFileName }, function () {
-      downloadButton.disabled = false;
-    });
+    lastDownloadPhase = null;
+    tauriInvoke(
+      DOWNLOAD_VIDEO,
+      { variants, suggestedFileName },
+      onDownloadSettled,
+    );
   });
 
   const applySettingsButton = document.createElement("button");
@@ -485,9 +417,13 @@ function extractVideoIdFromPlayer(startEl?: Element | null): string | null {
   applySettingsStatus.id = "tv-popup-apply-settings-status";
   applySettingsStatus.style.cssText = STATUS_SPAN_STYLE;
 
-  /** applySettingsStatus を一定時間後に空にする。 */
-  function clearApplySettingsFeedbackAfterDelay(): void {
-    setTimeout(() => {
+  let applySettingsFeedbackTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /** 適用の結果を一定時間だけ表示する。 */
+  function showApplySettingsFeedback(message: string): void {
+    clearTimeout(applySettingsFeedbackTimer);
+    applySettingsStatus.textContent = message;
+    applySettingsFeedbackTimer = setTimeout(() => {
       applySettingsStatus.textContent = "";
     }, FEEDBACK_CLEAR_DELAY_MS);
   }
@@ -503,8 +439,7 @@ function extractVideoIdFromPlayer(startEl?: Element | null): string | null {
       g.onsuccess = function () {
         const value = g.result;
         if (!value || !value.local) {
-          applySettingsStatus.textContent = tr("popupToolbar.settingsNotFound");
-          clearApplySettingsFeedbackAfterDelay();
+          showApplySettingsFeedback(tr("popupToolbar.settingsNotFound"));
           return;
         }
         // ホワイトリストのフィールドのみ抽出して送信する。
@@ -520,10 +455,11 @@ function extractVideoIdFromPlayer(startEl?: Element | null): string | null {
           nightMode: readNightModeCookie(document.cookie),
         });
         applySettingsButton.disabled = true;
-        const onDone = function () {
+        const onDone = function (succeeded: boolean) {
           applySettingsButton.disabled = false;
-          applySettingsStatus.textContent = tr("popupToolbar.applied");
-          clearApplySettingsFeedbackAfterDelay();
+          showApplySettingsFeedback(
+            tr(succeeded ? "popupToolbar.applied" : "popupToolbar.applyFailed"),
+          );
         };
         // Android ブリッジ優先、その次に Tauri IPC。
         const androidBridge = window.__mcxPopupBridge;
@@ -533,7 +469,7 @@ function extractVideoIdFromPlayer(startEl?: Element | null): string | null {
             accountId: currentAccountId,
             snapshot,
           });
-          onDone();
+          onDone(true);
           return;
         }
         tauriInvoke(
@@ -623,10 +559,11 @@ function extractVideoIdFromPlayer(startEl?: Element | null): string | null {
     listen<VideoDownloadProgressPayload>(
       VIDEO_DOWNLOAD_PROGRESS,
       function (e) {
-        downloadStatus.textContent = formatVideoDownloadProgressText(e.payload);
-        if (e.payload.phase !== "downloading") {
-          clearDownloadFeedbackAfterDelay();
-        }
+        lastDownloadPhase = e.payload.phase;
+        setDownloadStatus(
+          formatVideoDownloadProgressText(e.payload),
+          e.payload.phase !== "downloading",
+        );
       },
       ownLabel ? { target: ownLabel } : undefined,
     ).catch(function (err: unknown) {

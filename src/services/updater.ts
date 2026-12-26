@@ -43,6 +43,13 @@ function createDesktopUpdater(): Updater {
       if (!pending) return;
       let total: number | null = null;
       let downloaded = 0;
+      // Windows はインストーラの起動と同時にプロセスが終わるため、位置はここで保存しておく。
+      // 位置が残らないだけなので、失敗しても更新は続ける。
+      try {
+        await invoke(IPC_COMMANDS.SAVE_WINDOW_STATE);
+      } catch (e) {
+        console.warn("failed to save the window state before updating", e);
+      }
       await pending.downloadAndInstall((event) => {
         switch (event.event) {
           case "Started":

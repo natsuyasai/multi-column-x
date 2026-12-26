@@ -25,11 +25,6 @@ const ALLOWED_LITERALS: AllowedLiteral[] = [
     reason: "X の広告ラベルのテキストと照合する値（表示文言ではない）",
   },
   {
-    file: "notification_header_hide.ts",
-    pattern: /nav\[aria-label="通知タイムライン"\]/,
-    reason: "X の通知タイムラインの aria-label と照合するセレクタ",
-  },
-  {
     file: "headerCustomizerTypes.ts",
     pattern: /^\s*[^\s":]+: \{$/,
     reason:

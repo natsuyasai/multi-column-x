@@ -888,6 +888,7 @@ describe("拡大表示の再生中は同じカラムの音が出ているほか�
 describe("長押しの拡大表示の自動更新の持ち越し", () => {
   /** 新着ボタンのあるフォロー中タブを用意し、自動更新でのクリックを記録する。 */
   function addTimelineWithNewPosts() {
+    history.replaceState({}, "", "/home");
     const clicked = vi.fn();
     const button = element("button", { type: "button" });
     button.addEventListener("click", clicked);

@@ -5,6 +5,7 @@ import {
   mergeNotificationIds,
   type NotificationRecordStore,
 } from "./notification_record";
+import { createPageNewness, newnessPageKey } from "./page_newness";
 import {
   INITIAL_LOADING_STATE,
   POLL_INTERVAL_MS,
@@ -309,9 +310,12 @@ export function createNotificationNewnessTracker(
 // --- 副作用（import 時に実行される IIFE） ---
 
 (function () {
-  // tweetText 差分監視用の observer。waitAndClickNewPostsButton のボタン出現待ち
-  // observer とは別物であり、互いに干渉しないよう独立した変数で管理する。
-  let currentTweetObserver: MutationObserver | null = null;
+  // 更新後の監視（新着の出現・新着ピルの出現）の解除関数。互いに干渉しないよう別々に持ち、
+  // それぞれ同時に 1 本だけにする。
+  let stopNewTweetWatch: (() => void) | null = null;
+  let stopNewPostsButtonWatch: (() => void) | null = null;
+  // 更新後の監視を続ける最大時間（ms）。
+  const AFTER_RELOAD_WATCH_MS = 30000;
 
   // 検索ページの更新（スクロール往復）: 下へスクロールする距離の決め方。
   // 必要な距離はビューポート高さの約 21〜24%（実測: 実カラム高さ 1424px で 300px は
@@ -377,13 +381,17 @@ export function createNotificationNewnessTracker(
    * それ以外は現在位置を観測値として記録する。往復の実行中は往復の位置を崩さない。
    */
   function correctExternalScrollOffset(): void {
+    // 位置の読み出しはレイアウトを強制するので、補正しないページでは読まない（未観測に戻す）
+    if (!isScrollRoundtripPage()) {
+      lastObservedTop = null;
+      return;
+    }
     const el = document.scrollingElement;
     if (!el) return;
     const top = el.scrollTop;
     if (
       top > 0 &&
       lastObservedTop === 0 &&
-      isScrollRoundtripPage() &&
       !scrollRoundtripRunning &&
       !isLikelyUserScroll()
     ) {
@@ -399,6 +407,7 @@ export function createNotificationNewnessTracker(
    * 先頭以外を表示している間に見えたものは、報告せず基準へ取り込まない。
    */
   function handleScrollRoundtripPageChange(): void {
+    pageNewness.enter(currentPageKey());
     if (scrollRoundtripRunning) return;
     correctExternalScrollOffset();
     if (!isScrollRoundtripPage()) return;
@@ -449,11 +458,35 @@ export function createNotificationNewnessTracker(
     invoke("report_new_posts_count", { count }).catch(() => {});
   }
 
-  // 通常ページ: status ID の最大値（Snowflake ID は時系列で単調増加）
-  const statusIdTracker = createNewnessTracker<string>(
-    collectMaxStatusId,
-    compareStatusIds,
-  );
+  // 通常ページ: status ID の最大値（Snowflake ID は時系列で単調増加）。基準はページごとに分ける
+  const pageNewness = createPageNewness({
+    readIds: (section) =>
+      xdom()
+        .postsIn(section)
+        .map(extractStatusId)
+        .filter((id) => id !== null),
+    createTracker: () =>
+      createNewnessTracker<string>(collectMaxStatusId, compareStatusIds),
+    now: () => Date.now(),
+  });
+  let lastPageKey = "";
+
+  // 元のページの上に重なって開く画面（写真・動画のビューア、投稿画面）。裏の一覧は残る。
+  function isOverlayPath(pathname: string): boolean {
+    return (
+      xdom().isMediaViewerPathname(pathname) ||
+      /\/mediaviewer\/?$/i.test(pathname) ||
+      pathname.startsWith("/compose/")
+    );
+  }
+
+  /** 新着の基準を分けるページ。上に重なる画面では、開く前のページのままとみなす。 */
+  function currentPageKey(): string {
+    if (lastPageKey === "" || !isOverlayPath(location.pathname))
+      lastPageKey = newnessPageKey(location);
+    return lastPageKey;
+  }
+
   // 通知ページ: 通知の時刻（いいね通知等は status リンクを持たないため ID は使えない）と、
   // 時刻の無い通知のための識別子の集合。前回の記録は起動をまたいで引き継ぐ。
   const notificationTracker = createNotificationNewnessTracker(
@@ -465,7 +498,8 @@ export function createNotificationNewnessTracker(
   }
 
   function getNewnessTracker(): NewnessTracker {
-    return isNotificationsPage() ? notificationTracker : statusIdTracker;
+    pageNewness.enter(currentPageKey());
+    return isNotificationsPage() ? notificationTracker : pageNewness;
   }
 
   /**
@@ -478,6 +512,21 @@ export function createNotificationNewnessTracker(
     return getNewnessTracker().absorb(section);
   }
 
+  /** section の変化を一定時間だけ監視し、解除関数を返す。 */
+  function watchSection(
+    section: HTMLElement,
+    onChange: (stop: () => void) => void,
+  ): () => void {
+    const stop = (): void => {
+      observer.disconnect();
+      clearTimeout(timeoutId);
+    };
+    const observer = new MutationObserver(() => onChange(stop));
+    const timeoutId = setTimeout(stop, AFTER_RELOAD_WATCH_MS);
+    observer.observe(section, { childList: true, subtree: true });
+    return stop;
+  }
+
   /**
    * 見たことのある最新より新しいポスト（通知ページでは通知）の出現を最大 30 秒監視し、
    * 出現したら新着として 1 回だけ報告する。
@@ -485,25 +534,17 @@ export function createNotificationNewnessTracker(
   function waitForNewTweet(): void {
     const section = xdom().timelineSection();
     if (!section) return;
-
-    // 前回の tweetText 差分監視 observer が残っていれば disconnect
-    if (currentTweetObserver) {
-      currentTweetObserver.disconnect();
-    }
+    stopNewTweetWatch?.();
 
     const tracker = getNewnessTracker();
     tracker.absorb(section);
 
-    let timeoutId: ReturnType<typeof setTimeout> | null = null;
-
-    const cleanUp = (): void => {
-      if (timeoutId !== null) {
-        clearTimeout(timeoutId);
+    const pageKey = currentPageKey();
+    stopNewTweetWatch = watchSection(section, (stop) => {
+      if (currentPageKey() !== pageKey) {
+        stop();
+        return;
       }
-      currentTweetObserver = null;
-    };
-
-    const observer = new MutationObserver(function () {
       // 新しく見えたものは、報告するかどうかに関わらず「見たことがある」ものとして取り込む。
       const foundNewer = tracker.absorb(section);
 
@@ -512,59 +553,130 @@ export function createNotificationNewnessTracker(
       // ただしユーザー操作によらないずれ（遅れて挿入された新着等）は先に先頭へ補正する。
       correctExternalScrollOffset();
       if (isScrolling()) {
-        observer.disconnect();
-        cleanUp();
+        stop();
         return;
       }
 
       if (foundNewer) {
-        observer.disconnect();
-        cleanUp();
+        stop();
         reportNewPostsCount(1);
       }
     });
-
-    observer.observe(section, { childList: true, subtree: true });
-
-    timeoutId = setTimeout(function () {
-      observer.disconnect();
-      cleanUp();
-    }, 30000);
-
-    currentTweetObserver = observer;
   }
 
+  // タイムラインの取得に最後に失敗したときのパス。成功したら null に戻す。
+  let failedTimelinePath: string | null = null;
+  // 取得を始めたときのパス。終わる前に別のページへ移ることがある。
+  const timelineRequestPaths = new Map<number, string>();
+
+  function onTimelineRequestFinished(
+    id: number,
+    status: number | undefined,
+  ): void {
+    const path = timelineRequestPaths.get(id) ?? location.pathname;
+    timelineRequestPaths.delete(id);
+    if (status === undefined) return;
+    const failed = status === 0 || status >= 400;
+    failedTimelinePath = failed ? path : null;
+    // 新着の監視は続ける（X 自身の再取得で入った新着を報告するため）
+    if (status >= 400) stopNewPostsButtonWatch?.();
+  }
+
+  /**
+   * 見つけたボタンを新着ピルとして押してよいか。
+   * ショートカット「.」を示すボタンは確実にピル。それ以外は「投稿の外のボタン」という広い判定で
+   * 見つけたものなので、ピルが出るページ（ホームとリスト）に限り、取得に失敗した後は押さない
+   * （「返信をさらに表示」や再試行のボタンを押さないため。429 の後の再試行は制限を長引かせる）。
+   */
+  function isClickablePill(button: HTMLButtonElement): boolean {
+    if (button.getAttribute("aria-keyshortcuts") === ".") return true;
+    return (
+      /^\/(?:home|i\/lists\/\d+)\/?$/.test(location.pathname) &&
+      failedTimelinePath !== location.pathname
+    );
+  }
+
+  /** 新着ピルを押す。無ければ最大 30 秒、現れるのを待って 1 回だけ押す。 */
   function waitAndClickNewPostsButton(): void {
+    stopNewPostsButtonWatch?.();
     const btn = findNewPostsButton();
     if (btn) {
-      btn.click();
+      if (isClickablePill(btn)) clickByScript(btn);
       return;
     }
     const section = xdom().timelineSection();
     if (!section) return;
-    const observer = new MutationObserver(function () {
+    const startedAt = Date.now();
+    const pageKey = currentPageKey();
+    // 押すと先頭へ移動するため、待つ間に利用者が下へスクロールしていたら押さない。
+    // X の挿入でずれただけなら押して先頭へ戻す（ずれたままだと以後の自動更新が止まる）。
+    // 開始の直前の入力も数える（スクロールのアニメーションが遅れて始まるため）。
+    const isScrolledByUser = (): boolean =>
+      isScrolling() &&
+      (pointerHeld || lastUserInputAt >= startedAt - USER_INPUT_GRACE_MS);
+    stopNewPostsButtonWatch = watchSection(section, (stop) => {
       const found = findNewPostsButton();
-      if (found) {
-        observer.disconnect();
-        found.click();
-      }
+      if (!found) return;
+      stop();
+      // 旧 X では、取得の失敗が分かる（loadend）より先に再試行のボタンが描かれることがある。
+      // 次のタスクまで待ってから判断する。
+      const timerId = setTimeout(() => {
+        if (
+          found.isConnected &&
+          currentPageKey() === pageKey &&
+          isClickablePill(found) &&
+          !isScrolledByUser()
+        ) {
+          clickByScript(found);
+        }
+      }, 0);
+      stopNewPostsButtonWatch = () => clearTimeout(timerId);
     });
-    observer.observe(section, { childList: true, subtree: true });
-    setTimeout(function () {
-      observer.disconnect();
-    }, 30000);
   }
 
-  // 自前で送る入力（「.」キー・プルのタッチ）の送出中か。ユーザー操作・更新ローディングバーの合図に数えない（dispatchEvent は同期なので、送出中だけ真にする）。
-  let dispatchingOwnInput = false;
+  // 自前で送る入力（「.」キー・プルのタッチ・クリック）の送出中は印を立て、利用者の操作・更新ローディングバーの
+  // 合図に数えない（送出は同期なので、その間だけ真にする）。return_to_last_read.ts も読む。
+  function asOwnInput(send: () => void): void {
+    window.__mcxOwnInput = true;
+    try {
+      send();
+    } finally {
+      window.__mcxOwnInput = false;
+    }
+  }
 
   function dispatchOwnEvent(target: EventTarget, event: Event): void {
-    dispatchingOwnInput = true;
-    try {
-      target.dispatchEvent(event);
-    } finally {
-      dispatchingOwnInput = false;
+    asOwnInput(() => target.dispatchEvent(event));
+  }
+
+  function clickByScript(el: HTMLElement): void {
+    asOwnInput(() => el.click());
+  }
+
+  // 入力が止まったとみなすまでの時間（ms）。
+  const TYPING_IDLE_MS = 10_000;
+  let lastTypedAt = Number.NEGATIVE_INFINITY;
+  // 文字の変換中の入力欄。
+  let composingTarget: EventTarget | null = null;
+
+  /**
+   * 利用者が入力中か（入力中は更新の合図を送らない）。
+   * 入力欄にフォーカスが残っているだけでは入力中としない（自動更新が止まり続けるため）。
+   * 書きかけの投稿とダイアログの中の入力欄は、手が止まっていても裏の一覧を動かさない。
+   */
+  function isTyping(): boolean {
+    const field = document.activeElement;
+    if (!field || !xdom().isEditableTarget(field) || !document.hasFocus()) {
+      return false;
     }
+    if (field === composingTarget) return true;
+    if (Date.now() - lastTypedAt < TYPING_IDLE_MS) return true;
+    if (field.closest('[role="dialog"]')) return true;
+    // 検索ボックス（input）は、語が残っているのが普通なので数えない
+    if (field instanceof HTMLInputElement) return false;
+    const text =
+      field instanceof HTMLTextAreaElement ? field.value : field.textContent;
+    return (text ?? "").trim() !== "";
   }
 
   /**
@@ -574,13 +686,61 @@ export function createNotificationNewnessTracker(
    * ListTimeline / SearchByRawQuery）を起こす（実測、Windows）。入力中のときは何も送らない。
    */
   function dispatchRefreshShortcut(): void {
-    if (xdom().isEditableTarget(document.activeElement)) return;
-    for (const type of ["keydown", "keyup"]) {
-      dispatchOwnEvent(
-        document,
-        new KeyboardEvent(type, { key: ".", code: "Period", bubbles: true }),
-      );
+    if (isTyping()) return;
+    const focused = document.activeElement;
+    withoutActiveElement(() => {
+      for (const type of ["keydown", "keyup"]) {
+        dispatchOwnEvent(
+          document,
+          new KeyboardEvent(type, { key: ".", code: "Period", bubbles: true }),
+        );
+      }
+    });
+    if (focused instanceof HTMLElement && xdom().isEditableTarget(focused)) {
+      keepFocusAfterRefresh(focused);
     }
+  }
+
+  /**
+   * send の間だけ、フォーカスのある要素が無いように見せる。X は入力欄にフォーカスがあると
+   * 「.」キーを無視する（実測、Windows）。実際に外すと、選択範囲や候補の表示が崩れる。
+   */
+  function withoutActiveElement(send: () => void): void {
+    const own = Object.getOwnPropertyDescriptor(document, "activeElement");
+    Object.defineProperty(document, "activeElement", {
+      configurable: true,
+      get: () => document.body,
+    });
+    try {
+      send();
+    } finally {
+      if (own) Object.defineProperty(document, "activeElement", own);
+      else Reflect.deleteProperty(document, "activeElement");
+    }
+  }
+
+  // 更新の後、X が入力欄からフォーカスを外すまでの時間の上限（ms）。実測は 0.5〜0.8 秒。
+  const REFRESH_BLUR_WINDOW_MS = 3000;
+
+  /**
+   * 取得の後に X が外したフォーカスを入力欄へ戻す。戻さないと、続きの入力が X のショートカット
+   * （いいねなど）として働く。利用者が自分で外したときは戻さない。
+   */
+  function keepFocusAfterRefresh(field: HTMLElement): void {
+    const sentAt = Date.now();
+    const onBlur = (): void => {
+      const elapsed = Date.now() - sentAt;
+      if (elapsed >= REFRESH_BLUR_WINDOW_MS || lastUserInputAt >= sentAt)
+        return;
+      setTimeout(() => {
+        if (field.isConnected) field.focus({ preventScroll: true });
+      }, 0);
+    };
+    field.addEventListener("blur", onBlur, { once: true });
+    setTimeout(
+      () => field.removeEventListener("blur", onBlur),
+      REFRESH_BLUR_WINDOW_MS,
+    );
   }
 
   // プルして更新の指の動き（上から下へ引き下ろす）。
@@ -591,6 +751,8 @@ export function createNotificationNewnessTracker(
   // 先頭へ戻した直後は X がまだスクロール位置を更新しておらず、プルが無視される
   // （実測: 待ち 0ms は 1/3、100ms 以上は 3/3）。余裕を見て待ってから始める。
   const PULL_START_DELAY_MS = 250;
+  // 利用者が触れたままとみなす上限（ms）。
+  const POINTER_HELD_MAX_MS = 10_000;
   let pullRunning = false;
 
   /** Android（mobile）の init script にだけ付く目印。 */
@@ -612,17 +774,42 @@ export function createNotificationNewnessTracker(
     setTimeout(runPullGesture, PULL_START_DELAY_MS);
   }
 
+  /** プルの指の位置にある要素。 */
+  function pullTargetAt(x: number): Element {
+    const found =
+      typeof document.elementFromPoint === "function"
+        ? document.elementFromPoint(x, PULL_START_Y_PX + 150)
+        : null;
+    return found ?? document.body;
+  }
+
+  /**
+   * いまプルを送ってよいか。先頭を表示していて、利用者が触れておらず、指の位置がタイムラインの上にあること。
+   * ビューアやダイアログが開いていれば、指の位置はその要素になるので外れる。一覧が短いと指の位置は
+   * 余白になり、タイムラインを含む要素に当たるので、それも認める。
+   */
+  function canPullAt(x: number): boolean {
+    // 触れている要素が描き直されると、指を離したことが届かない。押したままの判定には上限を設ける
+    const isHeld =
+      pointerHeld && Date.now() - lastUserInputAt < POINTER_HELD_MAX_MS;
+    if (isScrolling() || isHeld) return false;
+    if (window.__mcxMediaPreviewHold === true) return false;
+    const section = xdom().timelineSection();
+    const target = pullTargetAt(x);
+    return (
+      section !== null && (section.contains(target) || target.contains(section))
+    );
+  }
+
   function runPullGesture(): void {
     const finish = (): void => {
       pullRunning = false;
     };
     try {
-      if (xdom().isEditableTarget(document.activeElement)) return finish();
       const x = Math.round(window.innerWidth / 2);
-      const target =
-        (typeof document.elementFromPoint === "function"
-          ? document.elementFromPoint(x, PULL_START_Y_PX + 150)
-          : null) ?? document.body;
+      if (isTyping() || !canPullAt(x)) return finish();
+      const startPath = location.pathname;
+      const target = pullTargetAt(x);
       const touchAt = (y: number): Touch =>
         new Touch({
           identifier: 1,
@@ -652,13 +839,17 @@ export function createNotificationNewnessTracker(
       fire("touchstart", y, true);
       const step = (): void => {
         try {
-          if (y < endY) {
+          if (location.pathname !== startPath || !canPullAt(x)) {
+            // touchend だと更新や操作が成立しうるので、取り消しとして終える
+            fire("touchcancel", y, false);
+          } else if (y < endY) {
             y = Math.min(y + PULL_STEP_PX, endY);
             fire("touchmove", y, true);
             setTimeout(step, PULL_STEP_MS);
             return;
+          } else {
+            fire("touchend", endY, false);
           }
-          fire("touchend", endY, false);
         } catch {
           // 更新の失敗でページを壊さない
         }
@@ -718,7 +909,8 @@ export function createNotificationNewnessTracker(
   function reselectTab(): void {
     const tab = xdom().selectedTab();
     // リンクのタブ（a[role=tab]。探索ページなど）は押すと URL が変わるので押さない。
-    if (tab && !xdom().isFollowingTab(tab) && tab.tagName !== "A") tab.click();
+    if (tab && !xdom().isFollowingTab(tab) && tab.tagName !== "A")
+      clickByScript(tab);
   }
 
   function isSearchPage(): boolean {
@@ -822,6 +1014,8 @@ export function createNotificationNewnessTracker(
       }
     };
     try {
+      // 偽装の合図では、開いているメニューなどを閉じさせない
+      window.__mcxFakingVisibility = true;
       setVisibility("hidden");
       emit();
       setVisibility("visible");
@@ -829,6 +1023,7 @@ export function createNotificationNewnessTracker(
     } catch {
       // 更新の失敗でページを壊さない（下の finally で必ず元へ戻す）
     } finally {
+      window.__mcxFakingVisibility = false;
       restore();
     }
     // 実際に非表示のカラム（Android の非アクティブタブなど）では、X に実際の状態を伝え直す。
@@ -1110,7 +1305,10 @@ export function createNotificationNewnessTracker(
       event.type === "start"
         ? requestStarted(loadingState, event.id)
         : requestFinished(loadingState, event.id);
-    if (event.type === "finish") {
+    if (event.type === "start") {
+      timelineRequestPaths.set(event.id, location.pathname);
+    } else {
+      onTimelineRequestFinished(event.id, event.status);
       reportTimelineResponse(event.status, event.headersRaw);
     }
   }
@@ -1306,7 +1504,7 @@ export function createNotificationNewnessTracker(
   /** ユーザー入力・スクロール・DOM 変化の常時監視を始め、解除関数を返す。 */
   function startWatchers(): () => void {
     const onUserInput = (event: Event): void => {
-      if (dispatchingOwnInput) return;
+      if (window.__mcxOwnInput) return;
       // 縦に動かないホイール（カラム群の横スクロール。scroll_event.ts が親へ中継する）は
       // カラム内のスクロール操作ではないので数えない。数えると、横スクロール直後の X の挿入が
       // ユーザー扱いになり、ずれたまま固着する。
@@ -1314,13 +1512,26 @@ export function createNotificationNewnessTracker(
       lastUserInputAt = Date.now();
     };
     const onPointerDown = (): void => {
-      if (dispatchingOwnInput) return;
+      if (window.__mcxOwnInput) return;
       pointerHeld = true;
     };
     const onPointerUp = (): void => {
-      if (dispatchingOwnInput) return;
+      if (window.__mcxOwnInput) return;
       pointerHeld = false;
       lastUserInputAt = Date.now();
+    };
+    // リンクや画像のドラッグでは mouseup が来ない。dragend も、元の要素が一覧から消えると window へ
+    // 届かないので、ボタンを押していない移動でも解除する。pointercancel は、タッチでは指を触れたまま
+    // スクロールが始まったときにも出るので使わない。
+    const onMouseMove = (event: Event): void => {
+      if (pointerHeld && (event as MouseEvent).buttons === 0) onPointerUp();
+    };
+    const onTyped = (event: Event): void => {
+      if (window.__mcxOwnInput || !xdom().isEditableTarget(event.target))
+        return;
+      lastTypedAt = Date.now();
+      if (event.type === "compositionstart") composingTarget = event.target;
+      if (event.type === "compositionend") composingTarget = null;
     };
     const onNavigation = (): void => {
       lastNavigationAt = Date.now();
@@ -1330,15 +1541,23 @@ export function createNotificationNewnessTracker(
       "mouseup",
       "touchend",
       "touchcancel",
+      "dragend",
       "blur",
+    ] as const;
+    const typingEvents = [
+      "input",
+      "keydown",
+      "compositionstart",
+      "compositionend",
     ] as const;
     // X 自身が処理する更新操作（選択中タブ・新着ピルのクリック、「.」キー）は
     // triggerReload を通らないため、ここでもバーを出す。
     const onRefreshClick = (event: Event): void => {
+      if (window.__mcxOwnInput) return;
       if (isLoadingRefreshClickTarget(event.target)) startRefreshLoading();
     };
     const onRefreshKeydown = (event: Event): void => {
-      if (dispatchingOwnInput) return;
+      if (window.__mcxOwnInput) return;
       if (isLoadingRefreshShortcut(event as KeyboardEvent)) {
         startRefreshLoading();
       }
@@ -1359,6 +1578,11 @@ export function createNotificationNewnessTracker(
       ),
       ...pointerUpEvents.map(
         (type) => [type, onPointerUp, passiveListenerOptions] as const,
+      ),
+      ["mousemove", onMouseMove, passiveListenerOptions],
+      // X が伝播を止めても届くよう capture で受ける
+      ...typingEvents.map(
+        (type) => [type, onTyped, refreshListenerOptions] as const,
       ),
       ["popstate", onNavigation, undefined],
       ["scroll", handleScrollRoundtripPageChange, passiveListenerOptions],
@@ -1391,9 +1615,12 @@ export function createNotificationNewnessTracker(
   installTimelineFetchObserver();
   window.__mcxTimelineXhrListener = handleTimelineXhrEvent;
   window.__multiColumnX.triggerReload = triggerReload;
+  pageNewness.enter(currentPageKey());
   const disposeWatchers = startWatchers();
   window.__multiColumnX.disposeAutoReloadWatchers = function (): void {
     disposeWatchers();
+    stopNewTweetWatch?.();
+    stopNewPostsButtonWatch?.();
     cancelSearchShift?.();
     disposeRefreshLoading();
   };
