@@ -93,3 +93,24 @@ describe("frontend のジョブ分割で検査が抜けない", () => {
     expect(commands).toContain(command);
   });
 });
+
+describe("Pages の書き込み権限は公開するジョブだけに付く", () => {
+  it("ワークフロー全体の権限は読み取りだけ", () => {
+    const permissions = readWorkflow("pages.yml").match(
+      /^permissions:\n((?:  .*\n)*)/m,
+    )?.[1];
+
+    expect(permissions).toBe("  contents: read\n");
+  });
+
+  it("build ジョブは書き込み権限を持たない", () => {
+    expect(jobBlock("pages.yml", "build")).not.toContain(": write");
+  });
+
+  it("deploy ジョブは公開に必要な権限を持つ", () => {
+    const job = jobBlock("pages.yml", "deploy");
+
+    expect(job).toContain("pages: write");
+    expect(job).toContain("id-token: write");
+  });
+});
