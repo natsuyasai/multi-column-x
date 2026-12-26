@@ -4,6 +4,7 @@ import i18n from "@/i18n";
 import { IPC_COMMANDS } from "../constants/ipc";
 import { sortByOrder } from "../lib/columnOrder";
 import { logError } from "../lib/log";
+import { deleteExternalColumnData } from "../services/externalColumn";
 import type {
   Account,
   ApiRateLimitBucket,
@@ -14,6 +15,7 @@ import type {
   LoadSettingsResult,
 } from "../types";
 import { DEFAULT_GLOBAL_SETTINGS } from "../types";
+import { orphanedExternalColumnIds } from "./orphanedExternalColumns";
 import { loadablePresetColumns } from "./presetColumns";
 
 /** 設定の読み込み失敗時にユーザーへ見せる通知文（退避先があればそのパスを含める） */
@@ -175,13 +177,19 @@ function createRestoreSlice(set: SetState, get: GetState) {
       void get().saveSettings();
     },
     applyRestoredSettings: (settings: AppSettings) =>
-      set({
+      set(({ globalSettings: current }) => ({
         columns: sortByOrder(settings.columns.map(migrateColumn)),
         globalSettings: {
           ...DEFAULT_GLOBAL_SETTINGS,
           ...settings.globalSettings,
+          // 復元しない項目。復元中の変更（再認証で登録された削除予定など）はまだ保存されておらず、
+          // 復元結果の値は古いので、メモリの値を残して finishRestore の保存に任せる
+          pendingDataDirectoryDeletions: current.pendingDataDirectoryDeletions,
+          uiScale: current.uiScale,
+          hardwareVideoDecodeEnabled: current.hardwareVideoDecodeEnabled,
+          h264DownloadPromptDismissed: current.h264DownloadPromptDismissed,
         },
-      }),
+      })),
   } satisfies Partial<AppStore>;
 }
 
@@ -379,6 +387,39 @@ function createGlobalSettingsActions(set: SetState, get: GetState) {
   } satisfies Partial<AppStore>;
 }
 
+/**
+ * 参照されなくなった外部サイトカラムのデータフォルダを消す。
+ * 保存できていないとディスクの設定はまだ参照しているので、保存に成功してから消す。
+ */
+async function deleteOrphanedExternalData(
+  get: GetState,
+  candidates: Column[],
+  saved: Promise<void>,
+): Promise<void> {
+  await saved;
+  const state = get();
+  if (
+    state.settingsSaveBlocked ||
+    state.settingsSaveFailed ||
+    state.restoreInProgress
+  ) {
+    return;
+  }
+  const ids = orphanedExternalColumnIds(
+    candidates,
+    state.columns,
+    state.globalSettings.presets,
+  );
+  for (const id of ids) {
+    const undeleted = await deleteExternalColumnData(id).catch((e) => {
+      logError("deleteOrphanedExternalData")(e);
+      return null;
+    });
+    // 使用中などで消せなかったフォルダは次回起動時に消す
+    if (undeleted) get().addPendingDataDirectoryDeletion(undeleted);
+  }
+}
+
 /** カラム構成のプリセットの保存・読み込み・削除（変更のたびに保存する） */
 function createPresetActions(set: SetState, get: GetState) {
   return {
@@ -397,24 +438,29 @@ function createPresetActions(set: SetState, get: GetState) {
     },
 
     loadPreset: (id: string) => {
-      const { accounts, globalSettings } = get();
+      const { accounts, columns: before, globalSettings } = get();
       const preset = globalSettings.presets.find((p) => p.id === id);
       if (!preset) return;
       const columns = loadablePresetColumns(preset, accounts);
       // 1 件も読み込めないプリセットで、現在の配置を消さない
       if (columns.length === 0 && preset.columns.length > 0) return;
       set({ columns: columns.map((c) => ({ ...c })) });
-      get().saveSettings();
+      void deleteOrphanedExternalData(get, before, get().saveSettings());
     },
 
     deletePreset: (id: string) => {
+      const deleted = get().globalSettings.presets.find((p) => p.id === id);
       set((state) => ({
         globalSettings: {
           ...state.globalSettings,
           presets: state.globalSettings.presets.filter((p) => p.id !== id),
         },
       }));
-      get().saveSettings();
+      void deleteOrphanedExternalData(
+        get,
+        deleted?.columns ?? [],
+        get().saveSettings(),
+      );
     },
   } satisfies Partial<AppStore>;
 }
