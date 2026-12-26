@@ -211,7 +211,7 @@ pub async fn open_add_account_window(
         if cancel_sentinel.exists() {
             log::info!("[open_add_account] cancel sentinel found at poll #{i}");
             let _ = std::fs::remove_file(&cancel_sentinel);
-            cleanup_created_data_dir(&data_dir);
+            discard_added_account(&account_id, &data_dir);
             return Err("cancelled".to_string());
         }
 
@@ -221,7 +221,7 @@ pub async fn open_add_account_window(
     }
 
     log::warn!("[open_add_account] timeout");
-    cleanup_created_data_dir(&data_dir);
+    discard_added_account(&account_id, &data_dir);
     Err("timeout".to_string())
 }
 
@@ -572,6 +572,18 @@ fn cleanup_created_data_dir(data_dir: &Path) {
     }
 }
 
+/// 追加を終えなかったアカウントの、作成済みの保存先とログイン状態を片付ける。失敗はログのみ。
+#[cfg(mobile)]
+fn discard_added_account(account_id: &str, data_dir: &Path) {
+    cleanup_created_data_dir(data_dir);
+    #[cfg(target_os = "android")]
+    if let Err(e) = crate::android_bridge::schedule_profile_deletion(account_id) {
+        log::warn!("[open_add_account] failed to schedule the profile deletion: {e}");
+    }
+    #[cfg(not(target_os = "android"))]
+    let _ = account_id;
+}
+
 /// ログイン画面（AddAccount Activity）を起動した結果を確かめる。失敗なら作成済みの保存先を消してエラーを返す
 /// （起動していない画面の結果を待ち続けないため）。
 #[cfg(any(test, target_os = "android"))]
@@ -639,6 +651,17 @@ fn is_safe_deletable_data_dir(path: &Path, app_data: &Path) -> bool {
         || crate::commands::webview::is_external_column_data_dir(path, app_data)
 }
 
+/// アカウントのデータフォルダ（`<app_data>/accounts/account-<id>`）からアカウント ID を取り出す。
+/// それ以外のパス（外部カラムのフォルダ、アカウントのフォルダの中など）は None。
+#[cfg(any(test, target_os = "android"))]
+fn account_id_from_data_dir<'a>(path: &'a Path, app_data: &Path) -> Option<&'a str> {
+    if path.parent()? != app_data.join("accounts") {
+        return None;
+    }
+    let id = path.file_name()?.to_str()?.strip_prefix("account-")?;
+    (!id.is_empty()).then_some(id)
+}
+
 #[tauri::command]
 pub async fn delete_account_data(
     caller: tauri::Webview,
@@ -650,6 +673,11 @@ pub async fn delete_account_data(
     let path = PathBuf::from(&data_directory);
     if !is_safe_deletable_data_dir(&path, &app_data) {
         return Err("invalid account data directory".to_string());
+    }
+    // Android のログイン状態は WebView Profile にあり、フォルダを消しても残る
+    #[cfg(target_os = "android")]
+    if let Some(account_id) = account_id_from_data_dir(&path, &app_data) {
+        crate::android_bridge::schedule_profile_deletion(account_id)?;
     }
     retry_with_delay(DELETE_RETRY_MAX_ATTEMPTS, DELETE_RETRY_INTERVAL, || async {
         if path.exists() {
@@ -924,6 +952,33 @@ mod tests {
         let app_data = Path::new("/data/app");
         let dir = app_data.join("accounts").join("account-abc");
         assert!(is_safe_deletable_data_dir(&dir, app_data));
+    }
+
+    #[test]
+    fn アカウントのデータフォルダからアカウントidを取り出す() {
+        let app_data = Path::new("/data/app");
+        let dir = app_data.join("accounts").join("account-abc-123");
+        assert_eq!(account_id_from_data_dir(&dir, app_data), Some("abc-123"));
+    }
+
+    #[test]
+    fn アカウントのデータフォルダでなければアカウントidを取り出さない() {
+        let app_data = Path::new("/data/app");
+        let accounts = app_data.join("accounts");
+        for path in [
+            accounts.clone(),
+            accounts.join("account-"),
+            accounts.join("other"),
+            accounts.join("account-abc").join("sub"),
+            app_data.join("external_columns").join("column-abc"),
+            app_data.join("external_columns").join("account-abc"),
+        ] {
+            assert_eq!(
+                account_id_from_data_dir(&path, app_data),
+                None,
+                "path={path:?}"
+            );
+        }
     }
 
     #[test]

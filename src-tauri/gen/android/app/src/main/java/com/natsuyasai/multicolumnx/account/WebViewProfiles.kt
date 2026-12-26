@@ -131,6 +131,15 @@ object WebViewProfiles {
     }
   }
 
+  /** 名前を指定して [clearSession] を行う。プロファイルが無ければ作らずに何もしない。 */
+  fun clearSessionByName(profileName: String) {
+    try {
+      ProfileStore.getInstance().getProfile(profileName)?.let { clearSession(it) }
+    } catch (e: Exception) {
+      Log.w(TAG, "clearSessionByName: failed for $profileName: ${e.message}")
+    }
+  }
+
   /**
    * [profile] のログイン状態（Cookie とサイトのデータ）を消す。プロファイル自体は使用中に削除できないため、
    * 次回起動時の削除を待たずにセッションだけを無効にする。UI スレッドで呼ぶこと。

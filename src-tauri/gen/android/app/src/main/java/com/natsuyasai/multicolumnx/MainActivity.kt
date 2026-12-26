@@ -21,6 +21,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import com.natsuyasai.multicolumnx.account.AccountSessionRemover
 import com.natsuyasai.multicolumnx.account.AddAccount
 import com.natsuyasai.multicolumnx.account.WebViewProfiles
 import com.natsuyasai.multicolumnx.account.XUserIdDetector
@@ -112,6 +113,13 @@ class MainActivity : TauriActivity() {
     )
 
   private val xUserIdDetector = XUserIdDetector(uiThread)
+
+  private val accountSessionRemover =
+    AccountSessionRemover(
+      filesDir = { filesDir },
+      profilesSupported = { WebViewProfiles.isSupported },
+      clearSession = { name -> uiThread.runOnUiThread { WebViewProfiles.clearSessionByName(name) } },
+    )
 
   private val columnWebViewManager: ColumnWebViewManager =
     ColumnWebViewManager(
@@ -374,6 +382,12 @@ class MainActivity : TauriActivity() {
     intent.putExtra("mode", "reauth")
     if (expectedUserId != null) intent.putExtra("expectedUserId", expectedUserId)
     startActivity(intent)
+  }
+
+  // 削除したアカウントのログイン状態を消し、プロファイルを次回起動時の削除に予約する（本体は AccountSessionRemover）。
+  // 予約できなければ例外になり、Rust 側でエラーになる。JNI スレッドから呼ばれる。
+  fun scheduleProfileDeletion(accountId: String) {
+    accountSessionRemover.remove(accountId)
   }
 
   // GitHub Releases からダウンロードした APK でアプリを自己更新する（本体は ApkInstaller）。

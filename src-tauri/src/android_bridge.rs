@@ -183,6 +183,23 @@ pub fn launch_add_account_activity(account_id: &str) -> Result<(), String> {
     })
 }
 
+/// MainActivity.scheduleProfileDeletion(accountId) を呼び出し、アカウントのログイン状態を消してもらう。
+/// WebView Profile は使用中に削除できないため、Kotlin 側が記録して次回の起動時に削除する。
+/// 記録できなければ Err（呼び出し元は削除に失敗したものとして扱い、やり直せるようにする）。
+pub fn schedule_profile_deletion(account_id: &str) -> Result<(), String> {
+    call_activity_method(|env, activity| {
+        let j_account_id = new_jstring(env, account_id)?;
+        env.call_method(
+            activity,
+            "scheduleProfileDeletion",
+            "(Ljava/lang/String;)V",
+            &[JValue::Object(&*j_account_id)],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    })
+}
+
 /// MainActivity.launchReauthAccount(accountId, expectedUserId) 経由で
 /// AddAccount Activity を再認証モードで起動する。expectedUserId は null 可。
 pub fn launch_reauth_account_activity(
