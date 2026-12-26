@@ -1,8 +1,9 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { useEffect } from "react";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, userEvent, within } from "storybook/test";
 import { ColumnLayoutTab } from "@/components/AppSettingsPanel/ColumnLayoutTab";
+import { useColumnLayoutDraft } from "@/components/AppSettingsPanel/useColumnLayoutDraft";
 import { installThemeTokens } from "@/test-utils/storyTheme";
 import {
   expectAdjacentGap,
@@ -101,9 +102,26 @@ async function narrowViewport(width: number, height: number) {
   }
 }
 
-const meta: Meta<typeof ColumnLayoutTab> = {
+// 下書きはパネルが持つので、Story では hook を呼ぶ側を用意する
+function StoryTab({
+  columns,
+  accounts,
+  isMobile,
+}: Omit<ComponentProps<typeof ColumnLayoutTab>, "layout">) {
+  const layout = useColumnLayoutDraft(columns);
+  return (
+    <ColumnLayoutTab
+      columns={columns}
+      accounts={accounts}
+      isMobile={isMobile}
+      layout={layout}
+    />
+  );
+}
+
+const meta: Meta<typeof StoryTab> = {
   title: "Components/AppSettingsPanel/ColumnLayoutTab",
-  component: ColumnLayoutTab,
+  component: StoryTab,
   parameters: { layout: "fullscreen" },
   // Storybook は index.css を読まないため、--mcx-* のテーマ変数を Story 側で有効にする
   decorators: [
@@ -115,13 +133,11 @@ const meta: Meta<typeof ColumnLayoutTab> = {
   args: {
     columns,
     accounts,
-    onApply: fn(),
-    onCancel: fn(),
   },
 };
 
 export default meta;
-type Story = StoryObj<typeof ColumnLayoutTab>;
+type Story = StoryObj<typeof StoryTab>;
 
 export const Default: Story = {
   name: "デフォルト",
@@ -421,5 +437,45 @@ export const KeyboardFocusRingOnRadioRow: Story = {
     await expect(document.activeElement).toBe(radio);
     const label = radio.closest("label") as HTMLElement;
     await expect(getComputedStyle(label).outlineStyle).not.toBe("none");
+  },
+};
+
+export const Changed: Story = {
+  name: "変更したカードには「変更」の印と元の位置が出る",
+  play: async ({ canvasElement }) => {
+    installThemeTokens();
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "列1を削除" }));
+
+    const moved = canvas.getByRole("button", {
+      name: "テストアカウント - 通知",
+    });
+    await expect(moved).toHaveTextContent("変更");
+    await expect(moved).toHaveTextContent("列2 1行目");
+    // 枠の色でも強調し、カードの外へはみ出さない
+    const unchangedBorder = getComputedStyle(
+      canvas.getByRole("button", { name: "列を追加" }),
+    ).borderTopColor;
+    await expect(getComputedStyle(moved).borderTopColor).not.toBe(
+      unchangedBorder,
+    );
+    await expect(moved.scrollWidth).toBeLessThanOrEqual(moved.clientWidth);
+  },
+};
+
+export const Unassigned: Story = {
+  name: "未割当のカラムは列の上の帯に表示される",
+  args: {
+    columns: [
+      ...columns,
+      { ...columns[0], id: "col-3", label: "検索", gridRow: 0, gridCol: 0 },
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const area = within(canvas.getByTestId("unassigned-area"));
+    const card = area.getByRole("button", { name: "検索" });
+    await expect(card).toBeVisible();
+    await expect(card).not.toHaveTextContent("変更");
   },
 };

@@ -453,12 +453,27 @@
 .actions {
   display: flex;
   justify-content: flex-end;
+  align-items: center;
   gap: t.$space-2;
   padding: t.$space-3 1.25rem;
   flex-shrink: 0;
   flex-wrap: wrap;
 
   @include m.android-button-gap;
+}
+
+// 下部の欄の左側。変更件数と、適用できない理由
+.footerStatus {
+  display: flex;
+  flex-wrap: wrap;
+  gap: t.$space-1 t.$space-3;
+  margin-right: auto;
+  font-size: t.$font-size-xs;
+  color: var(--mcx-text-muted);
+}
+
+.footerBlocked {
+  color: var(--mcx-danger);
 }
 
 .cancelBtn {
@@ -473,19 +488,25 @@
   @include m.android-tap-target;
 
   @include m.hover-capable {
-    &:hover {
+    &:hover:not(:disabled) {
       background: var(--mcx-surface-hover);
       color: var(--mcx-text);
     }
   }
 
-  &:active {
+  &:active:not(:disabled) {
     background: var(--mcx-surface-hover);
     border-color: var(--mcx-text-tertiary);
   }
 
   &:focus-visible {
     @include m.focus-ring;
+  }
+
+  &:disabled {
+    color: var(--mcx-text-disabled);
+    border-color: var(--mcx-border-subtle);
+    cursor: default;
   }
 }
 
@@ -502,17 +523,22 @@
   @include m.android-tap-target;
 
   @include m.hover-capable {
-    &:hover {
+    &:hover:not(:disabled) {
       background: var(--mcx-accent-hover);
     }
   }
 
-  &:active {
+  &:active:not(:disabled) {
     background: var(--mcx-accent-hover);
   }
 
   &:focus-visible {
     @include m.focus-ring;
+  }
+
+  &:disabled {
+    cursor: default;
+    opacity: 0.5;
   }
 }
 

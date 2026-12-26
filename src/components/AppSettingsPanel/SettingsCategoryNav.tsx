@@ -4,7 +4,6 @@ import { useTabListKeyboard } from "@/hooks/useTabListKeyboard";
 import styles from "./AppSettingsPanel.module.scss";
 import {
   groupCategories,
-  type DraftCategoryId,
   type SettingsCategoryDef,
   type SettingsCategoryId,
 } from "./settingsCategories";
@@ -45,7 +44,7 @@ export const CategoryStatusMark: React.FC<{
 interface SettingsCategoryNavProps {
   categories: readonly SettingsCategoryDef[];
   current: SettingsCategoryId;
-  dirty: ReadonlySet<DraftCategoryId>;
+  dirty: ReadonlySet<SettingsCategoryId>;
   /** 入力エラーの印を付けるカテゴリ。無ければ null */
   errorCategory: SettingsCategoryId | null;
   /** ナビ項目の DOM id を作る（ページ本文の aria-labelledby から参照する） */
@@ -97,7 +96,7 @@ export const SettingsCategoryNav: React.FC<SettingsCategoryNavProps> = ({
                     <span>{t(`settings:panel.categories.${c.id}.label`)}</span>
                     <CategoryStatusMark
                       error={errorCategory === c.id}
-                      unapplied={dirty.has(c.id as DraftCategoryId)}
+                      unapplied={dirty.has(c.id)}
                     />
                   </button>
                 </li>

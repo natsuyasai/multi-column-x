@@ -9,16 +9,13 @@ import { ColumnLayoutEditor } from "./ColumnLayoutEditor";
 import { moveFilledLane } from "./columnLayoutState";
 import styles from "./ColumnLayoutTab.module.scss";
 import { ColumnOrderList } from "./ColumnOrderList";
-import {
-  useColumnLayoutDraft,
-  type ColumnLayoutDraft,
-} from "./useColumnLayoutDraft";
+import type { ColumnLayoutDraft } from "./useColumnLayoutDraft";
 
 interface ColumnLayoutTabProps {
   columns: Column[];
   accounts: Account[];
-  onApply: (columns: Column[]) => void;
-  onCancel: () => void;
+  /** 下書きはカテゴリを切り替えても消えないよう、パネルが持つ */
+  layout: ColumnLayoutDraft;
   isMobile?: boolean;
 }
 
@@ -76,12 +73,9 @@ const MobileOrderList: React.FC<MobileOrderListProps> = ({
 export const ColumnLayoutTab: React.FC<ColumnLayoutTabProps> = ({
   columns,
   accounts,
-  onApply,
-  onCancel,
+  layout,
   isMobile = false,
 }) => {
-  const { t } = useTranslation();
-  const layout = useColumnLayoutDraft(columns);
   const Content = isMobile ? MobileOrderList : ColumnLayoutEditor;
 
   return (
@@ -91,20 +85,12 @@ export const ColumnLayoutTab: React.FC<ColumnLayoutTabProps> = ({
         !isMobile && styles.containerDesktop,
       )}
     >
-      <Content layout={layout} columns={columns} accounts={accounts} />
-
-      <div className={styles.actions}>
-        <button type="button" className={styles.cancelBtn} onClick={onCancel}>
-          {t("settings:panel.actions.cancel")}
-        </button>
-        <button
-          type="button"
-          className={styles.applyBtn}
-          onClick={() => onApply(layout.merge(columns))}
-        >
-          {t("settings:panel.actions.apply")}
-        </button>
-      </div>
+      <Content
+        key={layout.revision}
+        layout={layout}
+        columns={columns}
+        accounts={accounts}
+      />
     </div>
   );
 };

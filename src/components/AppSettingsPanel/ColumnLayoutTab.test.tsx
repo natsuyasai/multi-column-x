@@ -4,6 +4,7 @@ import { describe, it, expect, vi } from "vitest";
 import { expectAccessibleControls } from "@/test-utils/a11y";
 import type { Account, Column } from "../../types";
 import { ColumnLayoutTab } from "./ColumnLayoutTab";
+import { useColumnLayoutDraft } from "./useColumnLayoutDraft";
 
 const baseSettings = {
   autoReloadEnabled: true,
@@ -142,18 +143,35 @@ const background: Column[] = [
 ];
 const search = column("search", 0, 0, { label: "検索" });
 
-type TabProps = Partial<React.ComponentProps<typeof ColumnLayoutTab>>;
+interface TabProps {
+  columns?: Column[];
+  isMobile?: boolean;
+  onApply?: (columns: Column[]) => void;
+}
 
-const renderTab = (props: TabProps = {}) =>
-  render(
-    <ColumnLayoutTab
-      columns={background}
-      accounts={mockAccounts}
-      onApply={vi.fn()}
-      onCancel={vi.fn()}
-      {...props}
-    />,
+/** 下書きはパネルが持つので、テストでは hook を呼ぶ側と適用ボタンを用意する */
+function Harness({
+  columns = background,
+  isMobile,
+  onApply,
+}: TabProps): React.ReactNode {
+  const layout = useColumnLayoutDraft(columns);
+  return (
+    <>
+      <ColumnLayoutTab
+        columns={columns}
+        accounts={mockAccounts}
+        isMobile={isMobile}
+        layout={layout}
+      />
+      <button type="button" onClick={() => onApply?.(layout.merge(columns))}>
+        適用
+      </button>
+    </>
   );
+}
+
+const renderTab = (props: TabProps = {}) => render(<Harness {...props} />);
 
 const lane = (col: number) => screen.getByTestId(`lane-${col}`);
 const unassignedArea = () => screen.getByTestId("unassigned-area");
@@ -290,7 +308,7 @@ describe("ColumnLayoutTab 配置の操作", () => {
     press("通知");
     fireEvent.click(screen.getByRole("radio", { name: "均等（自動）" }));
 
-    expect(card("通知")).toHaveTextContent(/^通知$/);
+    expect(card("通知")).toHaveTextContent(/^通知変更$/);
   });
 
   it("吹き出しから割り当てを解除すると未割当になり、フォーカスが移った先のカードへ戻る", () => {
@@ -424,87 +442,39 @@ describe("ColumnLayoutTab Android の並び順", () => {
   const renderMobile = (props: TabProps = {}) =>
     renderTab({ columns: mockColumns, isMobile: true, ...props });
   it("表示順序セクションが存在する", () => {
-    render(
-      <ColumnLayoutTab
-        columns={mockColumns}
-        accounts={mockAccounts}
-        onApply={vi.fn()}
-        onCancel={vi.fn()}
-        isMobile
-      />,
-    );
+    renderTab({ columns: mockColumns, isMobile: true });
     expect(screen.getByText("表示順序")).toBeInTheDocument();
   });
 
   it("縦積みのないケースでは各カラムが個別エントリとして表示される", () => {
-    render(
-      <ColumnLayoutTab
-        columns={mockColumns}
-        accounts={mockAccounts}
-        onApply={vi.fn()}
-        onCancel={vi.fn()}
-        isMobile
-      />,
-    );
+    renderTab({ columns: mockColumns, isMobile: true });
     const list = screen.getByTestId("order-list");
     expect(within(list).getAllByRole("listitem")).toHaveLength(2);
   });
 
   it("縦積みグループが1エントリとして表示される", () => {
     // c1, c2 が gridCol=1 に縦積み → グループ1、c3 が gridCol=2 → グループ2
-    render(
-      <ColumnLayoutTab
-        columns={mockColumnsWithStack}
-        accounts={mockAccounts}
-        onApply={vi.fn()}
-        onCancel={vi.fn()}
-        isMobile
-      />,
-    );
+    renderTab({ columns: mockColumnsWithStack, isMobile: true });
     const list = screen.getByTestId("order-list");
     // グループ数 = 2（gridCol=1 のグループ、gridCol=2 のグループ）
     expect(within(list).getAllByRole("listitem")).toHaveLength(2);
   });
 
   it("先頭グループの上へボタンは無効", () => {
-    render(
-      <ColumnLayoutTab
-        columns={mockColumns}
-        accounts={mockAccounts}
-        onApply={vi.fn()}
-        onCancel={vi.fn()}
-        isMobile
-      />,
-    );
+    renderTab({ columns: mockColumns, isMobile: true });
     const upButtons = screen.getAllByLabelText("上へ");
     expect(upButtons[0]).toBeDisabled();
   });
 
   it("末尾グループの下へボタンは無効", () => {
-    render(
-      <ColumnLayoutTab
-        columns={mockColumns}
-        accounts={mockAccounts}
-        onApply={vi.fn()}
-        onCancel={vi.fn()}
-        isMobile
-      />,
-    );
+    renderTab({ columns: mockColumns, isMobile: true });
     const downButtons = screen.getAllByLabelText("下へ");
     expect(downButtons[downButtons.length - 1]).toBeDisabled();
   });
 
   it("下へボタンでgridCol値が入れ替わり適用するとonApplyに反映される", () => {
     const onApply = vi.fn();
-    render(
-      <ColumnLayoutTab
-        columns={mockColumns}
-        accounts={mockAccounts}
-        onApply={onApply}
-        onCancel={vi.fn()}
-        isMobile
-      />,
-    );
+    renderTab({ columns: mockColumns, isMobile: true, onApply });
     const downButtons = screen.getAllByLabelText("下へ");
     fireEvent.click(downButtons[0]);
     fireEvent.click(screen.getByText("適用"));
@@ -517,15 +487,7 @@ describe("ColumnLayoutTab Android の並び順", () => {
 
   it("上へボタンでgridCol値が入れ替わり適用するとonApplyに反映される", () => {
     const onApply = vi.fn();
-    render(
-      <ColumnLayoutTab
-        columns={mockColumns}
-        accounts={mockAccounts}
-        onApply={onApply}
-        onCancel={vi.fn()}
-        isMobile
-      />,
-    );
+    renderTab({ columns: mockColumns, isMobile: true, onApply });
     const upButtons = screen.getAllByLabelText("上へ");
     fireEvent.click(upButtons[1]);
     fireEvent.click(screen.getByText("適用"));
@@ -538,15 +500,7 @@ describe("ColumnLayoutTab Android の並び順", () => {
 
   it("グループ移動後にorder値がgridCol順に正規化される", () => {
     const onApply = vi.fn();
-    render(
-      <ColumnLayoutTab
-        columns={mockColumns}
-        accounts={mockAccounts}
-        onApply={onApply}
-        onCancel={vi.fn()}
-        isMobile
-      />,
-    );
+    renderTab({ columns: mockColumns, isMobile: true, onApply });
     const downButtons = screen.getAllByLabelText("下へ");
     fireEvent.click(downButtons[0]);
     fireEvent.click(screen.getByText("適用"));
@@ -560,15 +514,7 @@ describe("ColumnLayoutTab Android の並び順", () => {
 
   it("縦積みグループを下へ移動すると全メンバーのgridColが変わる", () => {
     const onApply = vi.fn();
-    render(
-      <ColumnLayoutTab
-        columns={mockColumnsWithStack}
-        accounts={mockAccounts}
-        onApply={onApply}
-        onCancel={vi.fn()}
-        isMobile
-      />,
-    );
+    renderTab({ columns: mockColumnsWithStack, isMobile: true, onApply });
     // グループ1（gridCol=1, c1+c2）を下へ移動
     const downButtons = screen.getAllByLabelText("下へ");
     fireEvent.click(downButtons[0]);
@@ -585,28 +531,12 @@ describe("ColumnLayoutTab Android の並び順", () => {
   });
 
   it("各表示順序項目にドラッグハンドルが表示される", () => {
-    render(
-      <ColumnLayoutTab
-        columns={mockColumns}
-        accounts={mockAccounts}
-        onApply={vi.fn()}
-        onCancel={vi.fn()}
-        isMobile
-      />,
-    );
+    renderTab({ columns: mockColumns, isMobile: true });
     expect(screen.getAllByLabelText("ドラッグして並び替え")).toHaveLength(2);
   });
 
   it("縦積みグループでもドラッグハンドルはグループごとに1つ表示される", () => {
-    render(
-      <ColumnLayoutTab
-        columns={mockColumnsWithStack}
-        accounts={mockAccounts}
-        onApply={vi.fn()}
-        onCancel={vi.fn()}
-        isMobile
-      />,
-    );
+    renderTab({ columns: mockColumnsWithStack, isMobile: true });
     expect(screen.getAllByLabelText("ドラッグして並び替え")).toHaveLength(2);
   });
 
@@ -642,17 +572,5 @@ describe("ColumnLayoutTab デザイン原則（アクセシビリティ）", () 
     expect(heightInput()).toBeVisible();
     expect(unitSelect()).toBeVisible();
     expectAccessibleControls(container);
-  });
-
-  it("キャンセルと適用のボタンがそれぞれのコールバックを呼ぶ", () => {
-    const onApply = vi.fn();
-    const onCancel = vi.fn();
-    renderTab({ onApply, onCancel });
-
-    press("キャンセル");
-    press("適用");
-
-    expect(onCancel).toHaveBeenCalledTimes(1);
-    expect(onApply).toHaveBeenCalledTimes(1);
   });
 });

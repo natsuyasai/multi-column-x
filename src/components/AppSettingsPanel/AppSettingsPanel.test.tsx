@@ -3121,7 +3121,7 @@ describe("AppSettingsPanel 適用範囲", () => {
     },
   );
 
-  it.each(["カラム配置", "バックアップ", "メンテナンス", "このアプリについて"])(
+  it.each(["バックアップ", "メンテナンス", "このアプリについて"])(
     "下書き対象外のカテゴリ（%s）ではフッターに閉じるだけが表示される",
     (category) => {
       render(
@@ -3212,7 +3212,7 @@ describe("AppSettingsPanel 適用範囲", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  it("カラム配置カテゴリではページ内の適用で配置が反映される", () => {
+  it("カラム配置カテゴリでは下部の欄の適用で配置が反映される", () => {
     const onApplyLayout = vi.fn();
     const onClose = vi.fn();
     render(
@@ -3227,9 +3227,18 @@ describe("AppSettingsPanel 適用範囲", () => {
     openCategory("カラム配置");
     fireEvent.click(screen.getByRole("button", { name: "列を追加" }));
 
+    // 空の列の追加だけでは変更にならないので、カードを新しい列へ移して配置を変える
+    fireEvent.click(screen.getByRole("button", { name: "列を追加" }));
+    const firstLaneCard = () =>
+      screen.getByTestId("lane-1").querySelector("[data-card-id]")!;
+    fireEvent.click(firstLaneCard());
+    fireEvent.click(screen.getByRole("button", { name: "割り当て解除" }));
+    fireEvent.click(screen.getByRole("button", { name: "列2に割り当て" }));
     fireEvent.click(
-      within(screen.getByRole("region")).getByRole("button", { name: "適用" }),
+      screen.getByTestId("unassigned-area").querySelector("[data-card-id]")!,
     );
+
+    fireEvent.click(footer().getByRole("button", { name: "適用" }));
 
     expect(onApplyLayout).toHaveBeenCalledTimes(1);
     expect(onClose).toHaveBeenCalled();
@@ -4309,13 +4318,6 @@ describe("AppSettingsPanel 未適用の変更があるときの確認メッセ�
         });
       },
     ],
-    [
-      "「バックアップ」カテゴリのフッターの「閉じる」",
-      () => {
-        openCategory("バックアップ");
-        fireEvent.click(footer().getByRole("button", { name: "閉じる" }));
-      },
-    ],
   ])(
     "アプリ設定で未適用の変更があるときに%sで閉じようとすると確認メッセージが表示される",
     (_name, close) => {
@@ -4338,6 +4340,21 @@ describe("AppSettingsPanel 未適用の変更があるときの確認メッセ�
       expect(onClose).not.toHaveBeenCalled();
     },
   );
+
+  it("アプリ設定で未適用の変更があるときは即時反映のカテゴリでも「閉じる」ではなくキャンセルと適用が表示される", () => {
+    render(<AppSettingsPanel {...defaultProps} />);
+    changeThemeToLight();
+
+    openCategory("バックアップ");
+
+    expect(
+      footer().getByRole("button", { name: "キャンセル" }),
+    ).toBeInTheDocument();
+    expect(footer().getByRole("button", { name: "適用" })).toBeInTheDocument();
+    expect(
+      footer().queryByRole("button", { name: "閉じる" }),
+    ).not.toBeInTheDocument();
+  });
 
   it("Grok ボタンのスイッチを切り替えて閉じようとすると確認メッセージが表示され閲覧・フィルタに未適用の印が付く", () => {
     const onClose = vi.fn();

@@ -12,7 +12,8 @@
       "cancel": "キャンセル",
       "apply": "適用",
       "close": "閉じる",
-      "back": "戻る"
+      "back": "戻る",
+      "revert": "元に戻す"
     },
     "nav": {
       "label": "設定のカテゴリ",
@@ -79,7 +80,9 @@
     },
     "notices": {
       "notificationsOff": "通知オフ"
-    }
+    },
+    "changedCount": "変更 {{count}}件",
+    "unassignedBlocked": "未割当が{{count}}件あるため適用できません"
   },
   "general": {
     "popup": {
@@ -256,7 +259,9 @@
     "removeLane": "列{{col}}を削除",
     "addToLane": "列{{col}}に割り当て",
     "popoverLabel": "{{label}}の設定",
-    "heightInvalid": "1以上の整数を入力してください（%は100まで）"
+    "heightInvalid": "1以上の整数を入力してください（%は100まで）",
+    "changed": "変更",
+    "origin": "列{{col}} {{row}}行目"
   },
   "presets": {
     "saveTitle": "現在のレイアウトを保存",

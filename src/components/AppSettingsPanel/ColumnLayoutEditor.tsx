@@ -83,6 +83,7 @@ export const ColumnLayoutEditor: React.FC<ColumnLayoutEditorProps> = ({
       column={column}
       accounts={accounts}
       height={state.heights[column.id]}
+      change={layout.changes[column.id]}
       onPress={onPress}
     />
   );

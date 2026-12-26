@@ -10,6 +10,7 @@ import {
 export function useColumnLayoutDraft(columns: Column[]) {
   const [initial] = useState(() => createLayoutState(columns));
   const [state, setState] = useState(initial);
+  const [revision, setRevision] = useState(0);
   const ids = useMemo(() => new Set(columns.map((c) => c.id)), [columns]);
   const changes = useMemo(() => diffLayout(initial, state), [initial, state]);
   const changedCount = Object.keys(changes).filter((id) => ids.has(id)).length;
@@ -20,7 +21,12 @@ export function useColumnLayoutDraft(columns: Column[]) {
     dirty: changedCount > 0,
     unassignedCount: state.unassigned.filter((id) => ids.has(id)).length,
     update: setState,
-    reset: () => setState(initial),
+    /** 元に戻すたびに増える。画面側の選択状態や吹き出しを作り直すための key */
+    revision,
+    reset: () => {
+      setState(initial);
+      setRevision((n) => n + 1);
+    },
     merge: (latest: Column[]) => applyLayoutToColumns(state, latest),
   };
 }

@@ -12,7 +12,8 @@
       "cancel": "Cancel",
       "apply": "Apply",
       "close": "Close",
-      "back": "Back"
+      "back": "Back",
+      "revert": "Revert"
     },
     "nav": {
       "label": "Settings categories",
@@ -79,7 +80,9 @@
     },
     "notices": {
       "notificationsOff": "Notifications off"
-    }
+    },
+    "changedCount": "Changed: {{count}}",
+    "unassignedBlocked": "Cannot apply: {{count}} unassigned"
   },
   "general": {
     "popup": {
@@ -256,7 +259,9 @@
     "removeLane": "Remove column {{col}}",
     "addToLane": "Assign to column {{col}}",
     "popoverLabel": "Settings for {{label}}",
-    "heightInvalid": "Enter a whole number of 1 or more (up to 100 for %)"
+    "heightInvalid": "Enter a whole number of 1 or more (up to 100 for %)",
+    "changed": "Changed",
+    "origin": "Col {{col}} row {{row}}"
   },
   "presets": {
     "saveTitle": "Save current layout",

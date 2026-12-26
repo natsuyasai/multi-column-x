@@ -1,18 +1,33 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 
 export function useUnsavedChangesGuard(
   hasUnsavedChanges: boolean,
   onClose: () => void,
 ) {
   const [confirmOpen, setConfirmOpen] = useState(false);
+  /** 確認で破棄を選んだときの行き先 */
+  const leaveRef = useRef(onClose);
   const requestClose = useCallback(() => {
-    if (hasUnsavedChanges) setConfirmOpen(true);
-    else onClose();
+    if (hasUnsavedChanges) {
+      leaveRef.current = onClose;
+      setConfirmOpen(true);
+    } else onClose();
   }, [hasUnsavedChanges, onClose]);
+  /** 閉じる以外の方法で画面を離れるときも確認する */
+  const requestLeave = useCallback((leave: () => void) => {
+    leaveRef.current = leave;
+    setConfirmOpen(true);
+  }, []);
   const confirmDiscard = useCallback(() => {
     setConfirmOpen(false);
-    onClose();
-  }, [onClose]);
+    leaveRef.current();
+  }, []);
   const cancelConfirm = useCallback(() => setConfirmOpen(false), []);
-  return { confirmOpen, requestClose, confirmDiscard, cancelConfirm };
+  return {
+    confirmOpen,
+    requestClose,
+    requestLeave,
+    confirmDiscard,
+    cancelConfirm,
+  };
 }

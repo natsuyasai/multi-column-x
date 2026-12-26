@@ -162,6 +162,23 @@
   }
 }
 
+// 開いた時点から変えたカード。色だけでなく「変更」の文字でも示す
+.card.cardChanged {
+  border-color: var(--mcx-warning);
+}
+
+// 1行目の右端に置き、カードの高さを増やさない
+.cardBadge {
+  flex-shrink: 0;
+  align-self: flex-start;
+  color: var(--mcx-warning);
+  font-weight: 600;
+}
+
+.cardOrigin {
+  color: var(--mcx-text-muted);
+}
+
 .cardRow {
   display: flex;
   align-items: flex-end;
