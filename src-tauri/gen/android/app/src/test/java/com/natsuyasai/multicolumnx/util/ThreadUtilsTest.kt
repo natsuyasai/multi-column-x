@@ -69,12 +69,10 @@ class ThreadUtilsTest {
   }
 
   @Test
-  fun `取り消さない指定なら時間切れの後でも実行される`() {
+  fun `取り消さない指定なら時間切れでも失敗にせず後から実行される`() {
     val counter = AtomicInteger(0)
     var queued: Runnable? = null
-    assertThrows(TimeoutException::class.java) {
-      runSyncOnThread(runner = { queued = it }, timeoutMs = 10, cancelOnTimeout = false) { counter.incrementAndGet() }
-    }
+    runSyncOnThread(runner = { queued = it }, timeoutMs = 10, cancelOnTimeout = false) { counter.incrementAndGet() }
     queued?.run()
     assertEquals(1, counter.get())
   }

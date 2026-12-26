@@ -12,8 +12,8 @@ private const val UI_WAIT_TIMEOUT_MS = 5000L
  *
  * 時間切れのとき、まだ始まっていない [action] は取り消す（失敗を返した後で画面だけが出るのを防ぐ）。
  * すでに始まっていれば取り消せないため、もう一度 [timeoutMs] だけ待つ。
- * [cancelOnTimeout] を false にすると取り消さず、後から必ず実行される（WebView の破棄など、
- * 行われないと残り続ける処理に使う）。
+ * [cancelOnTimeout] を false にすると、時間切れでも取り消さず、待つのをやめて戻る（例外にしない）。
+ * 後から必ず実行されるため失敗ではない。WebView の破棄など、行われないと残り続ける処理に使う。
  */
 fun runSyncOnThread(
   runner: (Runnable) -> Unit,
@@ -34,8 +34,8 @@ fun runSyncOnThread(
       }
     },
   )
-  if (latch.await(timeoutMs, TimeUnit.MILLISECONDS)) return
-  val alreadyStarted = if (cancelOnTimeout) !claimed.compareAndSet(false, true) else claimed.get()
+  if (latch.await(timeoutMs, TimeUnit.MILLISECONDS) || !cancelOnTimeout) return
+  val alreadyStarted = !claimed.compareAndSet(false, true)
   if (alreadyStarted && latch.await(timeoutMs, TimeUnit.MILLISECONDS)) return
   throw TimeoutException("action did not finish within ${timeoutMs}ms")
 }
