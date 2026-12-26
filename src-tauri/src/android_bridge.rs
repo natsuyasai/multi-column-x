@@ -2,7 +2,6 @@
 //! MainActivity.onCreate → AppBridge.initContext(this) → ここの JNI 関数 の順で初期化される。
 
 use jni::objects::{GlobalRef, JClass, JObject, JString, JValue};
-use jni::sys::jboolean;
 use jni::{JNIEnv, JavaVM};
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::Mutex;
@@ -11,9 +10,6 @@ static MAIN_ACTIVITY: Mutex<Option<(JavaVM, GlobalRef)>> = Mutex::new(None);
 
 /// Tauri AppHandle（back ボタンでポップアップを閉じるイベント emit に使う）。
 static TAURI_APP: Mutex<Option<tauri::AppHandle>> = Mutex::new(None);
-
-/// 現在開いているポップアップウィンドウ数。back ボタン処理の可否判定に使う。
-static POPUP_COUNT: AtomicI32 = AtomicI32::new(0);
 
 /// JNI の Java 文字列を Rust の String にする。取得できなければ None。
 fn jstring_to_string(env: &mut JNIEnv, s: &JString) -> Option<String> {
@@ -33,39 +29,6 @@ fn current_app_handle() -> Option<tauri::AppHandle> {
 /// Java 文字列を生成する。失敗時はエラーを文字列にして返す。
 fn new_jstring<'local>(env: &mut JNIEnv<'local>, s: &str) -> Result<JString<'local>, String> {
     env.new_string(s).map_err(|e| e.to_string())
-}
-
-/// ポップアップ/コンポーズウィンドウが開かれたときに呼ぶ。
-pub fn increment_popup_count() {
-    POPUP_COUNT.fetch_add(1, Ordering::Relaxed);
-}
-
-/// ポップアップ/コンポーズウィンドウが閉じられたときに呼ぶ。
-pub fn decrement_popup_count() {
-    let prev = POPUP_COUNT.fetch_sub(1, Ordering::Relaxed);
-    if prev <= 0 {
-        POPUP_COUNT.store(0, Ordering::Relaxed);
-    }
-}
-
-/// AppBridge.closeTopPopup() から呼ばれる JNI エントリポイント。
-/// ポップアップが開いていれば close-topmost-popup イベントを emit して true を返す。
-/// 開いていなければ false を返してデフォルトの back 動作に委ねる。
-#[no_mangle]
-pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_closeTopPopup<'local>(
-    _env: JNIEnv<'local>,
-    _class: JClass<'local>,
-) -> jboolean {
-    use tauri::Emitter;
-    if POPUP_COUNT.load(Ordering::Relaxed) <= 0 {
-        return 0;
-    }
-    if let Some(app) = current_app_handle() {
-        let _ = app.emit(crate::ipc_constants::events::CLOSE_TOPMOST_POPUP, ());
-        1
-    } else {
-        0
-    }
 }
 
 /// AppBridge.onPopupSwitchSession(popupId, accountId, url) から呼ばれる JNI エントリポイント。
