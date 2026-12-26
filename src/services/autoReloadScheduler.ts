@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { IPC_COMMANDS, WEBVIEW_LABELS, WEBVIEW_SCRIPTS } from "@/constants/ipc";
 import {
+  AUTO_STOP_RATE_LIMIT_MAX_MS,
   decideWaitMs,
   detectAutoStop,
   enqueueOnce,
@@ -143,14 +144,14 @@ function dueEntries(entries: ReadonlyMap<string, Entry>, now: number): Entry[] {
  */
 function createRewindAwareClock(
   now: () => number,
-  onRewind: (ms: number) => void,
+  onRewind: (ms: number, now: number) => void,
 ): () => number {
   let last = -Infinity;
   return () => {
     const current = now();
     const rewound = last - current;
     last = current;
-    if (rewound > 0) onRewind(rewound);
+    if (rewound > 0) onRewind(rewound, current);
     return current;
   };
 }
@@ -168,14 +169,25 @@ function rewindRecords(
   }
 }
 
+/**
+ * 拒否による停止は「検知から 15 分」なので同じだけずらす。レート制限の期限はサーバーが返した
+ * 絶対時刻なのでずらさず（早く再開してしまう）、上限だけを今の時刻で掛け直す。
+ */
 function rewindStops(
   autoStops: Readonly<Record<string, AutoStop>>,
   ms: number,
+  now: number,
 ): Record<string, AutoStop> {
   return Object.fromEntries(
     Object.entries(autoStops).map(([accountId, stop]) => [
       accountId,
-      { ...stop, until: stop.until - ms },
+      {
+        ...stop,
+        until:
+          stop.reason === "rateLimit"
+            ? Math.min(stop.until, now + AUTO_STOP_RATE_LIMIT_MAX_MS)
+            : stop.until - ms,
+      },
     ]),
   );
 }
@@ -191,9 +203,9 @@ export function createAutoReloadScheduler(deps: SchedulerDeps) {
   const startsByAccount: Record<string, number[]> = {};
   let autoStops: Record<string, AutoStop> = {};
 
-  const currentTime = createRewindAwareClock(deps.now, (ms) => {
+  const currentTime = createRewindAwareClock(deps.now, (ms, now) => {
     rewindRecords(entries, startsByAccount, ms);
-    autoStops = rewindStops(autoStops, ms);
+    autoStops = rewindStops(autoStops, ms, now);
     if (lastStartAt !== null) lastStartAt -= ms;
   });
 

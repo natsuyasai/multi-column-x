@@ -1130,6 +1130,37 @@ describe("端末の時計が戻ったとき", () => {
     expect(s.stops()).toEqual({});
   });
 
+  it("レート制限による停止は、解除時刻より早く再開しない", () => {
+    const s = setup();
+    s.scheduler.setTargets([target]);
+    // 解除は T0 の 15 分後。端末の時計は 10 分進んでいた
+    s.setNow(600);
+    const resetAt = T0 / 1000 + 900;
+    s.scheduler.ingestTimelineResponse("acc", {
+      status: 200,
+      limit: 100,
+      remaining: 1,
+      reset: resetAt,
+    });
+    s.setNow(0);
+    s.scheduler.tick();
+    expect(s.stops().acc.until).toBe(resetAt * 1000);
+  });
+
+  it("レート制限による停止は、時計が大きく戻っても60分を超えて続かない", () => {
+    const s = setup();
+    s.scheduler.setTargets([target]);
+    s.scheduler.ingestTimelineResponse("acc", {
+      status: 200,
+      limit: 100,
+      remaining: 1,
+      reset: T0 / 1000 + 900,
+    });
+    s.setNow(-86_400);
+    s.scheduler.tick();
+    expect(s.stops().acc.until).toBe(T0 + (-86_400 + 3600) * 1000);
+  });
+
   it("戻った直後に作られたカラムの待ち時間は短くならない", () => {
     const s = setup();
     s.scheduler.setTargets([target]);
