@@ -680,7 +680,8 @@ class MainActivity : TauriActivity() {
   // showColumnWebView とは独立して呼び出せるため WebView の表示状態に影響しない。
   fun setAccountCookies(accountId: String) {
     if (WebViewProfiles.isSupported || accountId.isEmpty()) return
-    webViewFactory.setCookieForAccount(accountId)
+    // JNI スレッドには Looper が無く、removeAllCookies のコールバックが使えないため UI スレッドで行う
+    uiThread.runOnUiThread { webViewFactory.setCookieForAccount(accountId) }
   }
 
   // Profile API（アカウントごとのセッション分離）対応可否を返す。
