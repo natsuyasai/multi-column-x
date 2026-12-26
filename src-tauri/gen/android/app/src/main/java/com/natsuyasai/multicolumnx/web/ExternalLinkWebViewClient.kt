@@ -7,7 +7,6 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.annotation.RequiresApi
-import com.natsuyasai.multicolumnx.util.isInternalUrl
 import com.natsuyasai.multicolumnx.util.isLoginUrl
 
 /**
@@ -34,9 +33,17 @@ class ExternalLinkWebViewClient(
     request: WebResourceRequest,
   ): Boolean {
     val url = request.url.toString()
-    if (isInternalUrl(url)) return false
-    openUrlInBrowser(url)
-    return true
+    return when (decideLinkNavigation(url, request.isForMainFrame)) {
+      LinkNavigation.STAY -> false
+      LinkNavigation.OPEN_BROWSER -> {
+        openUrlInBrowser(url)
+        true
+      }
+      LinkNavigation.BLOCK -> {
+        Log.w(TAG, "shouldOverrideUrlLoading: blocked a non-http(s) navigation")
+        true
+      }
+    }
   }
 
   override fun onPageFinished(

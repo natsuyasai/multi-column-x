@@ -16,6 +16,7 @@ import com.natsuyasai.multicolumnx.account.getCookieProfileName
 import com.natsuyasai.multicolumnx.account.needsCookieFallback
 import com.natsuyasai.multicolumnx.account.parseCookieString
 import com.natsuyasai.multicolumnx.popup.PopupHelperSlot
+import com.natsuyasai.multicolumnx.util.isBrowsableUrl
 import java.io.File
 
 /**
@@ -142,8 +143,13 @@ class WebViewFactory(
     }
   }
 
-  // 指定 URL をシステムデフォルトブラウザで開く。
+  // 指定 URL（http / https のみ）をシステムデフォルトブラウザで開く。
   private fun openUrlInBrowser(url: String) {
+    // 新しいウィンドウのリンク（ExternalLinkWebChromeClient）からも呼ばれるため、ここでも確かめる
+    if (!isBrowsableUrl(url)) {
+      Log.w(TAG, "openUrlInBrowser: ignored a non-http(s) url")
+      return
+    }
     try {
       val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
       context.startActivity(intent)

@@ -71,3 +71,11 @@ fun isComposePostUrl(url: String?): Boolean {
   val rest = url.substring(prefix.length)
   return rest.isEmpty() || rest.startsWith("?") || rest.startsWith("#")
 }
+
+private val BROWSABLE_URL_PATTERN = Regex("^https?://", RegexOption.IGNORE_CASE)
+
+/**
+ * 外部ブラウザへ渡してよい URL か（http / https だけ）。
+ * intent: などを渡すと、ページから他のアプリの画面を直接開けてしまう。
+ */
+fun isBrowsableUrl(url: String): Boolean = BROWSABLE_URL_PATTERN.containsMatchIn(url)
