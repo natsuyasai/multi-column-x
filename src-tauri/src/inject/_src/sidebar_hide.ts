@@ -129,11 +129,23 @@
     expandMainAncestors(main);
   }
 
+  const APPLY_DELAY_MS = 100;
+  // DOM の変化が続いて後ろへ延び続けるときも、最初の変化からこの時間で必ず適用する
+  const APPLY_MAX_WAIT_MS = 500;
   let applyTimer: ReturnType<typeof setTimeout> | undefined;
+  let applyDeadline: number | null = null;
 
   function scheduleApply(): void {
+    const now = Date.now();
+    applyDeadline ??= now + APPLY_MAX_WAIT_MS;
     clearTimeout(applyTimer);
-    applyTimer = setTimeout(apply, 100);
+    applyTimer = setTimeout(
+      () => {
+        applyDeadline = null;
+        apply();
+      },
+      Math.max(0, Math.min(APPLY_DELAY_MS, applyDeadline - now)),
+    );
   }
 
   // 共有DOM監視ハブ(dom_observer.ts, window.__mcxDomObserver)経由でDOM変化を購読する。

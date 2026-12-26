@@ -1158,10 +1158,14 @@ describe("App (フック抽出前の特性テスト)", () => {
     useAppStore.setState({ columns: [columnB, columnA] });
     const { container } = render(<App />);
 
-    await waitFor(() => {
-      expect(createCallsOf("col-a").length).toBeGreaterThan(0);
-      expect(createCallsOf("col-b").length).toBeGreaterThan(0);
-    });
+    // 2 件目は 1 秒後に作られるため、既定の待ち時間（1 秒）では負荷で間に合わないことがある
+    await waitFor(
+      () => {
+        expect(createCallsOf("col-a").length).toBeGreaterThan(0);
+        expect(createCallsOf("col-b").length).toBeGreaterThan(0);
+      },
+      { timeout: 3000 },
+    );
     const xOfColA = (createCallsOf("col-a")[0][1] as any).args.x;
     const xOfColB = (createCallsOf("col-b")[0][1] as any).args.x;
     expect(xOfColA).not.toBe(xOfColB);

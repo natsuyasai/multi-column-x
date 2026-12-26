@@ -59,7 +59,7 @@ function setRepostConfig(
     whitelistWords: [],
     repostHiddenUserIds,
     globalRepostHiddenUserIds,
-  } as MultiColumnXConfig;
+  } as Partial<MultiColumnXConfig> as MultiColumnXConfig;
 }
 
 // 実DOMと同じ構造: リポストした人への <a> が socialContext の親、元投稿者への <a> は別に存在する

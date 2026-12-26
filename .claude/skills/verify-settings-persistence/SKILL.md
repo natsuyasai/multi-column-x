@@ -21,7 +21,7 @@ description: settings.json の永続化（アトミック書き込み・直前�
 リポジトリルートで:
 
 ```sh
-node .claude/skills/verify-settings-persistence/scripts/check.mjs            # 全シナリオ（15 秒程度）
+node .claude/skills/verify-settings-persistence/scripts/check.mjs            # 全シナリオ（2 分程度）
 node .claude/skills/verify-settings-persistence/scripts/check.mjs crash-safety
 ```
 
@@ -67,6 +67,7 @@ TLC の結果は、毎回 pstack の `/statechart` で読む。違反は最短�
 | `recover_settings_file` の検査                              | `Inspect`                                              |
 | 同 `fs::copy(prev, main)`                                   | `RestoreTruncate` → `RestoreFinish`                    |
 | `lib.rs` `setup`（復旧 → ストア生成）と `load_settings`     | `BuildStore`                                           |
+| `lib.rs` `settings_store_builder`（終了時の保存を止める）   | `Exit`（何も書かずに終わる）                           |
 
 ## 記録済みの指摘
 
@@ -79,11 +80,14 @@ TLC の結果は、毎回 pstack の `/statechart` で読む。違反は最短�
 3. **修正済み / P4 / ウィンドウ位置の保存がユーザーの設定を巻き戻す**（`finding-bounds-reverts-user`。今は `expect: null`）
    修正前は、`save_window_bounds` が `appSettings` を読む → `save_settings` が新しい設定をストアへ入れる → `save_window_bounds` が読んだ古い設定にウィンドウ位置を足して書き戻す、という順序で起こりえた。`appSettings` の読み取りと変更を `change_and_save_store` の `change` に入れ、`SAVE_LOCK` の内側で行うよう直した（`settings_file.rs` の `設定を読んで書き戻す間に保存された変更は巻き戻されない` が、割り込みを固定して確かめる）。
 
-当てはまる OS: P4 はデスクトップだけ（Android の書き手はユーザー設定の保存だけをこのモデルで扱う）。P1・P2 は全 OS が対象。
+当てはまる OS: P4 はデスクトップだけで、ウィンドウ位置を保存する場面（メインウィンドウを閉じるときの `CloseRequested`・再起動の `relaunch_app`・更新のインストール前の `save_window_state`）が対象（Android の書き手はユーザー設定の保存だけをこのモデルで扱う）。P1・P2 は全 OS が対象。
 
 `concurrent-popup` は、ポップアップの位置とサイズの記憶（トップレベルの別キー `popupWindowBounds` へ `store.set` → `save_store_atomically`。`appSettings` は読まない。デスクトップだけ）とユーザー設定の保存が並行しても P3・P4 が成立することを確かめる。
 
 `all-properties` は、障害も含めて P1〜P4 がすべて成立することを確かめる。
+
+4. **修正済み / P2 / 終了時のプラグインの書き込み**（`mutation-plugin-exit-save`）
+   ストアプラグインは `RunEvent::Exit` で `settings.json` を `fs::write` し直していた。当初のモデルにこの書き手が無く、見逃していた。`serialize` を必ず失敗させて止めた。テスト `終了イベントが起きても設定ファイルは書き換わらない`（`lib.rs`）が実際の終了イベントで確かめる。
 
 ## 本物の不具合かモデルの誤りか
 
@@ -102,21 +106,22 @@ TLC の結果は、毎回 pstack の `/statechart` で読む。違反は最短�
 | `mutation-direct-write`     | tmp + rename（main へ直接書く）                      | P2   |
 | `mutation-no-prev-restore`  | 復旧での `prev` からのコピー                         | P1   |
 | `mutation-unlocked-change`  | `appSettings` の読み取りと変更を排他の内側で行うこと | P4   |
+| `mutation-plugin-exit-save` | 終了時のストアプラグインの書き込みの停止             | P2   |
 
 ## 範囲と前提
 
-調べた範囲: ユーザー設定の保存 3 回（直列）、拡張機能の保存 1 回、ウィンドウ位置の保存 1 回、ポップアップ位置の記憶 1 回、強制終了 2 回、外的破損 1 回のあらゆる順序。`finding-*` はより小さい定数。成立はこの範囲のモデルについての結果。
+調べた範囲: ユーザー設定の保存 3 回（直列）、拡張機能の保存 1 回、ウィンドウ位置の保存 1 回、ポップアップ位置の記憶 1 回、強制終了 2 回、通常の終了 1 回、外的破損 1 回のあらゆる順序（`hypothetical-fix` は通常の終了を除く）。`finding-*` はより小さい定数。成立はこの範囲のモデルについての結果。
 
 前提:
 
 - `fs::rename` は不可分。ファイルシステムの実挙動は確認していない
 - 電源断は扱わない（プロセスの強制終了だけ）
+- 通常の終了では、途中だった保存はその時点で打ち切られる
 - 読み取り・書き込み・コピーはエラーにならない（容量不足や、他のプロセスによる占有などは扱わない。起動時に読み取れないときの `Unreadable` と書き込みの停止は `settings_file.rs` のテストで確かめる）
 - 外的破損は、`prev` が無事で保存の最中でないときだけ起きる。破損と強制終了が重なって両方失う場合は扱わない
 
 含まないもの:
 
-- **ストアプラグインの終了時の保存**（`RunEvent::Exit` で全ストアを `fs::write` で直接書く。`SAVE_LOCK` もアトミック書き込みも通らない）
 - `apply_restore`（保存失敗時のメモリの巻き戻しを含む）、`extensions::store::load` の破損値退避
 - `backup_broken_file` の退避ファイル、スキーマが合わないときの `backup_invalid_settings`、`settingsSaveBlocked`
 - `save_settings` がフロントの持つ古い `windowBounds` を書き戻す順序（P4 はユーザーの設定だけを見る）

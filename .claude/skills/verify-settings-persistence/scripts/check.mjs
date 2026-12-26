@@ -32,14 +32,16 @@ const BASE = {
   MaxBoundsSaves: 1,
   MaxPopupSaves: 1,
   MaxKills: 2,
+  MaxExits: 1,
   MaxCorrupt: 1,
   MutUnlockedChange: "FALSE",
   MutSkipValidCheck: "FALSE",
   MutDirectWrite: "FALSE",
   MutNoPrevRestore: "FALSE",
+  MutPluginExitSave: "FALSE",
 };
 // 並行保存の性質は、障害なし・2 回の保存で反例が出る
-const QUIET = { MaxUserSaves: 2, MaxKills: 0, MaxCorrupt: 0 };
+const QUIET = { MaxUserSaves: 2, MaxKills: 0, MaxExits: 0, MaxCorrupt: 0 };
 
 // expect: null = 違反なし。性質名 = その違反が出る（記録済みの指摘、または壊しの検出）
 // finding-stale-ext / finding-stale-bounds は、store.entries() を SAVE_LOCK の内側へ移して直した指摘。
@@ -106,6 +108,13 @@ const SCENARIOS = [
     inv: [P1],
     set: { MutNoPrevRestore: "TRUE" },
     expect: P1,
+  },
+  {
+    // 終了時のプラグインの書き込みを止めていなかったときの不具合
+    name: "mutation-plugin-exit-save",
+    inv: [P2],
+    set: { MutPluginExitSave: "TRUE" },
+    expect: P2,
   },
 ];
 

@@ -136,8 +136,9 @@ fn refuse_to_serialize(
 
 /// 起動時に設定ファイルを読み取れなかったなら、ストアを書き込めないものへ差し替えて Err を返す。
 ///
-/// このときのストアは空で、書き出すと読めなかっただけの正常な設定を失う。保存を断るだけでは足りない:
-/// ストアプラグインは終了時に、自動保存の有無によらず全ストアを直接ファイルへ書くため。
+/// このときのストアは空で、書き出すと読めなかっただけの正常な設定を失う。
+/// プラグインの終了時の保存は登録時（`lib.rs` の `settings_store_builder`）に止めてあるが、
+/// 登録のしかたが変わっても空の内容で上書きしないよう、ここでも書けないストアにする。
 /// `Store::close_resource` は登録も消し、次の `app.store()` が自動保存つきで作り直すので使わない。
 pub(crate) fn block_writes_if_unreadable(app: &tauri::AppHandle) -> Result<(), String> {
     let state = app.try_state::<SettingsRecoveryState>();

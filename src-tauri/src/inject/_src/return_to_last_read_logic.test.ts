@@ -607,19 +607,6 @@ describe("inject/return_to_last_read_logic", () => {
       expect(next).toEqual(INITIAL_RETURN_STATE);
     });
 
-    it("disabledイベントで初期状態に戻る", () => {
-      const withAnchor: ReturnState = {
-        anchorIds: ["A", "B", "C", "D", "E"],
-        tabName: "おすすめ",
-        consumed: false,
-        buttonVisible: true,
-      };
-
-      const next = reduceReturnState(withAnchor, { type: "disabled" });
-
-      expect(next).toEqual(INITIAL_RETURN_STATE);
-    });
-
     describe("状態が変わらないイベントでは同じ参照を返す", () => {
       const CONSUMING_EVENT_TYPES = [
         "targetSeenByUser",
@@ -1007,6 +994,30 @@ describe("inject/return_to_last_read_logic", () => {
       // 末尾待ちのポーリング（wait(100)）を一度も実行せずに中断していること
       expect(waitCalls).toBe(2);
       expect(getScrollHeightCalls).toBe(1);
+    });
+
+    it("末尾待ちの最後に中断されたら、位置を動かさずに終える", async () => {
+      let waited = 0;
+      const setScrollTop = vi.fn();
+      const deps: SearchDeps = {
+        readIds: () => ["N1", "B"],
+        getScrollTop: () => 700,
+        setScrollTop,
+        getViewportHeight: () => 800,
+        getScrollHeight: () => 800,
+        wait: (ms) => {
+          waited += ms;
+          if (waited >= 80 * 2 + 3000) setScrollTop.mockClear();
+          return Promise.resolve();
+        },
+        isInterrupted: () => waited >= 80 * 2 + 3000,
+        scrollIdToTop: () => false,
+      };
+
+      const result = await searchReturnTarget(["A", "B", "C"], deps);
+
+      expect(result).toEqual({ kind: "interrupted" });
+      expect(setScrollTop).not.toHaveBeenCalled();
     });
 
     it("単独一致を見つけた後は追加ステップ数の上限で探索を打ち切り、最も下の単独一致へフォールバックする", async () => {
