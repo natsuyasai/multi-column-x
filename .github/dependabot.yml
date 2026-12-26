@@ -1,0 +1,77 @@
+# 依存ライブラリと Action の自動更新（週次）。
+# Action は SHA ピン留めのため、ここで追従する。
+# この設定はデフォルトブランチ（main）のファイルが読まれる。PR は develop に向ける。
+# minor / patch はまとめて1本にし、major は個別の PR になる。
+# Tauri は npm と cargo の minor がそろっていないと CLI がビルドを止めるため、それぞれ別グループにする。
+# 片方だけが上がった PR は、もう片方の PR と合わせて取り込む。
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: "/"
+    target-branch: develop
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: npm
+    directory: "/"
+    target-branch: develop
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7
+    groups:
+      tauri:
+        patterns: ["@tauri-apps/*"]
+      npm-minor-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    # TypeScript 7.1 の導入と oxlint / oxfmt への置き換えを別の PR で進めているため、
+    # それらが決着するまで対象から外す（決着したら見直す）。
+    ignore:
+      - dependency-name: "typescript"
+      - dependency-name: "typescript-eslint"
+      - dependency-name: "eslint"
+      - dependency-name: "eslint-*"
+      - dependency-name: "@eslint/*"
+      - dependency-name: "prettier"
+
+  - package-ecosystem: cargo
+    directory: "/src-tauri"
+    target-branch: develop
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7
+    groups:
+      tauri:
+        patterns: ["tauri", "tauri-*"]
+      cargo-minor-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    ignore:
+      # jni 0.22 は API が大きく変わる。手作業で移行する（Issue #274）。
+      - dependency-name: "jni"
+        versions: [">=0.22"]
+
+  - package-ecosystem: gradle
+    directories:
+      - "/src-tauri/gen/android"
+      - "/src-tauri/gen/android/buildSrc"
+    target-branch: develop
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    cooldown:
+      default-days: 7
+    groups:
+      gradle-minor-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]

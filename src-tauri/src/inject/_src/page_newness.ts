@@ -9,7 +9,7 @@
 const SETTLE_MS = 2000;
 /** 移った後、一覧の丸ごとの入れ替わりを「新着」ではなく「読み込み」とみなす時間（ms）。 */
 const FRESH_MS = 30_000;
-/** 前に見たページへ戻った後、見覚えのある投稿が現れるのを待つ時間（ms）。 */
+/** 最初に開いたページへ戻った後、見覚えのある投稿が現れるのを待つ時間（ms）。 */
 const RESUME_WAIT_MS = 3000;
 
 interface SectionTracker {
@@ -19,7 +19,7 @@ interface SectionTracker {
 interface PageState {
   /**
    * normal: 通常の判定。fresh: 初めて移ってきたページで、前のページの投稿が残っていることがある。
-   * resumed: 前に見たページへ戻った直後で、同じく残っていることがある。
+   * resumed: 最初に開いたページへ戻った直後で、同じく残っていることがある。
    */
   phase: "normal" | "fresh" | "resumed";
   tracker: SectionTracker;
@@ -42,31 +42,36 @@ export interface PageNewness extends SectionTracker {
 }
 
 export function createPageNewness(deps: PageNewnessDeps): PageNewness {
-  const pages = new Map<string, PageState>();
+  // このカラムが最初に開いたページ（ホームのカラムならホーム、検索のカラムなら検索）。
+  let first: { key: string; page: PageState } | null = null;
   let current: { key: string; page: PageState } | null = null;
 
   function enter(key: string): void {
     if (current?.key === key) return;
     const now = deps.now();
     const leftoverIds = current?.page.lastIds ?? new Set<string>();
-    let page = pages.get(key);
-    if (page) {
-      page.leftoverIds = leftoverIds;
-      page.phase = page.lastIds.size > 0 ? "resumed" : "fresh";
-      page.enteredAt = now;
-    } else {
-      page = {
-        // 最初に開いたページには、前のページの投稿が残らない
-        phase: current ? "fresh" : "normal",
-        tracker: deps.createTracker(),
-        lastIds: new Set(),
+    if (first?.key === key && first.page.lastIds.size > 0) {
+      // 離れていた間に増えた分も新着として報告するため、基準を引き継ぐ
+      Object.assign(first.page, {
+        phase: "resumed",
         leftoverIds,
         enteredAt: now,
-        baselineAt: now,
-      };
-      pages.set(key, page);
+      });
+      current = first;
+      return;
     }
+    // ほかのページは開くたびに基準を作り直す（検索を開き直すたびに結果を新着としないため）
+    const page: PageState = {
+      // 最初に開いたページには、前のページの投稿が残らない
+      phase: current ? "fresh" : "normal",
+      tracker: deps.createTracker(),
+      lastIds: new Set(),
+      leftoverIds,
+      enteredAt: now,
+      baselineAt: now,
+    };
     current = { key, page };
+    if (!first || first.key === key) first = current;
   }
 
   function absorbFresh(page: PageState, section: Element, ids: string[]) {
