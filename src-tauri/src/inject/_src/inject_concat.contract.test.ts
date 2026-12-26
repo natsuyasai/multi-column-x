@@ -27,6 +27,7 @@ const CONCAT_TARGETS = [
   "keyboard_shortcut",
   "sidebar_hide",
   "mobile_area_hide",
+  "safe_area_reset",
   "notification_header_hide",
   "compose_only",
   "compose_dom",
@@ -49,6 +50,7 @@ const POPUP_CONCAT_TARGETS = [
   "compose_dom",
   "compose_spotlight",
   "compose_window",
+  "safe_area_reset",
 ];
 
 const built = import.meta.glob("../*.js", {
