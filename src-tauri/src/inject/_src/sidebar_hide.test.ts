@@ -202,6 +202,20 @@ describe("inject/sidebar_hide のapply", () => {
     });
   });
 
+  it("DOMの変化が続いていても最大500msほどで再適用される", async () => {
+    const sidebar = addSidebar();
+    await importSidebarHide();
+    sidebar.style.display = "";
+
+    const startedAt = performance.now();
+    while (performance.now() - startedAt < 900) {
+      document.body.appendChild(document.createElement("div"));
+      await wait(20);
+    }
+
+    expect(sidebar.style.display).toBe("none");
+  });
+
   it("短時間に複数回DOM変化が起きても100ms内なら1回のデバウンスにまとめられる", async () => {
     const sidebar = addSidebar();
     addPrimary();
