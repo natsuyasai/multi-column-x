@@ -212,7 +212,7 @@ async fn pick_save_path(
 }
 
 /// mp4 progressive を 1 ファイル（`file_index`=1, `file_count`=1）として `path` へ保存し、
-/// 進捗と完了/失敗を通知する。失敗時は途中のファイルを削除する。
+/// 進捗と完了/失敗を通知する。失敗時は `path` を変更しない。
 #[cfg(desktop)]
 async fn download_mp4_track(
     app: &tauri::AppHandle,
@@ -238,7 +238,7 @@ async fn download_mp4_track(
 }
 
 /// HLS の 1 トラック（映像または音声のメディアプレイリスト）を `path` へ保存し、
-/// 進捗と完了/失敗を通知する。失敗時は途中のファイルを削除する。
+/// 進捗と完了/失敗を通知する。失敗時は `path` を変更しない。
 #[cfg(desktop)]
 async fn download_hls_track(
     app: &tauri::AppHandle,
