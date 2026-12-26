@@ -60,7 +60,14 @@ class LinkNavigationTest {
 
   @Test
   fun `Xのカラムでログイン画面が出たら元のページへ戻す`() {
-    for (url in listOf("https://x.com/home", "https://twitter.com/home", "https://mobile.twitter.com/user/status/1", "https://pro.x.com/")) {
+    val xUrls =
+      listOf(
+        "https://x.com/home",
+        "https://twitter.com/home",
+        "https://mobile.twitter.com/user/status/1",
+        "https://pro.x.com/",
+      )
+    for (url in xUrls) {
       assertTrue(url, shouldRecoverFromLogin("https://x.com/i/flow/login", recoveryUrl = url))
     }
   }
