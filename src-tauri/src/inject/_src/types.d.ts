@@ -360,6 +360,10 @@ declare global {
     __mcxMediaPreview?: McxMediaPreviewApi;
     /** 拡大表示を要求してから閉じるまで true。auto_reload.ts が自動更新を持ち越す。 */
     __mcxMediaPreviewHold?: boolean;
+    /** auto_reload.ts が自前の入力（キー・タッチ・クリック）を送っている間だけ true。利用者の入力と区別する。 */
+    __mcxOwnInput?: boolean;
+    /** auto_reload.ts が表示状態を偽装して visibilitychange を送っている間だけ true。 */
+    __mcxFakingVisibility?: boolean;
     /** 動画の長押しメニューの情報。video_long_press_menu.ts が公開する。 */
     __mcxVideoMenuInfo?: { popupUrl: (element: Element) => string | null };
     /** Android のポップアップの起動スクリプトが、拡大表示を長押しで動かす目印。 */

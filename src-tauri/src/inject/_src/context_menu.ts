@@ -59,6 +59,8 @@ export function computeContextMenuPosition(
     window.addEventListener("popstate", closeIfOpen);
     window.addEventListener("pagehide", closeIfOpen);
     document.addEventListener("visibilitychange", () => {
+      // 通知の自動更新は、表示状態を偽装してこのイベントを送る（auto_reload.ts）
+      if (window.__mcxFakingVisibility) return;
       if (document.visibilityState === "hidden") closeIfOpen();
     });
     for (const name of ["pushState", "replaceState"] as const) {

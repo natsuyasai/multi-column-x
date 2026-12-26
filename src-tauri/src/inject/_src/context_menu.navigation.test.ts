@@ -109,6 +109,20 @@ describe("inject/context_menu のページ移動でメニューを閉じる", ()
     spy.mockRestore();
   });
 
+  it("自動更新が表示状態を偽装している間はメニューは閉じない", () => {
+    openMenu();
+    const spy = vi
+      .spyOn(document, "visibilityState", "get")
+      .mockReturnValue("hidden");
+    window.__mcxFakingVisibility = true;
+
+    document.dispatchEvent(new Event("visibilitychange"));
+
+    window.__mcxFakingVisibility = false;
+    expect(getMenu()).not.toBeNull();
+    spy.mockRestore();
+  });
+
   it("ページが表示状態のvisibilitychangeではメニューは閉じない", () => {
     openMenu();
     const spy = vi
