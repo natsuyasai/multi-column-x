@@ -97,7 +97,7 @@ The [User Guide](https://natsuyasai.github.io/multi-column-x/en/) covers how to 
 
 ### Prerequisites
 
-- [Node.js](https://nodejs.org/) 22 or later
+- [Node.js](https://nodejs.org/) 22.22.2 or later in the 22 line, 24.15.0 or later in the 24 line, or 26 or later (CI uses 24)
 - [pnpm](https://pnpm.io/installation) 12.26.0 (match `packageManager` in `package.json`; install with `corepack enable` or the official steps)
 - [Rust](https://rustup.rs/) / Cargo
 - [Tauri prerequisites](https://tauri.app/start/prerequisites/) (WebView2, etc.)

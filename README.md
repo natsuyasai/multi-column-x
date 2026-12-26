@@ -98,7 +98,7 @@
 
 ### 必要なもの
 
-- [Node.js](https://nodejs.org/) 22 以上
+- [Node.js](https://nodejs.org/) 22.22.2 以上の 22 系、24.15.0 以上の 24 系、または 26 以上（CI は 24）
 - [pnpm](https://pnpm.io/ja/installation) 12.26.0（`package.json` の `packageManager` に合わせる。`corepack enable` か公式の手順で導入）
 - [Rust](https://rustup.rs/) / Cargo
 - [Tauri の前提条件](https://tauri.app/start/prerequisites/)（WebView2 など）
