@@ -331,6 +331,16 @@ declare global {
     __mcxComposeDom?: McxComposeDom;
     /** Rust の起動スクリプトが定義する。PC の投稿カラムは column、投稿ウィンドウは window */
     __mcxComposeMode?: "column" | "window";
+    /** 送信の開始と終了の通知先。compose_window.ts が定義する */
+    __mcxComposeSendListener?: {
+      sendStarted: () => void;
+      sendFinished: () => void;
+    };
+    __mcxComposeSendPatched?: boolean;
+    /** Rust が投稿ウィンドウを隠す直前に呼ぶ。compose_window.ts が定義する */
+    __mcxComposeOnHidden?: () => void;
+    /** 直前の Esc を投稿ウィンドウを閉じる操作にしないか。compose_window.ts が定義する */
+    __mcxComposeEscBlocked?: () => boolean;
     /**
      * ツールバーの高さ分だけページ下端の領域を空ける。popup_toolbar_space.ts が公開し、
      * 戻り値は解除関数。addEndSpace は、ページの末尾にも同じ高さの余白を足すかどうか。

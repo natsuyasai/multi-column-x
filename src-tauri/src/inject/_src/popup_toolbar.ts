@@ -632,7 +632,7 @@ function extractVideoIdFromPlayer(startEl?: Element | null): string | null {
 
   if (escCloseEnabled) {
     document.addEventListener("keydown", function (e: KeyboardEvent) {
-      if (e.key === "Escape") {
+      if (e.key === "Escape" && !window.__mcxComposeEscBlocked?.()) {
         tauriInvoke(CLOSE_POPUP_WINDOW, { label: ownWebviewLabel() });
       }
     });

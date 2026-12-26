@@ -792,6 +792,17 @@ mod tests {
     }
 
     #[test]
+    fn 投稿ウィンドウの非表示は閉じるボタンもescも同じ関数を通る() {
+        let compose = production_code(include_str!("compose.rs"));
+        let popup = production_code(include_str!("popup.rs"));
+        // compose.rs は定義と×ボタン（CloseRequested）、popup.rs は閉じる操作（Esc）
+        assert_eq!(compose.matches("hide_compose_window(").count(), 2);
+        assert_eq!(popup.matches("hide_compose_window(").count(), 1);
+        assert_eq!(compose.matches(".hide()").count(), 1);
+        assert_eq!(popup.matches(".hide()").count(), 0);
+    }
+
+    #[test]
     fn アカウント用ヘルパーは全webviewに必要な設定を付ける() {
         let code = production_code(include_str!("builder.rs"));
         let helpers = ["account_webview_window", "account_child_webview"];

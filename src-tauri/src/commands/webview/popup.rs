@@ -826,7 +826,7 @@ pub async fn close_popup_window(
         };
         if is_persistent_compose {
             if let Some(w) = app.get_webview_window(&label) {
-                w.hide().map_err(|e| e.to_string())?;
+                super::compose::hide_compose_window(&w).map_err(|e| e.to_string())?;
                 return Ok(());
             }
         }

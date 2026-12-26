@@ -34,6 +34,15 @@ fn is_composer_page_url(url: &tauri::Url) -> bool {
         && (path == "/home" || path == "/compose" || path.starts_with("/compose/"))
 }
 
+/// 常駐の投稿ウィンドウを非表示にする。×と閉じる操作はどちらもここを通す。
+#[cfg(desktop)]
+pub(super) fn hide_compose_window(window: &tauri::WebviewWindow) -> tauri::Result<()> {
+    // 非表示の間に送信が終わっても、開き直した後に勝手に閉じないようにページへ知らせる。
+    // 知らせるのに失敗しても隠す操作は続ける
+    let _ = window.eval("window.__mcxComposeOnHidden?.()");
+    window.hide()
+}
+
 /// デスクトップ用: ツイート作成ウィンドウを新規作成し、常駐状態（`AppState.compose`）に登録する。
 /// ×ボタン（`CloseRequested`）では破棄せず非表示にする（常駐維持のため）。
 /// 破棄はアプリ終了時（lib.rs）と置換時（アカウント切替）のみ行う。
@@ -87,7 +96,7 @@ pub(super) fn create_compose_window(
         if let tauri::WindowEvent::CloseRequested { api, .. } = event {
             api.prevent_close();
             if let Some(w) = app_handle.get_webview_window(&label_for_handler) {
-                let _ = w.hide();
+                let _ = hide_compose_window(&w);
             }
         }
     });

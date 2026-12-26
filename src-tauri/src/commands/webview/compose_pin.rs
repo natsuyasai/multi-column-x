@@ -83,16 +83,18 @@ pub fn sync_compose_keep_open(
     crate::commands::require_main_caller(&caller)?;
     let state = app.state::<AppState>();
     remember(&state, enabled);
-    let compose = state.compose.lock().expect("compose mutex poisoned");
-    let Some(session) = compose.as_ref() else {
+    // 送る前にロックを放す（ロックを持ったまま他の処理を呼ばない）
+    let label = state
+        .compose
+        .lock()
+        .expect("compose mutex poisoned")
+        .as_ref()
+        .map(|session| session.label.clone());
+    let Some(label) = label else {
         return Ok(());
     };
-    app.emit_to(
-        session.label.as_str(),
-        events::COMPOSE_KEEP_OPEN_CHANGED,
-        enabled,
-    )
-    .map_err(|e| e.to_string())
+    app.emit_to(label.as_str(), events::COMPOSE_KEEP_OPEN_CHANGED, enabled)
+        .map_err(|e| e.to_string())
 }
 
 // モバイルには常駐の投稿ウィンドウのピンが無い。コマンドの一覧をそろえるためだけに置く。

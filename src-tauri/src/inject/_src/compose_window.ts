@@ -2,7 +2,11 @@
 //
 // PC の投稿ウィンドウだけの操作。下部バー（popup_toolbar.ts が作る）に足す。
 // 投稿欄のページ判定は compose_dom.ts のハブを使う。
+// 投稿の送信が終わった後に閉じる操作と、Esc で閉じてよいかの判定もここで受け持つ。
 // コマンド名定数の一覧は constants.ts、イベント名は src/constants/ipc.ts を参照
+import { createComposeAutoClose } from "./compose_autoclose_logic";
+import { installComposeSendWatch } from "./compose_send_watch";
+
 (function () {
   if (window.__mcxComposeMode !== "window") return;
 
@@ -10,6 +14,7 @@
   const GET_COMPOSE_KEEP_OPEN = "get_compose_keep_open";
   const SET_COMPOSE_KEEP_OPEN = "set_compose_keep_open";
   const COMPOSE_KEEP_OPEN_CHANGED = "compose-keep-open-changed";
+  const CLOSE_POPUP_WINDOW = "close_popup_window";
   const BUTTON_STYLE = [
     "background: #253341",
     "color: #e7e9ea",
@@ -99,8 +104,12 @@
     }, logFailure);
   }
 
+  function ownLabel(): string | undefined {
+    return window.__TAURI_INTERNALS__?.metadata?.currentWebview?.label;
+  }
+
   async function listenKeepOpen(button: HTMLButtonElement): Promise<void> {
-    const label = window.__TAURI_INTERNALS__?.metadata?.currentWebview?.label;
+    const label = ownLabel();
     await window.__TAURI__?.event?.listen<boolean>(
       COMPOSE_KEEP_OPEN_CHANGED,
       (event) => receiveKeepOpen(button, event.payload),
@@ -152,6 +161,46 @@
     update();
     watchDom(update);
   }
+
+  function watchSend(): void {
+    const autoClose = createComposeAutoClose({
+      keepOpen: () => keepOpen,
+      composerState: () => window.__mcxComposeDom?.composerState() ?? "unknown",
+      close: () => {
+        invokeCommand(CLOSE_POPUP_WINDOW, { label: ownLabel() }).catch(
+          logFailure,
+        );
+      },
+      schedule: (callback, delayMs) => {
+        const timer = setTimeout(callback, delayMs);
+        return () => clearTimeout(timer);
+      },
+    });
+    window.__mcxComposeOnHidden = autoClose.windowHidden;
+    installComposeSendWatch(autoClose);
+  }
+
+  // X は Esc を受けて付属の画面を閉じるため、閉じる前（キャプチャ段階）の状態を覚える
+  function watchEscape(): void {
+    let blocked = false;
+    window.addEventListener(
+      "keydown",
+      (event) => {
+        if (event.key !== "Escape") return;
+        blocked =
+          window.__mcxComposeDom?.hasOpenLayer() === true ||
+          event.isComposing ||
+          // 変換の確定直後は isComposing が偽でも 229 が届くことがある
+          event.keyCode === 229;
+      },
+      true,
+    );
+    window.__mcxComposeEscBlocked = () => blocked;
+  }
+
+  // X が通信の関数を控える前に差し替えるため、DOM を待たずに始める
+  watchSend();
+  watchEscape();
 
   function addToolbarButtons(): void {
     const toolbar = document.getElementById("tv-popup-toolbar");
