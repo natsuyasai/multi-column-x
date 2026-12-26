@@ -100,6 +100,28 @@ describe("inject/small_image", () => {
     });
   });
 
+  it("1回の通知に複数の追加が含まれても走査は1回だけ行い、すべて縮小する", async () => {
+    setConfig({ smallImageEnabled: true, smallImageWidth: "40%" });
+    await importSmallImage();
+    const scan = vi.spyOn(document.body, "querySelectorAll");
+
+    const roots = [addTweetPhoto(), addTweetPhoto(), addTweetPhoto()].map(
+      ({ root }) => root,
+    );
+    await Promise.resolve();
+
+    const photoScans = scan.mock.calls.filter(([selector]) =>
+      selector.includes("tweetPhoto"),
+    );
+    scan.mockRestore();
+    expect(photoScans).toHaveLength(1);
+    expect(roots.map((root) => root.style.width)).toEqual([
+      "40%",
+      "40%",
+      "40%",
+    ]);
+  });
+
   describe("新しい X の画面（-attachments と写真のリンク）", () => {
     function attachmentsOf(post: HTMLElement): HTMLElement {
       return post.querySelector('[id$="-attachments"]') as HTMLElement;
