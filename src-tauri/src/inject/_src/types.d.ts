@@ -240,8 +240,24 @@ declare global {
     isInDock: (node: Element) => boolean;
   }
 
+  /** 旧 DOM の動画の部品の props から取った、保存に必要な情報。 */
+  interface McxLegacyVideoInfo {
+    variants: McxVideoVariant[];
+    videoId: string | null;
+  }
+
+  interface McxXDomLegacyMedia {
+    legacyVideoInfoOf: (player: Element) => McxLegacyVideoInfo;
+    legacyVideoPageUrlOf: (el: Element) => string | null;
+  }
+
   interface McxXDom
-    extends McxXDomPosts, McxXDomTabs, McxXDomLayout, McxXDomMedia {}
+    extends
+      McxXDomPosts,
+      McxXDomTabs,
+      McxXDomLayout,
+      McxXDomLegacyMedia,
+      McxXDomMedia {}
 
   /** 投稿欄の状態。empty は本文が無く投稿ボタンも押せない。判定できないときは unknown */
   type McxComposerState = "empty" | "filled" | "unknown";

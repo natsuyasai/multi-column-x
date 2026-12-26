@@ -13,14 +13,11 @@ import {
 import {
   classifyMediaHref,
   isMediaLink,
-  buildVideoUrl,
-  buildIStatusVideoUrl,
-  findStatusPermalink,
-  findMediaIndex,
   isMediaPopupEnabled,
   chooseMediaPopupTransport,
   findPlayButtonForMediaTap,
 } from "./image_popup";
+import "./x_dom";
 
 const invokeMock = vi.fn((_cmd: string, _args?: Record<string, unknown>) =>
   Promise.resolve<unknown>(undefined),
@@ -113,71 +110,6 @@ describe("inject/image_popup の純粋関数", () => {
     it("非メディアリンクでは false を返す", () => {
       expect(isMediaLink("/alice/status/123")).toBe(false);
       expect(isMediaLink("/explore")).toBe(false);
-    });
-  });
-
-  describe("buildVideoUrl", () => {
-    it("相対 permalink から /video/<index> の絶対 URL を組み立てる", () => {
-      expect(buildVideoUrl("/alice/status/123", 1)).toBe(
-        "https://x.com/alice/status/123/video/1",
-      );
-    });
-
-    it("末尾に余分なセグメントがあっても status id までを使う", () => {
-      expect(buildVideoUrl("/alice/status/123/photo/1", 2)).toBe(
-        "https://x.com/alice/status/123/video/2",
-      );
-    });
-
-    it("http 始まりの絶対 URL はそのまま使う", () => {
-      expect(buildVideoUrl("https://x.com/alice/status/123", 3)).toBe(
-        "https://x.com/alice/status/123/video/3",
-      );
-    });
-  });
-
-  describe("buildIStatusVideoUrl", () => {
-    it("status id から /i/status/<id>/video/<index> の絶対 URL を組み立てる", () => {
-      expect(buildIStatusVideoUrl("2069216779545751868", 1)).toBe(
-        "https://x.com/i/status/2069216779545751868/video/1",
-      );
-    });
-
-    it("index を反映する", () => {
-      expect(buildIStatusVideoUrl("123", 2)).toBe(
-        "https://x.com/i/status/123/video/2",
-      );
-    });
-  });
-
-  describe("findStatusPermalink", () => {
-    it("time 子要素を持つ status リンクの href を返す", () => {
-      const article = buildArticle("/alice/status/123");
-      expect(findStatusPermalink(article)).toBe("/alice/status/123");
-    });
-
-    it("time を持たない status リンクしかなければ null を返す", () => {
-      const article = document.createElement("article");
-      const link = document.createElement("a");
-      link.setAttribute("href", "/alice/status/123");
-      article.appendChild(link);
-      expect(findStatusPermalink(article)).toBeNull();
-    });
-  });
-
-  describe("findMediaIndex", () => {
-    it("article 内の tweetPhoto 群における 1-based インデックスを返す", () => {
-      const article = buildArticle("/alice/status/123");
-      addTweetPhoto(article, true);
-      const second = addTweetPhoto(article, true);
-      const button = second.querySelector("button")!;
-      expect(findMediaIndex(button)).toBe(2);
-    });
-
-    it("tweetPhoto に内包されていなければ 1 を返す", () => {
-      const orphan = document.createElement("button");
-      document.body.appendChild(orphan);
-      expect(findMediaIndex(orphan)).toBe(1);
     });
   });
 });
@@ -535,42 +467,6 @@ describe("inject/image_popup の findPlayButtonForMediaTap", () => {
     article.appendChild(quoted);
     const { img, button } = addTimelineVideo(quoted);
     expect(findPlayButtonForMediaTap(img)).toBe(button);
-  });
-});
-
-describe("inject/image_popup の findMediaIndex（タイムライン動画の番号）", () => {
-  beforeEach(() => {
-    document.body.innerHTML = "";
-  });
-
-  it("tweetPhoto に包まれない動画ツイートでは1を返す", () => {
-    const article = buildArticle("/alice/status/123");
-    const { button } = addTimelineVideo(article);
-    expect(findMediaIndex(button)).toBe(1);
-  });
-
-  it("tweetPhoto に包まれない動画が複数あるときは文書順の番号を返す", () => {
-    const article = buildArticle("/alice/status/123");
-    addTimelineVideo(article);
-    const second = addTimelineVideo(article);
-    expect(findMediaIndex(second.button)).toBe(2);
-  });
-
-  it("画像（tweetPhoto）の後ろにある動画は画像を含めた文書順の番号を返す", () => {
-    const article = buildArticle("/alice/status/123");
-    addTweetPhoto(article, false);
-    const video = addTimelineVideo(article);
-    expect(findMediaIndex(video.button)).toBe(2);
-  });
-
-  it("tweetPhoto の内側に previewInterstitial がある場合は二重に数えない", () => {
-    const article = buildArticle("/alice/status/123");
-    const photo = addTweetPhoto(article, false);
-    const video = addTimelineVideo(photo);
-    addTweetPhoto(article, true);
-    expect(findMediaIndex(video.button)).toBe(1);
-    const second = article.querySelectorAll("button")[1];
-    expect(findMediaIndex(second)).toBe(2);
   });
 });
 

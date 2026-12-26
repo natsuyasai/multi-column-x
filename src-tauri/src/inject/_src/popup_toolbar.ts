@@ -64,69 +64,7 @@ export function formatVideoDownloadProgressText(
   });
 }
 
-// 動画情報（variants）の抽出は image_popup.ts の extractQuotedTweetId と同じ
-// React Fiber 解析パターンを使う。inject スクリプトはビルドエントリ間で ES module の
-// import ができない構造のため（docs/development/inject-ipc-shortcuts-notes.md 参照）、
-// このファイル内に独立実装する。
-
-interface PopupVideoVariant {
-  contentType: string;
-  bitrate?: number;
-  url: string;
-}
-
-interface PopupReactFiberNode {
-  memoizedProps?: Record<string, unknown> | null;
-  return?: PopupReactFiberNode | null;
-}
-
-function getPopupReactFiber(el: Element): PopupReactFiberNode | null {
-  const key = Object.keys(el).find((k) => k.startsWith("__reactFiber$"));
-  return key
-    ? ((el as unknown as Record<string, unknown>)[key] as PopupReactFiberNode)
-    : null;
-}
-
-function isPopupRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
-
 const VIDEO_PLAYER_SELECTOR = '[data-testid="videoComponent"]';
-
-/**
- * 指定要素からReact Fiberの return チェーンを遡り、predicate を満たす最初の
- * memoizedProps を返す（最大50段）。
- */
-function findAncestorProps(
-  el: Element,
-  predicate: (props: Record<string, unknown>) => boolean,
-): Record<string, unknown> | null {
-  let fiber = getPopupReactFiber(el);
-  let depth = 0;
-  while (fiber && depth < 50) {
-    const props = fiber.memoizedProps;
-    if (isPopupRecord(props) && predicate(props)) {
-      return props;
-    }
-    fiber = fiber.return ?? null;
-    depth++;
-  }
-  return null;
-}
-
-/** VideoPlayerコンポーネントの variants（`{ type, src, bitrate }` 形式）を変換する。 */
-function toPlayerVideoVariants(rawVariants: unknown[]): PopupVideoVariant[] {
-  const variants: PopupVideoVariant[] = [];
-  for (const raw of rawVariants) {
-    if (!isPopupRecord(raw)) continue;
-    const { type, src, bitrate } = raw;
-    if (typeof type !== "string" || typeof src !== "string") continue;
-    const variant: PopupVideoVariant = { contentType: type, url: src };
-    if (typeof bitrate === "number") variant.bitrate = bitrate;
-    variants.push(variant);
-  }
-  return variants;
-}
 
 /**
  * 新しい X の画面の動画プレイヤー（video の親）。メディアビューアの dialog の動画を、
@@ -139,30 +77,21 @@ function findNewVideoPlayer(): Element | null {
   return video ? (window.__mcxXDom?.videoPlayerOf(video) ?? null) : null;
 }
 
-/** 新しい X の画面の動画の情報（fiber の children.props）。無ければ null。 */
-function findNewVideoInfo(startEl?: Element | null): McxVideoInfo | null {
-  const player = startEl ?? findNewVideoPlayer();
-  return player ? (window.__mcxXDom?.videoInfoOf(player) ?? null) : null;
-}
-
 /**
- * 動画詳細ページのVideoPlayerコンポーネントから、React Fiber経由でvariants一覧を抽出する。
- * 旧 DOM は videoComponent の props、新しい画面は動画プレイヤーの fiber の children.props から取る。
- * 見つからなければ null（動画を一度も再生していない等でvideoComponentが未マウントの場合を含む）。
+ * ページの動画の情報（保存に使う variants と投稿 ID）。旧 DOM は videoComponent、新しい画面は
+ * 動画プレイヤーから取る。取れなければ null（動画を一度も再生していない場合を含む）。
  */
-function extractVideoVariantsFromPlayer(
-  startEl?: Element | null,
-): PopupVideoVariant[] | null {
-  const el = startEl ?? document.querySelector(VIDEO_PLAYER_SELECTOR);
-  if (el) {
-    const props = findAncestorProps(el, (p) => Array.isArray(p.variants));
-    const variants = props
-      ? toPlayerVideoVariants(props.variants as unknown[])
-      : [];
-    if (variants.length > 0) return variants;
-  }
-  const info = findNewVideoInfo(startEl);
-  return info && info.variants.length > 0 ? info.variants : null;
+function findVideoDownloadInfo(): McxLegacyVideoInfo | null {
+  const hub = window.__mcxXDom;
+  if (!hub) return null;
+  const legacyPlayer = document.querySelector(VIDEO_PLAYER_SELECTOR);
+  const legacy = legacyPlayer && hub.legacyVideoInfoOf(legacyPlayer);
+  if (legacy?.videoId && legacy.variants.length > 0) return legacy;
+  const player = findNewVideoPlayer();
+  const info = player && hub.videoInfoOf(player);
+  const variants = legacy?.variants.length ? legacy.variants : info?.variants;
+  if (!variants?.length) return null;
+  return { variants, videoId: legacy?.videoId ?? info?.videoId ?? null };
 }
 
 /** pathname が "/settings" で始まるかどうかを判定する（公式設定ページの検出用）。 */
@@ -220,19 +149,6 @@ export function takePopupAccounts(
 export function readNightModeCookie(cookieString: string): string | null {
   const match = cookieString.match(/(?:^|; )night_mode=([^;]*)/);
   return match ? decodeURIComponent(match[1]) : null;
-}
-
-/** VideoPlayerコンポーネントのprops（videoId: { id }）からツイートID相当の文字列を取得する。 */
-function extractVideoIdFromPlayer(startEl?: Element | null): string | null {
-  const el = startEl ?? document.querySelector(VIDEO_PLAYER_SELECTOR);
-  const props = el
-    ? findAncestorProps(
-        el,
-        (p) => isPopupRecord(p.videoId) && typeof p.videoId.id === "string",
-      )
-    : null;
-  if (props) return (props.videoId as Record<string, unknown>).id as string;
-  return findNewVideoInfo(startEl)?.videoId ?? null;
 }
 
 (function () {
@@ -431,7 +347,7 @@ function extractVideoIdFromPlayer(startEl?: Element | null): string | null {
     // 実ブラウザではポップアップが閉じられるとJS実行コンテキストごと破棄されるため
     // 到達しないが、テストのノイズ防止のためガードする。
     if (typeof document === "undefined") return;
-    const hasVideo = extractVideoVariantsFromPlayer() !== null;
+    const hasVideo = findVideoDownloadInfo() !== null;
     // 投稿ウィンドウの投稿欄のページは裏のタイムラインを隠しているだけなので、その動画には反応しない
     const onHiddenTimeline =
       window.__mcxComposeMode === "window" &&
@@ -463,12 +379,13 @@ function extractVideoIdFromPlayer(startEl?: Element | null): string | null {
   }
 
   downloadButton.addEventListener("click", function () {
-    const variants = extractVideoVariantsFromPlayer();
-    if (!variants) {
+    const info = findVideoDownloadInfo();
+    if (!info) {
       setDownloadStatus(tr("popupToolbar.playBeforeDownload"), true);
       return;
     }
-    const suggestedFileName = extractVideoIdFromPlayer() ?? "";
+    const { variants } = info;
+    const suggestedFileName = info.videoId ?? "";
     // Android のネイティブ WebView には Tauri IPC が無いため、カラムの長押しメニューと
     // 同じ形（payload は JSON 文字列）でブリッジへ送り、同じ Rust の保存処理を使う。
     // 進捗と結果は Android の通知に出るため、ボタンは無効化しない。

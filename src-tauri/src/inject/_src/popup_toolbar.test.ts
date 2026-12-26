@@ -8,6 +8,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { formatVideoDownloadProgressText } from "./popup_toolbar";
 // 画面文言の共有ハブ（window.__mcxI18n）を読み込む（日本語固定の既定言語で従来の文言を検証する）
 import "./i18n";
+import "./x_dom";
 
 // 共有DOM監視ハブ(dom_observer.ts)は自身の内部MutationObserverを明示的に
 // disconnectしない常駐前提の設計のため、共有ハブ経由のテストではハブが作る
@@ -217,6 +218,26 @@ describe("inject/popup_toolbar の動画ダウンロードボタン", () => {
       ],
       suggestedFileName: "2083360318248378472",
     });
+  });
+
+  it("動画の部品から投稿IDだけが取れないときは、動画プレイヤーの情報で補う", async () => {
+    const videoComponent = document.createElement("div");
+    videoComponent.dataset.testid = "videoComponent";
+    const video = document.createElement("video");
+    videoComponent.appendChild(video);
+    document.body.appendChild(videoComponent);
+    attachFiber(videoComponent, { variants: PLAYER_PROPS.variants });
+    attachFiber(video, {
+      mediaPermalink: "https://x.com/alice/status/777/video/1",
+    });
+
+    await importToolbar();
+    clickDownloadButton();
+
+    expect(tauriInvokeMock).toHaveBeenCalledWith(
+      "download_video",
+      expect.objectContaining({ suggestedFileName: "777" }),
+    );
   });
 
   it("variantsが取得できない場合（動画未再生等）はdownload_videoをinvokeしない", async () => {

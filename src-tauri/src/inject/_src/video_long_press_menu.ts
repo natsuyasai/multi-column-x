@@ -10,35 +10,6 @@
 // 要求はブリッジ window.__mcxMediaPopupBridge へ送る。
 // メニュー描画パターンは context_menu.ts を踏襲する。
 
-// 動画情報（variants）の抽出は popup_toolbar.ts と同じ React Fiber 解析パターン。
-// inject スクリプトはビルドエントリ間で ES module の import ができない構造のため
-// （docs/development/inject-ipc-shortcuts-notes.md 参照）、このファイル内に独立実装する。
-// 名前衝突を避けるため、識別子には LongPress プレフィックスを一貫して付ける。
-
-interface LongPressVideoVariant {
-  contentType: string;
-  bitrate?: number;
-  url: string;
-}
-
-interface LongPressReactFiberNode {
-  memoizedProps?: Record<string, unknown> | null;
-  return?: LongPressReactFiberNode | null;
-}
-
-function getLongPressReactFiber(el: Element): LongPressReactFiberNode | null {
-  const key = Object.keys(el).find((k) => k.startsWith("__reactFiber$"));
-  return key
-    ? ((el as unknown as Record<string, unknown>)[
-        key
-      ] as LongPressReactFiberNode)
-    : null;
-}
-
-function isLongPressRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
-
 // 画面文言は共有ハブ window.__mcxI18n（i18n.ts）経由で設定する。ハブ未ロード時はキー文字列を表示する。
 // 表示済みの要素の文言は、言語切替時に再適用できるよう apply で設定する。
 function applyText(el: Element, key: string): void {
@@ -51,78 +22,6 @@ function tr(key: string, params?: Record<string, string | number>): string {
 }
 
 const VIDEO_PLAYER_SELECTOR = '[data-testid="videoComponent"]';
-
-/**
- * 指定要素からReact Fiberの return チェーンを遡り、predicate を満たす最初の
- * memoizedProps を返す（最大50段）。
- */
-function findLongPressAncestorProps(
-  el: Element,
-  predicate: (props: Record<string, unknown>) => boolean,
-): Record<string, unknown> | null {
-  let fiber = getLongPressReactFiber(el);
-  let depth = 0;
-  while (fiber && depth < 50) {
-    const props = fiber.memoizedProps;
-    if (isLongPressRecord(props) && predicate(props)) {
-      return props;
-    }
-    fiber = fiber.return ?? null;
-    depth++;
-  }
-  return null;
-}
-
-/** VideoPlayerコンポーネントの variants（`{ type, src, bitrate }` 形式）を変換する。 */
-function toLongPressVideoVariants(
-  rawVariants: unknown[],
-): LongPressVideoVariant[] {
-  const variants: LongPressVideoVariant[] = [];
-  for (const raw of rawVariants) {
-    if (!isLongPressRecord(raw)) continue;
-    const { type, src, bitrate } = raw;
-    if (typeof type !== "string" || typeof src !== "string") continue;
-    const variant: LongPressVideoVariant = { contentType: type, url: src };
-    if (typeof bitrate === "number") variant.bitrate = bitrate;
-    variants.push(variant);
-  }
-  return variants;
-}
-
-/**
- * 動画詳細ページのVideoPlayerコンポーネントから、React Fiber経由でvariants一覧を抽出する。
- * 見つからなければ null（動画を一度も再生していない等でvideoComponentが未マウントの場合を含む）。
- */
-function extractLongPressVideoVariantsFromPlayer(
-  startEl?: Element | null,
-): LongPressVideoVariant[] | null {
-  const el = startEl ?? document.querySelector(VIDEO_PLAYER_SELECTOR);
-  if (!el) return null;
-
-  const props = findLongPressAncestorProps(el, (p) =>
-    Array.isArray(p.variants),
-  );
-  if (!props) return null;
-
-  const variants = toLongPressVideoVariants(props.variants as unknown[]);
-  return variants.length > 0 ? variants : null;
-}
-
-/** VideoPlayerコンポーネントのprops（videoId: { id }）からツイートID相当の文字列を取得する。 */
-function extractLongPressVideoIdFromPlayer(
-  startEl?: Element | null,
-): string | null {
-  const el = startEl ?? document.querySelector(VIDEO_PLAYER_SELECTOR);
-  if (!el) return null;
-
-  const props = findLongPressAncestorProps(
-    el,
-    (p) => isLongPressRecord(p.videoId) && typeof p.videoId.id === "string",
-  );
-  if (!props) return null;
-
-  return (props.videoId as Record<string, unknown>).id as string;
-}
 
 /** クリック位置にメニューを置き、はみ出す軸は反転する。反転しても収まらなければ表示域内へ寄せる。 */
 export function computeLongPressMenuPosition(
@@ -141,124 +40,15 @@ export function computeLongPressMenuPosition(
   };
 }
 
-// --- 動画ポップアップ表示用の純粋関数（image_popup.ts のロジックを複製） ---
-
-/** href をそのまま絶対URLとして使うか、x.com を補って絶対URL化する。 */
-export function resolveLongPressAbsolute(href: string): string {
-  return href.startsWith("http") ? href : "https://x.com" + href;
-}
-
-/**
- * status パーマリンク（/<user>/status/<id>、末尾に余分なセグメントが付く場合あり）から
- * /<user>/status/<id>/video/<index> の絶対 URL を組み立てる。
- */
-export function buildLongPressVideoUrl(
-  statusPermalinkHref: string,
-  index: number,
-): string {
-  const match = statusPermalinkHref.match(/^(.*\/status\/\d+)/);
-  const base = match ? match[1] : statusPermalinkHref;
-  return resolveLongPressAbsolute(`${base}/video/${index}`);
-}
-
-/** status id から /i/status/<id>/video/<index> の絶対 URL を組み立てる。 */
-export function buildLongPressIStatusVideoUrl(
-  statusId: string,
-  index: number,
-): string {
-  return resolveLongPressAbsolute(`/i/status/${statusId}/video/${index}`);
-}
-
-/** article 内の timestamp リンク（time 子要素を持つ status リンク）の href を返す。 */
-export function findLongPressStatusPermalink(article: Element): string | null {
-  const links = article.querySelectorAll<HTMLAnchorElement>(
-    'a[href*="/status/"]',
-  );
-  for (const link of Array.from(links)) {
-    if (link.querySelector("time")) {
-      return link.getAttribute("href");
-    }
-  }
-  return null;
-}
-
-/**
- * el を内包するメディア項目の、root（既定は article）配下のメディア項目における
- * 1-based インデックスを返す。取得不可時は 1。引用ツイートではコンテナを root に渡す。
- * メディア項目の数え方は image_popup.ts の findMediaIndex と同じ
- * （tweetPhoto と、tweetPhoto に包まれない previewInterstitial）。
- */
-export function findLongPressMediaIndex(
-  el: Element,
-  root?: Element | null,
-): number {
-  const photoSelector = 'div[data-testid="tweetPhoto"]';
-  const interstitialSelector = 'div[data-testid="previewInterstitial"]';
-  const item = el.closest(photoSelector) ?? el.closest(interstitialSelector);
-  const container =
-    root ?? el.closest('[role="article"]') ?? el.closest("article");
-  if (!item || !container) return 1;
-  const items = Array.from(
-    container.querySelectorAll(`${photoSelector}, ${interstitialSelector}`),
-  ).filter(
-    (node) =>
-      node.getAttribute("data-testid") !== "previewInterstitial" ||
-      !node.closest(photoSelector),
-  );
-  const index = items.indexOf(item);
-  return index >= 0 ? index + 1 : 1;
-}
-
-/**
- * el が引用ツイートコンテナ（div[role="link"][tabindex="0"]）の内側にあれば
- * そのコンテナを返す。通常ツイートの動画では null。
- */
-export function findLongPressQuotedTweetContainer(el: Element): Element | null {
-  return el.closest('div[role="link"][tabindex="0"]');
-}
-
-/**
- * 引用ツイートコンテナから React Fiber を遡り、最寄りの tweet.id_str を返す。
- * 引用RT は DOM 上に引用ツイートの status リンクが無いため、これが唯一の取得手段。
- * 取得できなければ null（呼び出し側はポップアップを開かずフォールバックする）。
- */
-export function extractLongPressQuotedTweetId(
-  container: Element,
-): string | null {
-  const props = findLongPressAncestorProps(container, (p) => {
-    const tweet = p.tweet;
-    return (
-      isLongPressRecord(tweet) &&
-      typeof tweet.id_str === "string" &&
-      /^\d+$/.test(tweet.id_str)
-    );
-  });
-  if (!props) return null;
-  return (props.tweet as Record<string, unknown>).id_str as string;
-}
-
 /** 動画の表示ページの URL。投稿を特定できなければ null。 */
 export function resolveLongPressVideoPageUrl(el: Element): string | null {
-  // 新しい X の画面: 投稿・引用・投稿詳細・fiber からの特定は共有ハブが行う。旧 DOM の動画部品は従来どおり
-  if (!el.closest(VIDEO_PLAYER_SELECTOR)) {
-    const url = window.__mcxXDom?.videoPageUrlFor(el) ?? null;
-    if (url) return url;
-  }
-  const quoted = findLongPressQuotedTweetContainer(el);
-  if (quoted) {
-    const quotedId = extractLongPressQuotedTweetId(quoted);
-    return quotedId
-      ? buildLongPressIStatusVideoUrl(
-          quotedId,
-          findLongPressMediaIndex(el, quoted),
-        )
-      : null;
-  }
-  const article = el.closest('[role="article"]') ?? el.closest("article");
-  const permalink = article ? findLongPressStatusPermalink(article) : null;
-  return permalink
-    ? buildLongPressVideoUrl(permalink, findLongPressMediaIndex(el))
-    : null;
+  const hub = window.__mcxXDom;
+  if (!hub) return null;
+  // 旧 DOM の動画部品は、新しい画面向けの特定を通さない
+  const url = el.closest(VIDEO_PLAYER_SELECTOR)
+    ? null
+    : hub.videoPageUrlFor(el);
+  return url ?? hub.legacyVideoPageUrlOf(el);
 }
 
 export interface LongPressMediaPopupGateConfig {
@@ -538,15 +328,11 @@ export function shouldAutoDismissLongPressToast(
   // ダウンロードする動画の variants と保存名。旧 DOM は再生部品の props、新しい画面は fiber の children.props
   function findVideoDownloadInfo(
     videoEl: Element,
-  ): { variants: LongPressVideoVariant[]; suggestedFileName: string } | null {
-    const legacy = extractLongPressVideoVariantsFromPlayer(videoEl);
-    if (legacy) {
-      return {
-        variants: legacy,
-        suggestedFileName: extractLongPressVideoIdFromPlayer(videoEl) ?? "",
-      };
-    }
-    const info = window.__mcxXDom?.videoInfoOf(videoEl);
+  ): { variants: McxVideoVariant[]; suggestedFileName: string } | null {
+    const hub = window.__mcxXDom;
+    if (!hub) return null;
+    const legacy = hub.legacyVideoInfoOf(videoEl);
+    const info = legacy.variants.length > 0 ? legacy : hub.videoInfoOf(videoEl);
     if (!info || info.variants.length === 0) return null;
     return { variants: info.variants, suggestedFileName: info.videoId ?? "" };
   }
