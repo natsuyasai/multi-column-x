@@ -1657,3 +1657,74 @@ export const NotificationsOffDetailDark: Story = notificationsOffStory(
   "dark",
   true,
 );
+
+// 1段6列の2段になる11列（各2枚以下・未割当なし・長い名前を含む）
+const elevenLaneColumns: Column[] = Array.from({ length: 11 }, (_, i) => i + 1)
+  .flatMap((gridCol) =>
+    [1, 2].map((gridRow) => ({
+      ...columns[0],
+      id: `lane${gridCol}-${gridRow}`,
+      gridCol,
+      gridRow,
+      order: (gridCol - 1) * 2 + gridRow - 1,
+    })),
+  )
+  .map((column): Column => {
+    // 上の段は表示名なし（2行表示）、下の段は長い表示名や固定高さを混ぜる
+    if (column.gridRow === 1) return column;
+    return column.gridCol % 2 === 0
+      ? {
+          ...column,
+          label: "とても長い表示名を付けたカラムの確認用ラベル",
+          heightMode: "fixed",
+          heightValue: 30,
+          heightUnit: "%",
+        }
+      : { ...column, heightMode: "fixed", heightValue: 500, heightUnit: "px" };
+  });
+
+export const NarrowElevenLanes: Story = {
+  name: "600×400 で11列がスクロールせず1段6列の2段で表示される",
+  args: { columns: elevenLaneColumns },
+  decorators: [
+    (Story) => (
+      <ThemeRoot theme="dark">
+        <Story />
+      </ThemeRoot>
+    ),
+  ],
+  play: async ({ canvasElement }) => {
+    const restoreViewport = await narrowViewport(600, 400);
+    const restoreReset = installAppReset();
+    try {
+      const canvas = within(canvasElement);
+      await userEvent.click(
+        await canvas.findByRole("button", { name: "表示", expanded: false }),
+      );
+      await userEvent.click(
+        within(
+          canvas.getByRole("dialog", { name: "設定のカテゴリ" }),
+        ).getByRole("button", { name: /^カラム配置/ }),
+      );
+
+      const region = canvas.getByRole("region", { name: "カラム配置" });
+      await expect(region.scrollHeight).toBeLessThanOrEqual(
+        region.clientHeight,
+      );
+      await expect(region.scrollWidth).toBeLessThanOrEqual(region.clientWidth);
+      const tops = Array.from({ length: 11 }, (_, i) => {
+        return canvas.getByTestId(`lane-${i + 1}`).offsetTop;
+      });
+      await expect(new Set(tops).size).toBe(2);
+      await expect(tops.filter((top) => top === tops[0])).toHaveLength(6);
+      // 列番号が省略されず読める
+      for (let col = 1; col <= 11; col++) {
+        const title = canvas.getByRole("button", { name: `列 ${col}` });
+        await expect(title.scrollWidth).toBeLessThanOrEqual(title.clientWidth);
+      }
+    } finally {
+      restoreReset();
+      await restoreViewport();
+    }
+  },
+};

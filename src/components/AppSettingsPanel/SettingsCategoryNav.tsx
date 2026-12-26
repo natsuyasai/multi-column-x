@@ -50,6 +50,8 @@ interface SettingsCategoryNavProps {
   /** ナビ項目の DOM id を作る（ページ本文の aria-labelledby から参照する） */
   itemId: (id: SettingsCategoryId) => string;
   onSelect: (id: SettingsCategoryId) => void;
+  /** 項目を押したとき（矢印キーでの移動では呼ばない） */
+  onItemClick?: () => void;
 }
 
 /** デスクトップ用のサイドナビ。分類見出しの下にカテゴリのボタンを並べる */
@@ -60,6 +62,7 @@ export const SettingsCategoryNav: React.FC<SettingsCategoryNavProps> = ({
   errorCategory,
   itemId,
   onSelect,
+  onItemClick,
 }) => {
   const { t } = useTranslation();
   const ids = categories.map((c) => c.id);
@@ -90,7 +93,10 @@ export const SettingsCategoryNav: React.FC<SettingsCategoryNavProps> = ({
                     aria-current={selected ? "page" : undefined}
                     tabIndex={selected ? 0 : -1}
                     data-autofocus={selected ? "" : undefined}
-                    onClick={() => onSelect(c.id)}
+                    onClick={() => {
+                      onSelect(c.id);
+                      onItemClick?.();
+                    }}
                     onKeyDown={onKeyDown}
                   >
                     <span>{t(`settings:panel.categories.${c.id}.label`)}</span>

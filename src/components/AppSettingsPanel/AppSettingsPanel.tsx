@@ -72,6 +72,7 @@ import {
   type ColumnLayoutDraft,
 } from "./useColumnLayoutDraft";
 import { useDataDirectoryDeletionRetry } from "./useDataDirectoryDeletionRetry";
+import { useNavCollapsed } from "./useNavCollapsed";
 import { useSettingsCategoryNavigation } from "./useSettingsCategoryNavigation";
 import {
   useVideoNotificationGuide,
@@ -339,6 +340,15 @@ function renderCategory(
   }
 }
 
+/** この環境で表示するカテゴリ */
+function categoriesFor(isMobile: boolean): SettingsCategoryDef[] {
+  const platform = currentPlatformName();
+  return visibleCategories({
+    isMobile,
+    extensionsSupported: isExtensionsSupported(platform, isMobile),
+  });
+}
+
 /** 一覧の行に出す注記。通知を表示できないときは「Android専用」に「通知オフ」を出す */
 function categoryNotices(
   notificationsBlocked: boolean,
@@ -381,6 +391,8 @@ interface PanelBodyProps {
   current: SettingsCategoryId;
   onSelect: (id: SettingsCategoryId) => void;
   navId: string;
+  /** 左ナビを出さない（ヘッダーのカテゴリボタンに替わる） */
+  navCollapsed: boolean;
 }
 
 /** ヘッダーと下部の欄の間。Android は一覧か詳細、デスクトップはサイドナビと本文 */
@@ -392,9 +404,11 @@ const PanelBody: React.FC<PanelBodyProps> = ({
   current,
   onSelect,
   navId,
+  navCollapsed,
 }) => {
   const { t } = useTranslation();
   const navItemId = (id: SettingsCategoryId) => `${navId}-nav-${id}`;
+  const currentLabel = t(`settings:panel.categories.${current}.label`);
   // カラム配置は全幅を使い、高さを確保するため見出しも出さない（region の名前はナビ項目が持つ）
   const isFullPage = shownDef?.id === "layout";
 
@@ -407,25 +421,26 @@ const PanelBody: React.FC<PanelBodyProps> = ({
   }
   return (
     <div className={styles.body}>
-      <SettingsCategoryNav
-        categories={list.categories}
-        current={current}
-        dirty={list.dirty}
-        errorCategory={list.errorCategory}
-        itemId={navItemId}
-        onSelect={onSelect}
-      />
+      {!navCollapsed && (
+        <SettingsCategoryNav
+          categories={list.categories}
+          current={current}
+          dirty={list.dirty}
+          errorCategory={list.errorCategory}
+          itemId={navItemId}
+          onSelect={onSelect}
+        />
+      )}
       <div
         className={styles.content}
         id={`${navId}-panel`}
         role="region"
-        aria-labelledby={navItemId(current)}
+        aria-labelledby={navCollapsed ? undefined : navItemId(current)}
+        aria-label={navCollapsed ? currentLabel : undefined}
       >
         <div className={isFullPage ? styles.pageFull : styles.pageLimited}>
-          {shownDef && !isFullPage && (
-            <h3 className={styles.pageTitle}>
-              {t(`settings:panel.categories.${shownDef.id}.label`)}
-            </h3>
+          {shownDef && !isFullPage && !navCollapsed && (
+            <h3 className={styles.pageTitle}>{currentLabel}</h3>
           )}
           {page}
         </div>
@@ -452,7 +467,6 @@ export const AppSettingsPanel: React.FC<AppSettingsPanelProps> = (props) => {
     onApplyColumnDefaults,
     onReplaceColumnsAndRecreate,
     onClose,
-    onRetryDataDirectoryDeletion,
     isLinux = false,
   } = props;
   const { t } = useTranslation();
@@ -460,15 +474,12 @@ export const AppSettingsPanel: React.FC<AppSettingsPanelProps> = (props) => {
   const { savePreset, deletePreset } = useAppStore();
   const titleId = useId();
   const navId = useId();
-  const extensionsSupported = isExtensionsSupported(
-    currentPlatformName(),
-    isMobile,
-  );
+  const { panelRef, navCollapsed } = useNavCollapsed(isMobile);
   const backup = useBackupFlow(onReplaceColumnsAndRecreate, onClose);
   // 一覧と詳細で共有するため、パネルで 1 回だけ確認する（デスクトップでは問い合わせない）
   const notificationGuide = useVideoNotificationGuide(isMobile);
 
-  const categories = visibleCategories({ isMobile, extensionsSupported });
+  const categories = categoriesFor(isMobile);
   const {
     activeCategory,
     setActiveCategory,
@@ -508,12 +519,8 @@ export const AppSettingsPanel: React.FC<AppSettingsPanelProps> = (props) => {
     : dirty;
 
   const dataDirectoryDeletionRetry = useDataDirectoryDeletionRetry(
-    onRetryDataDirectoryDeletion,
+    props.onRetryDataDirectoryDeletion,
   );
-
-  const handleApplyColumnDefaults = () => {
-    onApplyColumnDefaults(toColumnDefaults(draft));
-  };
 
   /** 一覧（Android）なら null。それ以外は表示中のカテゴリ */
   const shownCategory = isMobile ? mobileDetail : activeCategory;
@@ -527,7 +534,8 @@ export const AppSettingsPanel: React.FC<AppSettingsPanelProps> = (props) => {
     set,
     ngWordsError,
     repostHiddenUserIdsError,
-    onApplyDefaultsToAllColumns: handleApplyColumnDefaults,
+    onApplyDefaultsToAllColumns: () =>
+      onApplyColumnDefaults(toColumnDefaults(draft)),
     savePreset,
     deletePreset,
     backup,
@@ -548,11 +556,6 @@ export const AppSettingsPanel: React.FC<AppSettingsPanelProps> = (props) => {
     unapplied.size > 0 ||
     hasValidationError;
 
-  const mobileDetailDef = isMobile ? shownDef : undefined;
-  const headerTitle = mobileDetailDef
-    ? t(`settings:panel.categories.${mobileDetailDef.id}.label`)
-    : t("settings:panel.title");
-
   return (
     <ModalDialog
       className={styles.overlay}
@@ -560,13 +563,23 @@ export const AppSettingsPanel: React.FC<AppSettingsPanelProps> = (props) => {
       onEscape={guard.confirmOpen ? noop : guard.requestClose}
       passEscape={dragging.isDragging}
     >
-      <div className={styles.panel}>
+      <div className={styles.panel} ref={panelRef}>
         <PanelHeader
           titleId={titleId}
-          title={headerTitle}
-          showBack={mobileDetailDef !== undefined}
+          detailCategory={isMobile ? shownDef?.id : undefined}
           onBack={() => setMobileDetail(null)}
           onRequestClose={guard.requestClose}
+          categoryMenu={
+            navCollapsed
+              ? {
+                  categories,
+                  current: activeCategory,
+                  dirty: unapplied,
+                  errorCategory,
+                  onSelect: setActiveCategory,
+                }
+              : undefined
+          }
         />
 
         <PanelBody
@@ -583,6 +596,7 @@ export const AppSettingsPanel: React.FC<AppSettingsPanelProps> = (props) => {
           current={activeCategory}
           onSelect={setActiveCategory}
           navId={navId}
+          navCollapsed={navCollapsed}
         />
 
         <PanelFooter

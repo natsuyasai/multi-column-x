@@ -558,6 +558,79 @@
   min-width: 0;
 }
 
+// 幅が狭く左ナビを畳んだときのカテゴリボタンと、押すと開く一覧
+.categoryMenu {
+  position: relative;
+  min-width: 0;
+}
+
+.categoryMenuButton {
+  display: flex;
+  align-items: center;
+  gap: t.$space-2;
+  max-width: 100%;
+  min-height: 1.5rem;
+  padding: 0 t.$space-2;
+  background: var(--mcx-surface-muted);
+  border: 1px solid var(--mcx-border-strong);
+  border-radius: t.$radius-sm;
+  color: var(--mcx-text);
+  cursor: pointer;
+  font-size: t.$font-size-sm;
+  @include m.transition-base(background-color, border-color);
+  @include m.android-tap-target;
+
+  @include m.hover-capable {
+    &:hover {
+      background: var(--mcx-surface-hover);
+      border-color: var(--mcx-text-muted);
+    }
+  }
+
+  &:active {
+    background: var(--mcx-surface-hover);
+    border-color: var(--mcx-text-tertiary);
+  }
+
+  &:focus-visible {
+    @include m.focus-ring;
+  }
+
+  &:disabled {
+    cursor: default;
+    opacity: 0.5;
+  }
+}
+
+.categoryMenuLabel {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+// 本文（カラム配置の吹き出しを含む）より手前に出し、窓が低いときは一覧内をスクロールする
+.categoryMenuList {
+  position: absolute;
+  top: calc(100% + #{t.$space-1});
+  left: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 4rem);
+  overflow-y: auto;
+  background: var(--mcx-surface-sunken);
+  border: 1px solid var(--mcx-border-strong);
+  border-radius: t.$radius-md;
+  box-shadow: 0 0.25rem 1rem var(--mcx-shadow);
+
+  // 左ナビの見た目のまま、区切り線と内側のスクロールは持たせない
+  .nav {
+    flex: none;
+    overflow: visible;
+    border-right: none;
+  }
+}
+
 // Android の詳細画面で一覧へ戻る
 .backBtn {
   background: none;

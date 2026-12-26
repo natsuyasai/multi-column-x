@@ -73,7 +73,8 @@
   flex: 1;
   min-width: 0;
   height: 1.5rem;
-  padding: 0 t.$space-1;
+  // 1段6列の幅でも列番号が読めるよう、左右の余白は持たせない
+  padding: 0;
   background: transparent;
   border: 1px solid transparent;
   border-radius: t.$radius-sm;

@@ -7,7 +7,7 @@ import {
   within,
 } from "@testing-library/react";
 import type React from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Account, Column, GlobalSettings } from "../../types";
 import { AppSettingsPanel } from "./AppSettingsPanel";
 
@@ -603,5 +603,166 @@ describe("AppSettingsPanel カラム配置のドラッグ中の Esc", () => {
     keyDown(card("IT"), "Escape");
 
     expect(defaultProps.onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("AppSettingsPanel ナビの畳み込み", () => {
+  const originalWidth = window.innerWidth;
+  const setWidth = (value: number) => {
+    Object.defineProperty(window, "innerWidth", {
+      configurable: true,
+      value,
+    });
+  };
+  const resizeTo = (value: number) => {
+    act(() => {
+      setWidth(value);
+      window.dispatchEvent(new Event("resize"));
+    });
+  };
+  const WIDE = 56 * 16;
+  const NARROW = 55.9 * 16;
+
+  beforeEach(() => setWidth(NARROW));
+  afterEach(() => setWidth(originalWidth));
+
+  const menuButton = () =>
+    screen.getByRole("button", { expanded: false, name: /^表示/ });
+  const openMenu = () => {
+    fireEvent.click(
+      screen
+        .getAllByRole("button")
+        .find((b) => b.getAttribute("aria-haspopup") === "dialog")!,
+    );
+    return screen.getByRole("dialog", { name: "設定のカテゴリ" });
+  };
+  const menu = () => screen.queryByRole("dialog", { name: "設定のカテゴリ" });
+  const menuItem = (name: RegExp) =>
+    within(menu()!).getByRole("button", { name });
+  const triggerButton = () =>
+    screen
+      .getAllByRole("button")
+      .find((b) => b.getAttribute("aria-haspopup") === "dialog")!;
+
+  it("幅が 56rem なら左側のナビを表示し、カテゴリボタンは出さない", () => {
+    setWidth(WIDE);
+    renderPanel();
+
+    expect(
+      screen.getByRole("navigation", { name: "設定のカテゴリ" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { expanded: false }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("幅が 55.9rem ならナビを隠し、ヘッダーに現在のカテゴリ名のボタンを出して初期フォーカスを当てる", () => {
+    renderPanel();
+
+    expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
+    expect(menuButton()).toHaveFocus();
+    expect(screen.getByRole("region", { name: "表示" })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", { level: 3, name: "表示" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("カテゴリボタンから分類付きの一覧を開き、選ぶと切り替わって一覧が閉じる", () => {
+    renderPanel();
+
+    const list = openMenu();
+    expect(within(list).getByRole("navigation")).toBeInTheDocument();
+    expect(menuItem(/^表示/)).toHaveFocus();
+    fireEvent.click(menuItem(/^メディア/));
+
+    expect(menu()).not.toBeInTheDocument();
+    expect(triggerButton()).toHaveAccessibleName("メディア");
+    expect(triggerButton()).toHaveFocus();
+    expect(
+      screen.getByRole("region", { name: "メディア" }),
+    ).toBeInTheDocument();
+  });
+
+  it("一覧で矢印キーを使うとカテゴリが切り替わるが一覧は開いたままになる", () => {
+    renderPanel();
+    openMenu();
+
+    fireEvent.keyDown(menuItem(/^表示/), { key: "ArrowDown" });
+
+    expect(menu()).toBeInTheDocument();
+    expect(menuItem(/^閲覧・フィルタ/)).toHaveFocus();
+    expect(triggerButton()).toHaveAccessibleName("閲覧・フィルタ");
+  });
+
+  it("Esc を押すと一覧だけが閉じ、ボタンへフォーカスが戻る", () => {
+    renderPanel();
+    openMenu();
+
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+
+    expect(menu()).not.toBeInTheDocument();
+    expect(triggerButton()).toHaveFocus();
+    expect(defaultProps.onClose).not.toHaveBeenCalled();
+  });
+
+  it("一覧の外を押すと一覧が閉じる", () => {
+    renderPanel();
+    openMenu();
+
+    fireEvent.mouseDown(screen.getByRole("region"));
+
+    expect(menu()).not.toBeInTheDocument();
+    expect(defaultProps.onClose).not.toHaveBeenCalled();
+  });
+
+  it("配置を変更するとカテゴリボタンと一覧のカラム配置に未適用の印が付く", () => {
+    renderPanel();
+    openMenu();
+    fireEvent.click(menuItem(/^カラム配置/));
+    expect(triggerButton()).not.toHaveAccessibleName(/未適用の変更あり/);
+
+    moveHomeToLane3();
+
+    expect(triggerButton()).toHaveAccessibleName(/未適用の変更あり/);
+    openMenu();
+    expect(menuItem(/^カラム配置/)).toHaveAccessibleName(/未適用の変更あり/);
+  });
+
+  it("入力エラーがあるとカテゴリボタンと一覧にエラーの印が付く", () => {
+    renderPanel();
+    openMenu();
+    fireEvent.click(menuItem(/^閲覧・フィルタ/));
+    fireEvent.change(
+      screen.getByRole("textbox", { name: "グローバルNGワード" }),
+      { target: { value: "/(/" } },
+    );
+
+    press("適用");
+
+    expect(triggerButton()).toHaveAccessibleName(/入力エラーあり/);
+    openMenu();
+    expect(menuItem(/^閲覧・フィルタ/)).toHaveAccessibleName(/入力エラーあり/);
+  });
+
+  it("幅が変わって切り替わったとき、消えた要素のフォーカスは代わりの操作へ移る", () => {
+    setWidth(WIDE);
+    renderPanel();
+    expect(categoryItem("表示")).toHaveFocus();
+
+    resizeTo(NARROW);
+    expect(menuButton()).toHaveFocus();
+
+    resizeTo(WIDE);
+    expect(categoryItem("表示")).toHaveFocus();
+  });
+
+  it("Android では幅が狭くてもカテゴリボタンを出さない", () => {
+    mockStoreState.isMobile = true;
+    renderPanel();
+
+    expect(
+      screen.queryByRole("button", { expanded: false }),
+    ).not.toBeInTheDocument();
+    expect(categoryItem("表示")).toBeInTheDocument();
   });
 });
