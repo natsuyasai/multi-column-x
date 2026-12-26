@@ -55,27 +55,17 @@ declare global {
     invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
   }
 
-  interface TauriEventPayload<T> {
-    event: string;
-    payload: T;
-  }
-
-  interface TauriEventListenOptions {
-    /** ラベル文字列（AnyLabel）。そのラベル宛ての emit_to だけを受け取る。 */
-    target?: string;
-  }
-
-  interface TauriEvent {
-    listen: <T>(
-      event: string,
-      handler: (payload: TauriEventPayload<T>) => void,
-      options?: TauriEventListenOptions,
-    ) => Promise<() => void>;
+  /** 動画のダウンロードの進捗。HLS は映像と音声で 2 ファイルになる。 */
+  interface McxVideoDownloadProgress {
+    fileIndex: number;
+    fileCount: number;
+    current: number;
+    total: number | null;
+    phase: "downloading" | "completed" | "failed";
   }
 
   interface TauriGlobal {
     core?: TauriCore;
-    event?: TauriEvent;
     invoke?: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
   }
 
@@ -343,6 +333,13 @@ declare global {
     __mcxComposeSendPatched?: boolean;
     /** Rust が投稿ウィンドウを隠す直前に呼ぶ。compose_window.ts が定義する */
     __mcxComposeOnHidden?: () => void;
+    /** Rust がピンの値の変更を知らせる受け口。compose_window.ts が定義する */
+    __mcxOnComposeKeepOpenChanged?: (enabled: boolean) => void;
+    /**
+     * Rust がこのページで始めたダウンロードの進捗を知らせる受け口（PC のみ）。
+     * カラムは video_long_press_menu.ts、ポップアップと投稿ウィンドウは popup_toolbar.ts が定義する
+     */
+    __mcxOnVideoDownloadProgress?: (progress: McxVideoDownloadProgress) => void;
     /**
      * ツールバーの高さ分だけページ下端の領域を空ける。popup_toolbar_space.ts が公開し、
      * 戻り値は解除関数。addEndSpace は、ページの末尾にも同じ高さの余白を足すかどうか。

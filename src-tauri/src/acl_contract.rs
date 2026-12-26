@@ -331,6 +331,28 @@ mod tests {
         }
     }
 
+    /// 購読は、宛先を絞ったイベント（他アカウントの通知、`tauri://drag-drop` のファイルパスなど）も受け取れ、
+    /// `tauri://close-requested` ではメインウィンドウを閉じられなくする。購読解除は他の WebView の購読も消せる。
+    /// ページへの通知は `notify_page`（Rust からの eval）で行う。
+    #[test]
+    fn リモートのページ向けcapabilityはイベントの権限を持たない() {
+        let mut checked = 0;
+        for (name, json) in capability_files() {
+            if json.get("remote").is_none() {
+                continue;
+            }
+            for permission in permission_identifiers(&json) {
+                // `core:default` は `core:event:default` を含む
+                assert!(
+                    !permission.starts_with("core:event:") && permission != "core:default",
+                    "{name} にイベントの権限がある: {permission}"
+                );
+            }
+            checked += 1;
+        }
+        assert!(checked > 0, "リモート向けの capability が見つからない");
+    }
+
     #[test]
     fn column_webviewはopenerとshellの権限を持たない() {
         let json: serde_json::Value =

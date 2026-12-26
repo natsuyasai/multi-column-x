@@ -29,6 +29,33 @@ fn parse_url(s: &str) -> Result<tauri::Url, String> {
     s.parse().map_err(|e: url::ParseError| e.to_string())
 }
 
+/// ページの受け口 `window.<function>` へ値を渡すスクリプト（純粋関数）。受け口が無ければ何もしない。
+#[cfg(desktop)]
+fn page_notification_script(
+    function: &str,
+    payload: &impl serde::Serialize,
+) -> Result<String, String> {
+    let json = serde_json::to_string(payload).map_err(|e| e.to_string())?;
+    Ok(format!("window.{function}&&window.{function}({json});"))
+}
+
+/// カラム・ポップアップ・投稿ウィンドウのページへ値を知らせる。
+/// ページにイベントの購読を許可すると、他のウィンドウ宛てのイベントまで読めるため、eval で渡す。
+#[cfg(desktop)]
+pub(crate) fn notify_page(
+    app: &AppHandle,
+    label: &str,
+    function: &str,
+    payload: &impl serde::Serialize,
+) -> Result<(), String> {
+    let Some(webview) = app.get_webview(label) else {
+        return Ok(());
+    };
+    webview
+        .eval(page_notification_script(function, payload)?)
+        .map_err(|e| e.to_string())
+}
+
 /// ステータスバーとナビゲーションバーの高さ（dp）を返す。
 /// Kotlin の WindowInsetsCompat から取得した値を JNI 経由で保存したもの。
 #[tauri::command]
@@ -516,6 +543,19 @@ mod tests {
         let result = parse_url("not a url");
         assert!(result.is_err());
         assert!(!result.unwrap_err().is_empty());
+    }
+
+    #[cfg(desktop)]
+    #[test]
+    fn ページへの通知は受け口があるときだけ値をjsonで渡す() {
+        assert_eq!(
+            page_notification_script("__mcxOnTest", &true),
+            Ok("window.__mcxOnTest&&window.__mcxOnTest(true);".to_string())
+        );
+        assert_eq!(
+            page_notification_script("__mcxOnTest", &serde_json::json!({ "a": "\");alert(1)//" })),
+            Ok(r#"window.__mcxOnTest&&window.__mcxOnTest({"a":"\");alert(1)//"});"#.to_string())
+        );
     }
 
     #[test]

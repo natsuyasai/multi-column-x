@@ -4,8 +4,6 @@ const SWITCH_POPUP_SESSION = "switch_popup_session";
 const CLOSE_POPUP_WINDOW = "close_popup_window";
 const DOWNLOAD_VIDEO = "download_video";
 const REPORT_OFFICIAL_SETTINGS = "report_official_settings";
-// イベント名定数の一覧は src/constants/ipc.ts の IPC_EVENTS を参照
-const VIDEO_DOWNLOAD_PROGRESS = "video-download-progress";
 
 // 画面文言は共有ハブ window.__mcxI18n（i18n.ts）経由で取得する。ハブ未ロード時はキー文字列を返す。
 function tr(key: string, params?: Record<string, string | number>): string {
@@ -29,23 +27,15 @@ const OFFICIAL_SETTINGS_WHITELIST_KEYS = [
   "autoPollNewTweets",
 ];
 
-interface VideoDownloadProgressPayload {
-  fileIndex: number;
-  fileCount: number;
-  current: number;
-  total: number | null;
-  phase: "downloading" | "completed" | "failed";
-}
-
 /**
- * 動画ダウンロード進捗イベントのペイロードから、ツールバーに表示するテキストを組み立てる。
+ * 動画ダウンロードの進捗から、ツールバーに表示するテキストを組み立てる。
  * - "downloading": total が分かればパーセンテージを表示、不明なら省略する。
  * - "completed" / "failed": その旨のテキストを表示する。
  * - fileCount > 1 の場合（HLSの映像+音声）は "(fileIndex/fileCount)" を併記する。
  * video_long_press_menu.ts の formatLongPressDownloadText と同じ組み立て（同期すること）。
  */
 export function formatVideoDownloadProgressText(
-  payload: VideoDownloadProgressPayload,
+  payload: McxVideoDownloadProgress,
 ): string {
   const { fileIndex, fileCount, current, total, phase } = payload;
   const fileLabel = fileCount > 1 ? ` (${fileIndex}/${fileCount})` : "";
@@ -366,7 +356,7 @@ export function readNightModeCookie(cookieString: string): string | null {
   }
 
   // 現在のダウンロードで最後に受け取った進捗。
-  let lastDownloadPhase: VideoDownloadProgressPayload["phase"] | null = null;
+  let lastDownloadPhase: McxVideoDownloadProgress["phase"] | null = null;
 
   function onDownloadSettled(succeeded: boolean): void {
     downloadButton.disabled = false;
@@ -546,24 +536,13 @@ export function readNightModeCookie(cookieString: string): string | null {
 
   inject();
 
-  const listen = window.__TAURI__?.event?.listen;
-  if (listen) {
-    // 既定 target（Any）は他 WebView 宛ての進捗（カラムのダウンロード）も受け取るため、自ラベルに限定する。
-    const ownLabel = ownWebviewLabel();
-    listen<VideoDownloadProgressPayload>(
-      VIDEO_DOWNLOAD_PROGRESS,
-      function (e) {
-        lastDownloadPhase = e.payload.phase;
-        setDownloadStatus(
-          formatVideoDownloadProgressText(e.payload),
-          e.payload.phase !== "downloading",
-        );
-      },
-      ownLabel ? { target: ownLabel } : undefined,
-    ).catch(function (err: unknown) {
-      console.error("[popup_toolbar]", err);
-    });
-  }
+  window.__mcxOnVideoDownloadProgress = (progress) => {
+    lastDownloadPhase = progress.phase;
+    setDownloadStatus(
+      formatVideoDownloadProgressText(progress),
+      progress.phase !== "downloading",
+    );
+  };
 
   if (escCloseEnabled) {
     document.addEventListener("keydown", function (e: KeyboardEvent) {

@@ -3,7 +3,7 @@
 // した際に独自メニューを表示する。desktop/mobile 共通で注入される。
 // 「動画をダウンロード」は Android ではブリッジ window.__mcxVideoDownloadBridge へ委譲し、
 // desktop（ブリッジ無し）では Rust コマンド download_video を invoke する。
-// desktop の進捗は自 WebView 宛てのイベント video-download-progress で受け取り、
+// desktop の進捗は Rust が window.__mcxOnVideoDownloadProgress を呼んで知らせるので、
 // カラム下端のトーストに表示する。
 // 「動画をポップアップで表示」は desktop では videoPopupEnabled 設定だけで決まる。Android では
 // 設定 ON かつ複数カラム表示中（window.__mcxMultiColumnActive）かつブリッジ有りのときだけ表示し、
@@ -103,20 +103,12 @@ export function chooseLongPressDownloadTransport(env: {
   return env.hasInvoke ? "invoke" : "none";
 }
 
-export interface LongPressDownloadProgress {
-  fileIndex: number;
-  fileCount: number;
-  current: number;
-  total: number | null;
-  phase: "downloading" | "completed" | "failed";
-}
-
 /**
  * 進捗イベントからトースト文言を組み立てる。
  * popup_toolbar.ts の formatVideoDownloadProgressText と同じ組み立て（同期すること）。
  */
 export function formatLongPressDownloadText(
-  payload: LongPressDownloadProgress,
+  payload: McxVideoDownloadProgress,
   t: (key: string, params?: Record<string, string | number>) => string,
 ): string {
   const { fileIndex, fileCount, current, total, phase } = payload;
@@ -139,7 +131,7 @@ export function formatLongPressDownloadText(
 
 /** 完了・失敗のトーストは自動で消す。ダウンロード中は消さない。 */
 export function shouldAutoDismissLongPressToast(
-  phase: LongPressDownloadProgress["phase"],
+  phase: McxVideoDownloadProgress["phase"],
 ): boolean {
   return phase !== "downloading";
 }
@@ -147,14 +139,12 @@ export function shouldAutoDismissLongPressToast(
 (function () {
   const OPEN_POPUP_WINDOW = "open_popup_window";
   const DOWNLOAD_VIDEO = "download_video";
-  // イベント名定数の一覧は src/constants/ipc.ts の IPC_EVENTS を参照
-  const VIDEO_DOWNLOAD_PROGRESS = "video-download-progress";
   const DOWNLOAD_TOAST_ID = "tv-video-download-toast";
   const DOWNLOAD_TOAST_DISMISS_DELAY_MS = 3000;
 
   let toastEl: HTMLDivElement | null = null;
   let toastTimer: ReturnType<typeof setTimeout> | null = null;
-  let lastDownloadPhase: LongPressDownloadProgress["phase"] | null = null;
+  let lastDownloadPhase: McxVideoDownloadProgress["phase"] | null = null;
 
   function clearToastTimer(): void {
     if (toastTimer !== null) {
@@ -252,28 +242,13 @@ export function shouldAutoDismissLongPressToast(
     showDownloadToast(tr("popupToolbar.download.failed", { file: "" }), true);
   }
 
-  // 進捗は自 WebView 宛てのイベントだけを購読する。既定 target は他 WebView 宛ての emit も
-  // 受け取ってしまうため、ラベルが取れないときは購読しない。
-  function startDownloadProgressListener(): void {
-    const listen = window.__TAURI__?.event?.listen;
-    const ownLabel =
-      window.__TAURI_INTERNALS__?.metadata?.currentWebview?.label;
-    if (!listen || !ownLabel) return;
-    listen<LongPressDownloadProgress>(
-      VIDEO_DOWNLOAD_PROGRESS,
-      function (e) {
-        lastDownloadPhase = e.payload.phase;
-        showDownloadToast(
-          formatLongPressDownloadText(e.payload, tr),
-          shouldAutoDismissLongPressToast(e.payload.phase),
-        );
-      },
-      { target: ownLabel },
-    ).catch(function (err: unknown) {
-      console.error("[video_long_press_menu]", err);
-    });
-  }
-  startDownloadProgressListener();
+  window.__mcxOnVideoDownloadProgress = (progress) => {
+    lastDownloadPhase = progress.phase;
+    showDownloadToast(
+      formatLongPressDownloadText(progress, tr),
+      shouldAutoDismissLongPressToast(progress.phase),
+    );
+  };
 
   let menu: HTMLDivElement | null = null;
 
