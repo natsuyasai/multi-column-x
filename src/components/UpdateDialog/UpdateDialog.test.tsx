@@ -53,6 +53,33 @@ describe("UpdateDialog", () => {
     expect(onInstall).toHaveBeenCalledOnce();
   });
 
+  it("リリースページから入れる更新では更新するの代わりにリリースページを開くを出す", () => {
+    const onInstall = vi.fn();
+    render(
+      <UpdateDialog
+        update={{ ...update, viaReleasePage: true }}
+        installing={false}
+        onInstall={onInstall}
+        onLater={vi.fn()}
+        onSnooze={vi.fn()}
+        onSkip={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "更新する" })).toBeNull();
+    expect(screen.getByText(/新しい \.deb をダウンロード/)).toBeInTheDocument();
+    for (const name of [
+      "後で",
+      "しばらく表示しない（3日間）",
+      "このバージョンをスキップ",
+    ]) {
+      expect(screen.getByRole("button", { name })).toBeEnabled();
+    }
+    fireEvent.click(
+      screen.getByRole("button", { name: "リリースページを開く" }),
+    );
+    expect(onInstall).toHaveBeenCalledOnce();
+  });
+
   it("後でonLaterを呼ぶ", () => {
     const onLater = vi.fn();
     render(

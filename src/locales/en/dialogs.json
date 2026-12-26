@@ -31,6 +31,8 @@
     "snooze": "Don't show for {{days}} days",
     "later": "Later",
     "install": "Update",
+    "viaReleasePage": "The deb version can't be updated in the app. Download the new .deb from the release page and install it.",
+    "openReleasePage": "Open release page",
     "reinstall": "Install again",
     "installingButton": "Updating...",
     "errorPrefix": "Error:"

@@ -31,6 +31,8 @@
     "snooze": "しばらく表示しない（{{days}}日間）",
     "later": "後で",
     "install": "更新する",
+    "viaReleasePage": "deb 版はアプリ内で更新できません。リリースページから新しい .deb をダウンロードして、インストールしてください。",
+    "openReleasePage": "リリースページを開く",
     "reinstall": "もう一度インストール",
     "installingButton": "更新中...",
     "errorPrefix": "エラー:"
