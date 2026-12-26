@@ -687,12 +687,60 @@ export function createNotificationNewnessTracker(
    */
   function dispatchRefreshShortcut(): void {
     if (isTyping()) return;
-    for (const type of ["keydown", "keyup"]) {
-      dispatchOwnEvent(
-        document,
-        new KeyboardEvent(type, { key: ".", code: "Period", bubbles: true }),
-      );
+    const focused = document.activeElement;
+    withoutActiveElement(() => {
+      for (const type of ["keydown", "keyup"]) {
+        dispatchOwnEvent(
+          document,
+          new KeyboardEvent(type, { key: ".", code: "Period", bubbles: true }),
+        );
+      }
+    });
+    if (focused instanceof HTMLElement && xdom().isEditableTarget(focused)) {
+      keepFocusAfterRefresh(focused);
     }
+  }
+
+  /**
+   * send の間だけ、フォーカスのある要素が無いように見せる。X は入力欄にフォーカスがあると
+   * 「.」キーを無視する（実測、Windows）。実際に外すと、選択範囲や候補の表示が崩れる。
+   */
+  function withoutActiveElement(send: () => void): void {
+    const own = Object.getOwnPropertyDescriptor(document, "activeElement");
+    Object.defineProperty(document, "activeElement", {
+      configurable: true,
+      get: () => document.body,
+    });
+    try {
+      send();
+    } finally {
+      if (own) Object.defineProperty(document, "activeElement", own);
+      else Reflect.deleteProperty(document, "activeElement");
+    }
+  }
+
+  // 更新の後、X が入力欄からフォーカスを外すまでの時間の上限（ms）。実測は 0.5〜0.8 秒。
+  const REFRESH_BLUR_WINDOW_MS = 3000;
+
+  /**
+   * 取得の後に X が外したフォーカスを入力欄へ戻す。戻さないと、続きの入力が X のショートカット
+   * （いいねなど）として働く。利用者が自分で外したときは戻さない。
+   */
+  function keepFocusAfterRefresh(field: HTMLElement): void {
+    const sentAt = Date.now();
+    const onBlur = (): void => {
+      const elapsed = Date.now() - sentAt;
+      if (elapsed >= REFRESH_BLUR_WINDOW_MS || lastUserInputAt >= sentAt)
+        return;
+      setTimeout(() => {
+        if (field.isConnected) field.focus({ preventScroll: true });
+      }, 0);
+    };
+    field.addEventListener("blur", onBlur, { once: true });
+    setTimeout(
+      () => field.removeEventListener("blur", onBlur),
+      REFRESH_BLUR_WINDOW_MS,
+    );
   }
 
   // プルして更新の指の動き（上から下へ引き下ろす）。

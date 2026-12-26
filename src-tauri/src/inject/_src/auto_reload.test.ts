@@ -5021,6 +5021,55 @@ describe("inject/auto_reload ページと状態による更新の可否", () => 
       expect(isRefreshed()).toBe(true);
     });
 
+    it("合図を送る間だけ、入力欄にフォーカスが無いように見せる", () => {
+      // X は document.activeElement が入力欄のとき「.」キーを無視する（実測）
+      const field = document.createElement("input");
+      mount(field);
+      const seen: (Element | null)[] = [];
+      const listener = (): void => {
+        seen.push(document.activeElement);
+      };
+      document.addEventListener("keydown", listener);
+
+      triggerReload();
+
+      document.removeEventListener("keydown", listener);
+      expect(seen[0] === document.body).toBe(true);
+      expect(document.activeElement).toBe(field);
+    });
+
+    describe("取得の後に X が入力欄からフォーカスを外したとき", () => {
+      async function blurAfterRefresh(before: () => void): Promise<Element> {
+        const field = document.createElement("input");
+        mount(field);
+        triggerReload();
+        await vi.advanceTimersByTimeAsync(500);
+        before();
+        field.blur();
+        await vi.advanceTimersByTimeAsync(0);
+        return field;
+      }
+
+      it("入力欄へ戻す", async () => {
+        const field = await blurAfterRefresh(() => {});
+        expect(document.activeElement).toBe(field);
+      });
+
+      it("利用者が操作した後なら戻さない", async () => {
+        const field = await blurAfterRefresh(() =>
+          window.dispatchEvent(new MouseEvent("mousedown")),
+        );
+        expect(document.activeElement).not.toBe(field);
+      });
+
+      it("取得からしばらくたった後なら戻さない", async () => {
+        const field = await blurAfterRefresh(() =>
+          vi.advanceTimersByTime(3000),
+        );
+        expect(document.activeElement).not.toBe(field);
+      });
+    });
+
     it("文字の変換中は、時間がたっても更新しない", async () => {
       const field = document.createElement("input");
       const { isRefreshed } = mount(field);
