@@ -89,6 +89,7 @@
     "MCX_LANG": "__mcxLang",
     "MCX_I18N": "__mcxI18n",
     "MCX_MEDIA_PREVIEW_ENABLED": "__mcxMediaPreviewEnabled",
-    "MCX_MEDIA_PREVIEW_ANDROID": "__mcxMediaPreviewAndroid"
+    "MCX_MEDIA_PREVIEW_ANDROID": "__mcxMediaPreviewAndroid",
+    "MCX_COMPOSE_MODE": "__mcxComposeMode"
   }
 }

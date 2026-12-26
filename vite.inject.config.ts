@@ -33,6 +33,8 @@ const plainEntries = [
   "mobile_area_hide",
   "notification_header_hide",
   "compose_only",
+  "compose_dom",
+  "compose_spotlight",
   "video_long_press_menu",
   "api_rate_limit_monitor",
   "emoji_font_fix",

@@ -29,6 +29,8 @@ const CONCAT_TARGETS = [
   "mobile_area_hide",
   "notification_header_hide",
   "compose_only",
+  "compose_dom",
+  "compose_spotlight",
   "video_long_press_menu",
   "media_preview",
   "api_rate_limit_monitor",

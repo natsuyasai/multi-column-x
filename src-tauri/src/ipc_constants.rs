@@ -92,6 +92,8 @@ pub mod globals {
     pub const MCX_MEDIA_PREVIEW_ENABLED: &str = "__mcxMediaPreviewEnabled";
     /// ポップアップ WebView（Android）に注入される、長押しで拡大表示を動かす目印
     pub const MCX_MEDIA_PREVIEW_ANDROID: &str = "__mcxMediaPreviewAndroid";
+    /// PC の投稿カラム・投稿ウィンドウで投稿欄だけを表示するモード（"column" | "window"）
+    pub const MCX_COMPOSE_MODE: &str = "__mcxComposeMode";
 }
 
 /// TS 側（src/constants/ipc.contract.test.ts）と同じ fixture を参照する契約テスト。
@@ -184,6 +186,7 @@ mod tests {
                 "MCX_MEDIA_PREVIEW_ANDROID",
                 globals::MCX_MEDIA_PREVIEW_ANDROID,
             ),
+            ("MCX_COMPOSE_MODE", globals::MCX_COMPOSE_MODE),
         ];
         assert_eq!(expected.as_object().unwrap().len(), actual.len());
         for (key, value) in actual {
