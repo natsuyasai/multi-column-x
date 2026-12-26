@@ -86,6 +86,7 @@ describe("frontend のジョブ分割で検査が抜けない", () => {
     ["frontend-static", "pnpm build"],
     ["frontend-static", "pnpm docs:build"],
     ["frontend-static", "./scripts/bump-version.test.sh"],
+    ["frontend-static", "./scripts/install.test.sh"],
     ["frontend-static", "./scripts/strip-appimage-wayland-libs.test.sh"],
     ["frontend-unit", "pnpm build:inject"],
     ["frontend-unit", "pnpm test"],
