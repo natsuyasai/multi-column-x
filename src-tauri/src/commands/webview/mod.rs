@@ -5,6 +5,7 @@
 mod builder;
 mod column;
 mod compose;
+mod compose_pin;
 pub(crate) mod external_link;
 mod popup;
 #[cfg(desktop)]
@@ -12,6 +13,7 @@ pub(crate) mod popup_bounds;
 
 pub use column::*;
 pub use compose::*;
+pub use compose_pin::*;
 #[cfg(any(target_os = "android", test))]
 pub(crate) use popup::validate_media_page_url;
 pub use popup::*;
@@ -787,6 +789,17 @@ mod tests {
                 "{name}: account_webview_window を呼んでいない"
             );
         }
+    }
+
+    #[test]
+    fn 投稿ウィンドウの非表示は閉じるボタンもescも同じ関数を通る() {
+        let compose = production_code(include_str!("compose.rs"));
+        let popup = production_code(include_str!("popup.rs"));
+        // compose.rs は定義と×ボタン（CloseRequested）、popup.rs は閉じる操作（Esc）
+        assert_eq!(compose.matches("hide_compose_window(").count(), 2);
+        assert_eq!(popup.matches("hide_compose_window(").count(), 1);
+        assert_eq!(compose.matches(".hide()").count(), 1);
+        assert_eq!(popup.matches(".hide()").count(), 0);
     }
 
     #[test]

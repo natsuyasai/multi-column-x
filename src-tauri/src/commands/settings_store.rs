@@ -165,6 +165,22 @@ pub(crate) fn load_popup_esc_close_enabled(app: &AppHandle) -> bool {
     )
 }
 
+/// キーが無い・真偽値以外は既定値（開いておく）。
+#[cfg_attr(not(desktop), allow(dead_code))]
+fn compose_keep_open_from(global: &serde_json::Value) -> bool {
+    bool_flag(
+        global,
+        "composeKeepOpen",
+        GlobalSettingsData::default().compose_keep_open,
+    )
+}
+
+/// 「投稿後も投稿ウィンドウを開いておく」を保存済みの設定から読む（PC のみで使う）。
+#[cfg_attr(not(desktop), allow(dead_code))]
+pub(crate) fn load_compose_keep_open(app: &AppHandle) -> bool {
+    compose_keep_open_from(&load_global_settings(app))
+}
+
 /// メディアの拡大表示が有効かを、呼び出しのたびに保存済みの設定から読む。
 pub(crate) fn load_media_preview_enabled(app: &AppHandle) -> bool {
     bool_flag(
@@ -340,6 +356,26 @@ mod tests {
             "hideAdEnabled",
             default.hide_ad_enabled
         ));
+    }
+
+    #[test]
+    fn 投稿ウィンドウを開いておく設定はキーが無いか真偽値以外ならonになる() {
+        for global in [
+            serde_json::json!({}),
+            serde_json::Value::Null,
+            serde_json::json!({ "composeKeepOpen": "false" }),
+            serde_json::json!({ "composeKeepOpen": null }),
+        ] {
+            assert!(compose_keep_open_from(&global), "{global}");
+        }
+    }
+
+    #[test]
+    fn 投稿ウィンドウを開いておく設定は保存した真偽値を読む() {
+        let on = serde_json::json!({ "composeKeepOpen": true });
+        let off = serde_json::json!({ "composeKeepOpen": false });
+        assert!(compose_keep_open_from(&on));
+        assert!(!compose_keep_open_from(&off));
     }
 
     #[test]

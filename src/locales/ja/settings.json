@@ -85,6 +85,7 @@
     "popup": {
       "title": "ポップアップウィンドウ",
       "escClose": "Escキーで閉じる",
+      "composeKeepOpen": "投稿後も投稿ウィンドウを開いておく",
       "boundsMode": {
         "label": "ポップアップの位置とサイズ",
         "options": {

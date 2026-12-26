@@ -76,6 +76,7 @@ const baseGlobalSettings: GlobalSettings = {
   defaultScrollPosRestoreEnabled: false,
   defaultColumnCustomCSS: "",
   popupEscCloseEnabled: true,
+  composeKeepOpen: true,
   videoAutoPlayStopEnabled: true,
   imagePopupEnabled: true,
   videoPopupEnabled: true,
@@ -2024,6 +2025,7 @@ describe("AppSettingsPanel 設定パッチの全項目反映", () => {
     defaultScrollPosRestoreEnabled: true,
     defaultColumnCustomCSS: ".test{}",
     popupEscCloseEnabled: false,
+    composeKeepOpen: false,
     videoAutoPlayStopEnabled: false,
     imagePopupEnabled: false,
     videoPopupEnabled: false,
@@ -2072,6 +2074,7 @@ describe("AppSettingsPanel 設定パッチの全項目反映", () => {
       defaultScrollPosRestoreEnabled: true,
       defaultColumnCustomCSS: ".test{}",
       popupEscCloseEnabled: false,
+      composeKeepOpen: false,
       videoAutoPlayStopEnabled: false,
       hardwareVideoDecodeEnabled: true,
       imagePopupEnabled: false,
@@ -4884,5 +4887,84 @@ describe("AppSettingsPanel 通知がオフのときの案内", () => {
     } finally {
       await i18n.changeLanguage("ja");
     }
+  });
+});
+
+describe("AppSettingsPanel 投稿ウィンドウのピン", () => {
+  const label = "投稿後も投稿ウィンドウを開いておく";
+  const pinCheckbox = () => screen.getByRole("checkbox", { name: label });
+  const withPin = (composeKeepOpen: boolean) => ({
+    ...baseGlobalSettings,
+    composeKeepOpen,
+  });
+  const 適用 = () =>
+    fireEvent.click(footer().getByRole("button", { name: "適用" }));
+
+  it("設定画面を開いている間にピンが切り替わると設定画面にも反映される", () => {
+    const onClose = vi.fn();
+    const props = { ...defaultProps, onClose };
+    const { rerender } = render(
+      <AppSettingsPanel {...props} settings={withPin(true)} />,
+    );
+    openCategory("メディア");
+    expect(pinCheckbox()).toBeChecked();
+
+    rerender(<AppSettingsPanel {...props} settings={withPin(false)} />);
+
+    expect(pinCheckbox()).not.toBeChecked();
+    // 未適用扱いでなければカテゴリに印が付かず、閉じるときに確認を挟まない
+    expect(categoryItem("メディア")).toHaveAccessibleName("メディア");
+    fireEvent.click(
+      footer().getByRole("button", { name: /^(キャンセル|閉じる)$/ }),
+    );
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it("設定画面の未適用の変更より後に押したピンが採用される", () => {
+    const onApply = vi.fn();
+    const props = { ...defaultProps, onApply };
+    const { rerender } = render(
+      <AppSettingsPanel {...props} settings={withPin(true)} />,
+    );
+    openCategory("メディア");
+    fireEvent.click(pinCheckbox());
+    expect(pinCheckbox()).not.toBeChecked();
+
+    rerender(<AppSettingsPanel {...props} settings={withPin(false)} />);
+    rerender(<AppSettingsPanel {...props} settings={withPin(true)} />);
+    openCategory("表示");
+    テーマをライトに変更する();
+    適用();
+
+    expect(onApply).toHaveBeenCalledWith(
+      expect.objectContaining({ composeKeepOpen: true }),
+    );
+  });
+
+  it("設定画面の他の未適用の変更はピンの切り替えで失われない", () => {
+    const onApply = vi.fn();
+    const props = { ...defaultProps, onApply };
+    const { rerender } = render(
+      <AppSettingsPanel {...props} settings={withPin(true)} />,
+    );
+    openCategory("表示");
+    テーマをライトに変更する();
+
+    rerender(<AppSettingsPanel {...props} settings={withPin(false)} />);
+    適用();
+
+    expect(onApply).toHaveBeenCalledWith(
+      expect.objectContaining({ theme: "light", composeKeepOpen: false }),
+    );
+  });
+
+  it("Androidの設定画面にはピンの項目が無い", () => {
+    mockStoreState.isMobile = true;
+    render(<AppSettingsPanel {...defaultProps} />);
+    openCategory("メディア");
+
+    expect(
+      screen.queryByRole("checkbox", { name: label }),
+    ).not.toBeInTheDocument();
   });
 });

@@ -406,6 +406,9 @@ pub fn run() {
             commands::account::close_window,
             commands::account::detect_account_user_ids,
             commands::webview::open_compose_window,
+            commands::webview::get_compose_keep_open,
+            commands::webview::set_compose_keep_open,
+            commands::webview::sync_compose_keep_open,
             commands::update::install_apk_update,
             commands::media_codec::check_media_codec_support,
             #[cfg(all(desktop, target_os = "linux"))]

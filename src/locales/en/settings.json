@@ -85,6 +85,7 @@
     "popup": {
       "title": "Popup windows",
       "escClose": "Close with the Esc key",
+      "composeKeepOpen": "Keep the compose window open after posting",
       "boundsMode": {
         "label": "Popup position and size",
         "options": {

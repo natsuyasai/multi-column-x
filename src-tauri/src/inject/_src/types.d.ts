@@ -19,6 +19,13 @@ declare global {
      */
     applyComposeOnly?: () => void;
     /**
+     * PC の投稿カラムと投稿ウィンドウで投稿欄以外を隠すスポットライトの再適用。
+     * compose_spotlight.ts が公開し、テストからの検証にも用いる。
+     */
+    applyComposeSpotlight?: () => void;
+    /** 投稿ウィンドウのページ遷移。compose_window.ts が公開し、テストで差し替える */
+    navigateComposeWindow?: (url: string) => void;
+    /**
      * #layers配下の投稿ボタン/ヘッダー要素の個別表示切替の再適用。
      * mobile_area_hide.ts が公開し、設定変更時の即時反映に用いる。
      */
@@ -250,6 +257,26 @@ declare global {
   interface McxXDom
     extends McxXDomPosts, McxXDomTabs, McxXDomLayout, McxXDomMedia {}
 
+  /** 投稿欄の状態。empty は本文が無く投稿ボタンも押せない。判定できないときは unknown */
+  type McxComposerState = "empty" | "filled" | "unknown";
+
+  // X の投稿欄と付属の画面を新旧 DOM の両方で特定する共有ハブ。compose_dom.ts が公開する。
+  interface McxComposeDom {
+    /** 投稿欄のあるページ（/home、/compose 配下、/i/foundmedia 配下）か */
+    isComposerPath: (pathname: string) => boolean;
+    /** 表示中のページが X の投稿欄のあるページか */
+    isComposerPage: () => boolean;
+    /** 表示中のページが、付属の画面をページとして開いたもの（/home 以外の投稿欄のページ）か */
+    isAttachedPage: () => boolean;
+    /** ダイアログの外で表示中の投稿欄 */
+    inlineTextarea: () => HTMLElement | null;
+    /** 投稿欄を含む表示中のダイアログ */
+    dialogComposer: () => HTMLElement | null;
+    composerState: () => McxComposerState;
+    /** 付属の画面（ダイアログ・候補・メニュー・ページとして開く画面）が開いているか */
+    hasOpenLayer: () => boolean;
+  }
+
   interface McxMediaPreviewApi {
     id: string;
     onClosed: (requestId: number) => void;
@@ -303,6 +330,17 @@ declare global {
     }) => void;
     __mcxDomObserver?: McxDomObserver;
     __mcxXDom?: McxXDom;
+    __mcxComposeDom?: McxComposeDom;
+    /** Rust の起動スクリプトが定義する。PC の投稿カラムは column、投稿ウィンドウは window */
+    __mcxComposeMode?: "column" | "window";
+    /** 送信の開始と終了の通知先。compose_window.ts が定義する */
+    __mcxComposeSendListener?: {
+      sendStarted: () => void;
+      sendFinished: () => void;
+    };
+    __mcxComposeSendPatched?: boolean;
+    /** Rust が投稿ウィンドウを隠す直前に呼ぶ。compose_window.ts が定義する */
+    __mcxComposeOnHidden?: () => void;
     /**
      * ツールバーの高さ分だけページ下端の領域を空ける。popup_toolbar_space.ts が公開し、
      * 戻り値は解除関数。addEndSpace は、ページの末尾にも同じ高さの余白を足すかどうか。

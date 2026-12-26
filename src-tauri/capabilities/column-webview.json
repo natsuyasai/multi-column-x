@@ -17,6 +17,8 @@
     "allow-open-popup-window",
     "allow-open-link-popup-window",
     "allow-close-popup-window",
+    "allow-get-compose-keep-open",
+    "allow-set-compose-keep-open",
     "allow-switch-popup-session",
     "allow-report-webview-scroll",
     "allow-report-new-posts-count",
