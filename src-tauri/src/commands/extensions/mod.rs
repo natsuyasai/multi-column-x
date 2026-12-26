@@ -373,12 +373,7 @@ mod tests {
 
     #[test]
     fn 拡張機能ページのウィンドウはcapabilityの対象ウィンドウに含まれない() {
-        for content in [
-            include_str!("../../../capabilities/default.json"),
-            include_str!("../../../capabilities/updater.json"),
-            include_str!("../../../capabilities/column-webview.json"),
-        ] {
-            let json: serde_json::Value = serde_json::from_str(content).unwrap();
+        for (_, json) in crate::acl_contract::capability_files() {
             for window in json["windows"].as_array().into_iter().flatten() {
                 let window = window.as_str().unwrap();
                 assert!(

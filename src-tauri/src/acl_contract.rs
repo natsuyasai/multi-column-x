@@ -6,8 +6,39 @@
 // lib.rs の generate_handler! に登録された全コマンドと矛盾していないかを検証する。
 
 #[cfg(test)]
+pub(crate) use tests::capability_files;
+
+#[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
+
+    /// capabilities フォルダの全ファイル（名前, 内容）。ファイルを足しても検査から漏れないよう、列挙せず走査する。
+    pub(crate) fn capability_files() -> Vec<(String, serde_json::Value)> {
+        let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("capabilities");
+        let mut files: Vec<(String, serde_json::Value)> = std::fs::read_dir(directory)
+            .expect("capabilities を読める")
+            .map(|entry| {
+                let path = entry.expect("capabilities の項目を読める").path();
+                let name = path
+                    .file_name()
+                    .expect("ファイル名がある")
+                    .to_string_lossy()
+                    .into_owned();
+                let content = std::fs::read_to_string(&path).expect("capability を読める");
+                let json = serde_json::from_str(&content)
+                    .unwrap_or_else(|e| panic!("{name} は JSON で定義する: {e}"));
+                (name, json)
+            })
+            .collect();
+        files.sort_by(|a, b| a.0.cmp(&b.0));
+        for expected in ["column-webview.json", "default.json", "updater.json"] {
+            assert!(
+                files.iter().any(|(name, _)| name == expected),
+                "{expected} が見つからない"
+            );
+        }
+        files
+    }
 
     /// lib.rs の `tauri::generate_handler![ ... ]` に登録されているコマンド関数名を抽出する。
     /// `commands::xxx::yyy,` 形式の各行から、最後の `::` 以降（関数名）だけを取り出す。
@@ -68,25 +99,27 @@ mod tests {
             .collect()
     }
 
+    /// 権限の識別子（文字列形式とオブジェクト形式の両方）。
+    fn permission_identifiers(capability: &serde_json::Value) -> Vec<&str> {
+        capability["permissions"]
+            .as_array()
+            .expect("permissions 配列が見つからない")
+            .iter()
+            .map(|p| {
+                p.as_str()
+                    .or_else(|| p["identifier"].as_str())
+                    .expect("権限の識別子は文字列")
+            })
+            .collect()
+    }
+
     /// capabilities/*.json の `permissions` 配列に含まれる、
     /// アプリ独自コマンドの許可（`allow-xxxx-yyyy` 形式で `:` を含まないもの）を集める。
     /// core:* / shell:* / store:* 等のプラグイン権限（`:` を含む識別子）は対象外。
     fn app_command_permissions_in_all_capabilities() -> BTreeSet<String> {
-        let files = [
-            include_str!("../capabilities/default.json"),
-            include_str!("../capabilities/updater.json"),
-            include_str!("../capabilities/column-webview.json"),
-        ];
-
         let mut result = BTreeSet::new();
-        for content in files {
-            let json: serde_json::Value =
-                serde_json::from_str(content).expect("capability JSON のパースに失敗した");
-            let permissions = json["permissions"]
-                .as_array()
-                .expect("permissions 配列が見つからない");
-            // オブジェクト形式（スコープ付きのプラグイン権限）は対象外なので文字列だけを見る。
-            for permission in permissions.iter().filter_map(|p| p.as_str()) {
+        for (_, json) in capability_files() {
+            for permission in permission_identifiers(&json) {
                 if permission.starts_with("allow-") && !permission.contains(':') {
                     result.insert(permission.to_string());
                 }
@@ -245,13 +278,8 @@ mod tests {
     /// 独自プロトコルのページは Tauri の判定上ローカルなので、ラベルが一致すると IPC 権限が付く。
     #[test]
     fn 拡大表示ウィンドウのラベルはどのcapabilityの対象にも一致しない() {
-        let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("capabilities");
         let mut checked = 0;
-        for entry in std::fs::read_dir(directory).expect("capabilities を読める") {
-            let path = entry.expect("capabilities の項目を読める").path();
-            let content = std::fs::read_to_string(&path).expect("capability を読める");
-            let json: serde_json::Value =
-                serde_json::from_str(&content).expect("capability は JSON で定義する");
+        for (name, json) in capability_files() {
             for key in ["windows", "webviews"] {
                 for pattern in json[key].as_array().into_iter().flatten() {
                     let pattern = pattern.as_str().expect("ラベルの指定は文字列");
@@ -264,8 +292,7 @@ mod tests {
                             pattern,
                             crate::ipc_constants::labels::MEDIA_PREVIEW
                         ),
-                        "{} の {key} の指定 {pattern} が拡大表示ウィンドウに一致する",
-                        path.display()
+                        "{name} の {key} の指定 {pattern} が拡大表示ウィンドウに一致する"
                     );
                     checked += 1;
                 }
@@ -282,14 +309,6 @@ mod tests {
 
     #[test]
     fn x以外のサイト向けのremote設定を持つcapabilityが存在しない() {
-        let files = [
-            ("default.json", include_str!("../capabilities/default.json")),
-            ("updater.json", include_str!("../capabilities/updater.json")),
-            (
-                "column-webview.json",
-                include_str!("../capabilities/column-webview.json"),
-            ),
-        ];
         let allowed_prefixes = [
             "https://x.com/",
             "https://*.x.com/",
@@ -297,9 +316,7 @@ mod tests {
             "https://*.twitter.com/",
         ];
 
-        for (name, content) in files {
-            let json: serde_json::Value =
-                serde_json::from_str(content).expect("capability JSON のパースに失敗した");
+        for (name, json) in capability_files() {
             if let Some(urls) = json["remote"]["urls"].as_array() {
                 for url in urls {
                     let url = url.as_str().unwrap();
@@ -355,18 +372,13 @@ mod tests {
 
     #[test]
     fn いずれのcapabilityもshellプラグインの権限を持たない() {
-        for (name, content) in [
-            ("default.json", include_str!("../capabilities/default.json")),
-            ("updater.json", include_str!("../capabilities/updater.json")),
-            (
-                "column-webview.json",
-                include_str!("../capabilities/column-webview.json"),
-            ),
-        ] {
-            assert!(
-                !content.contains("shell:"),
-                "{name} に shell プラグインの権限がある"
-            );
+        for (name, json) in capability_files() {
+            for permission in permission_identifiers(&json) {
+                assert!(
+                    !permission.starts_with("shell:"),
+                    "{name} に shell プラグインの権限がある: {permission}"
+                );
+            }
         }
     }
 
@@ -429,12 +441,10 @@ mod tests {
 
     #[test]
     fn メインウィンドウ向けcapabilityはremoteを持たずlocalのみに適用される() {
-        for (name, content) in [
-            ("default.json", include_str!("../capabilities/default.json")),
-            ("updater.json", include_str!("../capabilities/updater.json")),
-        ] {
-            let json: serde_json::Value =
-                serde_json::from_str(content).expect("capability JSON のパースに失敗した");
+        for (name, json) in capability_files() {
+            if name == "column-webview.json" {
+                continue;
+            }
             assert!(
                 json.get("remote").is_none(),
                 "{name} は local のみに適用されるべきだが remote 設定を持っている"
