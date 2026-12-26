@@ -40,6 +40,39 @@ fn create_account_data_dir(app: &AppHandle, account_id: &str) -> Result<PathBuf,
     Ok(data_dir)
 }
 
+/// ログインウィンドウを作れなかったとき（同じウィンドウが既にあるなど）に、先に作ったデータフォルダを消す。
+/// フォルダの場所は成功したときにしかフロントへ伝わらないので、残すと消す手段が無い。
+#[cfg(desktop)]
+fn discard_data_dir_on_failure<T>(result: Result<T, String>, data_dir: &Path) -> Result<T, String> {
+    if result.is_err() {
+        cleanup_created_data_dir(data_dir);
+    }
+    result
+}
+
+/// `data_dir` を保存先にして、X のログイン画面を新しいウィンドウで開く。
+#[cfg(desktop)]
+fn open_login_window(
+    app: &AppHandle,
+    window_label: &str,
+    title: crate::commands::ui_language::UiText,
+    data_dir: &Path,
+) -> Result<(), String> {
+    let open = || {
+        let url = "https://x.com/login"
+            .parse()
+            .map_err(|e: url::ParseError| e.to_string())?;
+        tauri::WebviewWindowBuilder::new(app, window_label, WebviewUrl::External(url))
+            .title(crate::commands::ui_language::current_ui_text(app, title))
+            .inner_size(500.0, 700.0)
+            .data_directory(data_dir.to_path_buf())
+            .build()
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    };
+    discard_data_dir_on_failure(open(), data_dir)
+}
+
 /// ログインウィンドウを 1 回見た結果。
 #[cfg(desktop)]
 enum LoginProbe {
@@ -122,24 +155,12 @@ pub async fn open_add_account_window(
     let window_label = format!("{}{}", labels::ADD_ACCOUNT_PREFIX, &account_id[..8]);
 
     let data_dir = create_account_data_dir(&app, &account_id)?;
-
-    tauri::WebviewWindowBuilder::new(
+    open_login_window(
         &app,
         &window_label,
-        WebviewUrl::External(
-            "https://x.com/login"
-                .parse()
-                .map_err(|e: url::ParseError| e.to_string())?,
-        ),
-    )
-    .title(crate::commands::ui_language::current_ui_text(
-        &app,
         crate::commands::ui_language::UiText::WindowTitleAddAccount,
-    ))
-    .inner_size(500.0, 700.0)
-    .data_directory(data_dir.clone())
-    .build()
-    .map_err(|e| e.to_string())?;
+        &data_dir,
+    )?;
 
     // Rust側でURLをポーリングしてログイン完了を検出する。
     // ウィンドウが閉じられないまま放置された場合に備えて、開始から最大10分で打ち切って
@@ -435,24 +456,12 @@ pub async fn reauth_account_window(
     let new_account_id = uuid::Uuid::new_v4().to_string();
     let new_data_dir = create_account_data_dir(&app, &new_account_id)?;
     let new_data_directory = new_data_dir.to_string_lossy().to_string();
-
-    tauri::WebviewWindowBuilder::new(
+    open_login_window(
         &app,
         &window_label,
-        WebviewUrl::External(
-            "https://x.com/login"
-                .parse()
-                .map_err(|e: url::ParseError| e.to_string())?,
-        ),
-    )
-    .title(crate::commands::ui_language::current_ui_text(
-        &app,
         crate::commands::ui_language::UiText::WindowTitleReauth,
-    ))
-    .inner_size(500.0, 700.0)
-    .data_directory(new_data_dir.clone())
-    .build()
-    .map_err(|e| e.to_string())?;
+        &new_data_dir,
+    )?;
 
     // Rust側でURLをポーリングしてログイン完了を検出する。cookies_for_url は
     // Windows で同期コマンド内から呼ぶとデッドロックするため、必ず tokio::spawn
@@ -565,13 +574,8 @@ pub async fn reauth_account_window(
     Err("timeout".to_string())
 }
 
-/// open_add_account_window（mobile）がキャンセル/タイムアウトで終わった場合に、
-/// 作成済みの保存先ディレクトリを削除する。mobile 固有のコードは Windows でコンパイル
-/// されないため、削除処理自体はこの小さな関数に切り出し desktop でもテストできるようにする。
+/// アカウントの追加・再認証が途中で終わった場合に、作成済みの保存先ディレクトリを削除する。
 /// 失敗はログのみ（呼び出し元は結果を待たない）。
-/// 実際の呼び出し元は mobile 専用コードのみのため、desktop の通常ビルドで
-/// 未使用警告にならないよう test / mobile ビルドでのみコンパイルする。
-#[cfg(any(test, mobile))]
 fn cleanup_created_data_dir(data_dir: &Path) {
     if !data_dir.exists() {
         return;
@@ -769,6 +773,30 @@ mod tests {
         cleanup_created_data_dir(&dir);
 
         assert!(!dir.exists());
+    }
+
+    #[cfg(desktop)]
+    #[test]
+    fn ログイン画面を作れなかったら作成済みのフォルダを消してエラーを返す() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("account-new");
+        std::fs::create_dir_all(dir.join("EBWebView")).unwrap();
+
+        let result = discard_data_dir_on_failure(Err::<(), _>("window exists".to_string()), &dir);
+
+        assert_eq!(result, Err("window exists".to_string()));
+        assert!(!dir.exists());
+    }
+
+    #[cfg(desktop)]
+    #[test]
+    fn ログイン画面を作れたらフォルダを残す() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("account-new");
+        std::fs::create_dir_all(&dir).unwrap();
+
+        assert_eq!(discard_data_dir_on_failure(Ok(()), &dir), Ok(()));
+        assert!(dir.exists());
     }
 
     #[test]
