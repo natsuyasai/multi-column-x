@@ -41,6 +41,7 @@ export interface SettingsDraft {
   defaultScrollPosRestoreEnabled: boolean;
   defaultColumnCustomCSS: string;
   popupEscCloseEnabled: boolean;
+  composeKeepOpen: boolean;
   videoAutoPlayStopEnabled: boolean;
   hardwareVideoDecodeEnabled: boolean;
   imagePopupEnabled: boolean;
@@ -106,6 +107,7 @@ export function createSettingsDraft(settings: GlobalSettings): SettingsDraft {
     defaultScrollPosRestoreEnabled: settings.defaultScrollPosRestoreEnabled,
     defaultColumnCustomCSS: settings.defaultColumnCustomCSS,
     popupEscCloseEnabled: settings.popupEscCloseEnabled,
+    composeKeepOpen: settings.composeKeepOpen,
     videoAutoPlayStopEnabled: settings.videoAutoPlayStopEnabled,
     hardwareVideoDecodeEnabled: settings.hardwareVideoDecodeEnabled,
     imagePopupEnabled: settings.imagePopupEnabled,
@@ -178,6 +180,7 @@ export function toGlobalSettingsPatch(
     defaultScrollPosRestoreEnabled: draft.defaultScrollPosRestoreEnabled,
     defaultColumnCustomCSS: draft.defaultColumnCustomCSS,
     popupEscCloseEnabled: draft.popupEscCloseEnabled,
+    composeKeepOpen: draft.composeKeepOpen,
     videoAutoPlayStopEnabled: draft.videoAutoPlayStopEnabled,
     hardwareVideoDecodeEnabled: draft.hardwareVideoDecodeEnabled,
     imagePopupEnabled: draft.imagePopupEnabled,

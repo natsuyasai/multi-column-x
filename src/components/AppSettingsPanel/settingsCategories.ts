@@ -97,6 +97,7 @@ export const DRAFT_KEY_CATEGORY: Record<keyof SettingsDraft, DraftCategoryId> =
     hideAdEnabled: "filter",
     hideGrokButtonEnabled: "filter",
     popupEscCloseEnabled: "media",
+    composeKeepOpen: "media",
     popupWindowBoundsMode: "media",
     videoAutoPlayStopEnabled: "media",
     hardwareVideoDecodeEnabled: "media",

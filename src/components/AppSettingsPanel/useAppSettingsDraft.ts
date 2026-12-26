@@ -33,10 +33,21 @@ export function useAppSettingsDraft({
   t,
   onValidationError,
 }: UseAppSettingsDraftOptions) {
-  const [initialDraft] = useState<SettingsDraft>(() =>
+  const [initialDraft, setInitialDraft] = useState<SettingsDraft>(() =>
     createSettingsDraft(settings),
   );
   const [draft, setDraft] = useState<SettingsDraft>(initialDraft);
+  // ピンは設定画面の外（投稿ウィンドウ）からも切り替わる。古い下書きの適用で巻き戻さないよう、
+  // このキーだけを追従させる。effect だと追従前の値で 1 回描画されるため描画中に調整する
+  const [seenComposeKeepOpen, setSeenComposeKeepOpen] = useState(
+    settings.composeKeepOpen,
+  );
+  if (seenComposeKeepOpen !== settings.composeKeepOpen) {
+    const { composeKeepOpen } = settings;
+    setSeenComposeKeepOpen(composeKeepOpen);
+    setInitialDraft((prev) => ({ ...prev, composeKeepOpen }));
+    setDraft((prev) => ({ ...prev, composeKeepOpen }));
+  }
   const dirty = useMemo(
     () => dirtyCategories(initialDraft, draft),
     [initialDraft, draft],

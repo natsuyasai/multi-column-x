@@ -83,6 +83,8 @@ export interface GlobalSettings {
   defaultScrollPosRestoreEnabled: boolean;
   defaultColumnCustomCSS: string;
   popupEscCloseEnabled: boolean;
+  /** 投稿後も投稿ウィンドウを開いておくか（PC のみ。投稿ウィンドウのピン） */
+  composeKeepOpen: boolean;
   videoAutoPlayStopEnabled: boolean;
   imagePopupEnabled: boolean;
   videoPopupEnabled: boolean;
@@ -248,6 +250,7 @@ export const DEFAULT_GLOBAL_SETTINGS: GlobalSettings = {
   defaultScrollPosRestoreEnabled: false,
   defaultColumnCustomCSS: "",
   popupEscCloseEnabled: true,
+  composeKeepOpen: true,
   videoAutoPlayStopEnabled: true,
   imagePopupEnabled: true,
   videoPopupEnabled: true,

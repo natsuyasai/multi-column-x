@@ -32,6 +32,7 @@ const mockGlobalSettings: GlobalSettings = {
   defaultScrollPosRestoreEnabled: true,
   defaultColumnCustomCSS: "",
   popupEscCloseEnabled: true,
+  composeKeepOpen: true,
   videoAutoPlayStopEnabled: false,
   imagePopupEnabled: true,
   videoPopupEnabled: true,
