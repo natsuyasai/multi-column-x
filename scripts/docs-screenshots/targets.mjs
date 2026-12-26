@@ -90,14 +90,14 @@ export const targets = [
     storyId: "components-appsettingspanel-columnlayouttab--default",
     viewport: DESKTOP,
     theme: "light",
-    clip: { x: 0, y: 0, width: 1280, height: 116 },
+    clip: { x: 0, y: 0, width: 1280, height: 124 },
   },
   {
     file: "column-layout-stacked",
     storyId: "components-appsettingspanel-columnlayouttab--stacked-columns",
     viewport: DESKTOP,
     theme: "light",
-    clip: { x: 0, y: 0, width: 1280, height: 152 },
+    clip: { x: 0, y: 0, width: 1280, height: 168 },
   },
   {
     file: "presets-tab",
