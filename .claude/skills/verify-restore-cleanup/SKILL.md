@@ -89,6 +89,8 @@ Apalache はポート 8822 でサーバーを開くので、`check.mjs`（や `q
 | コード（関数）                                                                                                                                                    | アクション                                                                      |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
 | `useColumnRemoval.ts` の WebView 破棄 → `deleteExternalColumnData` の await / `useAccountRemoval.ts` `confirmRemoval`                                             | `RemoveOwnerStart`                                                              |
+| `useColumnRemoval.ts` の `removeColumn` と `addPendingDataDirectoryDeletion`（削除の前。`deleteExternalData`）                                                    | `ColumnDropStart`（`adding-*` のシナリオ）                                      |
+| 同 `deleteExternalColumnData` の結果（成功なら予定から外す）                                                                                                      | `ColumnDropFinish`                                                              |
 | 同 失敗時の `addPendingDataDirectoryDeletion` と、続く同期の `removeColumn` / `removeAccount`                                                                     | `RemoveOwnerFinish`                                                             |
 | `useAccountAddition.ts` `startAddAccount` の `beginAddingDataDirectory`（追加中の印と削除予定への登録）                                                           | `AddStart`                                                                      |
 | 同 `submitAccountName` の `addAccount` → `commitAddingDataDirectory`                                                                                              | `AddSubmit`                                                                     |
@@ -144,21 +146,22 @@ Apalache はポート 8822 でサーバーを開くので、`check.mjs`（や `q
 
 `mutation-*`（Quint）と `Mut_*`（Alloy）は、コードの守りを外した版で違反が出ることを毎回確かめる。これが違反を出さなくなったら、対応する「成立」は意味を持たない。
 
-| シナリオ                     | 外した守り                                              | 違反 |
-| ---------------------------- | ------------------------------------------------------- | ---- |
-| `mutation-skip-flush`        | `performRestore` の `await flushPendingSaves()`         | R1   |
-| `mutation-check-in-chain`    | `saveSettings` の要求時点の判定（チェーン内で判定する） | R2   |
-| `mutation-no-finally`        | 拒否の経路の `finishRestore`                            | R4   |
-| `mutation-no-deferred-save`  | `finishRestore` で抑止した保存をやり直す処理            | R3   |
-| `mutation-no-guard`          | 再実行の `isActiveDataDirectory`                        | D1   |
-| `mutation-no-adding-guard`   | 再実行の `isAddingDataDirectory`                        | D1   |
-| `mutation-drop-adding`       | 飛ばした追加中の保存先を予定に残す処理                  | D4   |
-| `mutation-replace-all`       | 再実行の終わりの関数形の更新（失敗した分で置き換える）  | D2   |
-| `Mut_NoRowTiebreak_A2`       | gridRow が同値のときの入力順（安定ソート）              | A2   |
-| `Mut_KeepExternalAccount_A1` | 外部カラムの `accountId` を新しい id に合わせる処理     | A1   |
-| `Mut_SkipColCompaction_A3`   | gridCol を 1..k に詰める処理                            | A3   |
-| `Mut_RowDescending_A5`       | gridRow を昇順で詰める処理（降順にする）                | A5   |
-| `Mut_NoForbiddenCheck_A4`    | Rust の既存カラムとの id 衝突の検査（`forbidden_ids`）  | A4   |
+| シナリオ                          | 外した守り                                              | 違反 |
+| --------------------------------- | ------------------------------------------------------- | ---- |
+| `mutation-skip-flush`             | `performRestore` の `await flushPendingSaves()`         | R1   |
+| `mutation-check-in-chain`         | `saveSettings` の要求時点の判定（チェーン内で判定する） | R2   |
+| `mutation-no-finally`             | 拒否の経路の `finishRestore`                            | R4   |
+| `mutation-no-deferred-save`       | `finishRestore` で抑止した保存をやり直す処理            | R3   |
+| `mutation-no-guard`               | 再実行の `isActiveDataDirectory`                        | D1   |
+| `mutation-no-adding-guard`        | 再実行の `isAddingDataDirectory`                        | D1   |
+| `mutation-column-drop-unrecorded` | 外部カラムの削除を予定に載せる処理                      | D2   |
+| `mutation-drop-adding`            | 飛ばした追加中の保存先を予定に残す処理                  | D4   |
+| `mutation-replace-all`            | 再実行の終わりの関数形の更新（失敗した分で置き換える）  | D2   |
+| `Mut_NoRowTiebreak_A2`            | gridRow が同値のときの入力順（安定ソート）              | A2   |
+| `Mut_KeepExternalAccount_A1`      | 外部カラムの `accountId` を新しい id に合わせる処理     | A1   |
+| `Mut_SkipColCompaction_A3`        | gridCol を 1..k に詰める処理                            | A3   |
+| `Mut_RowDescending_A5`            | gridRow を昇順で詰める処理（降順にする）                | A5   |
+| `Mut_NoForbiddenCheck_A4`         | Rust の既存カラムとの id 衝突の検査（`forbidden_ids`）  | A4   |
 
 ## 範囲と前提
 

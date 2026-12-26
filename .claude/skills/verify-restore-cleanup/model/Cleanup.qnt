@@ -24,13 +24,15 @@ module Cleanup {
   const FIX_MERGE: bool
   // 起動時に読んだ予定に、使用中のフォルダが紛れ込んでいる場合を含めるか（D1 のガードはこれへの備え）
   const STRAY: bool
-  // アカウント追加の操作を含めるか。含めると状態が大きく増え、10 手の verify が終わらないため、
+  // アカウント追加と外部サイトカラムの削除（下の ColumnDrop）の操作を含めるか。含めると状態が大きく増え、10 手の verify が終わらないため、
   // 追加に関わる性質は手数を減らした別のモジュールで調べる
   const ADDING: bool
   // 再実行で追加中の保存先を飛ばさない（壊し）
   const MUT_NO_ADDING_GUARD: bool
   // 再実行の終わりに、飛ばした追加中の保存先も一覧から外す（壊し）
   const MUT_DROP_ADDING: bool
+  // 外部サイトカラムの削除で、削除予定に載せずに削除を始め、失敗しても載せない（壊し）
+  const MUT_DROP_UNRECORDED: bool
 
   pure val DIRS = Set("d1", "d2", "d3")
 
@@ -57,6 +59,8 @@ module Cleanup {
   // 追加中（ログイン済みで未登録）/ 取りやめて削除を await している保存先
   var adding: Set[str]
   var cancelling: Set[str]
+  // 持ち主をストアから先に外して、削除を await している外部サイトカラムのフォルダ
+  var dropping: Set[str]
   // 開始時に読んだ予定のうち、追加中で飛ばした分
   var keptSnap: Set[str]
 
@@ -84,6 +88,7 @@ module Cleanup {
     deletedActive' = false,
     adding' = Set(),
     cancelling' = Set(),
+    dropping' = Set(),
     keptSnap' = Set(),
   }
 
@@ -93,6 +98,7 @@ module Cleanup {
     all {
       adding' = adding,
       cancelling' = cancelling,
+      dropping' = dropping,
       keptSnap' = keptSnap,
       removing' = removing.union(Set(d)),
       onDisk' = onDisk, active' = active, pending' = pending, released' = released,
@@ -109,6 +115,7 @@ module Cleanup {
     all {
       adding' = adding,
       cancelling' = cancelling,
+      dropping' = dropping,
       keptSnap' = keptSnap,
       removing' = removing.exclude(Set(d)),
       active' = active.exclude(Set(d)),
@@ -129,7 +136,7 @@ module Cleanup {
       onDisk' = onDisk.union(Set(d)),
       adding' = adding.union(Set(d)),
       pending' = pending.union(Set(d)),
-      active' = active, released' = released, cancelling' = cancelling, keptSnap' = keptSnap,
+      active' = active, released' = released, cancelling' = cancelling, dropping' = dropping, keptSnap' = keptSnap,
       removing' = removing, retryRunning' = retryRunning, todo' = todo, remaining' = remaining,
       activeSnap' = activeSnap, pendingSnap' = pendingSnap, ready' = ready,
       startupEffectDone' = startupEffectDone, restoreInProgress' = restoreInProgress,
@@ -144,7 +151,7 @@ module Cleanup {
       active' = active.union(Set(d)),
       adding' = adding.exclude(Set(d)),
       pending' = pending.exclude(Set(d)),
-      onDisk' = onDisk, released' = released, cancelling' = cancelling, keptSnap' = keptSnap,
+      onDisk' = onDisk, released' = released, cancelling' = cancelling, dropping' = dropping, keptSnap' = keptSnap,
       removing' = removing, retryRunning' = retryRunning, todo' = todo, remaining' = remaining,
       activeSnap' = activeSnap, pendingSnap' = pendingSnap, ready' = ready,
       startupEffectDone' = startupEffectDone, restoreInProgress' = restoreInProgress,
@@ -158,6 +165,7 @@ module Cleanup {
     all {
       adding' = adding.exclude(Set(d)),
       cancelling' = cancelling.union(Set(d)),
+      dropping' = dropping,
       released' = released.union(Set(d)),
       onDisk' = onDisk, active' = active, pending' = pending, keptSnap' = keptSnap,
       removing' = removing, retryRunning' = retryRunning, todo' = todo, remaining' = remaining,
@@ -173,6 +181,7 @@ module Cleanup {
     nondet ok = Set(true, false).oneOf()
     all {
       cancelling' = cancelling.exclude(Set(d)),
+      dropping' = dropping,
       onDisk' = if (ok) onDisk.exclude(Set(d)) else onDisk,
       pending' = if (ok) pending.exclude(Set(d)) else pending.union(Set(d)),
       active' = active, released' = released, adding' = adding, keptSnap' = keptSnap,
@@ -183,7 +192,43 @@ module Cleanup {
     }
   }
 
+  // useColumnRemoval: 先にストアから外し、削除予定に載せてから、WebView の破棄を待って削除する
+  action ColumnDropStart = {
+    nondet d = active.exclude(removing).oneOf()
+    all {
+      active' = active.exclude(Set(d)),
+      released' = released.union(Set(d)),
+      dropping' = dropping.union(Set(d)),
+      pending' = if (MUT_DROP_UNRECORDED) pending else pending.union(Set(d)),
+      onDisk' = onDisk, adding' = adding, cancelling' = cancelling, keptSnap' = keptSnap,
+      removing' = removing, retryRunning' = retryRunning, todo' = todo, remaining' = remaining,
+      activeSnap' = activeSnap, pendingSnap' = pendingSnap, ready' = ready,
+      startupEffectDone' = startupEffectDone, restoreInProgress' = restoreInProgress,
+      deletedActive' = deletedActive,
+    }
+  }
+
+  // 削除が返る。成功なら予定から外し、失敗なら予定に残す（足し直す）
+  action ColumnDropFinish = {
+    nondet d = dropping.oneOf()
+    nondet ok = Set(true, false).oneOf()
+    all {
+      dropping' = dropping.exclude(Set(d)),
+      onDisk' = if (ok) onDisk.exclude(Set(d)) else onDisk,
+      pending' =
+        if (ok) pending.exclude(Set(d))
+        else if (MUT_DROP_UNRECORDED) pending else pending.union(Set(d)),
+      active' = active, released' = released, adding' = adding, cancelling' = cancelling,
+      keptSnap' = keptSnap, removing' = removing, retryRunning' = retryRunning, todo' = todo,
+      remaining' = remaining, activeSnap' = activeSnap, pendingSnap' = pendingSnap,
+      ready' = ready, startupEffectDone' = startupEffectDone,
+      restoreInProgress' = restoreInProgress, deletedActive' = deletedActive,
+    }
+  }
+
   action AddSteps = any {
+    all { ADDING, active.exclude(removing) != Set(), ColumnDropStart },
+    all { dropping != Set(), ColumnDropFinish },
     all { ADDING, DIRS.exclude(onDisk).exclude(active).exclude(released).exclude(pending) != Set(), AddStart },
     all { adding != Set(), AddSubmit },
     all { adding != Set(), AddCancelStart },
@@ -211,6 +256,7 @@ module Cleanup {
       keptSnap' = kept,
       adding' = adding,
       cancelling' = cancelling,
+      dropping' = dropping,
       not(retryRunning),
       pendingSnap' = pending,
       remaining' = Set(),
@@ -237,6 +283,7 @@ module Cleanup {
     all {
       adding' = adding,
       cancelling' = cancelling,
+      dropping' = dropping,
       keptSnap' = keptSnap,
       retryRunning,
       todo' = rest,
@@ -261,7 +308,7 @@ module Cleanup {
       retryRunning' = retryRunning, todo' = todo, remaining' = remaining, activeSnap' = activeSnap,
       pendingSnap' = pendingSnap, onDisk' = onDisk, active' = active, pending' = pending,
       released' = released, removing' = removing, deletedActive' = deletedActive,
-      adding' = adding, cancelling' = cancelling, keptSnap' = keptSnap,
+      adding' = adding, cancelling' = cancelling, dropping' = dropping, keptSnap' = keptSnap,
     } else startRetry(true, true, restoreAfter)
 
   // ready が true になる。復元中なら ranRef を立てずに return する（復元の終了で再評価される）
@@ -273,7 +320,7 @@ module Cleanup {
       retryRunning' = retryRunning, todo' = todo, remaining' = remaining, activeSnap' = activeSnap,
       pendingSnap' = pendingSnap, onDisk' = onDisk, active' = active, pending' = pending,
       released' = released, removing' = removing, restoreInProgress' = restoreInProgress,
-      deletedActive' = deletedActive, adding' = adding, cancelling' = cancelling, keptSnap' = keptSnap,
+      deletedActive' = deletedActive, adding' = adding, cancelling' = cancelling, dropping' = dropping, keptSnap' = keptSnap,
     } else startupEffect(false),
   }
 
@@ -281,6 +328,7 @@ module Cleanup {
   action RestoreBegin = all {
       adding' = adding,
       cancelling' = cancelling,
+      dropping' = dropping,
       keptSnap' = keptSnap,
     not(restoreInProgress),
     restoreInProgress' = true,
@@ -303,6 +351,7 @@ module Cleanup {
   action RestoreFinishOnly = all {
       adding' = adding,
       cancelling' = cancelling,
+      dropping' = dropping,
       keptSnap' = keptSnap,
     restoreInProgress' = false,
     onDisk' = onDisk, active' = active, pending' = pending, released' = released,
@@ -340,7 +389,7 @@ module Cleanup {
 
   // D2: 再実行も持ち主の削除も進行中でないとき、持ち主を消したのにディスクに残るフォルダは必ず予定に載っている
   val D2_NoLostPending =
-    (not(retryRunning) and removing == Set()) implies
+    (not(retryRunning) and removing == Set() and dropping == Set()) implies
       released.intersect(onDisk).subseteq(pending)
 
   // D4: 追加中の保存先は、いつアプリを終了しても回収できるよう削除予定に載っている
@@ -353,38 +402,43 @@ module Cleanup {
 // 今のコード（予定に使用中のフォルダが紛れ込む場合を含む / 含まない）
 module current {
   import Cleanup(MUT_NO_GUARD = false, FIX_MERGE = true, STRAY = true, ADDING = false,
-    MUT_NO_ADDING_GUARD = false, MUT_DROP_ADDING = false).*
+    MUT_NO_ADDING_GUARD = false, MUT_DROP_ADDING = false, MUT_DROP_UNRECORDED = false).*
 }
 module currentNoStray {
   import Cleanup(MUT_NO_GUARD = false, FIX_MERGE = true, STRAY = false, ADDING = false,
-    MUT_NO_ADDING_GUARD = false, MUT_DROP_ADDING = false).*
+    MUT_NO_ADDING_GUARD = false, MUT_DROP_ADDING = false, MUT_DROP_UNRECORDED = false).*
 }
 // 壊し: 使用中ガードを外す
 module mutNoGuard {
   import Cleanup(MUT_NO_GUARD = true, FIX_MERGE = true, STRAY = true, ADDING = false,
-    MUT_NO_ADDING_GUARD = false, MUT_DROP_ADDING = false).*
+    MUT_NO_ADDING_GUARD = false, MUT_DROP_ADDING = false, MUT_DROP_UNRECORDED = false).*
 }
 // 壊し: 再実行の終わりに、失敗した分で一覧を丸ごと置き換える（直す前のコード）
 module mutReplaceAll {
   import Cleanup(MUT_NO_GUARD = false, FIX_MERGE = false, STRAY = false, ADDING = false,
-    MUT_NO_ADDING_GUARD = false, MUT_DROP_ADDING = false).*
+    MUT_NO_ADDING_GUARD = false, MUT_DROP_ADDING = false, MUT_DROP_UNRECORDED = false).*
 }
 // 今のコードに、アカウント追加の操作を含めたもの
 module adding {
   import Cleanup(MUT_NO_GUARD = false, FIX_MERGE = true, STRAY = true, ADDING = true,
-    MUT_NO_ADDING_GUARD = false, MUT_DROP_ADDING = false).*
+    MUT_NO_ADDING_GUARD = false, MUT_DROP_ADDING = false, MUT_DROP_UNRECORDED = false).*
 }
 module addingNoStray {
   import Cleanup(MUT_NO_GUARD = false, FIX_MERGE = true, STRAY = false, ADDING = true,
-    MUT_NO_ADDING_GUARD = false, MUT_DROP_ADDING = false).*
+    MUT_NO_ADDING_GUARD = false, MUT_DROP_ADDING = false, MUT_DROP_UNRECORDED = false).*
+}
+// 壊し: 外部サイトカラムの削除を削除予定に載せない
+module mutDropUnrecorded {
+  import Cleanup(MUT_NO_GUARD = false, FIX_MERGE = true, STRAY = false, ADDING = true,
+    MUT_NO_ADDING_GUARD = false, MUT_DROP_ADDING = false, MUT_DROP_UNRECORDED = true).*
 }
 // 壊し: 再実行が追加中の保存先を飛ばさない
 module mutNoAddingGuard {
   import Cleanup(MUT_NO_GUARD = false, FIX_MERGE = true, STRAY = false, ADDING = true,
-    MUT_NO_ADDING_GUARD = true, MUT_DROP_ADDING = false).*
+    MUT_NO_ADDING_GUARD = true, MUT_DROP_ADDING = false, MUT_DROP_UNRECORDED = false).*
 }
 // 壊し: 再実行の終わりに、飛ばした追加中の保存先も一覧から外す
 module mutDropAdding {
   import Cleanup(MUT_NO_GUARD = false, FIX_MERGE = true, STRAY = false, ADDING = true,
-    MUT_NO_ADDING_GUARD = false, MUT_DROP_ADDING = true).*
+    MUT_NO_ADDING_GUARD = false, MUT_DROP_ADDING = true, MUT_DROP_UNRECORDED = false).*
 }

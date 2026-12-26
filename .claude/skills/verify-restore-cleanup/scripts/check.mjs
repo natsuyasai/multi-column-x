@@ -186,6 +186,14 @@ const QUINT = [
     steps: 6,
     expect: D4,
   },
+  {
+    name: "mutation-column-drop-unrecorded",
+    file: "Cleanup.qnt",
+    main: "mutDropUnrecorded",
+    inv: [D2],
+    steps: 6,
+    expect: D2,
+  },
 ];
 
 // Alloy の check: "UNSAT" = 反例なし、"SAT" = 反例あり（run は "SAT" = 例がある）
