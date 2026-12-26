@@ -77,7 +77,7 @@ class MainActivity : TauriActivity() {
       restoreOverlayOrder = { restoreOverlayOrder() },
     )
 
-  private val apkInstaller = ApkInstaller(this, uiThread, isInForeground = { isInForeground })
+  private val apkInstaller = ApkInstaller(this, uiThread)
 
   private val swipeBarController =
     SwipeBarController(
@@ -206,6 +206,7 @@ class MainActivity : TauriActivity() {
   override fun onPause() {
     columnWebViewManager.onBackground()
     isInForeground = false
+    apkInstaller.onBackground()
     mediaLayerHost.background()
     // メイン UI は背面でも visibilitychange が来ないため、自動更新の見送り用に背面を直接伝える
     mainWebView?.evaluateJavascript(mainPageForegroundScript(false), null)
