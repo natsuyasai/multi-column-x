@@ -327,6 +327,9 @@ pub async fn create_column_webview(
     crate::commands::require_main_caller(&caller)?;
     let url = resolve_url(&args.column);
     let label = webview_label(&args.column.id);
+    // 作成の途中で同じカラムの作成・削除が重ならないようにする（戻るまで持つ）
+    let state = app.state::<AppState>();
+    let _operation = state.column_operations.acquire(&label).await;
     let data_dir = PathBuf::from(&args.data_directory);
     // 作り直し（再読み込み）は拡大表示を閉じる。以後の配置の変化を比べる基準も記録する
     media_preview::source_gone(&app, &label);
@@ -436,7 +439,6 @@ pub async fn create_column_webview(
         });
     }
 
-    let state = app.state::<AppState>();
     let mut registry = state.registry.lock().expect("registry mutex poisoned");
     registry.register(
         label,
@@ -487,6 +489,9 @@ pub async fn create_column_webview(
     crate::commands::require_main_caller(&caller)?;
     let url = resolve_url(&args.column);
     let label = webview_label(&args.column.id);
+    // 作成の途中で同じカラムの作成・削除が重ならないようにする（戻るまで持つ）
+    let state = app.state::<AppState>();
+    let _operation = state.column_operations.acquire(&label).await;
 
     let init_script = build_column_init_script(&app, &args.column, true);
 
@@ -508,7 +513,6 @@ pub async fn create_column_webview(
         )?;
     }
 
-    let state = app.state::<AppState>();
     let mut registry = state.registry.lock().expect("registry mutex poisoned");
     registry.register(
         label,
@@ -529,6 +533,9 @@ pub async fn remove_column_webview(
 ) -> Result<(), String> {
     crate::commands::require_main_caller(&caller)?;
     let label = webview_label(&column_id);
+    // 作成の途中で同じカラムの作成・削除が重ならないようにする（戻るまで持つ）
+    let state = app.state::<AppState>();
+    let _operation = state.column_operations.acquire(&label).await;
     media_preview::source_gone(&app, &label);
 
     // On Linux, column WebViews are WebviewWindows; on other platforms they are child Webviews.
@@ -538,7 +545,6 @@ pub async fn remove_column_webview(
         webview.close().map_err(|e| e.to_string())?;
     }
 
-    let state = app.state::<AppState>();
     let mut registry = state.registry.lock().expect("registry mutex poisoned");
     registry.unregister(&label);
 
@@ -554,13 +560,15 @@ pub async fn remove_column_webview(
 ) -> Result<(), String> {
     crate::commands::require_main_caller(&caller)?;
     let label = webview_label(&column_id);
+    // 作成の途中で同じカラムの作成・削除が重ならないようにする（戻るまで持つ）
+    let state = app.state::<AppState>();
+    let _operation = state.column_operations.acquire(&label).await;
 
     #[cfg(target_os = "android")]
     {
         crate::android_bridge::remove_column_webview(&label).ok();
     }
 
-    let state = app.state::<AppState>();
     let mut registry = state.registry.lock().expect("registry mutex poisoned");
     registry.unregister(&label);
 
