@@ -54,7 +54,8 @@ export function useColumns() {
 
   useDesktopColumnVisibility({ columnBounds, containerRef, dialogOpenRef });
 
-  const restoreColumns = useCallback(
+  // 全カラムの作成。作り直しのキューの中から呼ぶ
+  const createAllColumns = useCallback(
     async (topBarHeight: number, onReady?: () => void) => {
       if (!containerRef.current) return;
       const containerHeight = containerRef.current.clientHeight;
@@ -148,13 +149,14 @@ export function useColumns() {
   }, [recreateColumnWebview]);
 
   const {
+    restoreColumns,
     recreateStaleColumns,
     recreateAllWebviews,
     loadPresetAndRecreateWebviews,
     replaceColumnsAndRecreateWebviews,
   } = useColumnWebviewRebuild({
     dialogOpenRef,
-    restoreColumns,
+    createAllColumns,
     hideColumnWebviews,
     recreateColumnWebview,
   });

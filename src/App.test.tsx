@@ -13,6 +13,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { expectNoJapanese } from "@/test-utils/japanese";
 import App from "./App";
 import { WEBVIEW_SCRIPTS } from "./constants/ipc";
+import { resetColumnRebuildQueue } from "./hooks/columnRebuildQueue";
 import { getHeaderHeight, getTopBarHeight } from "./lib/gridLayout";
 import { useAppStore } from "./store/useAppStore";
 import type { Column, GlobalSettings } from "./types";
@@ -166,6 +167,11 @@ async function expectColumnRemoved(columnId: string) {
   });
   expect(getRemoveCalls()).toHaveLength(1);
 }
+
+// 前のテストで作り終えていないカラムの復元を、次のテストの復元が待たないようにする
+beforeEach(() => {
+  resetColumnRebuildQueue();
+});
 
 describe("App (desktop)", () => {
   beforeEach(() => {
