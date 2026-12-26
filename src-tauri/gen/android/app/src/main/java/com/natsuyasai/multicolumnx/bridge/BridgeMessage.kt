@@ -8,13 +8,13 @@ import org.json.JSONObject
  * 送られてくるネイティブブリッジ連携メッセージ。
  */
 sealed class BridgeMessage {
+  /** [accountId] は利用者が選んだ切替先。ページが申告する URL は使わない（[PopupSessionBridge] が WebView から読む）。 */
   data class SwitchPopupSession(
     val accountId: String,
-    val url: String,
   ) : BridgeMessage()
 
+  /** ページが申告する accountId は使わない（[PopupSessionBridge] が作成時のアカウントを使う）。 */
   data class ReportOfficialSettings(
-    val accountId: String,
     val snapshot: String,
   ) : BridgeMessage()
 
@@ -61,21 +61,11 @@ fun parseBridgeMessage(raw: String): BridgeMessage? {
   return when (json.optString("type", "")) {
     TYPE_SWITCH_POPUP_SESSION -> {
       val accountId = json.optString("accountId", "")
-      val url = json.optString("url", "")
-      if (accountId.isEmpty() || url.isEmpty()) {
-        null
-      } else {
-        BridgeMessage.SwitchPopupSession(accountId, url)
-      }
+      if (accountId.isEmpty()) null else BridgeMessage.SwitchPopupSession(accountId)
     }
     TYPE_REPORT_OFFICIAL_SETTINGS -> {
-      val accountId = json.optString("accountId", "")
       val snapshot = json.optString("snapshot", "")
-      if (accountId.isEmpty() || snapshot.isEmpty()) {
-        null
-      } else {
-        BridgeMessage.ReportOfficialSettings(accountId, snapshot)
-      }
+      if (snapshot.isEmpty()) null else BridgeMessage.ReportOfficialSettings(snapshot)
     }
     TYPE_CLOSE_POPUP -> BridgeMessage.ClosePopup
     TYPE_DOWNLOAD_VIDEO -> {

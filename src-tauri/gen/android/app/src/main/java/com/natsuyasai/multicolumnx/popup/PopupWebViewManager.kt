@@ -72,11 +72,13 @@ class PopupWebViewManager(
             val popupBridge =
               PopupSessionBridge(
                 id,
+                accountId,
+                { wv.url },
                 { popupId, selectedAccountId, currentUrl ->
                   AppBridge.onPopupSwitchSession(popupId, selectedAccountId, currentUrl)
                 },
-                { accountId, snapshot ->
-                  AppBridge.onOfficialSettingsReport(accountId, snapshot)
+                { popupAccountId, snapshot ->
+                  AppBridge.onOfficialSettingsReport(popupAccountId, snapshot)
                 },
                 { popupId -> removePopupWebView(popupId) },
                 { payloadJson -> AppBridge.onVideoDownloadRequest(payloadJson) },
