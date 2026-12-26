@@ -921,15 +921,25 @@ export function createNotificationNewnessTracker(
     }, PULL_START_DELAY_MS);
   }
 
+  /**
+   * プルの指の位置の高さ。一覧が短いとその下は余白になり、余白へ送っても X は反応しない（実測、Android）ので、
+   * 一覧の中ほどにする。
+   */
   function pullTargetY(): number {
-    return Math.min(PULL_TARGET_MAX_Y_PX, Math.round(window.innerHeight / 2));
+    const y = Math.min(
+      PULL_TARGET_MAX_Y_PX,
+      Math.round(window.innerHeight / 2),
+    );
+    const rect = xdom().timelineSection()?.getBoundingClientRect();
+    if (!rect || rect.height === 0 || y < rect.bottom) return y;
+    return Math.max(1, Math.round((rect.top + rect.bottom) / 2));
   }
 
   /** プルの指の位置にある要素。 */
-  function pullTargetAt(x: number): Element {
+  function pullTargetAt(x: number, y: number): Element {
     const found =
       typeof document.elementFromPoint === "function"
-        ? document.elementFromPoint(x, pullTargetY())
+        ? document.elementFromPoint(x, y)
         : null;
     return found ?? document.body;
   }
@@ -949,10 +959,10 @@ export function createNotificationNewnessTracker(
    * ビューアやダイアログが開いていれば、指の位置はその要素になるので外れる。一覧が短いと指の位置は
    * 余白になり、タイムラインを含む要素に当たるので、それも認める。
    */
-  function canStartPullAt(x: number): boolean {
+  function canStartPullAt(x: number, y: number): boolean {
     if (!isIdleAtTop()) return false;
     const section = xdom().timelineSection();
-    const target = pullTargetAt(x);
+    const target = pullTargetAt(x, y);
     return (
       section !== null && (section.contains(target) || target.contains(section))
     );
@@ -962,8 +972,10 @@ export function createNotificationNewnessTracker(
    * プルを続けてよいか。引き下げると一覧が動き、指の位置に X の更新表示などが来ることがあるので、
    * 要素がタイムラインの上かは見ない。途中で開いたダイアログだけを確かめる。
    */
-  function canContinuePullAt(x: number): boolean {
-    return isIdleAtTop() && pullTargetAt(x).closest('[role="dialog"]') === null;
+  function canContinuePullAt(x: number, y: number): boolean {
+    return (
+      isIdleAtTop() && pullTargetAt(x, y).closest('[role="dialog"]') === null
+    );
   }
 
   function runPullGesture(startPath: string, onFailed: () => void): void {
@@ -972,12 +984,13 @@ export function createNotificationNewnessTracker(
     };
     try {
       const x = Math.round(window.innerWidth / 2);
-      if (isTyping() || !canStartPullAt(x)) {
+      const targetY = pullTargetY();
+      if (isTyping() || !canStartPullAt(x, targetY)) {
         finish();
         onFailed();
         return;
       }
-      const target = pullTargetAt(x);
+      const target = pullTargetAt(x, targetY);
       const touchAt = (y: number): Touch =>
         new Touch({
           identifier: 1,
@@ -1002,7 +1015,7 @@ export function createNotificationNewnessTracker(
           }),
         );
       };
-      const startY = Math.max(1, pullTargetY() - PULL_START_ABOVE_TARGET_PX);
+      const startY = Math.max(1, targetY - PULL_START_ABOVE_TARGET_PX);
       const endY = startY + PULL_DISTANCE_PX;
       let y = startY;
       fire("touchstart", y, true);
@@ -1010,7 +1023,7 @@ export function createNotificationNewnessTracker(
         let cancelled = false;
         try {
           const isSamePage = location.pathname === startPath;
-          if (!isSamePage || !canContinuePullAt(x)) {
+          if (!isSamePage || !canContinuePullAt(x, targetY)) {
             // touchend だと更新や操作が成立しうるので、取り消しとして終える
             cancelled = isSamePage;
             fire("touchcancel", y, false);
@@ -1668,7 +1681,8 @@ export function createNotificationNewnessTracker(
     }
     if (isSearchPage()) {
       // 新しい X の検索は位置の読み出しやスクロール往復では取得されない（実測）。「.」キーで取得させる。
-      if (isNewTimelineDom()) {
+      // 結果が 0 件だと新しい X かを判定できないが、Android ではどちらの方式も効かないので旧画面でなければプルを使う。
+      if (isNewTimelineDom() || (isAndroidApp() && !hasLegacyCells())) {
         triggerShortcutRefresh();
         return;
       }

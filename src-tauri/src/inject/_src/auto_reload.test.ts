@@ -5030,6 +5030,30 @@ describe("inject/auto_reload Android の新しい X の更新（プルして更�
       },
     );
 
+    it.each([
+      ["一覧が短い", 110, 180, 200],
+      ["一覧が十分に長い", 110, 3000, 395],
+    ])("%sとき、指の位置を一覧の中に収める", async (_name, top, height, y) => {
+      vi.stubGlobal("innerHeight", 789);
+      const section = document.querySelector("section") as HTMLElement;
+      section.getBoundingClientRect = () =>
+        ({ top, height, bottom: top + height }) as DOMRect;
+      const points: number[] = [];
+      Object.defineProperty(document, "elementFromPoint", {
+        configurable: true,
+        value: (_x: number, at: number) => {
+          points.push(at);
+          return target;
+        },
+      });
+
+      window.__multiColumnX.triggerReload();
+      await vi.advanceTimersByTimeAsync(2000);
+
+      expectPullGesture();
+      expect(points[0]).toBe(y);
+    });
+
     it("一覧が短く指の位置が余白でも、タイムラインを含む要素へ送って更新する", async () => {
       target = document.querySelector("main");
 
@@ -5057,6 +5081,16 @@ describe("inject/auto_reload Android の新しい X の更新（プルして更�
       expect(touchTypes().pop()).toBe("touchcancel");
       expect(touchTypes()).not.toContain("touchend");
     });
+  });
+
+  it("検索の結果が0件でも、プルして更新する", async () => {
+    mountSearch();
+    document.querySelector("section ul")!.replaceChildren();
+
+    window.__multiColumnX.triggerReload();
+    await vi.advanceTimersByTimeAsync(2000);
+
+    expectPullGesture();
   });
 
   it("検索ではタッチ操作でプルして更新し「.」キーは送らない", async () => {
