@@ -6,6 +6,8 @@ mod builder;
 mod column;
 mod compose;
 mod compose_pin;
+// Android の WebView はネイティブ側で作り、builder を使わないため未使用になる。
+#[cfg_attr(target_os = "android", allow(dead_code))]
 pub(crate) mod external_link;
 mod popup;
 #[cfg(desktop)]

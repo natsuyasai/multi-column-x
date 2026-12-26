@@ -876,10 +876,8 @@ pub async fn close_popup_window(
             if let Err(e) = crate::android_bridge::hide_popup_webview(&label) {
                 log::warn!("failed to hide the native compose webview: {e}");
             }
-        } else {
-            if let Err(e) = crate::android_bridge::remove_popup_webview(&label) {
-                log::warn!("failed to remove the native popup webview: {e}");
-            }
+        } else if let Err(e) = crate::android_bridge::remove_popup_webview(&label) {
+            log::warn!("failed to remove the native popup webview: {e}");
         }
         return Ok(());
     }
