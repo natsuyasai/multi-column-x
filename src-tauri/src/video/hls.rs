@@ -6,7 +6,7 @@
 
 use std::io::Write;
 
-use m3u8_rs::Playlist;
+use m3u8_rs::{MediaPlaylist, Playlist};
 
 use crate::video::http;
 
@@ -79,6 +79,7 @@ pub fn select_best_tracks(
 /// 初期化セグメント（EXT-X-MAP の URI、無い場合は None）と、
 /// メディアセグメントURLの一覧（順序通り）を返す。すべて絶対URLに解決する。
 /// `base_url` は相対URL解決に使う（media playlist自体のURL）。
+/// 連結しても正しい動画にならないもの（[`ensure_downloadable`]）は Err。
 pub fn parse_media_segments(
     media_playlist_text: &str,
     base_url: &str,
@@ -91,6 +92,8 @@ pub fn parse_media_segments(
             return Err("expected media playlist but got master playlist".to_string());
         }
     };
+
+    ensure_downloadable(&media)?;
 
     // EXT-X-MAP は最初に現れた時点で以降のセグメントに伝播するため、先頭セグメントの map を見れば十分。
     let init_segment_url = media
@@ -110,6 +113,29 @@ pub fn parse_media_segments(
         init_segment_url,
         segment_urls,
     })
+}
+
+/// 全セグメントを単純に連結しても正しい動画にならない media playlist を拒否する。
+/// 保存してしまうと、壊れた動画や途中までの動画を「完了」として知らせることになる。
+fn ensure_downloadable(media: &MediaPlaylist) -> Result<(), String> {
+    if media.segments.is_empty() {
+        return Err("media playlist has no segments".to_string());
+    }
+    if !media.end_list {
+        return Err("media playlist is not finished (live stream)".to_string());
+    }
+    // 範囲を無視して取得すると、同じファイル全体をセグメントの数だけ連結してしまう
+    let has_byte_range = media.segments.iter().any(|segment| {
+        segment.byte_range.is_some()
+            || segment
+                .map
+                .as_ref()
+                .is_some_and(|map| map.byte_range.is_some())
+    });
+    if has_byte_range {
+        return Err("media playlist with byte ranges is not supported".to_string());
+    }
+    Ok(())
 }
 
 /// `base_url`（プレイリストのURL）を基準に、プレイリスト内に出てくる相対 or サーバー相対URI (`uri`) を
@@ -332,19 +358,36 @@ seg1.ts
             );
         }
 
+        const BASE_URL: &str = "https://video.twimg.com/a/media.m3u8";
+
+        /// `body` を本体に持つ media playlist を作る。
+        fn playlist_of(body: &str) -> String {
+            format!("#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-TARGETDURATION:5\n{body}")
+        }
+
         #[test]
-        fn 空のmedia_playlistはセグメント無しで成功する() {
-            let playlist = "\
-#EXTM3U
-#EXT-X-VERSION:6
-#EXT-X-TARGETDURATION:5
-#EXT-X-PLAYLIST-TYPE:VOD
-#EXT-X-ENDLIST
-";
-            let result =
-                parse_media_segments(playlist, "https://video.twimg.com/a/master.m3u8").unwrap();
-            assert_eq!(result.init_segment_url, None);
-            assert!(result.segment_urls.is_empty());
+        fn セグメントが0件のmedia_playlistはエラーになる() {
+            let playlist = playlist_of("#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-ENDLIST\n");
+            assert!(parse_media_segments(&playlist, BASE_URL).is_err());
+        }
+
+        #[test]
+        fn 終端の無い配信中のmedia_playlistはエラーになる() {
+            let playlist = playlist_of("#EXTINF:3.000,\nseg1.m4s\n#EXTINF:3.000,\nseg2.m4s\n");
+            assert!(parse_media_segments(&playlist, BASE_URL).is_err());
+        }
+
+        #[test]
+        fn バイト範囲の指定があるmedia_playlistはエラーになる() {
+            for body in [
+                "#EXTINF:3.000,\n#EXT-X-BYTERANGE:100@0\nall.mp4\n#EXT-X-ENDLIST\n",
+                "#EXTINF:3.000,\nseg1.m4s\n#EXTINF:3.000,\n#EXT-X-BYTERANGE:100\nall.mp4\n#EXT-X-ENDLIST\n",
+                "#EXT-X-MAP:URI=\"all.mp4\",BYTERANGE=\"100@0\"\n#EXTINF:3.000,\nseg1.m4s\n#EXT-X-ENDLIST\n",
+                "#EXTINF:3.000,\nseg1.m4s\n#EXT-X-MAP:URI=\"all.mp4\",BYTERANGE=\"100@0\"\n#EXTINF:3.000,\nseg2.m4s\n#EXT-X-ENDLIST\n",
+            ] {
+                let playlist = playlist_of(body);
+                assert!(parse_media_segments(&playlist, BASE_URL).is_err(), "{body}");
+            }
         }
 
         #[test]
