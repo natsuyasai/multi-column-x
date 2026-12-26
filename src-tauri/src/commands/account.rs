@@ -32,9 +32,45 @@ fn create_account_data_dir(app: &AppHandle, account_id: &str) -> Result<PathBuf,
     Ok(data_dir)
 }
 
+/// ログインウィンドウを 1 回見た結果。
+#[cfg(desktop)]
+enum LoginProbe {
+    Waiting,
+    Home,
+    Closed,
+}
+
+/// ログイン待ちの終わり方。
+#[cfg(desktop)]
+#[derive(Debug, PartialEq)]
+enum LoginWait {
+    Home,
+    Closed,
+    TimedOut,
+}
+
+/// `interval` ごとに `probe` を呼び、ログイン完了かウィンドウのクローズを待つ。`max_polls` 回で時間切れ。
+#[cfg(desktop)]
+async fn wait_for_login<P>(max_polls: u64, interval: std::time::Duration, mut probe: P) -> LoginWait
+where
+    P: FnMut() -> LoginProbe,
+{
+    for _ in 0..max_polls {
+        tokio::time::sleep(interval).await;
+        match probe() {
+            LoginProbe::Home => return LoginWait::Home,
+            LoginProbe::Closed => return LoginWait::Closed,
+            LoginProbe::Waiting => {}
+        }
+    }
+    LoginWait::TimedOut
+}
+
 /// ログインウィンドウの URL を `LOGIN_POLL_MS` ごとに見て、`/home` へ到達したら `on_home` を呼ぶ。
-/// 通知後は仕事がないため終了する。ウィンドウが閉じられた場合、または開始から最大 10 分
-/// （`LOGIN_MAX_POLLS` 回）で打ち切る。cookies_for_url は Windows で同期コマンド内から
+/// 通知後は仕事がないため終了する。ウィンドウが閉じられた場合も終了する。
+/// 開始から 10 分（`LOGIN_MAX_POLLS` 回）で時間切れにし、ウィンドウを閉じる。残すと、その後にログインしても
+/// 何も起きないため。フロントは閉じたこと（tauri://destroyed）を取り消しとして扱い、作成済みのフォルダを消す。
+/// cookies_for_url は Windows で同期コマンド内から
 /// 呼ぶとデッドロックするため、`on_home` はこの tokio タスク内で実行される。
 #[cfg(desktop)]
 fn spawn_login_completion_poll<F>(app: AppHandle, window_label: String, on_home: F)
@@ -42,18 +78,26 @@ where
     F: FnOnce(&AppHandle, &tauri::WebviewWindow) + Send + 'static,
 {
     tokio::spawn(async move {
-        for _ in 0..LOGIN_MAX_POLLS {
-            tokio::time::sleep(std::time::Duration::from_millis(LOGIN_POLL_MS)).await;
-            match app.get_webview_window(&window_label) {
-                Some(w) => {
-                    if let Ok(url) = w.url() {
-                        if url.path() == "/home" {
-                            on_home(&app, &w);
-                            break;
-                        }
-                    }
+        let interval = std::time::Duration::from_millis(LOGIN_POLL_MS);
+        let outcome = wait_for_login(LOGIN_MAX_POLLS, interval, || {
+            match app.get_webview_window(&window_label).map(|w| w.url()) {
+                None => LoginProbe::Closed,
+                Some(Ok(url)) if url.path() == "/home" => LoginProbe::Home,
+                Some(_) => LoginProbe::Waiting,
+            }
+        })
+        .await;
+        let Some(window) = app.get_webview_window(&window_label) else {
+            return;
+        };
+        match outcome {
+            LoginWait::Home => on_home(&app, &window),
+            LoginWait::Closed => {}
+            LoginWait::TimedOut => {
+                log::warn!("[{window_label}] login timed out, closing the window");
+                if let Err(e) = window.close() {
+                    log::warn!("[{window_label}] failed to close the window: {e}");
                 }
-                None => break,
             }
         }
     });
@@ -90,8 +134,8 @@ pub async fn open_add_account_window(
     .map_err(|e| e.to_string())?;
 
     // Rust側でURLをポーリングしてログイン完了を検出する。
-    // 通知後は仕事がないため break し、ウィンドウが閉じられないまま放置された
-    // 場合に備えて開始から最大10分でポーリングを打ち切る（mobile 側と同値）。
+    // ウィンドウが閉じられないまま放置された場合に備えて、開始から最大10分で打ち切って
+    // ウィンドウを閉じる（mobile 側と同値）。
     spawn_login_completion_poll(app.clone(), window_label.clone(), |app, w| {
         let x_user_id = read_x_user_id(w, "open_add_account_window");
         let _ = app.emit(
@@ -717,6 +761,46 @@ mod tests {
         assert!(result.is_ok());
         assert!(dir.exists());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(desktop)]
+    #[tokio::test]
+    async fn ログインが時間内に終わらなければ時間切れになる() {
+        let outcome = wait_for_login(3, std::time::Duration::ZERO, || LoginProbe::Waiting).await;
+        assert_eq!(outcome, LoginWait::TimedOut);
+    }
+
+    #[cfg(desktop)]
+    #[tokio::test]
+    async fn ログイン待ちの途中で閉じられたら時間切れにしない() {
+        let mut polls = 0;
+        let outcome = wait_for_login(3, std::time::Duration::ZERO, || {
+            polls += 1;
+            if polls == 2 {
+                LoginProbe::Closed
+            } else {
+                LoginProbe::Waiting
+            }
+        })
+        .await;
+        assert_eq!(outcome, LoginWait::Closed);
+        assert_eq!(polls, 2);
+    }
+
+    #[cfg(desktop)]
+    #[tokio::test]
+    async fn 最後の確認でログインが終わっていれば完了になる() {
+        let mut polls = 0;
+        let outcome = wait_for_login(3, std::time::Duration::ZERO, || {
+            polls += 1;
+            if polls == 3 {
+                LoginProbe::Home
+            } else {
+                LoginProbe::Waiting
+            }
+        })
+        .await;
+        assert_eq!(outcome, LoginWait::Home);
     }
 
     #[test]
