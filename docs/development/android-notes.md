@@ -92,6 +92,7 @@ AGP 8.13.2 が引く netty / guava / bouncycastle / commons-compress / jose4j / 
 - Android は Tauri 標準の自動アップデータを使わず、GitHub Releases API を直接叩いて自前で APK をダウンロード・インストーラ起動する独自経路（JNI 経由で MainActivity 側のダウンロード・インストール処理を呼ぶ）。desktop の更新機構とは UI 層のみ共有し、実処理は完全に別。
 - Android 8.0 以降は `packageManager.canRequestPackageInstalls()` が false の場合、ダウンロードせず「不明アプリのインストール許可」設定画面へ誘導する分岐がある。初回インストール時に必ず踏む導線。
 - **結果の返し方（JS へ必ず通知する）**: `MainActivity.downloadAndInstallApk`（`ApkInstaller`）は **ダウンロード・ハッシュ検証・インストーラ起動までを呼び出しスレッドで同期的に行い、結果コード（String）を返す**（`ApkInstaller.RESULT_*`: `started` / `install_permission_required` / `download_failed` / `hash_mismatch` / `installer_launch_failed`）。Rust の `install_apk_update` は JNI 呼び出しを `spawn_blocking` で実行し（数分かかり得るため非同期ワーカーを塞がない）、`install_result_to_result` が `started` 以外のコードをそのままエラー文字列にして JS へ返す。JS は `updater.ts` が `InstallError`（`src/lib/installError.ts`）にし、`useAppUpdater` が原因別の案内文言（`messages:update.install*`）を `installError` に設定して `installing` を解除する。更新ダイアログは「更新中…」のままにならず、「更新する」「後で」を再び押せる。以前はダウンロードを Kotlin の別スレッドで行い JNI は即 true を返していたため、ダウンロード失敗・ハッシュ不一致・インストーラ起動失敗はログに出るだけで JS に伝わらず、ダイアログが固まっていた（実機試験 A-31 で確認）。結果コードを増減するときは Kotlin / Rust（`install_result_to_result` のテスト）/ `installError.ts` / 文言（ja・en）を同時に更新すること。
+- **背面でダウンロードが終わったとき**: Android 10 以降、背面からの `startActivity` は例外なしに抑止される。前面でなければ検証済みの APK を保持して `started` を返し、`onResume`（`ApkInstaller.onForeground`）でインストーラを起動する。
 - 副作用: invoke はダウンロード完了まで解決しないため、その間 JS は `downloading` の進捗（不確定）のまま待つ。`awaitingInstall` はインストーラ起動後だけ通知する。
 - 同一署名であることが上書き更新（アンインストール不要）の前提条件。署名が変わると自己更新は失敗し、ユーザーは手動再インストールが必要になる。
 - APK の整合性は GitHub アセットの `digest`（`sha256:<hex>`）を `install_apk_update` の `expected_sha256` として渡し、Kotlin 側 `ApkHashVerifier` で検証してからインストーラを起動する。URL は自リポジトリの Releases ダウンロード URL に限定され、呼び出し元は main ウィンドウのみ（`commands/update.rs` の `validate_install_request`）。
@@ -111,6 +112,16 @@ AGP 8.13.2 が引く netty / guava / bouncycastle / commons-compress / jose4j / 
 - **Rust の `accounts/account-<id>` と Kotlin の `accounts/account-<id>` は別の場所**。Rust は `dataDir`、Kotlin の `x_cookies.txt` は `filesDir`（`dataDir/files`）の下にある。
 - **Cookie の転記は `writeXCookies` を通す**（`CookieTransfer.kt`）。`CookieManager.getCookie` は `name=value` しか返さず、そのまま `setCookie` すると、ホスト限定（`api.x.com` へ送られない）・`auth_token` がページの JS から読める・期限なしになる。対応端末では `CookieManagerCompat.getCookieInfo` で属性ごと読む。`x_cookies.txt` は `name=value` のままなので、復元時に既知の名前へ属性を補う。ページの JS が読む `ct0` には HttpOnly を付けない。
 
+## カラムとポップアップのリンクの扱い
+
+`decideLinkNavigation`（`web/LinkNavigation.kt`）に集約している。
+
+- 対象はメインフレームだけ。iframe の遷移はそのまま進める。
+- X を開く WebView では、X 以外の http / https を外部ブラウザで開く。最初の URL が X 以外の WebView（外部サイトのカラム、リンクのポップアップ）では、http / https を中で進める（リダイレクトだけで外部ブラウザが開き、中身が空になるため）。
+- 他のアプリへ渡すスキームは、デスクトップと同じ http / https / mailto / tel だけ。
+
+`addDocumentStartJavaScript` も一致するすべてのフレームで動くため、init script は `topFrameOnly` で包む。関数で包むので、トップレベルの `var` はグローバルにならない（受け渡しは `window` のプロパティで行う）。
+
 ## カラムとポップアップのキャッシュ
 
 `WebViewFactory` は `cacheMode` を意図的に `LOAD_CACHE_ELSE_NETWORK` にしている。期限切れでもキャッシュがあれば通信せずに使う指定で、アプリの再起動後の読み込みを速くするために入れた（2026-05、コミット `f3ddab64`）。既定の `LOAD_DEFAULT` に戻すと再起動後の表示が遅くなりうる。逆に、X の更新後に古い画面や資源が残る不具合を調べるときは、この指定を疑う（実際に残るかは確かめていない）。
@@ -122,7 +133,7 @@ AGP 8.13.2 が引く netty / guava / bouncycastle / commons-compress / jose4j / 
 - 順序の制御は Rust の `DownloadCoordinator`（`commands/video_download/android.rs`）に集約している: 通知の許可 → 保存先の選択（全ファイル）→ ダウンロードと書き込み（1 本ずつ）→ 完了・失敗の通知。Kotlin（`VideoDownloadController`）は 1 つずつの操作だけを行い、結果を requestId 付きで `AppBridge.onVideoDownloadReply` に返す。副作用を `DownloadPort` の裏に置いたので、順序と後始末は Windows の `cargo test` で検証できる。以前は「全部ダウンロードしてから保存先を聞く」順序で、動画が大きいほど保存先の選択画面が開くまで待たされた。
 - 許可と保存先のダイアログは全要求で直列にする（保存ダイアログは同時に 1 つしか扱えない）。ダウンロードは保存先が決まった順に 1 本ずつ行う。結果待ちに時間制限は無いため、**画面の破棄では `PendingVideoRequest.destroy` が必ず `aborted` を返すこと**（返さないと以後の保存先の選択がアプリ再起動まで開かない）。
 - SAF で得た URI の一時権限は、結果を受けた Activity が破棄されると失効する。保存先を選んでから書き込むまでに時間が空くため、選択時に `takePersistableUriPermission` で永続化し、書き込みの成功後か削除の後に解放する（永続権限はアプリごとに数の上限がある）。
-- 保存先の文書は選んだ時点で空のまま作られる。失敗・中断したら削除するが、削除に対応していない保存先やプロセスの強制終了では空・途中のファイルが残る（許容）。
+- 保存先の文書は選んだ時点で空のまま作られる。失敗・中断したら削除する。ただし利用者は既存のファイルも選べるため、削除するのは空の文書と、空から書き始めた文書だけにする（`DestinationDeleter`。大きさが分からなければ消さない）。また、削除に対応していない保存先やプロセスの強制終了では空・途中のファイルが残る（許容）。
 - X の動画がHLS配信のみ（mp4 progressiveが無い）場合、映像・音声が別々のHLSストリームに分離されている（fMP4/CMAF、`.m4s`セグメント）。ffmpeg等を同梱しない制約下では、映像・音声を1本の音声付き動画に多重化（mux）することはできず、別ファイルとして保存する設計にせざるを得ない。この制約は desktop 側にも共通する。
 
 ## 動画ダウンロード（進捗表示 + Foreground Serviceによるバックグラウンド中断対策）
