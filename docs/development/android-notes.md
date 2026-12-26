@@ -64,6 +64,7 @@ AGP 8.13.2 が引く netty / guava / bouncycastle / commons-compress / jose4j / 
 ## Rust から UI スレッドの処理を待つとき
 
 - `runOnUiThreadSync` は 5 秒で `TimeoutException` になり、Rust では `Err` になる。まだ始まっていない処理は取り消す（「失敗」を返した後で画面だけが出ると、Rust の記録と食い違うため）。WebView の破棄・退避（`removeColumnWebView` / `removePopupWebView` / `hidePopupWebView`）だけは `cancelOnTimeout = false` にする。取り消すと画面に残り続けるため、時間切れでは待つのをやめるだけにし、後から必ず行われるので失敗にもしない（失敗にすると、投稿画面のアカウント切替が途中で止まり、Rust の常駐の記録が古いまま残る）。
+- 起動時のカラムの作成が失敗したら、フロント（`mobileColumnActivation.ts`）が 1 秒後に 1 回だけ作り直す。起動時の作成はほかに機会が無く、空白のまま残るため。表示するたびに作り直すことはしない（描画プロセスが落ち続けるカラムの、作り直しの上限をすり抜ける）。
 - Rust は `MAIN_ACTIVITY` のロックを参照の複製の間だけ持つ（`with_activity`）。持ったまま Kotlin を待つと、APK のダウンロードのような長い処理の間、他の JNI 呼び出しと画面の作り直し（UI スレッドの `initContext`）が止まる。
 
 ## 端末の戻る操作（メイン画面への問い合わせ）
