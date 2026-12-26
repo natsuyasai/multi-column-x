@@ -362,14 +362,10 @@ export function createNotificationNewnessTracker(
   // 触れたままとみなす上限（ms）。触れている要素が描き直されると、指を離したことが window に届かない。
   // マウスは、ボタンを押していない mousemove で解除できるので上限を設けない。
   const TOUCH_HELD_MAX_MS = 10_000;
-  // スクロールの操作（縦のホイール・指のなぞり・スクロールのキー・スクロールバー）をした最後の時刻。
-  let lastScrollOperationAt = Number.NEGATIVE_INFINITY;
-  // スクロールバーを押しているか（押している間は動かしても入力のイベントが来ない）。
-  let scrollbarHeld = false;
-  // 利用者の操作で先頭から離れているか。先頭へ戻ると偽に戻る。
-  let scrolledAwayByUser = false;
   // ページを開いた・戻る/進む操作をした時刻（Date.now()）。
   let lastNavigationAt = Date.now();
+  // 戻る/進む操作の回数。
+  let navigationCount = 0;
 
   function isPointerHeld(): boolean {
     return (
@@ -402,6 +398,7 @@ export function createNotificationNewnessTracker(
     // 位置の読み出しはレイアウトを強制するので、補正しないページでは読まない（未観測に戻す）
     if (!isScrollRoundtripPage()) {
       lastObservedTop = null;
+      topAnchors = [];
       return;
     }
     const el = document.scrollingElement;
@@ -456,22 +453,28 @@ export function createNotificationNewnessTracker(
     );
   }
 
-  function rememberTopAnchor(): void {
-    // 引き下げている間は一覧が下へ動いているので覚えない
-    if (pointerHeld || pullRunning) return;
+  function readTopAnchor(): TopAnchor | null {
     const cell = listTopCell();
     const rect = cell?.getBoundingClientRect();
     const key = cell && notificationIdentifierOf(cell);
-    if (!rect || !key || rect.height === 0) return;
+    if (!rect || !key || rect.height === 0) return null;
+    return { key, y: rect.top, replacedAt: null };
+  }
+
+  function rememberTopAnchor(): void {
+    // 引き下げている間は一覧が下へ動いているので覚えない
+    if (isPointerHeld() || pullRunning) return;
+    const anchor = readTopAnchor();
+    if (!anchor) return;
     const now = Date.now();
     const page = currentPageKey();
     if (page !== topAnchorPage) topAnchors = [];
     topAnchorPage = page;
     const previous = topAnchors
-      .filter((anchor) => anchor.key !== key)
-      .map((anchor) => ({ ...anchor, replacedAt: anchor.replacedAt ?? now }))
-      .filter((anchor) => now - anchor.replacedAt < REPLACED_ANCHOR_MS);
-    topAnchors = [...previous, { key, y: rect.top, replacedAt: null }];
+      .filter(({ key }) => key !== anchor.key)
+      .map((old) => ({ ...old, replacedAt: old.replacedAt ?? now }))
+      .filter((old) => now - old.replacedAt < REPLACED_ANCHOR_MS);
+    topAnchors = [...previous, anchor];
   }
 
   /**
@@ -479,20 +482,27 @@ export function createNotificationNewnessTracker(
    * 画面上の同じ場所に残る。利用者のスクロールや、戻る操作での位置の復元では、その項目が動く。
    */
   function isShiftedByInsertion(top: number): boolean {
-    if (top < INSERTION_MIN_SHIFT_PX || topAnchors.length === 0) return false;
     if (currentPageKey() !== topAnchorPage) return false;
-    const section = xdom().timelineSection();
-    if (!section) return false;
     const now = Date.now();
+    // 入れ替わった前の項目は、その後に利用者の入力があれば使わない（たまたま同じ場所へ来ることがある）
     const candidates = topAnchors.filter(
       ({ replacedAt }) =>
-        replacedAt === null || now - replacedAt < REPLACED_ANCHOR_MS,
+        replacedAt === null ||
+        (now - replacedAt < REPLACED_ANCHOR_MS && lastUserInputAt < replacedAt),
     );
+    return isAnyAnchorInPlace(top, candidates);
+  }
+
+  /** top だけずれたのに、覚えた項目のどれかが画面上の同じ場所に残っているか。 */
+  function isAnyAnchorInPlace(top: number, anchors: TopAnchor[]): boolean {
+    if (top < INSERTION_MIN_SHIFT_PX || anchors.length === 0) return false;
+    const section = xdom().timelineSection();
+    if (!section) return false;
     return xdom()
       .cellsIn(section)
       .some((cell) => {
         const key = notificationIdentifierOf(cell);
-        const anchor = candidates.find((candidate) => candidate.key === key);
+        const anchor = anchors.find((candidate) => candidate.key === key);
         if (!anchor) return false;
         const rect = cell.getBoundingClientRect();
         return (
@@ -710,23 +720,34 @@ export function createNotificationNewnessTracker(
     const section = xdom().timelineSection();
     if (!section) return;
     const pageKey = currentPageKey();
-    // 押すと先頭へ移動するため、利用者が下へスクロールしている間は押さず、先頭へ戻るのを待つ。
-    // X の挿入でずれただけなら押して先頭へ戻す（ずれたままだと以後の自動更新が止まる）。
-    const isScrolledByUser = (): boolean => isScrolling() && scrolledAwayByUser;
-    let clickTimerId: ReturnType<typeof setTimeout> | undefined;
+    const startedAt = Date.now();
+    const navigationsAtStart = navigationCount;
+    const anchor = readTopAnchor();
+    // 押すと先頭へ移動するため、利用者が先頭から離れている間は押さず、先頭へ戻るのを待つ。
+    // 先頭だった投稿が画面上の同じ場所に残っていれば、X が上に挿入してずれただけなので押して先頭へ戻す
+    // （ずれたままだと以後の自動更新が止まる）。確かめられないときは、始めてから（直前を含む）利用者の
+    // 操作や戻る操作があれば利用者によるものとみなす（ボタンや戻る操作でも、スクリプトが位置を動かす）。
+    const isAwayByUser = (): boolean => {
+      const top = document.scrollingElement?.scrollTop ?? 0;
+      if (top <= 0 || (anchor && isAnyAnchorInPlace(top, [anchor])))
+        return false;
+      return (
+        lastUserInputAt >= startedAt - USER_INPUT_GRACE_MS ||
+        navigationCount !== navigationsAtStart
+      );
+    };
+    let clickTimerId: ReturnType<typeof setTimeout> | null = null;
     const check = (): void => {
-      const found = findNewPostsButton();
-      if (!found || isScrolledByUser()) return;
-      stopWatching();
+      if (clickTimerId !== null) return;
+      if (!findNewPostsButton() || isAwayByUser()) return;
       // 旧 X では、取得の失敗が分かる（loadend）より先に再試行のボタンが描かれることがある。
       // 次のタスクまで待ってから判断する。
       clickTimerId = setTimeout(() => {
-        if (
-          found.isConnected &&
-          currentPageKey() === pageKey &&
-          isClickablePill(found) &&
-          !isScrolledByUser()
-        ) {
+        clickTimerId = null;
+        const found = findNewPostsButton();
+        if (currentPageKey() === pageKey && (!found || isAwayByUser())) return;
+        stopWatching();
+        if (found && currentPageKey() === pageKey && isClickablePill(found)) {
           clickByScript(found);
         }
       }, 0);
@@ -739,11 +760,9 @@ export function createNotificationNewnessTracker(
       stopSectionWatch();
       clearTimeout(expiryId);
       window.removeEventListener("scroll", check);
+      if (clickTimerId !== null) clearTimeout(clickTimerId);
     }
-    stopNewPostsButtonWatch = () => {
-      stopWatching();
-      clearTimeout(clickTimerId);
-    };
+    stopNewPostsButtonWatch = stopWatching;
   }
 
   // 自前で送る入力（「.」キー・プルのタッチ・クリック）の送出中は印を立て、利用者の操作・更新ローディングバーの
@@ -1013,6 +1032,7 @@ export function createNotificationNewnessTracker(
     } catch {
       // 更新の失敗でページを壊さない
       finish();
+      onFailed();
     }
   }
 
@@ -1680,31 +1700,6 @@ export function createNotificationNewnessTracker(
     return () => observer.disconnect();
   }
 
-  const SCROLL_KEYS = new Set([
-    "PageDown",
-    "PageUp",
-    "ArrowDown",
-    "ArrowUp",
-    "Home",
-    "End",
-    " ",
-    "j",
-    "k",
-  ]);
-
-  /** スクロールを起こす入力か。縦のホイール・スクロールのキー・スクロールバーの押下（対象が html になる）。 */
-  function isScrollOperation(event: Event): boolean {
-    if (event.type === "wheel") return true;
-    if (event.type === "mousedown") {
-      return event.target === document.documentElement;
-    }
-    return (
-      event.type === "keydown" &&
-      SCROLL_KEYS.has((event as KeyboardEvent).key) &&
-      !xdom().isEditableTarget(event.target)
-    );
-  }
-
   /** ユーザー入力・スクロール・DOM 変化の常時監視を始め、解除関数を返す。 */
   function startWatchers(): () => void {
     const onUserInput = (event: Event): void => {
@@ -1714,32 +1709,19 @@ export function createNotificationNewnessTracker(
       // ユーザー扱いになり、ずれたまま固着する。
       if (event.type === "wheel" && (event as WheelEvent).deltaY === 0) return;
       lastUserInputAt = Date.now();
-      if (isScrollOperation(event)) lastScrollOperationAt = Date.now();
     };
     const onPointerDown = (event: Event): void => {
       if (window.__mcxOwnInput) return;
       pointerHeld = true;
       touchActiveAt = event.type === "touchstart" ? Date.now() : null;
-      scrollbarHeld =
-        event.type === "mousedown" && event.target === document.documentElement;
     };
     const onTouchMove = (): void => {
       if (window.__mcxOwnInput) return;
       touchActiveAt = Date.now();
-      lastScrollOperationAt = Date.now();
-    };
-    const onScroll = (): void => {
-      const isByUser =
-        scrollbarHeld ||
-        Date.now() - lastScrollOperationAt < USER_INPUT_GRACE_MS;
-      // 指を離した後の慣性の間も続くよう、先頭へ戻るまで覚えておく
-      scrolledAwayByUser = isScrolling() && (scrolledAwayByUser || isByUser);
-      handleScrollRoundtripPageChange();
     };
     const onPointerUp = (): void => {
       if (window.__mcxOwnInput) return;
       pointerHeld = false;
-      scrollbarHeld = false;
       lastUserInputAt = Date.now();
       // 触れている間に X が挿入したずれを、離した後に戻す
       setTimeout(correctExternalScrollOffset, 0);
@@ -1759,6 +1741,7 @@ export function createNotificationNewnessTracker(
     };
     const onNavigation = (): void => {
       lastNavigationAt = Date.now();
+      navigationCount++;
     };
     const pointerDownEvents = ["mousedown", "touchstart"] as const;
     const pointerUpEvents = [
@@ -1810,7 +1793,7 @@ export function createNotificationNewnessTracker(
         (type) => [type, onTyped, refreshListenerOptions] as const,
       ),
       ["popstate", onNavigation, undefined],
-      ["scroll", onScroll, passiveListenerOptions],
+      ["scroll", handleScrollRoundtripPageChange, passiveListenerOptions],
     ];
     for (const [type, handler, options] of listeners) {
       window.addEventListener(type, handler, options);

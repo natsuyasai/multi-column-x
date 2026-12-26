@@ -3758,23 +3758,31 @@ describe("inject/auto_reload 新しい X の画面の更新", () => {
       expect(clicks()).toBe(0);
     });
 
-    it.each<[string, () => void]>([
+    /** 一覧の先頭の投稿が、いま画面上のどこにあるか */
+    function placeFirstPost(y: number): void {
+      const cell = document.querySelector<HTMLElement>("li[data-index='0']")!;
+      cell.getBoundingClientRect = () => ({ top: y, height: 100 }) as DOMRect;
+    }
+
+    const operations: [string, () => void][] = [
       ["画面に触れた", () => dispatchTap("touchstart", "touchend")],
       [
-        "指が少しぶれた",
+        "指でなぞった",
         () => dispatchTap("touchstart", "touchmove", "touchend"),
       ],
       ["ボタンを押した", () => dispatchTap("mousedown", "mouseup")],
-      ["横へホイールを回した", () => dispatchWheel({ deltaX: 100 })],
-      ["文字のキーを押した", () => dispatchKey("a")],
-    ])(
-      "%sだけなら、X の挿入でずれていても新着ピルを押す",
+      ["キーを押した", () => dispatchKey("a")],
+      ["ホイールを回した", () => dispatchWheel({ deltaY: 1 })],
+    ];
+
+    it.each(operations)(
+      "%s後でも、先頭の投稿が同じ場所に残っていれば X の挿入とみなして押す",
       async (_name, operate) => {
         const { showPill, clicks } = mountAndWatch();
+        placeFirstPost(100);
         window.__multiColumnX.triggerReload();
 
         operate();
-        await vi.advanceTimersByTimeAsync(1500);
         scrollTo(136);
         showPill();
         await vi.advanceTimersByTimeAsync(0);
@@ -3783,30 +3791,46 @@ describe("inject/auto_reload 新しい X の画面の更新", () => {
       },
     );
 
-    it.each<[string, () => void]>([
-      ["指でなぞった", () => dispatchTap("touchstart", "touchmove")],
-      ["PageDown を押した", () => dispatchKey("PageDown")],
+    it.each([
+      ...operations,
       [
-        "スクロールバーを押した",
-        () =>
-          document.documentElement.dispatchEvent(
-            new MouseEvent("mousedown", { bubbles: true, buttons: 1 }),
-          ),
-      ],
+        "戻る操作をした",
+        () => window.dispatchEvent(new PopStateEvent("popstate")),
+      ] as [string, () => void],
     ])(
-      "%s後のずれは利用者のスクロールとみなし、押さない",
+      "%s後に先頭の投稿が動いていれば、スクリプトによるスクロールでも押さず、先頭へ戻ったら押す",
       async (_name, operate) => {
         const { showPill, clicks } = mountAndWatch();
+        placeFirstPost(100);
         window.__multiColumnX.triggerReload();
 
         operate();
+        await vi.advanceTimersByTimeAsync(1500);
         scrollTo(400);
+        placeFirstPost(-300);
         showPill();
         await vi.advanceTimersByTimeAsync(0);
-
         expect(clicks()).toBe(0);
+
+        scrollTo(0);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(clicks()).toBe(1);
       },
     );
+
+    it("押す直前にピルが描き直されても、描き直されたピルを押す", async () => {
+      const { showPill, clicks } = mountAndWatch();
+      window.__multiColumnX.triggerReload();
+
+      showPill();
+      await Promise.resolve();
+      document.querySelector("section .rel > :first-child")!.remove();
+      showPill();
+      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(clicks()).toBe(1);
+    });
 
     it("監視中に投稿の詳細へ移ったら押さない", async () => {
       const { showPill, clicks } = mountAndWatch();
@@ -4823,6 +4847,24 @@ describe("inject/auto_reload Android の新しい X の更新（プルして更�
       expect(states).toEqual(["hidden", "visible"]);
     });
 
+    it("タッチのイベントを作れなければ、偽装で1回だけ促す", async () => {
+      mountNotifications("/notifications");
+      const states = recordVisibilityChanges();
+      vi.stubGlobal(
+        "Touch",
+        class {
+          constructor() {
+            throw new TypeError("Illegal constructor");
+          }
+        },
+      );
+
+      window.__multiColumnX.triggerReload(true);
+      await vi.advanceTimersByTimeAsync(2000);
+
+      expect(states).toEqual(["hidden", "visible"]);
+    });
+
     it("始める前に別のページへ移ったら、プルも偽装もしない", async () => {
       mountNotifications("/notifications");
       const states = recordVisibilityChanges();
@@ -5627,6 +5669,17 @@ describe("inject/auto_reload X の挿入と利用者のスクロールの見分�
     window.dispatchEvent(new Event("scroll"));
 
     expect(scrollingElementStub.scrollTop).toBe(500);
+  });
+
+  it("挿入の直後に、挿入された分だけ利用者がスクロールした位置は保つ", async () => {
+    insertAtTop("1900000000000000002");
+    layout();
+    await flushDomChanges();
+
+    dispatchKey("j");
+    userScroll(100);
+
+    expect(scrollingElementStub.scrollTop).toBe(100);
   });
 
   it("読み進めた後に元の先頭の項目が同じ場所へ来ても、先頭へ飛ばさない", async () => {
