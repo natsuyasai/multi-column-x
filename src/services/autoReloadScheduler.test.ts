@@ -1081,3 +1081,64 @@ describe("自動更新スケジューラの実運用の起動", () => {
     });
   });
 });
+
+describe("端末の時計が戻ったとき", () => {
+  const target = { columnId: "a", accountId: "acc", intervalSec: 60 };
+
+  it("戻った分だけ待たされず、残りの待ち時間を保って自動更新が続く", () => {
+    const s = setup();
+    s.scheduler.setTargets([target]);
+    s.setNow(50);
+    s.scheduler.tick();
+
+    // 1 時間戻る。残りは 10 秒のまま
+    s.setNow(50 - 3600);
+    s.scheduler.tick();
+    expect(s.view().a.remaining).toBe(10);
+    s.setNow(61 - 3600);
+    s.scheduler.tick();
+    expect(s.firedIds()).toEqual(["a"]);
+  });
+
+  it("戻る前の更新の記録で次の更新が止まらない", () => {
+    const s = setup();
+    s.scheduler.setTargets([target]);
+    s.setNow(60);
+    s.scheduler.tick();
+    expect(s.fires).toHaveLength(1);
+
+    s.setNow(60 - 3600);
+    s.scheduler.tick();
+    s.setNow(121 - 3600);
+    s.scheduler.tick();
+    expect(s.fires).toHaveLength(2);
+  });
+
+  it("自動停止は解除されず、残りの停止時間を保つ", () => {
+    const s = setup();
+    s.scheduler.setTargets([target]);
+    s.scheduler.ingestTimelineResponse("acc", { status: 429 });
+    s.setNow(60);
+    s.scheduler.tick();
+
+    s.setNow(60 - 3600);
+    s.scheduler.tick();
+    expect(s.view().a.pause?.reason).toBe("autoStop");
+    // 停止は 15 分。戻る前に 1 分過ぎているので、残りは 14 分
+    s.setNow(60 - 3600 + 14 * 60 + 1);
+    s.scheduler.tick();
+    expect(s.stops()).toEqual({});
+  });
+
+  it("戻った直後に作られたカラムの待ち時間は短くならない", () => {
+    const s = setup();
+    s.scheduler.setTargets([target]);
+    s.setNow(50);
+    s.scheduler.tick();
+
+    s.setNow(50 - 3600);
+    s.scheduler.markBuilt("a");
+    s.scheduler.tick();
+    expect(s.view().a.remaining).toBe(60);
+  });
+});
