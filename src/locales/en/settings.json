@@ -397,6 +397,7 @@
     "mapping": {
       "title": "Link accounts",
       "note": "For each account in the backup, choose a logged-in account to restore to. Columns of accounts set to \"Don't restore\" will not be restored.",
+      "noBackupAccounts": "This backup contains no accounts. External URL columns and settings will be restored.",
       "noTargets": "There are no logged-in accounts to restore to. Add an account first.",
       "columnCount_one": "{{count}} column",
       "columnCount_other": "{{count}} columns",

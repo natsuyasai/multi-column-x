@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "@/i18n";
+import { recordInstallerLaunchFailure } from "../lib/installerLaunchFailure";
 import { InstallError } from "../lib/installError";
 import { createUpdater } from "../services/updater";
 import { useAppUpdater } from "./useAppUpdater";
@@ -645,5 +646,53 @@ describe("useAppUpdater（ダウンロードが進まないとき）", () => {
     report(unknown);
     wait(120_000);
     expect(result.current.progress).toEqual(unknown);
+  });
+});
+
+describe("useAppUpdater（インストーラを起動できずにアプリを起動し直した後）", () => {
+  const FAILURE =
+    "更新のインストーラを起動できなかったため、アプリを起動し直しました。もう一度「更新する」を押してください。";
+
+  beforeEach(() => {
+    localStorage.clear();
+    vi.clearAllMocks();
+    recordInstallerLaunchFailure();
+  });
+
+  async function launch(check: () => Promise<{ version: string } | null>) {
+    vi.mocked(createUpdater).mockReturnValue({ check, install: vi.fn() });
+    const { result, unmount } = renderHook(() => useAppUpdater(false));
+    await waitFor(() => expect(result.current.checking).toBe(false));
+    const shown = {
+      version: result.current.available?.version,
+      error: result.current.installError,
+    };
+    unmount();
+    return shown;
+  }
+
+  it("見送り中のバージョンでも失敗の文言付きで表示し、次の起動では繰り返さない", async () => {
+    localStorage.setItem("mcx_dismissedUpdateVersion", "1.2.0");
+    const found = async () => ({ version: "1.2.0" });
+    expect(await launch(found)).toEqual({ version: "1.2.0", error: FAILURE });
+    expect(await launch(found)).toEqual({ version: undefined, error: null });
+  });
+
+  it("更新を確認できなかったときは、確認できた次の起動で知らせる", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    await launch(async () => Promise.reject(new Error("offline")));
+    error.mockRestore();
+    expect(await launch(async () => ({ version: "1.2.0" }))).toEqual({
+      version: "1.2.0",
+      error: FAILURE,
+    });
+  });
+
+  it("更新が無くなっていれば記録を消し、後の更新で失敗を出さない", async () => {
+    await launch(async () => null);
+    expect(await launch(async () => ({ version: "1.3.0" }))).toEqual({
+      version: "1.3.0",
+      error: null,
+    });
   });
 });

@@ -358,14 +358,18 @@ export function useMobileColumns(
           logError("setActiveColumn:syncMobileMediaPopupActive"),
         );
       }
+      // ダイアログ表示中に表示位置へ置くとダイアログの前面に出る。選択だけを確定し、
+      // 閉じたときの再配置（recalculateAllBounds）に任せる。送る直前に毎回見る。
+      const shouldStop = () => isStale() || dialogOpenRef.current;
+      if (shouldStop()) return;
       await createMissingShownColumns(creatorRef.current, layout, id);
-      if (isStale()) return;
+      if (shouldStop()) return;
       // 非表示（hide）分は並列でよい。表示（show）分は Kotlin 側
       // activeColumnWebViewId（戻るボタン/ダブルタップ対象）が最後の
       // showColumnWebView で決まるため、アクティブカラムを必ず最後に送る。
-      await resizeForActiveColumn(currentColumns, layout, id, isStale);
+      await resizeForActiveColumn(currentColumns, layout, id, shouldStop);
     },
-    [],
+    [dialogOpenRef],
   );
 
   // 全カラムのWebViewを作成（起動時に呼ぶ）

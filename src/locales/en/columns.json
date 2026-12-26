@@ -18,6 +18,7 @@
       "custom": "Custom URL",
       "external": "External URL (not tied to an account)"
     },
+    "accountRequiredHint": "Add an account to choose other page types.",
     "homeTabName": "Tab name (optional)",
     "homeTabNamePlaceholder": "e.g. Following",
     "searchQuery": "Search query",

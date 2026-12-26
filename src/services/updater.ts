@@ -1,10 +1,13 @@
 import { BundleType, getBundleType, getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { check } from "@tauri-apps/plugin-updater";
 import type { Update } from "@tauri-apps/plugin-updater";
 import { IPC_COMMANDS } from "@/constants/ipc";
 import { fetchLatestRelease } from "../lib/githubRelease";
+import { recordInstallerLaunchFailure } from "../lib/installerLaunchFailure";
 import { InstallError, isInstallErrorCode } from "../lib/installError";
+import { logError } from "../lib/log";
 import { isNewerVersion } from "../lib/version";
 import { createMockUpdater, parseMockUpdaterKind } from "./mockUpdater";
 import { requestAppRelaunch } from "./relaunch";
@@ -38,6 +41,33 @@ export interface Updater {
 /** 更新確認の上限（ms）。プラグインはこの値をダウンロードには引き継がない */
 const CHECK_TIMEOUT_MS = 30_000;
 
+/**
+ * ウィンドウの位置を保存する。Windows はインストーラの起動と同時にプロセスが終わるため、
+ * インストールの直前に呼ぶ。位置が残らないだけなので、失敗しても更新は続ける。
+ */
+async function saveWindowState(): Promise<void> {
+  try {
+    await invoke(IPC_COMMANDS.SAVE_WINDOW_STATE);
+  } catch (e) {
+    console.warn("failed to save the window state before updating", e);
+  }
+}
+
+/**
+ * Windows のプラグインは、インストーラを起動する直前に全ウィンドウを隠し、設定ストアも閉じる。
+ * 起動に失敗しても元に戻さないため、隠れていたらアプリを起動し直す。
+ * 署名の検証など、その前の失敗ではウィンドウが残っているので何もしない。
+ */
+async function relaunchIfWindowsWereHidden(): Promise<void> {
+  try {
+    if (await getCurrentWindow().isVisible()) return;
+    recordInstallerLaunchFailure();
+    await requestAppRelaunch();
+  } catch (e) {
+    logError("updater:relaunchIfWindowsWereHidden")(e);
+  }
+}
+
 function createDesktopUpdater(): Updater {
   let pending: Update | null = null;
   return {
@@ -61,14 +91,8 @@ function createDesktopUpdater(): Updater {
       if (!pending) return;
       let total: number | null = null;
       let downloaded = 0;
-      // Windows はインストーラの起動と同時にプロセスが終わるため、位置はここで保存しておく。
-      // 位置が残らないだけなので、失敗しても更新は続ける。
-      try {
-        await invoke(IPC_COMMANDS.SAVE_WINDOW_STATE);
-      } catch (e) {
-        console.warn("failed to save the window state before updating", e);
-      }
-      await pending.downloadAndInstall((event) => {
+      const update = pending;
+      await update.download((event) => {
         switch (event.event) {
           case "Started":
             total = event.data.contentLength ?? null;
@@ -84,6 +108,14 @@ function createDesktopUpdater(): Updater {
             break;
         }
       });
+      // ダウンロード中に動かした位置も残るよう、終わってから保存する
+      await saveWindowState();
+      try {
+        await update.install();
+      } catch (e) {
+        await relaunchIfWindowsWereHidden();
+        throw e;
+      }
       onProgress?.({ phase: "restarting" });
       await requestAppRelaunch();
     },

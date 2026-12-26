@@ -575,3 +575,27 @@ describe("BackupTab デザイン原則（アクセシビリティ）", () => {
     expect(props.onExecute).not.toHaveBeenCalled();
   });
 });
+
+describe("BackupTab アカウントを含まないバックアップの復元", () => {
+  it("ログイン済みのアカウントが無くても、警告を出さずに確認へ進める", () => {
+    const props = renderTab({
+      accounts: [],
+      step: "mapping",
+      content: {
+        ...content,
+        accounts: [],
+        columns: [column("ext", "ext", "external")],
+      },
+    });
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "このバックアップにアカウントは含まれていません。外部URLのカラムと設定を復元します。",
+      ),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "確認へ進む" }));
+    expect(props.onProceedToConfirm).toHaveBeenCalledOnce();
+  });
+});

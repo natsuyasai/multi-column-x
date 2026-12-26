@@ -135,17 +135,28 @@ describe("suggestMapping（Xユーザー IDによる初期候補）", () => {
   });
 });
 
-describe("canExecuteRestore（紐づけが1件もない場合は実行不可）", () => {
-  it("紐づけが空なら実行できない", () => {
-    expect(canExecuteRestore({})).toBe(false);
+describe("canExecuteRestore", () => {
+  const withAccounts = makeContent({ columns: [makeExternal("ext", 1)] });
+
+  it("アカウントを含むバックアップは、紐づけが1件も無ければ実行できない", () => {
+    expect(canExecuteRestore(withAccounts, {})).toBe(false);
+    expect(canExecuteRestore(withAccounts, { A: null, B: null })).toBe(false);
   });
 
-  it("全て「復元しない」なら実行できない", () => {
-    expect(canExecuteRestore({ A: null, B: null })).toBe(false);
+  it("アカウントを含むバックアップは、1件でも紐づけがあれば実行できる", () => {
+    expect(canExecuteRestore(withAccounts, { A: "t1", B: null })).toBe(true);
   });
 
-  it("1件でも紐づけがあれば実行できる", () => {
-    expect(canExecuteRestore({ A: "t1", B: null })).toBe(true);
+  it("アカウントを含まないバックアップは、外部カラムがあれば実行できる", () => {
+    const externalOnly = makeContent({
+      accounts: [],
+      columns: [makeExternal("ext", 1)],
+    });
+    expect(canExecuteRestore(externalOnly, {})).toBe(true);
+  });
+
+  it("アカウントも外部カラムも含まないバックアップは実行できない", () => {
+    expect(canExecuteRestore(makeContent({ accounts: [] }), {})).toBe(false);
   });
 });
 

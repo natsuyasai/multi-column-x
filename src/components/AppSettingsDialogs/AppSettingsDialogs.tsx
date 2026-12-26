@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { AppSettingsPanel } from "@/components/AppSettingsPanel/AppSettingsPanel";
 import { SettingsPanel } from "@/components/SettingsPanel/SettingsPanel";
 import { TabActionDialog } from "@/components/TabActionDialog/TabActionDialog";
+import { isAddingDataDirectory } from "@/hooks/accountWindowFlows";
 import type {
   AccountsController,
   AppStoreState,
@@ -79,6 +80,10 @@ const GlobalSettingsDialog: React.FC<GlobalSettingsDialogProps> = ({
 }) => {
   const { globalSettings } = store;
   const { updater, h264Setup } = startup;
+  // 追加中のアカウントの保存先も、登録が終わるまで削除予定に載っている。削除の失敗ではないので数えない
+  const failedDeletions = globalSettings.pendingDataDirectoryDeletions.filter(
+    (dir) => !isAddingDataDirectory(dir),
+  );
   return (
     <AppSettingsPanel
       settings={globalSettings}
@@ -98,9 +103,7 @@ const GlobalSettingsDialog: React.FC<GlobalSettingsDialogProps> = ({
       onCheckUpdate={updater.checkManually}
       onOpenOfficialSettings={onOpenOfficialSettings}
       onClose={onCloseAppSettings}
-      pendingDataDirectoryDeletionCount={
-        globalSettings.pendingDataDirectoryDeletions.length
-      }
+      pendingDataDirectoryDeletionCount={failedDeletions.length}
       onRetryDataDirectoryDeletion={
         accountsApi.retryPendingDataDirectoryDeletions
       }

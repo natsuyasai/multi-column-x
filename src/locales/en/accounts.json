@@ -35,6 +35,7 @@
   "noAccounts": {
     "message": "Add an account first",
     "openManager": "Open account manager",
+    "addExternalColumn": "Add an external URL column",
     "close": "Close"
   },
   "defaultName": "Account {{n}}",

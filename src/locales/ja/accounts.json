@@ -35,6 +35,7 @@
   "noAccounts": {
     "message": "先にアカウントを追加してください",
     "openManager": "アカウント管理を開く",
+    "addExternalColumn": "外部URLのカラムを追加",
     "close": "閉じる"
   },
   "defaultName": "アカウント {{n}}",

@@ -25,7 +25,7 @@
 
 - 保存するのは、メインウィンドウの `CloseRequested`・`relaunch_app`・更新のインストール前（`save_window_state`）の3か所。再起動と更新は `CloseRequested` を通らない。Windows の更新は、updater プラグインがインストーラの起動直後に `std::process::exit(0)` するため `relaunch_app` にも到達しない。
   - ポップアップの記憶は終了時の処理（`record_on_main_exit`）を使い、「終了中」の印が立つ。`save_window_state` は更新が失敗して使い続ける場合に備えて印を戻す。
-  - **限界**: `save_window_state` はダウンロードの前に呼ぶ。Windows では、ダウンロード中に動かした位置は残らない。その間に設定が保存されると、フロントが起動時に読んだ `windowBounds` で上書きされ、起動時の位置に戻る。
+  - `save_window_state` は、ダウンロードとインストールの間に呼ぶ（`updater.ts` が `download()` と `install()` を分けている理由）。`downloadAndInstall()` の前に呼ぶと、ダウンロード中に動かした位置が残らない。
 
 ### inner / outer の使い分け（再起動で枠分大きくなる問題）
 

@@ -5,7 +5,7 @@
 ### Adding a column
 
 1. Click the **Add column** (plus icon) button in the toolbar (`Ctrl+N`).
-2. Choose an **Account** (the account field is not shown when the page type is "External URL").
+2. Choose an **Account** (the account field is not shown when the page type is "External URL"). If you have not added an account yet, a message is shown instead, and you can add only external URL columns with **"Add an external URL column"**.
 3. Choose a **Page type**.
 
    | Page type                             | What it shows                                                  | Additional input                    |
