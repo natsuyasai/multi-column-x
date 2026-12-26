@@ -7,7 +7,7 @@ import { AppSettingsPanel } from "@/components/AppSettingsPanel/AppSettingsPanel
 import { IPC_COMMANDS } from "@/constants/ipc";
 import i18n from "@/i18n";
 import { useAppStore } from "@/store/useAppStore";
-import { installThemeTokens } from "@/test-utils/storyTheme";
+import { installAppReset, installThemeTokens } from "@/test-utils/storyTheme";
 import {
   expectAdjacentGap,
   expectTapTargets,
@@ -1089,29 +1089,6 @@ export const AndroidFullscreen: Story = {
   },
 };
 
-export const DesktopPanelUnchanged: Story = {
-  name: "デスクトップではアプリ設定の見た目は従来どおり画面全体にならない",
-  decorators: [
-    (Story) => (
-      <ThemeRoot theme="dark">
-        <Story />
-      </ThemeRoot>
-    ),
-  ],
-  play: async ({ canvasElement }) => {
-    const panel = queryPanel(canvasElement);
-    const rect = panel.getBoundingClientRect();
-    await expect(rect.width).toBeLessThan(window.innerWidth);
-    await expect(rect.height).toBeLessThan(window.innerHeight);
-    await expect(
-      parseFloat(getComputedStyle(panel).borderTopLeftRadius),
-    ).toBeGreaterThan(0);
-    await expect(
-      parseFloat(getComputedStyle(panel).borderTopWidth),
-    ).toBeGreaterThan(0);
-  },
-};
-
 // 狭い画面（スマホ幅）を再現するため、vitest の browser 実行時だけ viewport を絞る。戻す関数を返す。
 // Storybook の画面上で開いた場合は viewport を変えられないので何もしない
 async function narrowViewport(width: number, height: number) {
@@ -1139,6 +1116,72 @@ function findScroller(panel: HTMLElement): HTMLElement {
   if (!scroller) throw new Error("スクロールする本文が見つかりません");
   return scroller;
 }
+
+/** 画面上で縦にスクロールできる状態になっている要素 */
+function verticalScrollers(panel: HTMLElement): HTMLElement[] {
+  return Array.from(panel.querySelectorAll<HTMLElement>("*")).filter((el) => {
+    const overflowY = getComputedStyle(el).overflowY;
+    return (
+      (overflowY === "auto" || overflowY === "scroll") &&
+      el.scrollHeight > el.clientHeight &&
+      el.tagName !== "TEXTAREA"
+    );
+  });
+}
+
+export const DesktopFullscreen: Story = {
+  name: "デスクトップは全面表示で、カラム配置以外の本文は48rem以下になる",
+  decorators: [
+    (Story) => (
+      <ThemeRoot theme="dark">
+        <Story />
+      </ThemeRoot>
+    ),
+  ],
+  play: async ({ canvasElement }) => {
+    const restoreViewport = await narrowViewport(1280, 720);
+    const restoreReset = installAppReset();
+    try {
+      const canvas = within(canvasElement);
+      const panel = queryPanel(canvasElement);
+      await expectFullscreenPanel(panel).toEqual(fullscreenExpected());
+
+      const region = canvas.getByRole("region");
+      const maxWidth =
+        48 * parseFloat(getComputedStyle(document.documentElement).fontSize);
+      const pageWidth = () =>
+        (region.firstElementChild as HTMLElement).getBoundingClientRect().width;
+
+      for (const label of [
+        "表示",
+        "閲覧・フィルタ",
+        "メディア",
+        "自動更新",
+        "カラム既定値",
+        "プリセット",
+        "バックアップ",
+        "メンテナンス",
+        "このアプリについて",
+      ]) {
+        await openCategory(canvas, label);
+        await expect(pageWidth()).toBeLessThanOrEqual(maxWidth);
+        // ヘッダーと下部の欄は固定し、スクロールするのはその間の本文だけ
+        for (const scroller of verticalScrollers(panel)) {
+          await expect(scroller).toBe(region);
+        }
+      }
+
+      await openCategory(canvas, "カラム配置");
+      await expect(pageWidth()).toBeGreaterThan(maxWidth);
+      await expect(
+        canvas.queryByRole("heading", { level: 3, name: "カラム配置" }),
+      ).not.toBeInTheDocument();
+    } finally {
+      restoreReset();
+      await restoreViewport();
+    }
+  },
+};
 
 export const AndroidHeaderFixedBodyScrolls: Story = {
   name: "Android全画面ではヘッダーが固定されカテゴリ一覧の本文だけがスクロールする",

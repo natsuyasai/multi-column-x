@@ -395,6 +395,8 @@ const PanelBody: React.FC<PanelBodyProps> = ({
 }) => {
   const { t } = useTranslation();
   const navItemId = (id: SettingsCategoryId) => `${navId}-nav-${id}`;
+  // カラム配置は全幅を使い、高さを確保するため見出しも出さない（region の名前はナビ項目が持つ）
+  const isFullPage = shownDef?.id === "layout";
 
   if (isMobile) {
     return (
@@ -419,12 +421,14 @@ const PanelBody: React.FC<PanelBodyProps> = ({
         role="region"
         aria-labelledby={navItemId(current)}
       >
-        {shownDef && (
-          <h3 className={styles.pageTitle}>
-            {t(`settings:panel.categories.${shownDef.id}.label`)}
-          </h3>
-        )}
-        {page}
+        <div className={isFullPage ? styles.pageFull : styles.pageLimited}>
+          {shownDef && !isFullPage && (
+            <h3 className={styles.pageTitle}>
+              {t(`settings:panel.categories.${shownDef.id}.label`)}
+            </h3>
+          )}
+          {page}
+        </div>
       </div>
     </div>
   );

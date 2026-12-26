@@ -16,19 +16,18 @@
   align-items: center;
   justify-content: center;
   z-index: 100;
-  padding: t.$space-3;
+  padding: 0;
   box-sizing: border-box;
-  overflow-y: auto;
+  overflow: hidden;
 
   @include fs.android-fullscreen-overlay;
 }
 
 .panel {
   background: var(--mcx-surface);
-  border: 1px solid var(--mcx-border);
-  border-radius: t.$radius-md;
-  width: min(70vw, calc(100% - 0px));
-  height: min(70%, calc(100% - 2rem));
+  position: relative;
+  width: 100%;
+  height: 100%;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -40,9 +39,14 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: t.$space-3 1.25rem;
+  padding: t.$space-2 1.25rem;
   border-bottom: 1px solid var(--mcx-border-subtle);
   flex-shrink: 0;
+
+  :global([data-platform="android"]) & {
+    padding-top: t.$space-3;
+    padding-bottom: t.$space-3;
+  }
 }
 
 .title {
@@ -455,11 +459,16 @@
   justify-content: flex-end;
   align-items: center;
   gap: t.$space-2;
-  padding: t.$space-3 1.25rem;
+  padding: t.$space-2 1.25rem;
   flex-shrink: 0;
   flex-wrap: wrap;
 
   @include m.android-button-gap;
+
+  :global([data-platform="android"]) & {
+    padding-top: t.$space-3;
+    padding-bottom: t.$space-3;
+  }
 }
 
 // 下部の欄の左側。変更件数と、適用できない理由
@@ -591,6 +600,23 @@
   overflow-y: auto;
   display: flex;
   flex-direction: column;
+}
+
+// デスクトップの本文。読みやすいように幅を抑える（カラム配置以外）
+.pageLimited {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
+  width: 100%;
+  max-width: 48rem;
+}
+
+// カラム配置は列を多く並べるため、本文の幅と高さをすべて使う
+.pageFull {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
 }
 
 .pageTitle {
