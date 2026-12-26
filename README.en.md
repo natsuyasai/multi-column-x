@@ -39,6 +39,7 @@
 - **Auto-refresh** — Reloads at the configured interval, and skips the refresh while you are scrolling. "Reload all" on the toolbar refreshes every column at once
 - **Back-to-previous-boundary button** — When auto-refresh brings in new posts on a Home column, jump back to the previous top of the timeline (the boundary with what you have already read) in one tap
 - **Media popups** — Open image and video links in a separate window
+- **Media preview** — Rest the cursor on (desktop) or long-press (Android) an image, video or GIF to see it larger (enable it in the app settings; off by default)
 - **Video long-press menu** — Long-press a video in a column (right-click on PC) to open it in a popup or download it
 - **Link popups** — Open any URL in a dedicated window
 - **Compose window** — Open a post-composer window from the TopBar / mobile tab bar
