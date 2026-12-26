@@ -28,6 +28,17 @@ describe("リリースワークフローは latest.json の url を書き換え�
     expect(needsOf("publish-release")).toContain("rewrite-updater-json");
   });
 
+  it("最後のジョブは全ジョブの成功を待ち、公開済みのリリースを下書きへ戻さない", () => {
+    expect(needsOf("publish-release")).toEqual([
+      "create-release",
+      "desktop",
+      "android",
+      "rewrite-updater-json",
+    ]);
+    expect(releaseJob("publish-release")).not.toContain("updateRelease");
+    expect(releaseJob("publish-release")).not.toMatch(/draft:/);
+  });
+
   it("書き換え先の URL はアプリが latest.json を取得する場所と同じ", () => {
     const conf = JSON.parse(readRepoFile("src-tauri", "tauri.conf.json"));
 

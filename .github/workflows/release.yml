@@ -266,7 +266,8 @@ jobs:
   # github.com の releases/latest/download へ書き換える。想定外の内容ならここで失敗する。
   # 更新ダイアログに出る notes にも、この時点のリリース本文を入れる。下書きの本文を手直ししたら、
   # 公開する前にこのジョブだけを再実行する（create-release から再実行すると本文が自動生成に戻る）。
-  # リリースは常に draft で手動公開だが、公開操作は止められないので、このジョブが成功するまで公開しないこと。
+  # リリースは常に draft で手動公開だが、公開操作は止められないので、全ジョブ（最後の publish-release まで）が
+  # 成功するまで公開しないこと。このジョブは android を待たないため、これだけの成功では APK が無いことがある。
   rewrite-updater-json:
     permissions:
       contents: write
@@ -372,8 +373,11 @@ jobs:
           path: src-tauri/gen/android/app/build/outputs/apk/**/*release*.apk
           if-no-files-found: warn
 
+  # 全ジョブの成功を示す最後のジョブ。これが成功したら、人が下書きを確認して公開する。
+  # リリースの状態は変えない（draft: true を送ると、先に公開されたリリースを下書きへ戻してしまう）。
   publish-release:
     permissions:
+      # 下書きリリースの取得には書き込み権限が要る
       contents: write
     needs: [create-release, desktop, android, rewrite-updater-json]
     runs-on: ubuntu-latest
@@ -383,9 +387,13 @@ jobs:
           RELEASE_ID: ${{ needs.create-release.outputs.release_id }}
         with:
           script: |
-            await github.rest.repos.updateRelease({
+            const { data: release } = await github.rest.repos.getRelease({
               owner: context.repo.owner,
               repo: context.repo.repo,
               release_id: Number(process.env.RELEASE_ID),
-              draft: true,
             });
+            if (release.draft) {
+              core.notice(`all jobs succeeded; ready to publish: ${release.html_url}`);
+            } else {
+              core.warning(`release was published before all jobs finished: ${release.html_url}`);
+            }
