@@ -163,8 +163,8 @@ pub async fn report_official_settings(
 
 /// Android のポップアップ WebView（ネイティブ WebView・Tauri IPC非対応）から
 /// window.__mcxPopupBridge.reportOfficialSettings 経由で届いた通知を emit する。
-/// ブリッジは送信元のポップアップを渡さず、アカウントはページの申告のまま届く。
-/// そのため、開いているポップアップのアカウントに限って受け付ける。
+/// `account_id` はページの申告ではなく、ブリッジ（PopupSessionBridge）がポップアップを作ったときのアカウント。
+/// 閉じた後に遅れて届いた報告を適用しないよう、開いているポップアップのアカウントに限って受け付ける。
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
 pub fn report_official_settings_from_android(
     app: &AppHandle,
