@@ -4,7 +4,10 @@ import { useCallback, useEffect } from "react";
 import { isColumnBuildStale, isColumnBuilt } from "@/lib/columnBuildRegistry";
 import { getTopBarHeight } from "@/lib/gridLayout";
 import { logError } from "@/lib/log";
-import { removeColumnWebview } from "@/services/columnWebview";
+import {
+  discardOrphanedColumnWebview,
+  removeColumnWebview,
+} from "@/services/columnWebview";
 import { isColumnInStore, useAppStore } from "@/store/useAppStore";
 import type { Column } from "@/types";
 import {
@@ -57,14 +60,14 @@ export function useColumnWebviewRebuild({
     () =>
       useAppStore.subscribe((state, previous) => {
         if (state.columns === previous.columns) return;
-        // 1 件ずつ待つと、後ろの破棄が、その間に戻されたカラムの新しい WebView に当たる。
-        // すべての破棄をこの場で要求し、以後の作成より先に並べる。
-        for (const column of previous.columns) {
-          if (!isColumnBuilt(column.id) || isColumnInStore(column.id)) continue;
-          void removeWebviewsOf([column]);
+        for (const { id } of previous.columns) {
+          if (!isColumnBuilt(id) || isColumnInStore(id)) continue;
+          void discardOrphanedColumnWebview(id).catch(
+            logError("useColumnWebviewRebuild:discardOrphanedColumnWebview"),
+          );
         }
       }),
-    [removeWebviewsOf],
+    [],
   );
 
   // ストアの置換で同じ id が残るカラムのうち、破棄してから置換までの間に古い定義で

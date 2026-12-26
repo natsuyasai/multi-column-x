@@ -189,6 +189,17 @@ describe("作成中のカラムの作り直しと削除", () => {
     expect(calls(IPC_COMMANDS.REMOVE_COLUMN_WEBVIEW, "col-1")).toHaveLength(1);
   });
 
+  it("構築済みのカラムを削除しても、破棄の要求は1回だけになる", async () => {
+    const result = setup();
+    await act(() => result.current.recreateColumnWebview("col-1"));
+    mockInvoke.mockClear();
+
+    await act(() => result.current.handleRemoveColumn("col-1"));
+    await settle();
+
+    expect(calls(IPC_COMMANDS.REMOVE_COLUMN_WEBVIEW, "col-1")).toHaveLength(1);
+  });
+
   it("同時に外れたカラムの破棄は、前の破棄の完了を待たずに要求する", async () => {
     const result = setup();
     await act(() => result.current.recreateColumnWebview("col-1"));

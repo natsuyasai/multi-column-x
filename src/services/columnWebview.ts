@@ -107,6 +107,17 @@ export function removeColumnWebview(columnId: string): Promise<void> {
   return runInTurn(columnId, () => removeNow(columnId));
 }
 
+/**
+ * ストアから外れたのに WebView が残っているカラムを破棄する。
+ * 自分の番が来るまでに破棄された・ストアに戻されたカラムには何もしない。
+ */
+export function discardOrphanedColumnWebview(columnId: string): Promise<void> {
+  return runInTurn(columnId, async () => {
+    if (!isColumnBuilt(columnId) || isColumnInStore(columnId)) return;
+    await removeNow(columnId);
+  });
+}
+
 async function removeNow(columnId: string): Promise<void> {
   // invoke の結果によらず、失われた状態は解消する（失敗しても消えた状態でよい）
   clearColumnLost(columnId);

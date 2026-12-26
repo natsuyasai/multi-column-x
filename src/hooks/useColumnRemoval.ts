@@ -28,7 +28,10 @@ interface ColumnRemovalDeps {
  * カラムは先にストアから外れているので、途中でアプリが終了しても次回起動時に削除できるよう、
  * 削除予定に載せてから始め、消せたら外す。
  */
-async function destroyExternalColumn(column: Column): Promise<void> {
+async function deleteExternalData(
+  column: Column,
+  webviewDestroyed: Promise<void>,
+): Promise<void> {
   const { addPendingDataDirectoryDeletion, setPendingDataDirectoryDeletions } =
     useAppStore.getState();
   const directory = await resolveColumnDataDirectory(column, []).catch((e) => {
@@ -36,7 +39,7 @@ async function destroyExternalColumn(column: Column): Promise<void> {
     return undefined;
   });
   if (directory) addPendingDataDirectoryDeletion(directory);
-  await destroyWebview(column.id);
+  await webviewDestroyed;
   try {
     const undeleted = await deleteExternalColumnData(column.id);
     if (undeleted) {
@@ -50,12 +53,6 @@ async function destroyExternalColumn(column: Column): Promise<void> {
   } catch (e) {
     logError("handleRemoveColumn:deleteExternalColumnData")(e);
   }
-}
-
-async function destroyWebview(columnId: string): Promise<void> {
-  await removeColumnWebview(columnId).catch(
-    logError("handleRemoveColumn:removeColumnWebview"),
-  );
 }
 
 export function useColumnRemoval({
@@ -87,8 +84,11 @@ export function useColumnRemoval({
           getWindowStartId(),
         )[columnId]?.x >= 0;
 
-      // 破棄を待つ間に、順次作成や作り直しがこのカラムを作り直さないよう、先にストアから外す
-      // （ストアに無いカラムは作成されない）。
+      // 破棄（作成中なら作成の完了）を待たずにストアから外す。ストアに無いカラムは作成されないので、
+      // 待つ間に順次作成や作り直しがこのカラムを作り直すことも無い。
+      const webviewDestroyed = removeColumnWebview(columnId).catch(
+        logError("handleRemoveColumn:removeColumnWebview"),
+      );
       removeColumn(columnId);
       const { columns: remainingColumns } = useAppStore.getState();
       const placeRemainingMobileColumns = async () => {
@@ -105,11 +105,11 @@ export function useColumnRemoval({
           await setActiveColumn(activeColumnId);
         }
       };
-      // 破棄は作成中なら作成の完了を、フォルダの削除は再試行を待つ。残りのカラムの配置は待たせない。
+      // フォルダの削除は再試行に時間がかかりうるため、残りのカラムの配置を待たせない。
       const destroyed =
         removedColumn && isExternalColumn(removedColumn)
-          ? destroyExternalColumn(removedColumn)
-          : destroyWebview(columnId);
+          ? deleteExternalData(removedColumn, webviewDestroyed)
+          : webviewDestroyed;
       if (isMobile) {
         await placeRemainingMobileColumns();
       } else {
