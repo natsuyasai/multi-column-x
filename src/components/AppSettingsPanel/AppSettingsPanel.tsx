@@ -461,6 +461,13 @@ function useDraggingFlag() {
   };
 }
 
+/** ストア全体を購読すると未読数などの更新のたびにパネル全体が再描画されるため、操作だけを取り出す */
+function usePresetActions() {
+  const savePreset = useAppStore((s) => s.savePreset);
+  const deletePreset = useAppStore((s) => s.deletePreset);
+  return { savePreset, deletePreset };
+}
+
 export const AppSettingsPanel: React.FC<AppSettingsPanelProps> = (props) => {
   const {
     settings,
@@ -472,7 +479,7 @@ export const AppSettingsPanel: React.FC<AppSettingsPanelProps> = (props) => {
   } = props;
   const { t } = useTranslation();
   const isMobile = useAppStore((s) => s.isMobile);
-  const { savePreset, deletePreset } = useAppStore();
+  const presetActions = usePresetActions();
   const titleId = useId();
   const navId = useId();
   const { panelRef, navCollapsed } = useNavCollapsed(isMobile);
@@ -537,8 +544,7 @@ export const AppSettingsPanel: React.FC<AppSettingsPanelProps> = (props) => {
     repostHiddenUserIdsError,
     onApplyDefaultsToAllColumns: () =>
       onApplyColumnDefaults(toColumnDefaults(draft)),
-    savePreset,
-    deletePreset,
+    ...presetActions,
     backup,
     notificationGuide,
     dataDirectoryDeletionRetry,
