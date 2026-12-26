@@ -52,7 +52,7 @@ pub(super) fn validate_media_popup_url(url: &str) -> Result<(), String> {
 /// モバイルのメディアポップアップで開ける URL か検証する（純粋関数）。
 /// validate_media_popup_url（https + X ホスト）に加え、パスが画像・動画の表示ページ
 /// （/<user>/status/<id>/photo|video/<n> または /i/status/<id>[/photo|video/<n>]）であること。
-/// image_popup.ts の classifyMediaHref / buildVideoUrl が生成する形に合わせる。
+/// image_popup.ts の classifyMediaHref と x_dom.ts の videoPageUrlFor / legacyVideoPageUrlOf が生成する形に合わせる。
 #[cfg_attr(not(mobile), allow(dead_code))]
 pub(crate) fn validate_media_page_url(url: &str) -> Result<(), String> {
     validate_media_popup_url(url)?;
