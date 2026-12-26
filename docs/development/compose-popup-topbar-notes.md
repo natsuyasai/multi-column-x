@@ -10,7 +10,7 @@
 
 - プログラムから確実に破棄する経路（置換・失敗時フォールバック・アプリ終了）は `destroy()` を使うこと。
 - `prevent_close` を使う常駐ウィンドウを新設したら、`src-tauri/src/lib.rs` のメインウィンドウ `CloseRequested` ハンドラ（`on_main_window_close_requested`）に明示 `destroy()` を必ず追加すること。忘れると不可視ウィンドウが残りアプリプロセスが終了しなくなる。
-- ポップアップ（`popup-`）は `prevent_close` を使わない独立 `WebviewWindow` のため `close()` で閉じる（`destroy()` は不要）。メイン終了時の後始末は純粋関数 `windows_to_close_on_main_exit`（`src-tauri/src/lib.rs`）で決める。コンポーズは全 OS で destroy、ポップアップは全デスクトップ OS で close、カラムは Linux のみ close（Windows/macOS は子 WebView）。
+- ポップアップ（`popup-`）は `prevent_close` を使わない独立 `WebviewWindow` のため `close()` で閉じる（`destroy()` は不要）。メイン終了時の後始末は純粋関数 `windows_to_close_on_main_exit`（`src-tauri/src/lib.rs`）で決める。コンポーズは全 OS で destroy、ポップアップは全デスクトップ OS で close、拡張機能ページ（`extension-`）とアカウント追加・再認証（`add-account-`）も同じく close、カラムは Linux のみ close（Windows/macOS は子 WebView）。
 - 公式設定ポップアップの閉鎖通知の誤発火を防ぐため、追跡解除（`official_settings_popup_label = None`）はポップアップを閉じる前に行うこと（契約テストあり）。
 
 ## 投稿ウィンドウの二重生成の防止
@@ -22,6 +22,10 @@
 - 実際に起きた事故と教訓: 当初案は `settings["globalSettings"]["windowBounds"]` のみを書き換える JSON 直接パッチ方式（他フィールド非破壊）だったが、実装過程で `AppSettingsData` 構造体に一度デシリアライズしてから再シリアライズする read-modify-write 方式に変わった。これが「フロント側の非同期 `saveSettings` 完了前にウィンドウを閉じると、直前のカラム設定（customCSS・NGワードなど）が古いスナップショットで上書き消失する」という実バグを引き起こしている（修正コミット: ウィンドウ終了時の `windowBounds` 保存を他フィールド非破壊にする対応）。
   - **教訓**: `CloseRequested` ハンドラで設定を保存する処理は、フロント側の非同期保存とレース条件になり得るため、対象フィールドのみを触るピンポイント更新（`merge_window_bounds` のような純粋関数）にすること。構造体経由のフル書き戻しは、他プロセス・他タイミングの書き込みと競合して危険。
 - 起動時のウィンドウ位置復元は `available_monitors()` と照合し、保存位置がどのモニター矩形にも収まっていなければ位置復元をスキップする（マルチモニター構成を解除したときに画面外へ飛ぶのを防ぐため）。サイズは `max(600, ...)` / `max(400, ...)` で最小値をクランプする。
+
+- 保存するのは、メインウィンドウの `CloseRequested`・`relaunch_app`・更新のインストール前（`save_window_state`）の3か所。再起動と更新は `CloseRequested` を通らない。Windows の更新は、updater プラグインがインストーラの起動直後に `std::process::exit(0)` するため `relaunch_app` にも到達しない。
+  - ポップアップの記憶は終了時の処理（`record_on_main_exit`）を使い、「終了中」の印が立つ。`save_window_state` は更新が失敗して使い続ける場合に備えて印を戻す。
+  - **限界**: `save_window_state` はダウンロードの前に呼ぶ。Windows では、ダウンロード中に動かした位置は残らない。その間に設定が保存されると、フロントが起動時に読んだ `windowBounds` で上書きされ、起動時の位置に戻る。
 
 ### inner / outer の使い分け（再起動で枠分大きくなる問題）
 

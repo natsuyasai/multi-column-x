@@ -89,6 +89,8 @@ export const IPC_COMMANDS = {
 
   // アプリ再起動（デスクトップ）
   RELAUNCH_APP: "relaunch_app",
+  // 更新のインストール前のウィンドウ位置の保存（デスクトップ）
+  SAVE_WINDOW_STATE: "save_window_state",
 
   // ブラウザ拡張機能（Windows のみ）
   LIST_EXTENSIONS: "list_extensions",

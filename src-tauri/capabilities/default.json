@@ -36,6 +36,7 @@
     "allow-check-media-codec-support",
     "allow-download-and-enable-h264",
     "allow-relaunch-app",
+    "allow-save-window-state",
     "allow-get-app-activity",
     "allow-can-show-video-notifications",
     "allow-open-notification-settings",
