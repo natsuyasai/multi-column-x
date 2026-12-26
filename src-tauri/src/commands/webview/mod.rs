@@ -19,7 +19,7 @@ pub(crate) use popup::validate_media_page_url;
 pub use popup::*;
 
 use crate::ipc_constants::events;
-use crate::state::{AppState, ComposeSession, WebviewRegistry};
+use crate::state::{AppState, ComposeSession, PopupAccounts, WebviewRegistry};
 use tauri::{AppHandle, Emitter, Manager};
 
 // Android はポップアップ/カラムとも URL 文字列を JNI 経由でそのまま渡すため、
@@ -82,8 +82,14 @@ pub async fn eval_in_webview(
     Ok(())
 }
 
+/// カラム WebView の横ホイールをカラム群の横スクロールへ中継する。送信元はカラム WebView だけ。
 #[tauri::command]
-pub async fn report_webview_scroll(app: AppHandle, delta: f64) -> Result<(), String> {
+pub async fn report_webview_scroll(
+    caller: tauri::Webview,
+    app: AppHandle,
+    delta: f64,
+) -> Result<(), String> {
+    authorize_column_caller(caller.label())?;
     app.emit(events::WEBVIEW_SCROLL, delta)
         .map_err(|e| e.to_string())
 }
@@ -112,12 +118,30 @@ fn build_official_settings_payload(account_id: &str, snapshot: &str) -> serde_js
     serde_json::json!({ "accountId": account_id, "snapshot": snapshot })
 }
 
+/// 公式設定を報告してよい送信元（開いているポップアップ）なら、そのアカウントを返す（純粋関数）。
+/// 記録があるのは `popup-` だけなので、カラムや投稿ウィンドウからの報告は拒否になる。
+fn official_settings_source(popups: &PopupAccounts, caller_label: &str) -> Result<String, String> {
+    popups
+        .account_of(caller_label)
+        .map(str::to_string)
+        .ok_or_else(|| "forbidden: caller must be an open popup".to_string())
+}
+
+/// 公式設定ポップアップの「各カラムに適用」。アカウントはページに申告させず、送信元から解決する。
 #[tauri::command]
 pub async fn report_official_settings(
+    caller: tauri::Webview,
     app: AppHandle,
-    account_id: String,
     snapshot: String,
 ) -> Result<(), String> {
+    let account_id = {
+        let state = app.state::<AppState>();
+        let popups = state
+            .popup_accounts
+            .lock()
+            .expect("popup_accounts mutex poisoned");
+        official_settings_source(&popups, caller.label())?
+    };
     app.emit(
         events::WEBVIEW_OFFICIAL_SETTINGS_CAPTURED,
         build_official_settings_payload(&account_id, &snapshot),
@@ -127,12 +151,23 @@ pub async fn report_official_settings(
 
 /// Android のポップアップ WebView（ネイティブ WebView・Tauri IPC非対応）から
 /// window.__mcxPopupBridge.reportOfficialSettings 経由で届いた通知を emit する。
+/// ブリッジは送信元のポップアップを渡さず、アカウントはページの申告のまま届く。
+/// そのため、開いているポップアップのアカウントに限って受け付ける。
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
 pub fn report_official_settings_from_android(
     app: &AppHandle,
     account_id: &str,
     snapshot: &str,
 ) -> Result<(), String> {
+    let is_open = app
+        .state::<AppState>()
+        .popup_accounts
+        .lock()
+        .expect("popup_accounts mutex poisoned")
+        .has_account(account_id);
+    if !is_open {
+        return Err("forbidden: no open popup uses this account".to_string());
+    }
     app.emit(
         events::WEBVIEW_OFFICIAL_SETTINGS_CAPTURED,
         build_official_settings_payload(account_id, snapshot),
@@ -303,6 +338,15 @@ fn is_column_label(label: &str) -> bool {
     label.starts_with(crate::ipc_constants::labels::COLUMN_PREFIX)
 }
 
+/// カラム WebView だけが呼べるコマンドの呼び出し可否。
+fn authorize_column_caller(caller_label: &str) -> Result<(), String> {
+    if is_column_label(caller_label) {
+        Ok(())
+    } else {
+        Err("forbidden: caller must be a column webview".to_string())
+    }
+}
+
 /// カラム WebView の inject（auto_reload.ts）が、タイムライン取得の応答
 /// （429/403、またはレート制限ヘッダーが揃った応答）を報告する。自動更新の自動停止の入力になる。
 /// 送信元はカラム WebView だけ。引数の limit / remaining / reset はヘッダーが無い 403/429 を受けるため Option。
@@ -315,9 +359,7 @@ pub async fn report_timeline_response(
     remaining: Option<u32>,
     reset: Option<u64>,
 ) -> Result<(), String> {
-    if !is_column_label(caller.label()) {
-        return Err("forbidden: caller must be a column webview".to_string());
-    }
+    authorize_column_caller(caller.label())?;
     emit_timeline_response_resolving_account(&app, caller.label(), status, limit, remaining, reset)
 }
 
@@ -385,8 +427,14 @@ pub fn report_api_rate_limit_from_android(
     )
 }
 
+/// カラム WebView にフォーカスがあるときのショートカットをメインウィンドウへ中継する。送信元はカラム WebView だけ。
 #[tauri::command]
-pub async fn report_keyboard_shortcut(app: AppHandle, key: String) -> Result<(), String> {
+pub async fn report_keyboard_shortcut(
+    caller: tauri::Webview,
+    app: AppHandle,
+    key: String,
+) -> Result<(), String> {
+    authorize_column_caller(caller.label())?;
     app.emit(events::WEBVIEW_KEYBOARD_SHORTCUT, key)
         .map_err(|e| e.to_string())
 }
@@ -691,6 +739,25 @@ mod tests {
         assert!(!is_column_label("popup-x"));
         assert!(!is_column_label("compose-x"));
         assert!(!is_column_label("main"));
+        assert!(authorize_column_caller("column-x").is_ok());
+        for label in ["popup-x", "compose-x", "main"] {
+            assert!(authorize_column_caller(label).is_err(), "{label}");
+        }
+    }
+
+    #[test]
+    fn 公式設定は開いているポップアップからだけ受け取りアカウントは送信元から決まる() {
+        let mut popups = PopupAccounts::default();
+        popups.register("popup-1", "account-1");
+        popups.register("popup-2", "account-2");
+
+        assert_eq!(
+            official_settings_source(&popups, "popup-2"),
+            Ok("account-2".to_string())
+        );
+        for label in ["column-1", "compose-1", "main", "popup-closed"] {
+            assert!(official_settings_source(&popups, label).is_err(), "{label}");
+        }
     }
 
     #[test]

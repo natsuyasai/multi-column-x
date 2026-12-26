@@ -472,11 +472,8 @@ export function readNightModeCookie(cookieString: string): string | null {
           onDone(true);
           return;
         }
-        tauriInvoke(
-          REPORT_OFFICIAL_SETTINGS,
-          { accountId: currentAccountId, snapshot },
-          onDone,
-        );
+        // accountId は渡さない。Rust が送信元のポップアップ（caller.label()）から解決する。
+        tauriInvoke(REPORT_OFFICIAL_SETTINGS, { snapshot }, onDone);
       };
     };
   });

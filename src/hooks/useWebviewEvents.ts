@@ -10,7 +10,7 @@ import { useEffect, useRef } from "react";
 import i18n from "@/i18n";
 import { isComposeColumn, isExternalColumn } from "@/lib/columnKind";
 import { IPC_EVENTS, WEBVIEW_LABELS, WEBVIEW_SCRIPTS } from "../constants/ipc";
-import { sanitizeOfficialSettingsSnapshot } from "../lib/officialSettingsSnapshot";
+import { acceptOfficialSettingsReport } from "../lib/officialSettingsSnapshot";
 import { autoReloadScheduler } from "../services/autoReloadScheduler";
 import { evalInColumn } from "../services/columnWebview";
 import { useAppStore } from "../store/useAppStore";
@@ -212,25 +212,24 @@ export function pickOfficialSettingsTargetColumn(
  * 書き込み済みのため、書き込みはせずリロードのみ実行して表示を最新化する（対象カラムが
  * 無ければ配布元も何もしない）。
  *
- * snapshot は x.com 側スクリプトが report_official_settings 経由で送ってくる文字列であり、
- * report_official_settings 自体は require_main_caller を持たない（ポップアップから呼ぶため）。
- * そのため任意の文字列が届き得る前提で、ここで JSON.parse による検証を行い、さらに
- * OFFICIAL_SETTINGS_WHITELIST_KEYS で再フィルタしたオブジェクトを再 JSON.stringify した
- * 安全な文字列のみを eval_in_webview に渡す（popup_toolbar.ts 側の絞り込みを信用せず、
- * 受信側でも同じホワイトリストを適用する多層防御）。nightMode は Cookie "night_mode" へ
- * 直接埋め込まれるため、型チェックではなく既知の値("0"/"1"/"2"/null)のみを許可する
- * allowlist で検証する（Cookie属性インジェクション対策）。
+ * accountId は Rust が送信元のポップアップから解決するが（Android はページの申告）、snapshot は
+ * x.com 側スクリプトが送ってくる任意の文字列である。そのため acceptOfficialSettingsReport で
+ * 配布元の登録・キー・値の形を検証し、組み立て直した安全な文字列だけを eval_in_webview に渡す
+ * （popup_toolbar.ts 側の絞り込みは信用しない）。
  */
 export function useOfficialSettingsBroadcast() {
   useEffect(() => {
     const unlisten = listen<{ accountId: string; snapshot: string }>(
       IPC_EVENTS.WEBVIEW_OFFICIAL_SETTINGS_CAPTURED,
       (e) => {
-        const { accountId: sourceAccountId, snapshot } = e.payload;
-        const safeSnapshotJson = sanitizeOfficialSettingsSnapshot(snapshot);
-        if (safeSnapshotJson === null) return; // 不正なペイロードは配布しない
-
+        const { accountId: sourceAccountId } = e.payload;
         const { accounts, columns } = useAppStore.getState();
+        const safeSnapshotJson = acceptOfficialSettingsReport(
+          e.payload,
+          accounts,
+        );
+        if (safeSnapshotJson === null) return; // 不正な報告は配布しない
+
         accounts.forEach((account) => {
           const col = pickOfficialSettingsTargetColumn(columns, account.id);
           if (!col) return;
@@ -272,9 +271,12 @@ export function useOfficialSettingsPopupReload(
   reloadRef.current = recreateAllWebviews;
 
   useEffect(() => {
-    const unlistenCaptured = listen(
+    const unlistenCaptured = listen<{ accountId: string; snapshot: string }>(
       IPC_EVENTS.WEBVIEW_OFFICIAL_SETTINGS_CAPTURED,
-      () => {
+      (e) => {
+        const { accounts } = useAppStore.getState();
+        // 配布されなかった報告では読み込み直さない
+        if (acceptOfficialSettingsReport(e.payload, accounts) === null) return;
         appliedRef.current = true;
       },
     );

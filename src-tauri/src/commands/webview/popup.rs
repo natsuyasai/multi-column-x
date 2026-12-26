@@ -157,6 +157,28 @@ fn build_popup_with_bounds(
     Ok(())
 }
 
+/// ポップアップを `open` で作り、使うアカウントを記録する。作れなかったときは記録を残さない。
+/// ページのスクリプトは生成の途中から動くため、記録は生成より先に行う。
+fn open_recording_account(
+    state: &AppState,
+    label: &str,
+    account_id: &str,
+    open: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    let popups = || {
+        state
+            .popup_accounts
+            .lock()
+            .expect("popup_accounts mutex poisoned")
+    };
+    popups().register(label, account_id);
+    let result = open();
+    if result.is_err() {
+        popups().unregister(label);
+    }
+    result
+}
+
 /// ポップアップ系ウィンドウ共通の初期化情報。
 pub(super) struct PopupInit {
     pub(super) label: String,
@@ -323,11 +345,16 @@ pub fn retarget_official_settings_popup_tracking(
 }
 
 /// ポップアップ（ウィンドウ/ネイティブWebView）が実際に破棄されたときに呼ぶ。
-/// 追跡中の公式設定ポップアップと一致する場合のみ追跡を解除し OFFICIAL_SETTINGS_POPUP_CLOSED を emit する。
+/// 使っていたアカウントの記録を消す。追跡中の公式設定ポップアップと一致する場合のみ追跡を解除し OFFICIAL_SETTINGS_POPUP_CLOSED を emit する。
 /// desktop の WindowEvent::CloseRequested ハンドラ（lib.rs）と Android の
 /// AppBridge.onPopupClosed JNI ハンドラ（android_bridge.rs）の両方から共通で呼ばれる。
 pub fn handle_popup_closed(app: &AppHandle, label: &str) {
     let state = app.state::<AppState>();
+    state
+        .popup_accounts
+        .lock()
+        .expect("popup_accounts mutex poisoned")
+        .unregister(label);
     let mut guard = state
         .official_settings_popup_label
         .lock()
@@ -371,9 +398,9 @@ pub async fn open_popup_window(
         &app,
         crate::commands::ui_language::UiText::WindowTitleMedia,
     ));
-    build_popup_with_bounds(&app, builder, restored)?;
-
-    Ok(())
+    open_recording_account(&state, &popup_label, &current_account_id, || {
+        build_popup_with_bounds(&app, builder, restored)
+    })
 }
 
 /// mobile: caller_label のカラムのアカウントでメディアポップアップを開く。
@@ -412,12 +439,14 @@ pub(super) fn open_media_popup_mobile(
 
     #[cfg(target_os = "android")]
     {
-        crate::android_bridge::create_popup_webview(
-            &popup_label,
-            url,
-            &popup_init,
-            &current_account_id,
-        )
+        open_recording_account(&state, &popup_label, &current_account_id, || {
+            crate::android_bridge::create_popup_webview(
+                &popup_label,
+                url,
+                &popup_init,
+                &current_account_id,
+            )
+        })
     }
 
     #[cfg(not(target_os = "android"))]
@@ -429,16 +458,16 @@ pub(super) fn open_media_popup_mobile(
                 None => PathBuf::new(),
             }
         };
-        account_webview_window(
+        let builder = account_webview_window(
             app,
             &popup_label,
             WebviewUrl::External(parse_url(url)?),
             &popup_init,
             data_dir,
-        )
-        .build()
-        .map_err(|e| e.to_string())?;
-        Ok(())
+        );
+        open_recording_account(&state, &popup_label, &current_account_id, || {
+            builder.build().map(|_| ()).map_err(|e| e.to_string())
+        })
     }
 }
 
@@ -502,7 +531,12 @@ pub async fn open_link_popup_window(
         &app,
         crate::commands::ui_language::UiText::WindowTitleLink,
     ));
-    build_popup_with_bounds(&app, builder, restored)?;
+    open_recording_account(
+        &app.state::<AppState>(),
+        &popup_label,
+        &current_account_id,
+        || build_popup_with_bounds(&app, builder, restored),
+    )?;
     track_official_settings_popup_if_matches(&app, &popup_label, &url);
 
     Ok(())
@@ -534,11 +568,18 @@ pub async fn open_link_popup_window(
 
     #[cfg(target_os = "android")]
     {
-        crate::android_bridge::create_popup_webview(
+        open_recording_account(
+            &app.state::<AppState>(),
             &popup_label,
-            &url,
-            &popup_init,
             &current_account_id,
+            || {
+                crate::android_bridge::create_popup_webview(
+                    &popup_label,
+                    &url,
+                    &popup_init,
+                    &current_account_id,
+                )
+            },
         )?;
         track_official_settings_popup_if_matches(&app, &popup_label, &url);
         Ok(())
@@ -556,15 +597,19 @@ pub async fn open_link_popup_window(
                 popup_session_for_caller(&registry, label).0
             }
         };
-        account_webview_window(
+        let builder = account_webview_window(
             &app,
             &popup_label,
             WebviewUrl::External(parse_url(&url)?),
             &popup_init,
             data_dir,
-        )
-        .build()
-        .map_err(|e| e.to_string())?;
+        );
+        open_recording_account(
+            &app.state::<AppState>(),
+            &popup_label,
+            &current_account_id,
+            || builder.build().map(|_| ()).map_err(|e| e.to_string()),
+        )?;
         track_official_settings_popup_if_matches(&app, &popup_label, &url);
         Ok(())
     }
@@ -624,7 +669,9 @@ pub fn switch_popup_session_android(
         label: new_label,
         init_script: popup_init,
     } = build_popup_init(app, labels::POPUP_PREFIX, account_id, "");
-    crate::android_bridge::create_popup_webview(&new_label, url, &popup_init, account_id)?;
+    open_recording_account(&app.state::<AppState>(), &new_label, account_id, || {
+        crate::android_bridge::create_popup_webview(&new_label, url, &popup_init, account_id)
+    })?;
     // 追跡ラベルの付け替えは、旧ラベルを実際に破棄する（remove_popup_webview）前に行う。
     retarget_official_settings_popup_tracking(app, popup_label, &new_label, url);
     crate::android_bridge::remove_popup_webview(popup_label)
@@ -783,9 +830,9 @@ async fn switch_popup_session_window(
     ));
     let builder = apply_popup_bounds(builder, &app, previous_bounds);
 
-    builder.build().map_err(|e| e.to_string())?;
-
-    Ok(())
+    open_recording_account(&app.state::<AppState>(), &new_label, &account_id, || {
+        builder.build().map(|_| ()).map_err(|e| e.to_string())
+    })
 }
 
 /// ポップアップを閉じる操作の対象になれるラベルか（popup- / compose- のみ）。
@@ -1063,6 +1110,27 @@ mod tests {
             assert_eq!((pos.x, pos.y), (150.0, 250.0), "scale={scale}");
             assert_eq!((size.width, size.height), (1300.0, 800.0), "scale={scale}");
         }
+    }
+
+    #[test]
+    fn ポップアップのアカウントは生成中から引けて生成に失敗したら残らない() {
+        let state = AppState::new();
+        let account = |label: &str| {
+            let popups = state.popup_accounts.lock().unwrap();
+            popups.account_of(label).map(str::to_string)
+        };
+
+        let opened = open_recording_account(&state, "popup-1", "account-1", || {
+            assert_eq!(account("popup-1").as_deref(), Some("account-1"));
+            Ok(())
+        });
+        assert!(opened.is_ok());
+        assert_eq!(account("popup-1").as_deref(), Some("account-1"));
+
+        let failed =
+            open_recording_account(&state, "popup-2", "account-1", || Err("failed".to_string()));
+        assert!(failed.is_err());
+        assert_eq!(account("popup-2"), None);
     }
 
     #[test]

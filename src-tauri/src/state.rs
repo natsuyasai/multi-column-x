@@ -14,6 +14,38 @@ pub struct WebviewEntry {
     pub data_directory: String,
 }
 
+/// 開いているポップアップ（`popup-`）のラベルと、そのセッションのアカウント。
+/// ページの自己申告に頼らず、送信元のポップアップからアカウントを解決するために使う。
+/// `WebviewRegistry` に入れないのは、そちらを拡張機能の同期などがカラムの一覧として使うため。
+#[derive(Default)]
+pub struct PopupAccounts {
+    accounts: HashMap<String, String>,
+}
+
+impl PopupAccounts {
+    /// アカウントが決まらないポップアップ（空の ID）は記録しない。
+    pub fn register(&mut self, label: &str, account_id: &str) {
+        if !account_id.is_empty() {
+            self.accounts
+                .insert(label.to_string(), account_id.to_string());
+        }
+    }
+
+    pub fn unregister(&mut self, label: &str) {
+        self.accounts.remove(label);
+    }
+
+    pub fn account_of(&self, label: &str) -> Option<&str> {
+        self.accounts.get(label).map(String::as_str)
+    }
+
+    /// このアカウントのポップアップが 1 つでも開いているか。
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+    pub fn has_account(&self, account_id: &str) -> bool {
+        self.accounts.values().any(|id| id == account_id)
+    }
+}
+
 /// 常駐コンポーズ WebView の状態（デスクトップ / Android 共通）。
 pub struct ComposeSession {
     pub label: String,
@@ -55,6 +87,7 @@ pub fn is_persistent_compose_label(compose: Option<&ComposeSession>, label: &str
 
 pub struct AppState {
     pub registry: Mutex<WebviewRegistry>,
+    pub popup_accounts: Mutex<PopupAccounts>,
     pub compose: Mutex<Option<ComposeSession>>,
     /// 投稿ウィンドウの作り直しを直列にするロック。`lock_compose_creation` で取る。
     compose_creation: Mutex<()>,
@@ -78,6 +111,7 @@ impl AppState {
             registry: Mutex::new(WebviewRegistry {
                 entries: HashMap::new(),
             }),
+            popup_accounts: Mutex::new(PopupAccounts::default()),
             compose: Mutex::new(None),
             compose_creation: Mutex::new(()),
             #[cfg(desktop)]
@@ -251,6 +285,28 @@ mod tests {
         registry.unregister("col-1");
         assert_eq!(registry.get_account_id("col-1"), None);
         assert_eq!(registry.get_account_id("col-2"), Some("account-2"));
+    }
+
+    #[test]
+    fn 開いているポップアップのアカウントだけを引ける() {
+        let mut popups = PopupAccounts::default();
+        popups.register("popup-1", "account-1");
+        assert_eq!(popups.account_of("popup-1"), Some("account-1"));
+        assert_eq!(popups.account_of("column-1"), None);
+        assert!(popups.has_account("account-1"));
+        assert!(!popups.has_account("account-2"));
+
+        popups.unregister("popup-1");
+        assert_eq!(popups.account_of("popup-1"), None);
+        assert!(!popups.has_account("account-1"));
+    }
+
+    #[test]
+    fn アカウントが決まらないポップアップは記録されない() {
+        let mut popups = PopupAccounts::default();
+        popups.register("popup-1", "");
+        assert_eq!(popups.account_of("popup-1"), None);
+        assert!(!popups.has_account(""));
     }
 
     #[test]

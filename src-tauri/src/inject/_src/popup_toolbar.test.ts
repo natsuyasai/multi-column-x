@@ -540,6 +540,15 @@ describe("inject/popup_toolbar の各カラムに適用ボタン", () => {
     it("要求が受け付けられたら適用したことを表示する", async () => {
       expect(await applyAndReadStatus()).toBe("各カラムに適用しました");
     });
+
+    it("送信元のアカウントは申告しない", async () => {
+      await applyAndReadStatus();
+
+      const call = tauriInvokeMock.mock.calls.find(
+        ([cmd]) => cmd === "report_official_settings",
+      ) as [string, Record<string, unknown>] | undefined;
+      expect(Object.keys(call?.[1] ?? {})).toEqual(["snapshot"]);
+    });
   });
 
   it("ツールバーに各カラムに適用ボタンが追加される", async () => {

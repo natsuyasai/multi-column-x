@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { sanitizeOfficialSettingsSnapshot } from "./officialSettingsSnapshot";
+import {
+  acceptOfficialSettingsReport,
+  sanitizeOfficialSettingsSnapshot,
+} from "./officialSettingsSnapshot";
 
 const run = (value: unknown) =>
   sanitizeOfficialSettingsSnapshot(JSON.stringify(value));
@@ -39,5 +42,56 @@ describe("sanitizeOfficialSettingsSnapshot", () => {
   it("localがオブジェクトでなければ空のlocalにする", () => {
     const out = run({ local: "x", nightMode: "0" });
     expect(JSON.parse(out as string)).toEqual({ local: {}, nightMode: "0" });
+  });
+
+  it("真偽値の設定に真偽値以外が入っていたら、そのキーは配布しない", () => {
+    const out = run({
+      local: {
+        shouldAutoTagLocation: "true",
+        reducedMotionEnabled: 1,
+        highContrastEnabled: null,
+        autoPollNewTweets: { on: true },
+        shouldAutoPlayGif: false,
+      },
+    });
+    expect(JSON.parse(out as string)).toEqual({
+      local: { shouldAutoPlayGif: false },
+    });
+  });
+
+  it.each([42, null, {}, "", "a b", "x".repeat(33), '"};alert(1)//'])(
+    "テーマの色が色の名前の形でなければ配布しない（%j）",
+    (themeColor) => {
+      const out = run({ local: { themeColor } });
+      expect(JSON.parse(out as string)).toEqual({ local: {} });
+    },
+  );
+});
+
+describe("acceptOfficialSettingsReport", () => {
+  const accounts = [{ id: "acc-1" }, { id: "acc-2" }];
+  const snapshot = JSON.stringify({ local: { themeColor: "blue500" } });
+
+  it("登録済みのアカウントからの報告は検証済みのスナップショットを返す", () => {
+    expect(
+      acceptOfficialSettingsReport({ accountId: "acc-1", snapshot }, accounts),
+    ).toBe(snapshot);
+  });
+
+  it("登録に無いアカウントからの報告は配布しない", () => {
+    for (const accountId of ["", "unknown"]) {
+      expect(
+        acceptOfficialSettingsReport({ accountId, snapshot }, accounts),
+      ).toBeNull();
+    }
+  });
+
+  it("スナップショットが不正なら配布しない", () => {
+    expect(
+      acceptOfficialSettingsReport(
+        { accountId: "acc-1", snapshot: "{" },
+        accounts,
+      ),
+    ).toBeNull();
   });
 });

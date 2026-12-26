@@ -1301,6 +1301,32 @@ describe("useOfficialSettingsBroadcast", () => {
     expect(evalInColumnMock).not.toHaveBeenCalled();
   });
 
+  it("登録に無いアカウントからの報告は、どのカラムにも配布されないこと", async () => {
+    useAppStore.setState({
+      accounts: [
+        {
+          id: "acc-1",
+          label: "Account 1",
+          xUserId: "user1",
+          dataDirectory: "/path/1",
+          color: "#1DA1F2",
+          createdAt: "2026-01-01T00:00:00Z",
+        },
+      ],
+      columns: [
+        makeColumn({ id: "col-1", accountId: "acc-1", pageType: "home" }),
+      ],
+    });
+    renderHook(() => useOfficialSettingsBroadcast());
+    const snapshot = JSON.stringify({ local: { shouldAutoTagLocation: true } });
+    await act(async () => {
+      capturedCallbacks.get(IPC_EVENTS.WEBVIEW_OFFICIAL_SETTINGS_CAPTURED)?.({
+        payload: { accountId: "no-such-account", snapshot },
+      });
+    });
+    expect(evalInColumnMock).not.toHaveBeenCalled();
+  });
+
   it("不正なJSON文字列を受信した場合、evalInColumn が一切呼ばれないこと(JSON.parse 失敗で処理中断)", async () => {
     useAppStore.setState({
       accounts: [
@@ -1434,13 +1460,38 @@ describe("useOfficialSettingsPopupReload", () => {
   beforeEach(() => {
     capturedCallbacks.clear();
     mockUnlisten.mockReset();
+    useAppStore.setState({
+      accounts: [
+        {
+          id: "acc-1",
+          label: "Account 1",
+          xUserId: "user1",
+          dataDirectory: "/path/1",
+          color: "#1DA1F2",
+          createdAt: "2026-01-01T00:00:00Z",
+        },
+      ],
+    });
   });
 
-  function emitCaptured() {
+  function emitCaptured(report = { accountId: "acc-1", snapshot: "{}" }) {
     capturedCallbacks.get(IPC_EVENTS.WEBVIEW_OFFICIAL_SETTINGS_CAPTURED)?.({
-      payload: { accountId: "acc-1", snapshot: "{}" },
+      payload: report,
     });
   }
+
+  it.each([
+    ["登録に無いアカウントの報告", { accountId: "unknown", snapshot: "{}" }],
+    ["壊れたスナップショット", { accountId: "acc-1", snapshot: "{" }],
+  ])("%sでは、閉じても全カラムを読み込み直さない", async (_, report) => {
+    const recreateAllWebviews = vi.fn();
+    renderHook(() => useOfficialSettingsPopupReload(recreateAllWebviews));
+    await act(async () => {
+      emitCaptured(report);
+      emitClosed();
+    });
+    expect(recreateAllWebviews).not.toHaveBeenCalled();
+  });
 
   function emitClosed() {
     capturedCallbacks.get(IPC_EVENTS.OFFICIAL_SETTINGS_POPUP_CLOSED)?.({
