@@ -25,7 +25,7 @@ use tauri::{AppHandle, Manager};
 use tauri_plugin_store::StoreExt;
 
 use self::format::{
-    build_export, export_file_name, parse_backup, rfc3339_utc, BackupError, BackupFile,
+    encode_export, export_file_name, parse_backup, rfc3339_utc, BackupError, BackupFile,
 };
 use self::restore::{apply_with_snapshot, RestorePayload};
 use crate::commands::settings::{parse_stored_settings, AppSettingsData, ParsedSettings};
@@ -62,12 +62,11 @@ pub async fn export_backup(caller: tauri::Webview, app: AppHandle) -> Result<boo
     let settings = load_current_settings(&store)?;
 
     let now = unix_now_secs();
-    let file = build_export(
+    let bytes = encode_export(
         &settings,
         &app.package_info().version.to_string(),
         &rfc3339_utc(now),
-    );
-    let bytes = serde_json::to_vec_pretty(&file).map_err(io_error)?;
+    )?;
     file_io::save_backup_file(&app, &export_file_name(now), bytes).await
 }
 

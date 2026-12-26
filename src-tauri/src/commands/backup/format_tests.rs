@@ -3,11 +3,11 @@
 use serde_json::{json, Value};
 
 use super::format::{
-    build_export, io_coded, migrate_to_current, parse_backup, BackupError, BACKUP_FORMAT,
-    EXCLUDED_GLOBAL_SETTINGS_KEYS, MAX_COLUMNS, MAX_FILE_BYTES, SCHEMA_VERSION,
+    build_export, encode_export, io_coded, migrate_to_current, parse_backup, BackupError,
+    BACKUP_FORMAT, EXCLUDED_GLOBAL_SETTINGS_KEYS, MAX_COLUMNS, MAX_FILE_BYTES, SCHEMA_VERSION,
 };
 use crate::commands::settings::{
-    AppSettingsData, AutoReloadTiming, GlobalSettingsData, MediaPreviewMaxSize,
+    AppSettingsData, AutoReloadTiming, ColumnPresetData, GlobalSettingsData, MediaPreviewMaxSize,
     PopupWindowBoundsMode,
 };
 
@@ -952,4 +952,101 @@ fn 数値が小数や範囲外のバックアップは補正して読み込め�
     assert_eq!(global["mobileSwipeAreaHeight"], 21);
     assert_eq!(global["mobileSwipeAreaOpacity"], 100);
     assert_eq!(global["mobileColumnCount"], 6);
+}
+
+/// 書き出したバイト列を読み込む。
+fn export_and_parse(settings: &AppSettingsData) -> Result<Value, BackupError> {
+    let bytes = encode_export(settings, "1.0.0", "2026-01-01T00:00:00Z")?;
+    parse_backup(&bytes).map(|file| serde_json::to_value(&file).unwrap())
+}
+
+fn settings_with_url(page_type: &str, url: &str) -> AppSettingsData {
+    let mut settings = sample_settings();
+    settings.columns[0].page_type = page_type.to_string();
+    settings.columns[0].custom_url = Some(url.to_string());
+    let preset_column = settings.columns[0].clone();
+    settings.global_settings.presets = vec![ColumnPresetData {
+        id: "preset-url".to_string(),
+        name: "URL".to_string(),
+        columns: vec![preset_column],
+    }];
+    settings
+}
+
+#[test]
+fn スキームの無いurlのカラムがある設定を書き出しても読み込める() {
+    for page_type in ["custom", "external"] {
+        for (url, expected) in [
+            ("example.com", "https://example.com"),
+            ("example.com:8080/a", "https://example.com:8080/a"),
+            ("localhost:3000/a", "https://localhost:3000/a"),
+            ("//example.com/a", "https://example.com/a"),
+            (
+                "example.com/?u=https://a",
+                "https://example.com/?u=https://a",
+            ),
+            (" https://a.example/ ", "https://a.example/"),
+            ("http://example.com/x", "http://example.com/x"),
+        ] {
+            let parsed = export_and_parse(&settings_with_url(page_type, url))
+                .unwrap_or_else(|e| panic!("{url}: {e:?}"));
+            assert_eq!(parsed["columns"][0]["customUrl"], expected);
+            let preset = &parsed["globalSettings"]["presets"][0];
+            assert_eq!(preset["columns"][0]["customUrl"], expected);
+        }
+    }
+}
+
+#[test]
+fn 直せないurlのカラムはurlだけを省いて書き出され読み込める() {
+    for url in [
+        "not a url",
+        "tauri",
+        "javascript:alert(1)",
+        "mailto:a@b.com",
+        "ftp://example.com/",
+        "/etc/passwd",
+        "https://",
+    ] {
+        let settings = settings_with_url("external", url);
+        let parsed = export_and_parse(&settings).unwrap_or_else(|e| panic!("{url}: {e:?}"));
+        assert_eq!(
+            parsed["columns"].as_array().unwrap().len(),
+            settings.columns.len()
+        );
+        assert_eq!(parsed["columns"][0].get("customUrl"), None, "{url}");
+    }
+}
+
+#[test]
+fn 長すぎるurlのカラムはurlだけを省いて書き出される() {
+    let url = format!("https://example.com/{}", "a".repeat(2048));
+    let parsed = export_and_parse(&settings_with_url("custom", &url)).unwrap();
+    assert_eq!(parsed["columns"][0].get("customUrl"), None);
+}
+
+#[test]
+fn 長すぎるアカウント名とプリセット名は100文字に切って書き出され読み込める() {
+    let mut settings = settings_with_url("custom", "https://example.com/");
+    settings.accounts[0].label = "あ".repeat(101);
+    settings.global_settings.presets[0].name = "い".repeat(150);
+
+    let parsed = export_and_parse(&settings).expect("読み込める");
+
+    assert_eq!(parsed["accounts"][0]["label"], "あ".repeat(100));
+    let preset = &parsed["globalSettings"]["presets"][0];
+    assert_eq!(preset["name"], "い".repeat(100));
+}
+
+#[test]
+fn 件数の上限を超える設定は書き出しがエラーになる() {
+    let mut settings = sample_settings();
+    settings.columns = vec![settings.columns[0].clone(); MAX_COLUMNS + 1];
+
+    let result = encode_export(&settings, "1.0.0", "2026-01-01T00:00:00Z");
+
+    assert!(matches!(
+        result,
+        Err(BackupError::LimitExceeded { ref field, .. }) if field == "columns"
+    ));
 }

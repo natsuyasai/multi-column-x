@@ -2,6 +2,7 @@ import React, { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { ModalDialog } from "@/components/ModalDialog/ModalDialog";
 import { joinClassNames } from "@/lib/joinClassNames";
+import { NAME_MAX_LENGTH } from "@/store/backupLimits";
 import CloseIcon from "../../assets/icons/close.svg?react";
 import StarOutlineIcon from "../../assets/icons/star-outline.svg?react";
 import StarIcon from "../../assets/icons/star.svg?react";
@@ -56,6 +57,7 @@ const AccountEditItem: React.FC<AccountEditItemProps> = ({
           className={styles.editInput}
           value={draftLabel}
           onChange={(e) => onDraftLabelChange(e.target.value)}
+          maxLength={NAME_MAX_LENGTH}
         />
         <div className={styles.colorSwatches}>
           {ACCOUNT_COLORS.map((color) => (
