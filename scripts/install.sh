@@ -37,7 +37,7 @@ parse_json_field() {
   if command -v jq &>/dev/null; then
     echo "$json" | jq -r ".$key"
   else
-    echo "$json" | grep -o "\"${key}\":\"[^\"]*\"" | grep -o '"[^"]*"$' | tr -d '"'
+    echo "$json" | grep -o "\"${key}\"[[:space:]]*:[[:space:]]*\"[^\"]*\"" | grep -o '"[^"]*"$' | tr -d '"'
   fi
 }
 
@@ -47,7 +47,7 @@ parse_appimage_url() {
     echo "$json" | jq -r '.assets[] | select(.name | endswith(".AppImage")) | .browser_download_url' | head -n1
   else
     # .AppImage.tar.gz を除外するため .AppImage" (末尾クォート) で絞り込む
-    echo "$json" | grep -o '"browser_download_url":"[^"]*\.AppImage"' | grep -o 'https://[^"]*' | head -n1
+    echo "$json" | grep -o '"browser_download_url"[[:space:]]*:[[:space:]]*"[^"]*\.AppImage"' | grep -o 'https://[^"]*' | head -n1
   fi
 }
 
@@ -101,12 +101,12 @@ extract_icon() {
   (cd "$extract_tmp" && "$appimage_path" --appimage-extract 'usr/share/icons' 2>/dev/null) || true
 
   local icon_src
-  # 128x128 を優先、なければ他のサイズ
+  # 128x128 を優先、なければ他のサイズ（展開結果が無いときも set -e で終了させず、下の警告へ進める）
   icon_src=$(find "$extract_tmp/squashfs-root/usr/share/icons/hicolor" \
-    -name "*.png" -path "*/128x128/*" 2>/dev/null | head -n1)
+    -name "*.png" -path "*/128x128/*" 2>/dev/null | head -n1) || true
   if [ -z "$icon_src" ]; then
     icon_src=$(find "$extract_tmp/squashfs-root/usr/share/icons/hicolor" \
-      -name "*.png" 2>/dev/null | head -n1)
+      -name "*.png" 2>/dev/null | head -n1) || true
   fi
 
   if [ -n "$icon_src" ]; then
@@ -178,9 +178,10 @@ install() {
   local release_info
   release_info=$(curl -fsSL "https://api.github.com/repos/${REPO}/releases/latest")
 
+  # 見つからないときも set -e で終了させず、下のエラー表示へ進める
   local appimage_url version
-  appimage_url=$(parse_appimage_url "$release_info")
-  version=$(parse_json_field "$release_info" "tag_name")
+  appimage_url=$(parse_appimage_url "$release_info") || true
+  version=$(parse_json_field "$release_info" "tag_name") || true
 
   if [ -z "$appimage_url" ]; then
     echo "エラー: AppImage のダウンロード URL が見つかりません。" >&2
