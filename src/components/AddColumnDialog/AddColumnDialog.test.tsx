@@ -363,34 +363,73 @@ describe("AddColumnDialog", () => {
     );
   });
 
-  it("アカウントが0件でも外部urlは追加ボタンが有効になる", async () => {
-    render(
-      <AddColumnDialog
-        accounts={[]}
-        globalSettings={mockGlobalSettings}
-        existingColumns={[]}
-        onAdd={vi.fn()}
-        onCancel={vi.fn()}
-      />,
-    );
-    await userEvent.selectOptions(
-      screen.getByLabelText("ページタイプ"),
-      "外部URL（アカウント非依存）",
-    );
-    expect(screen.getByRole("button", { name: "追加" })).not.toBeDisabled();
+  describe("アカウントが0件のとき", () => {
+    function renderWithoutAccounts(onAdd = vi.fn()) {
+      render(
+        <AddColumnDialog
+          accounts={[]}
+          globalSettings={mockGlobalSettings}
+          existingColumns={[]}
+          onAdd={onAdd}
+          onCancel={vi.fn()}
+        />,
+      );
+      return onAdd;
+    }
+
+    it("外部URLが選ばれた状態で開き、URL欄にフォーカスが当たる", () => {
+      renderWithoutAccounts();
+      expect(screen.getByLabelText("ページタイプ")).toHaveDisplayValue(
+        "外部URL（アカウント非依存）",
+      );
+      expect(screen.getByLabelText("URL")).toHaveFocus();
+    });
+
+    it("アカウントが要る種類は選べず、理由が選択欄の説明になる", () => {
+      renderWithoutAccounts();
+      const enabled = screen
+        .getAllByRole("option")
+        .filter((option) => !(option as HTMLOptionElement).disabled);
+      expect(enabled.map((option) => option.textContent)).toEqual([
+        "外部URL（アカウント非依存）",
+      ]);
+      expect(screen.getByLabelText("ページタイプ")).toHaveAccessibleDescription(
+        "ほかの種類は、アカウントを追加すると選べます。",
+      );
+    });
+
+    it("URLを入力して追加すると、アカウントに紐付かないカラムになる", async () => {
+      const onAdd = renderWithoutAccounts();
+      await userEvent.type(
+        screen.getByLabelText("URL"),
+        "https://example.com/",
+      );
+      await userEvent.click(screen.getByRole("button", { name: "追加" }));
+      const column = onAdd.mock.calls[0][0] as Column;
+      expect(column).toMatchObject({
+        pageType: "external",
+        customUrl: "https://example.com/",
+      });
+      expect(column.accountId).toBe(column.id);
+    });
   });
 
-  it("アカウントが0件で外部url以外の場合は追加ボタンが無効になる", () => {
+  it("アカウントがあれば、すべての種類を選べて理由は出ない", () => {
     render(
       <AddColumnDialog
-        accounts={[]}
+        accounts={mockAccounts}
         globalSettings={mockGlobalSettings}
         existingColumns={[]}
         onAdd={vi.fn()}
         onCancel={vi.fn()}
       />,
     );
-    expect(screen.getByRole("button", { name: "追加" })).toBeDisabled();
+    screen
+      .getAllByRole("option")
+      .forEach((option) => expect(option).toBeEnabled());
+    expect(
+      screen.getByLabelText("ページタイプ"),
+    ).not.toHaveAccessibleDescription();
   });
 
   it("表示名を入力して追加するとonAddに渡るcolumn.labelがその値になる", async () => {
@@ -717,17 +756,6 @@ describe("AddColumnDialog", () => {
 
       expect(opener).toHaveFocus();
       opener.remove();
-    });
-
-    it("アカウントが0件のとき追加ボタンは無効でクリックしても onAdd が呼ばれない", () => {
-      const onAdd = vi.fn();
-      renderDialog({ accounts: [], onAdd });
-
-      const submit = screen.getByRole("button", { name: "追加" });
-      expect(submit).toBeDisabled();
-      fireEvent.click(submit);
-
-      expect(onAdd).not.toHaveBeenCalled();
     });
   });
 });

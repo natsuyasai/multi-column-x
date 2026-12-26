@@ -9,7 +9,11 @@ import { NoAccountsPrompt } from "./NoAccountsPrompt";
 describe("NoAccountsPrompt", () => {
   it("アカウント追加を促す文言が表示される", () => {
     render(
-      <NoAccountsPrompt onOpenAccountManager={vi.fn()} onClose={vi.fn()} />,
+      <NoAccountsPrompt
+        onOpenAccountManager={vi.fn()}
+        onAddExternalColumn={vi.fn()}
+        onClose={vi.fn()}
+      />,
     );
     expect(
       screen.getByText("先にアカウントを追加してください"),
@@ -21,6 +25,7 @@ describe("NoAccountsPrompt", () => {
     render(
       <NoAccountsPrompt
         onOpenAccountManager={onOpenAccountManager}
+        onAddExternalColumn={vi.fn()}
         onClose={vi.fn()}
       />,
     );
@@ -30,7 +35,11 @@ describe("NoAccountsPrompt", () => {
 
   it("案内文を名前にした非モーダルの region として公開される", () => {
     render(
-      <NoAccountsPrompt onOpenAccountManager={vi.fn()} onClose={vi.fn()} />,
+      <NoAccountsPrompt
+        onOpenAccountManager={vi.fn()}
+        onAddExternalColumn={vi.fn()}
+        onClose={vi.fn()}
+      />,
     );
 
     const region = screen.getByRole("region", {
@@ -42,7 +51,11 @@ describe("NoAccountsPrompt", () => {
 
   it("ボタンにアクセシブルネームがある", () => {
     const { container } = render(
-      <NoAccountsPrompt onOpenAccountManager={vi.fn()} onClose={vi.fn()} />,
+      <NoAccountsPrompt
+        onOpenAccountManager={vi.fn()}
+        onAddExternalColumn={vi.fn()}
+        onClose={vi.fn()}
+      />,
     );
     expectAccessibleControls(container);
   });
@@ -51,7 +64,11 @@ describe("NoAccountsPrompt", () => {
     function renderPrompt() {
       const onClose = vi.fn();
       render(
-        <NoAccountsPrompt onOpenAccountManager={vi.fn()} onClose={onClose} />,
+        <NoAccountsPrompt
+          onOpenAccountManager={vi.fn()}
+          onAddExternalColumn={vi.fn()}
+          onClose={onClose}
+        />,
       );
       return onClose;
     }
@@ -83,7 +100,11 @@ describe("NoAccountsPrompt", () => {
     it("表示言語が英語のときアカウント未登録の案内に日本語の文言が表示されない", async () => {
       await i18n.changeLanguage("en");
       const { container } = render(
-        <NoAccountsPrompt onOpenAccountManager={vi.fn()} onClose={vi.fn()} />,
+        <NoAccountsPrompt
+          onOpenAccountManager={vi.fn()}
+          onAddExternalColumn={vi.fn()}
+          onClose={vi.fn()}
+        />,
       );
       expectNoJapanese(container);
       expect(screen.getByText("Add an account first")).toBeInTheDocument();

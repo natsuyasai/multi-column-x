@@ -75,7 +75,11 @@ const meta: Meta<typeof NoAccountsPrompt> = {
       return <Story />;
     },
   ],
-  args: { onOpenAccountManager: fn(), onClose: fn() },
+  args: {
+    onOpenAccountManager: fn(),
+    onAddExternalColumn: fn(),
+    onClose: fn(),
+  },
 };
 
 export default meta;
@@ -92,6 +96,10 @@ export const Default: Story = {
       canvas.getByRole("button", { name: "アカウント管理を開く" }),
     );
     await expect(args.onOpenAccountManager).toHaveBeenCalledTimes(1);
+    await userEvent.click(
+      canvas.getByRole("button", { name: "外部URLのカラムを追加" }),
+    );
+    await expect(args.onAddExternalColumn).toHaveBeenCalledTimes(1);
     await userEvent.click(canvas.getByRole("button", { name: "閉じる" }));
     await expect(args.onClose).toHaveBeenCalledTimes(1);
   },

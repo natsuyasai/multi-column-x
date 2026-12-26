@@ -5,10 +5,8 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
 import { AccountManager } from "@/components/AccountManager/AccountManager";
-import { AddColumnDialog } from "@/components/AddColumnDialog/AddColumnDialog";
 import { AppConfirmDialogs } from "@/components/AppConfirmDialogs/AppConfirmDialogs";
 import { LinkPopupDialog } from "@/components/LinkPopupDialog/LinkPopupDialog";
-import { NoAccountsPrompt } from "@/components/NoAccountsPrompt/NoAccountsPrompt";
 import { columnDisplayName } from "@/components/TopBar/columnDisplay";
 import type {
   AccountsController,
@@ -21,6 +19,7 @@ import type { usePendingColumnRemoval } from "@/hooks/usePendingColumnRemoval";
 import type { usePopupWindowHandlers } from "@/hooks/usePopupWindowHandlers";
 import { getColumnLabel } from "@/types";
 import type { Column } from "@/types";
+import { AddColumnEntry } from "./AddColumnEntry";
 
 interface AppPrimaryDialogsProps {
   store: Pick<
@@ -100,22 +99,16 @@ export const AppPrimaryDialogs: React.FC<AppPrimaryDialogsProps> = ({
         />
       )}
 
-      {dialogs.showAddColumn && accounts.length > 0 && (
-        <AddColumnDialog
+      {dialogs.showAddColumn && (
+        <AddColumnEntry
           accounts={accounts}
           globalSettings={globalSettings}
           existingColumns={columns}
           onAdd={actions.handleAddColumnConfirmed}
           onCancel={dialogHandlers.handleCancelAddColumn}
-        />
-      )}
-
-      {dialogs.showAddColumn && accounts.length === 0 && (
-        <NoAccountsPrompt
           onOpenAccountManager={
             dialogHandlers.handleOpenAccountManagerFromNoAccounts
           }
-          onClose={dialogHandlers.handleCancelAddColumn}
         />
       )}
 

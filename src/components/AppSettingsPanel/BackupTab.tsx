@@ -191,8 +191,10 @@ const MappingStep: React.FC<MappingStepProps> = ({
   const { t } = useTranslation();
   const columnCounts = countColumnsByBackupAccount(content.columns);
   const sharedTargets = findSharedTargets(mapping);
-  const canExecute = canExecuteRestore(mapping);
-  const hasTargetWithoutXUserId = accounts.some((a) => !a.xUserId);
+  const canExecute = canExecuteRestore(content, mapping);
+  const hasBackupAccounts = content.accounts.length > 0;
+  const hasTargetWithoutXUserId =
+    hasBackupAccounts && accounts.some((a) => !a.xUserId);
   const labelOf = (id: string) =>
     accounts.find((a) => a.id === id)?.label ?? id;
 
@@ -201,9 +203,13 @@ const MappingStep: React.FC<MappingStepProps> = ({
       <h3 className={styles.sectionTitle}>
         {t("settings:backup.mapping.title")}
       </h3>
-      <p className={styles.note}>{t("settings:backup.mapping.note")}</p>
+      <p className={styles.note}>
+        {hasBackupAccounts
+          ? t("settings:backup.mapping.note")
+          : t("settings:backup.mapping.noBackupAccounts")}
+      </p>
       <p className={styles.note}>{t("settings:backup.noCredentials")}</p>
-      {accounts.length === 0 && (
+      {hasBackupAccounts && accounts.length === 0 && (
         <p role="alert" className={`${styles.message} ${styles.error}`}>
           <StatusMark kind="warning" />
           {t("settings:backup.mapping.noTargets")}

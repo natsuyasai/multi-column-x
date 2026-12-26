@@ -18,6 +18,7 @@
       "custom": "カスタムURL",
       "external": "外部URL（アカウント非依存）"
     },
+    "accountRequiredHint": "ほかの種類は、アカウントを追加すると選べます。",
     "homeTabName": "タブ名（任意）",
     "homeTabNamePlaceholder": "例: フォロー中",
     "searchQuery": "検索クエリ",

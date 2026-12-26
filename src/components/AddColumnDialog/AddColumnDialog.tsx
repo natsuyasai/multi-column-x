@@ -26,6 +26,8 @@ interface CustomUrlFieldProps extends TextFieldState {
   invalid: boolean;
   /** 外部サイト向けの注意書きを出す */
   isExternal: boolean;
+  /** ダイアログを開いたときにフォーカスする */
+  autoFocus: boolean;
 }
 
 /** カスタム URL・外部サイトの URL の入力欄 */
@@ -35,6 +37,7 @@ const CustomUrlField: React.FC<CustomUrlFieldProps> = ({
   onChange,
   invalid,
   isExternal,
+  autoFocus,
 }) => {
   const { t } = useTranslation();
   const errorId = `${id}-error`;
@@ -46,6 +49,7 @@ const CustomUrlField: React.FC<CustomUrlFieldProps> = ({
       <input
         id={id}
         className={styles.input}
+        data-autofocus={autoFocus ? "" : undefined}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={t("columns:addDialog.urlPlaceholder")}
@@ -72,7 +76,7 @@ interface PageTypeFieldsProps {
   homeTabName: TextFieldState;
   searchQuery: TextFieldState;
   listId: TextFieldState;
-  customUrl: TextFieldState & { invalid: boolean };
+  customUrl: TextFieldState & { invalid: boolean; autoFocus: boolean };
 }
 
 /** ページタイプごとの入力欄（ホームのタブ名・検索クエリ・リストID・URL） */
@@ -157,6 +161,8 @@ const PageTypeFields: React.FC<PageTypeFieldsProps> = ({
 interface PageTypeSelectFieldProps {
   id: string;
   value: PageType;
+  /** アカウントが1件も無い（アカウントが要る種類を選べない） */
+  noAccounts: boolean;
   onChange: (value: PageType) => void;
 }
 
@@ -164,9 +170,11 @@ interface PageTypeSelectFieldProps {
 const PageTypeSelectField: React.FC<PageTypeSelectFieldProps> = ({
   id,
   value,
+  noAccounts,
   onChange,
 }) => {
   const { t } = useTranslation();
+  const hintId = `${id}-hint`;
   return (
     <div className={styles.field}>
       <label className={styles.label} htmlFor={id}>
@@ -177,21 +185,35 @@ const PageTypeSelectField: React.FC<PageTypeSelectFieldProps> = ({
         className={styles.select}
         value={value}
         onChange={(e) => onChange(e.target.value as PageType)}
+        aria-describedby={noAccounts ? hintId : undefined}
       >
-        <option value="home">{t("columns:pageType.home")}</option>
-        <option value="notifications">
+        <option value="home" disabled={noAccounts}>
+          {t("columns:pageType.home")}
+        </option>
+        <option value="notifications" disabled={noAccounts}>
           {t("columns:pageType.notifications")}
         </option>
-        <option value="search">{t("columns:pageType.search")}</option>
-        <option value="list">{t("columns:pageType.list")}</option>
-        <option value="custom">
+        <option value="search" disabled={noAccounts}>
+          {t("columns:pageType.search")}
+        </option>
+        <option value="list" disabled={noAccounts}>
+          {t("columns:pageType.list")}
+        </option>
+        <option value="custom" disabled={noAccounts}>
           {t("columns:addDialog.pageTypeOption.custom")}
         </option>
         <option value="external">
           {t("columns:addDialog.pageTypeOption.external")}
         </option>
-        <option value="compose">{t("columns:pageType.compose")}</option>
+        <option value="compose" disabled={noAccounts}>
+          {t("columns:pageType.compose")}
+        </option>
       </select>
+      {noAccounts && (
+        <p id={hintId} className={styles.hint}>
+          {t("columns:addDialog.accountRequiredHint")}
+        </p>
+      )}
     </div>
   );
 };
@@ -208,7 +230,11 @@ export const AddColumnDialog: React.FC<AddColumnDialogProps> = ({
   const fieldId = (name: string) => `${uid}-${name}`;
 
   const [accountId, setAccountId] = useState(accounts[0]?.id ?? "");
-  const [pageType, setPageType] = useState<PageType>("home");
+  // 外部サイトのカラムだけは、アカウントが無くても追加できる
+  const noAccounts = accounts.length === 0;
+  const [pageType, setPageType] = useState<PageType>(
+    noAccounts ? "external" : "home",
+  );
   const [homeTabName, setHomeTabName] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [listId, setListId] = useState("");
@@ -283,6 +309,7 @@ export const AddColumnDialog: React.FC<AddColumnDialogProps> = ({
         <PageTypeSelectField
           id={fieldId("page-type")}
           value={pageType}
+          noAccounts={noAccounts}
           onChange={setPageType}
         />
 
@@ -300,6 +327,7 @@ export const AddColumnDialog: React.FC<AddColumnDialogProps> = ({
               setCustomUrlInvalid(false);
             },
             invalid: customUrlInvalid,
+            autoFocus: noAccounts,
           }}
         />
 
@@ -322,11 +350,7 @@ export const AddColumnDialog: React.FC<AddColumnDialogProps> = ({
           <button type="button" className={styles.cancelBtn} onClick={onCancel}>
             {t("columns:addDialog.cancel")}
           </button>
-          <button
-            type="submit"
-            className={styles.submitBtn}
-            disabled={!isExternal && accounts.length === 0}
-          >
+          <button type="submit" className={styles.submitBtn}>
             {t("columns:addDialog.submit")}
           </button>
         </div>

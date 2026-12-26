@@ -219,6 +219,18 @@ fn 外部カラムのaccountidが自身のidと異なると拒否される() {
 }
 
 #[test]
+fn アカウントが1件も無くても外部カラムは復元できる() {
+    let current: AppSettingsData = serde_json::from_value(json!({})).unwrap();
+    let restored = compute_new_settings(
+        &current,
+        payload(vec![external("e1", "https://example.com/")], json!({})),
+    )
+    .unwrap();
+    assert_eq!(as_json(&restored)["columns"][0]["id"], "e1");
+    assert_eq!(as_json(&restored)["accounts"], json!([]));
+}
+
+#[test]
 fn 外部カラムのhttp_https以外のurlは拒否される() {
     let result = compute_new_settings(
         &current_settings(),
