@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { renderHook } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { IPC_COMMANDS } from "@/constants/ipc";
-import { DEFAULT_GLOBAL_SETTINGS } from "@/types";
+import { DEFAULT_COLUMN_SETTINGS, DEFAULT_GLOBAL_SETTINGS } from "@/types";
 import { useAppStore } from "../store/useAppStore";
 import { useAccountRemoval } from "./useAccountRemoval";
 
@@ -136,5 +136,39 @@ describe("retryPendingDataDirectoryDeletions 実行中に追加された削除�
       { dataDirectory: "/data/acc-2" },
     );
     expect(pendingNow()).toEqual(["/app/external_columns/column-x"]);
+  });
+
+  it("前の削除を待つ間に使用中になったフォルダは削除しない", async () => {
+    const result = setup(["/data/old", "/app/external_columns/column-x"]);
+    const retry = result.current.retryPendingDataDirectoryDeletions();
+    await vi.waitFor(() =>
+      expect(mockInvoke).toHaveBeenCalledWith(
+        IPC_COMMANDS.DELETE_ACCOUNT_DATA,
+        { dataDirectory: "/data/old" },
+      ),
+    );
+    useAppStore.setState({
+      columns: [
+        {
+          id: "x",
+          accountId: "x",
+          pageType: "external",
+          width: 350,
+          order: 0,
+          gridRow: 1,
+          gridCol: 1,
+          heightMode: "auto",
+          settings: DEFAULT_COLUMN_SETTINGS,
+        },
+      ],
+    });
+    del.current.resolve();
+    await retry;
+
+    expect(mockInvoke).not.toHaveBeenCalledWith(
+      IPC_COMMANDS.DELETE_ACCOUNT_DATA,
+      { dataDirectory: "/app/external_columns/column-x" },
+    );
+    expect(pendingNow()).toEqual([]);
   });
 });

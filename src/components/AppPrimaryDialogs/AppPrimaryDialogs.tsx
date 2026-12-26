@@ -115,6 +115,7 @@ export const AppPrimaryDialogs: React.FC<AppPrimaryDialogsProps> = ({
           onOpenAccountManager={
             dialogHandlers.handleOpenAccountManagerFromNoAccounts
           }
+          onClose={dialogHandlers.handleCancelAddColumn}
         />
       )}
 

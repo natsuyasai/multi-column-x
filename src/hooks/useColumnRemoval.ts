@@ -1,6 +1,6 @@
 // src/hooks/useColumnRemoval.ts
 // カラム削除（WebView 破棄・external カラムの保存先削除・削除後の再配置）。useColumns の内部フック
-import { useCallback } from "react";
+import { useCallback, useEffect } from "react";
 import { sortByOrder } from "@/lib/columnOrder";
 import { logError } from "@/lib/log";
 import { removeColumnWebview } from "@/services/columnWebview";
@@ -12,6 +12,40 @@ import {
 import { useAppStore } from "@/store/useAppStore";
 import type { Column } from "@/types";
 import { mobileLayoutForViewport } from "./useMobileColumns";
+
+type ColumnsRemovingListener = (removedIds: string[]) => void;
+const columnsRemovingListeners = new Set<ColumnsRemovingListener>();
+
+/**
+ * このフックを通さずにカラムをまとめて削除するとき（アカウント削除）に、削除の前に呼ぶ。
+ * 選択中カラムは useColumns 側の state で、呼び出し元の useAccounts からは届かないため。
+ */
+export function notifyColumnsRemoving(removedIds: string[]): void {
+  columnsRemovingListeners.forEach((listener) => listener(removedIds));
+}
+
+/**
+ * モバイルで選択中カラムがまとめて削除されるときに、次のカラムを選ぶ。
+ * アカウント管理ダイアログが開いたままなので配置はしない（閉じたときの再配置に任せる）。
+ */
+function useReselectOnColumnsRemoving(
+  activeColumnId: string | null,
+  setActiveColumnIdState: (id: string | null) => void,
+): void {
+  useEffect(() => {
+    const listener: ColumnsRemovingListener = (removedIds) => {
+      const { isMobile, columns } = useAppStore.getState();
+      if (!isMobile || !activeColumnId) return;
+      if (!removedIds.includes(activeColumnId)) return;
+      const remaining = columns.filter((c) => !removedIds.includes(c.id));
+      setActiveColumnIdState(sortByOrder(remaining)[0]?.id ?? null);
+    };
+    columnsRemovingListeners.add(listener);
+    return () => {
+      columnsRemovingListeners.delete(listener);
+    };
+  }, [activeColumnId, setActiveColumnIdState]);
+}
 
 interface ColumnRemovalDeps {
   removeColumn: (id: string) => void;
@@ -63,6 +97,8 @@ export function useColumnRemoval({
   setActiveColumnIdState,
   getWindowStartId,
 }: ColumnRemovalDeps) {
+  useReselectOnColumnsRemoving(activeColumnId, setActiveColumnIdState);
+
   return useCallback(
     async (columnId: string) => {
       const { isMobile, columns: columnsBeforeRemoval } =

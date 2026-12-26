@@ -3,9 +3,43 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useCallback } from "react";
 import { IPC_COMMANDS } from "@/constants/ipc";
+import i18n from "@/i18n";
 import { resolveLinkPopupUrl } from "@/lib/linkPopupUrl";
 import { logError } from "@/lib/log";
 import type { Account } from "@/types";
+import { showAccountNotice } from "./accountNoticeChannel";
+
+function showNoAccountsNotice(title: string): void {
+  showAccountNotice({
+    title,
+    message: i18n.t("accounts:noAccounts.message"),
+  });
+}
+
+/** リンクポップアップ・公式設定ポップアップを開く。失敗（URL が不正など）は通知する */
+async function openLinkPopup(
+  account: Account | undefined,
+  url: string,
+  logTag: string,
+): Promise<void> {
+  const title = i18n.t("messages:popupNotice.linkTitle");
+  if (!account) {
+    showNoAccountsNotice(title);
+    return;
+  }
+  // webviewLabelCaller は渡さない。実際の送信元 WebView（呼び出し元）は
+  // Rust 側が caller.label() で判定するため、JS が自己申告する必要も権限も無い。
+  await invoke(IPC_COMMANDS.OPEN_LINK_POPUP_WINDOW, {
+    accountId: account.id,
+    url,
+  }).catch((e) => {
+    logError(logTag)(e);
+    showAccountNotice({
+      title,
+      message: i18n.t("messages:popupNotice.linkFailed"),
+    });
+  });
+}
 
 /**
  * 指定 accountId のアカウントを返す。見つからなければ先頭のアカウントにフォールバックする。
@@ -47,14 +81,11 @@ export function usePopupWindowHandlers({
       const trimmedUrl = url.trim();
       if (!trimmedUrl) return;
       const resolved = resolveLinkPopupUrl(trimmedUrl);
-      const account = resolveAccount(accounts, accountId);
-      if (!account) return;
-      // webviewLabelCaller は渡さない。実際の送信元 WebView（呼び出し元）は
-      // Rust 側が caller.label() で判定するため、JS が自己申告する必要も権限も無い。
-      await invoke(IPC_COMMANDS.OPEN_LINK_POPUP_WINDOW, {
-        accountId: account.id,
-        url: resolved,
-      }).catch(logError("handleSubmitLinkPopup:openLinkPopupWindow"));
+      await openLinkPopup(
+        resolveAccount(accounts, accountId),
+        resolved,
+        "handleSubmitLinkPopup:openLinkPopupWindow",
+      );
     },
     [accounts, setShowLinkPopupDialog],
   );
@@ -67,26 +98,33 @@ export function usePopupWindowHandlers({
   const handleSubmitOfficialSettings = useCallback(
     async (url: string, accountId: string) => {
       setShowOfficialSettingsDialog(false);
-      const account = resolveAccount(accounts, accountId);
-      if (!account) return;
-      // webviewLabelCaller は渡さない。実際の送信元 WebView（呼び出し元）は
-      // Rust 側が caller.label() で判定するため、JS が自己申告する必要も権限も無い。
-      await invoke(IPC_COMMANDS.OPEN_LINK_POPUP_WINDOW, {
-        accountId: account.id,
+      await openLinkPopup(
+        resolveAccount(accounts, accountId),
         url,
-      }).catch(logError("handleSubmitOfficialSettings:openLinkPopupWindow"));
+        "handleSubmitOfficialSettings:openLinkPopupWindow",
+      );
     },
     [accounts, setShowOfficialSettingsDialog],
   );
 
   const handleComposeTweet = useCallback(() => {
-    if (accounts.length === 0) return;
+    const title = i18n.t("messages:popupNotice.composeTitle");
+    if (accounts.length === 0) {
+      showNoAccountsNotice(title);
+      return;
+    }
     const defaultId = defaultAccountId ?? accounts[0].id;
     const account = resolveAccount(accounts, defaultId);
     invoke(IPC_COMMANDS.OPEN_COMPOSE_WINDOW, {
       accountId: account.id,
       dataDirectory: account.dataDirectory,
-    }).catch(logError("handleComposeTweet:openComposeWindow"));
+    }).catch((e) => {
+      logError("handleComposeTweet:openComposeWindow")(e);
+      showAccountNotice({
+        title,
+        message: i18n.t("messages:popupNotice.composeFailed"),
+      });
+    });
   }, [accounts, defaultAccountId]);
 
   return {

@@ -7,8 +7,13 @@ import i18n from "@/i18n";
 import { logError } from "@/lib/log";
 import { useAppStore } from "@/store/useAppStore";
 import type { Account } from "@/types";
+import { showAccountNotice } from "./accountNoticeChannel";
 import {
+  beginAddingDataDirectory,
   buildAccount,
+  commitAddingDataDirectory,
+  deleteUnusedDataDirectory,
+  isAccountAdditionCancelled,
   parseAccountWindowResult,
   waitForDesktopLogin,
 } from "./accountWindowFlows";
@@ -64,6 +69,7 @@ export function useAccountAddition({
       );
 
       addAccount(account);
+      commitAddingDataDirectory(pending.dataDirectory);
       setPendingAccountName(null);
       await invoke(IPC_COMMANDS.CLOSE_WINDOW, {
         label: pending.windowLabel,
@@ -82,11 +88,11 @@ export function useAccountAddition({
       invoke(IPC_COMMANDS.CLOSE_WINDOW, { label: pending.windowLabel })
         .catch(() => {})
         .then(() =>
-          invoke(IPC_COMMANDS.DELETE_ACCOUNT_DATA, {
-            dataDirectory: pending.dataDirectory,
-          }),
-        )
-        .catch(logError("cancelAccountName:deleteAccountData"));
+          deleteUnusedDataDirectory(
+            pending.dataDirectory,
+            "cancelAccountName:deleteAccountData",
+          ),
+        );
     }
   }, [pendingAccountName, setPendingAccountName]);
 
@@ -108,9 +114,10 @@ export function useAccountAddition({
       // JavaScript は WebView が suspend 中に一時停止し、
       // AddAccount が finish() して MainActivity が前面に戻った時点で再開する。
       // 成功: resolve → アカウント名入力ダイアログ表示へ
-      // キャンセル（バックボタン）: reject → 何もしない
+      // キャンセル（バックボタン）: reject("cancelled") → 何もしない
       const raw = await invoke<string>(IPC_COMMANDS.OPEN_ADD_ACCOUNT_WINDOW);
       const parsed = parseAccountWindowResult(raw);
+      beginAddingDataDirectory(parsed.dataDirectory);
       requestAccountName(
         parsed.accountId,
         parsed.dataDirectory,
@@ -128,6 +135,7 @@ export function useAccountAddition({
       const raw = await invoke<string>(IPC_COMMANDS.OPEN_ADD_ACCOUNT_WINDOW);
       const { accountId, dataDirectory, windowLabel } =
         parseAccountWindowResult(raw);
+      beginAddingDataDirectory(dataDirectory);
       await waitForDesktopLogin(dataDirectory, windowLabel, (xUserId) =>
         requestAccountName(accountId, dataDirectory, windowLabel, xUserId),
       );
@@ -139,9 +147,15 @@ export function useAccountAddition({
       } else {
         await addAccountOnDesktop();
       }
-    } catch {
-      // mobile: バックボタンによるキャンセルは正常フロー。エラー表示は不要。
-      // desktop: ウィンドウを閉じた場合も同様。
+    } catch (e) {
+      // キャンセル（mobile: 戻る操作、desktop: ウィンドウを閉じる）は正常フローで、表示しない
+      if (!isAccountAdditionCancelled(e)) {
+        logError("startAddAccount")(e);
+        showAccountNotice({
+          title: i18n.t("accounts:notice.addFailedTitle"),
+          message: i18n.t("accounts:notice.addFailedMessage"),
+        });
+      }
     } finally {
       isAddingRef.current = false;
     }

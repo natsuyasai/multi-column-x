@@ -4,7 +4,17 @@
     "close": "閉じる",
     "empty": "アカウントがありません",
     "nameLabel": "アカウント名",
-    "changeColor": "色を {{color}} に変更",
+    "changeColor": "色を{{color}}に変更",
+    "colorName": {
+      "blue": "青",
+      "yellow": "黄",
+      "green": "緑",
+      "purple": "紫",
+      "red": "赤",
+      "lightBlue": "水色",
+      "teal": "青緑",
+      "gray": "灰色"
+    },
     "cancel": "キャンセル",
     "save": "保存",
     "setDefaultTitle": "ツイート時のデフォルトアカウントに設定",
@@ -24,7 +34,8 @@
   },
   "noAccounts": {
     "message": "先にアカウントを追加してください",
-    "openManager": "アカウント管理を開く"
+    "openManager": "アカウント管理を開く",
+    "close": "閉じる"
   },
   "defaultName": "アカウント {{n}}",
   "notice": {
@@ -33,6 +44,8 @@
     "reauthMismatch": "登録済みと異なるアカウントでログインされたため、セッションを更新しませんでした",
     "reauthSkipped": "初回の再認証のため同一性の照合をスキップし、アカウント識別子を記録しました",
     "removeFailedTitle": "アカウントの削除",
-    "removeFailedMessage": "アカウントのデータフォルダを削除できませんでした。アプリ設定の「データフォルダの削除を再実行」から後で削除できます。"
+    "removeFailedMessage": "アカウントのデータフォルダを削除できませんでした。アプリ設定の「データフォルダの削除を再実行」から後で削除できます。",
+    "addFailedTitle": "アカウントの追加",
+    "addFailedMessage": "アカウントを追加できませんでした。もう一度お試しください。"
   }
 }

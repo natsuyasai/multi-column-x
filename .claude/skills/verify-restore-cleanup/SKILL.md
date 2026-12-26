@@ -23,6 +23,7 @@ description: バックアップ復元の排他（restoreInProgress と保存チ�
 | D1  | Quint | `D1_NeverDeleteActive`        | 削除予定の再実行は、使用中のフォルダを削除しない                                                                                        | 生きているアカウント・外部カラムのログイン情報が消える         | 成立   |
 | D2  | Quint | `D2_NoLostPending`            | 持ち主を消したのにディスクに残るフォルダは、削除予定に必ず載っている                                                                    | Cookie を含むフォルダが二度と削除されない                      | 成立\* |
 | D3  | Quint | `D3_StartupCleanupRuns`       | 起動の準備ができ、復元中でなければ、起動時の削除は済んでいる                                                                            | 削除予定がその起動では処理されない                             | 成立   |
+| D4  | Quint | `D4_AddingRecorded`           | 追加中（ログイン済みで未登録）の保存先は削除予定に載っている                                                                            | 途中でアプリを閉じると Cookie を含むフォルダが残る             | 成立   |
 | A1  | Alloy | `A1_PayloadAcceptedByRust`    | TS が組み立てた復元内容は、Rust の再検証（`check_column_reference`）を必ず通る（`newId` が新しい id を返す前提）                        | 正しい復元が拒否される                                         | 成立   |
 | A2  | Alloy | `A2_CellsUnique`              | 同じ列（本体・各プリセット）の中で `(gridCol, gridRow)` が重ならない                                                                    | 2 つのカラムが同じセルに重なる                                 | 成立   |
 | A3  | Alloy | `A3_Dense`                    | `gridCol` は 1..k、各 `gridCol` の中の `gridRow` は 1..m の連番                                                                         | `buildGroups` から落ちて表示されないカラムが出る、空き列が残る | 成立   |
@@ -88,7 +89,13 @@ Apalache はポート 8822 でサーバーを開くので、`check.mjs`（や `q
 | コード（関数）                                                                                                                                                    | アクション                                                                      |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
 | `useColumnRemoval.ts` の WebView 破棄 → `deleteExternalColumnData` の await / `useAccountRemoval.ts` `confirmRemoval`                                             | `RemoveOwnerStart`                                                              |
+| `useColumnRemoval.ts` の `removeColumn` と `addPendingDataDirectoryDeletion`（削除の前。`deleteExternalData`）                                                    | `ColumnDropStart`（`adding-*` のシナリオ）                                      |
+| 同 `deleteExternalColumnData` の結果（成功なら予定から外す）                                                                                                      | `ColumnDropFinish`                                                              |
 | 同 失敗時の `addPendingDataDirectoryDeletion` と、続く同期の `removeColumn` / `removeAccount`                                                                     | `RemoveOwnerFinish`                                                             |
+| `useAccountAddition.ts` `startAddAccount` の `beginAddingDataDirectory`（追加中の印と削除予定への登録）                                                           | `AddStart`                                                                      |
+| 同 `submitAccountName` の `addAccount` → `commitAddingDataDirectory`                                                                                              | `AddSubmit`                                                                     |
+| `accountWindowFlows.ts` `deleteUnusedDataDirectory`（名前入力の取りやめ・ログインウィンドウを閉じる）                                                             | `AddCancelStart` / `AddCancelFinish`                                            |
+| 再実行の `isAddingDataDirectory`（追加中は消さず予定に残す。コードは 1 件ごと、モデルは開始時にまとめて判定）                                                     | `startRetry` の `kept`                                                          |
 | `useAccountRemoval.ts` `retryPendingDataDirectoryDeletions` の `getState()` と、最初の await までの同期の周（使用中で飛ばす周を含む）                             | `startRetry`（`ManualRetry`）。待つ削除が無ければその手で一覧を書き換えて終わる |
 | 同 削除の `await invoke(DELETE_ACCOUNT_DATA)` が返る手と、次の await までの同期の周。待つ削除が残っていなければ続く `setPendingDataDirectoryDeletions(cur=>next)` | `RetryStep`                                                                     |
 | `usePendingDataDirectoryCleanup.ts` の effect の本体（`ranRef` を立てる側）                                                                                       | `startupEffect`                                                                 |
@@ -139,26 +146,29 @@ Apalache はポート 8822 でサーバーを開くので、`check.mjs`（や `q
 
 `mutation-*`（Quint）と `Mut_*`（Alloy）は、コードの守りを外した版で違反が出ることを毎回確かめる。これが違反を出さなくなったら、対応する「成立」は意味を持たない。
 
-| シナリオ                     | 外した守り                                              | 違反 |
-| ---------------------------- | ------------------------------------------------------- | ---- |
-| `mutation-skip-flush`        | `performRestore` の `await flushPendingSaves()`         | R1   |
-| `mutation-check-in-chain`    | `saveSettings` の要求時点の判定（チェーン内で判定する） | R2   |
-| `mutation-no-finally`        | 拒否の経路の `finishRestore`                            | R4   |
-| `mutation-no-deferred-save`  | `finishRestore` で抑止した保存をやり直す処理            | R3   |
-| `mutation-no-guard`          | 再実行の `isActiveDataDirectory`                        | D1   |
-| `mutation-replace-all`       | 再実行の終わりの関数形の更新（失敗した分で置き換える）  | D2   |
-| `Mut_NoRowTiebreak_A2`       | gridRow が同値のときの入力順（安定ソート）              | A2   |
-| `Mut_KeepExternalAccount_A1` | 外部カラムの `accountId` を新しい id に合わせる処理     | A1   |
-| `Mut_SkipColCompaction_A3`   | gridCol を 1..k に詰める処理                            | A3   |
-| `Mut_RowDescending_A5`       | gridRow を昇順で詰める処理（降順にする）                | A5   |
-| `Mut_NoForbiddenCheck_A4`    | Rust の既存カラムとの id 衝突の検査（`forbidden_ids`）  | A4   |
+| シナリオ                          | 外した守り                                              | 違反 |
+| --------------------------------- | ------------------------------------------------------- | ---- |
+| `mutation-skip-flush`             | `performRestore` の `await flushPendingSaves()`         | R1   |
+| `mutation-check-in-chain`         | `saveSettings` の要求時点の判定（チェーン内で判定する） | R2   |
+| `mutation-no-finally`             | 拒否の経路の `finishRestore`                            | R4   |
+| `mutation-no-deferred-save`       | `finishRestore` で抑止した保存をやり直す処理            | R3   |
+| `mutation-no-guard`               | 再実行の `isActiveDataDirectory`                        | D1   |
+| `mutation-no-adding-guard`        | 再実行の `isAddingDataDirectory`                        | D1   |
+| `mutation-column-drop-unrecorded` | 外部カラムの削除を予定に載せる処理                      | D2   |
+| `mutation-drop-adding`            | 飛ばした追加中の保存先を予定に残す処理                  | D4   |
+| `mutation-replace-all`            | 再実行の終わりの関数形の更新（失敗した分で置き換える）  | D2   |
+| `Mut_NoRowTiebreak_A2`            | gridRow が同値のときの入力順（安定ソート）              | A2   |
+| `Mut_KeepExternalAccount_A1`      | 外部カラムの `accountId` を新しい id に合わせる処理     | A1   |
+| `Mut_SkipColCompaction_A3`        | gridCol を 1..k に詰める処理                            | A3   |
+| `Mut_RowDescending_A5`            | gridRow を昇順で詰める処理（降順にする）                | A5   |
+| `Mut_NoForbiddenCheck_A4`         | Rust の既存カラムとの id 衝突の検査（`forbidden_ids`）  | A4   |
 
 ## 範囲と前提
 
 調べた範囲（成立はこの範囲のモデルについての結果）:
 
 - Restore: 14 手以内のすべての順序。cfg の変更 2 回、アカウント操作 2 回、復元は 1 回ずつ何度でも（手数の範囲で）
-- Cleanup: フォルダ 3 個、10 手以内のすべての順序。削除の成否は毎回非決定。別の操作が割り込めるのは削除の await の間だけ
+- Cleanup: フォルダ 3 個、10 手以内のすべての順序（アカウント追加を含むシナリオ `adding-*` / `mutation-*-adding*` は 6 手以内。10 手では `verify` が 50 分でも終わらなかった）。削除の成否は毎回非決定。別の操作が割り込めるのは削除の await の間だけ
 - RestorePayload: 本体＋プリセット 2 列、カラム 5 個、id 7 個、整数 4 ビット（-8..7、overflow する例は除く）。A3 は 1 列・4 カラム（列の連番は整数の個数の推論が重いため。列どうしは独立）
 
 前提:
