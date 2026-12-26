@@ -17,7 +17,7 @@ import com.natsuyasai.multicolumnx.account.needsCookieFallback
 import com.natsuyasai.multicolumnx.account.parseCookieString
 import com.natsuyasai.multicolumnx.account.writeXCookies
 import com.natsuyasai.multicolumnx.popup.PopupHelperSlot
-import com.natsuyasai.multicolumnx.util.isBrowsableUrl
+import com.natsuyasai.multicolumnx.util.isOpenableExternally
 import java.io.File
 
 /**
@@ -144,18 +144,19 @@ class WebViewFactory(
     }
   }
 
-  // 指定 URL（http / https のみ）をシステムデフォルトブラウザで開く。
+  // 指定 URL（許可したスキームのみ）をシステムデフォルトのブラウザなどで開く。
   private fun openUrlInBrowser(url: String) {
     // 新しいウィンドウのリンク（ExternalLinkWebChromeClient）からも呼ばれるため、ここでも確かめる
-    if (!isBrowsableUrl(url)) {
-      Log.w(TAG, "openUrlInBrowser: ignored a non-http(s) url")
+    if (!isOpenableExternally(url)) {
+      Log.w(TAG, "openUrlInBrowser: ignored a url with a disallowed scheme")
       return
     }
+    // 例外のメッセージには URL が含まれるため、種類だけを記録する
     try {
       val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
       context.startActivity(intent)
     } catch (e: Exception) {
-      Log.w(TAG, "openUrlInBrowser: failed to open $url: ${e.message}")
+      Log.w(TAG, "openUrlInBrowser: failed: ${e.javaClass.simpleName}")
     }
   }
 
