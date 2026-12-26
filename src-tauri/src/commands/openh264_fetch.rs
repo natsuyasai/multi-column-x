@@ -52,24 +52,32 @@ pub(crate) fn decompress_bz2(data: &[u8]) -> Result<Vec<u8>, AppError> {
 }
 
 /// GStreamerのプラグインレジストリキャッシュディレクトリのパスを計算する（純粋関数）。
-/// `$XDG_CACHE_HOME/gstreamer-1.0`、なければ `$HOME/.cache/gstreamer-1.0` を返す。
+/// `$XDG_CACHE_HOME/gstreamer-1.0`、未設定か空なら `$HOME/.cache/gstreamer-1.0` を返す。
+/// GStreamer（GLib）が実際に使う場所を消すための関数なので、XDG の仕様と違って相対パスも
+/// そのまま使う（GLib がそう動く）。場所が決まらなければ `None`（カレントを消さないため）。
 pub(crate) fn compute_gstreamer_registry_cache_dir(
     xdg_cache_home: Option<&str>,
     home: Option<&str>,
-) -> std::path::PathBuf {
-    let base = xdg_cache_home
+) -> Option<std::path::PathBuf> {
+    xdg_cache_home
+        .filter(|value| !value.is_empty())
         .map(std::path::PathBuf::from)
         .or_else(|| home.map(|h| std::path::PathBuf::from(h).join(".cache")))
-        .unwrap_or_else(|| std::path::PathBuf::from("."));
-    base.join("gstreamer-1.0")
+        .map(|base| base.join("gstreamer-1.0"))
 }
 
 #[cfg(all(desktop, target_os = "linux"))]
 fn invalidate_gstreamer_registry_cache() {
-    let dir = compute_gstreamer_registry_cache_dir(
+    // GLib は HOME が設定されていれば空でもそのまま使い、未設定のときだけ passwd のホームを使う。
+    let home = std::env::var_os("HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(std::env::home_dir);
+    let Some(dir) = compute_gstreamer_registry_cache_dir(
         std::env::var("XDG_CACHE_HOME").ok().as_deref(),
-        std::env::var("HOME").ok().as_deref(),
-    );
+        home.as_deref().and_then(std::path::Path::to_str),
+    ) else {
+        return;
+    };
     if dir.exists() {
         if let Err(e) = std::fs::remove_dir_all(&dir) {
             log::warn!("failed to delete the GStreamer registry cache: {e}");
@@ -196,7 +204,7 @@ mod tests {
             compute_gstreamer_registry_cache_dir(Some("/custom/cache"), Some("/home/user"));
         assert_eq!(
             result,
-            std::path::PathBuf::from("/custom/cache/gstreamer-1.0")
+            Some(std::path::PathBuf::from("/custom/cache/gstreamer-1.0"))
         );
     }
 
@@ -205,8 +213,36 @@ mod tests {
         let result = compute_gstreamer_registry_cache_dir(None, Some("/home/user"));
         assert_eq!(
             result,
-            std::path::PathBuf::from("/home/user/.cache/gstreamer-1.0")
+            Some(std::path::PathBuf::from("/home/user/.cache/gstreamer-1.0"))
         );
+    }
+
+    #[test]
+    fn compute_gstreamer_registry_cache_dirはxdg_cache_homeが空文字ならhome_cacheを返す() {
+        assert_eq!(
+            compute_gstreamer_registry_cache_dir(Some(""), Some("/home/user")),
+            Some(std::path::PathBuf::from("/home/user/.cache/gstreamer-1.0"))
+        );
+    }
+
+    #[test]
+    fn compute_gstreamer_registry_cache_dirは相対パスのxdg_cache_homeをgstreamerと同じくそのまま使う(
+    ) {
+        assert_eq!(
+            compute_gstreamer_registry_cache_dir(Some("relcache"), Some("/home/user")),
+            Some(std::path::PathBuf::from("relcache/gstreamer-1.0"))
+        );
+    }
+
+    #[test]
+    fn compute_gstreamer_registry_cache_dirは場所が決まらなければカレントを指さずnoneを返す() {
+        for value in [None, Some("")] {
+            assert_eq!(
+                compute_gstreamer_registry_cache_dir(value, None),
+                None,
+                "XDG_CACHE_HOME={value:?}"
+            );
+        }
     }
 
     // ===== validate_window_label のテスト =====
