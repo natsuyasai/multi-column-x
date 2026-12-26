@@ -86,6 +86,8 @@ export function useAppUpdater(isMobile: boolean, ready: boolean = true) {
     try {
       const upd = await updater.check();
       if (upd) {
+        // 前回のダイアログを閉じた後に届いた失敗を、新しいダイアログに出さない
+        setInstallError(null);
         setAvailable(upd);
       } else {
         setManualResult("none");

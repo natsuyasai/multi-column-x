@@ -629,6 +629,16 @@ describe("useAppUpdater（ダウンロードが進まないとき）", () => {
     expect(result.current.installing).toBe(false);
   });
 
+  it("閉じた後に失敗したエラーは、次に見つけた更新のダイアログへ持ち越さない", async () => {
+    const { result, fail, wait } = await startInstall(false);
+    wait(60_000);
+    act(() => result.current.dismiss());
+    await fail();
+    await act(() => result.current.checkManually());
+    expect(result.current.available).not.toBeNull();
+    expect(result.current.installError).toBeNull();
+  });
+
   it("進捗が届かないAndroidでは止まっているとみなさない", async () => {
     const { result, report, wait } = await startInstall(true);
     const unknown = { phase: "downloading", downloaded: 0, total: null };
