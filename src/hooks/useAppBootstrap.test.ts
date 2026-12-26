@@ -1,6 +1,13 @@
 import { act, renderHook } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useAppBootstrap } from "@/hooks/useAppBootstrap";
+import {
+  recordColumnBuild,
+  resetColumnBuildRegistry,
+} from "@/lib/columnBuildRegistry";
+import { buildColumnScaleScript } from "@/services/columnScaleSync";
+import { evalInColumn } from "@/services/columnWebview";
+import type { ColumnScale } from "@/types";
 
 vi.mock("@tauri-apps/api/app", () => ({
   getVersion: vi.fn(async () => "1.0.0"),
@@ -89,5 +96,77 @@ describe("useAppBootstrap（復元の完了とゲート）", () => {
 
     expect(result.current.visibleColumnsReady).toBe(true);
     expect(result.current.columnsRestored).toBe(true);
+  });
+});
+
+describe("useAppBootstrap（新しく作られたカラムの表示サイズ）", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.clearAllMocks();
+    resetColumnBuildRegistry();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function setup(initial: { isLoaded: boolean; columnScale: ColumnScale }) {
+    return renderHook(
+      ({ isLoaded, columnScale }) =>
+        useAppBootstrap({
+          setIsMobile: vi.fn(),
+          setProfileApiSupported: vi.fn(),
+          loadSettings: vi.fn(),
+          isLoaded,
+          restoreColumns: async () => {},
+          topBarHeight: 32,
+          columns: [],
+          columnScale,
+        }),
+      { initialProps: initial },
+    );
+  }
+
+  /** カラムが作られ、適用が終わるまで待ったときに送られたスクリプト（重複を除く） */
+  function scriptsSentAfterBuild(): string[] {
+    vi.mocked(evalInColumn).mockClear();
+    recordColumnBuild("col-new", "sig");
+    vi.advanceTimersByTime(60_000);
+    return [
+      ...new Set(vi.mocked(evalInColumn).mock.calls.map(([, sent]) => sent)),
+    ];
+  }
+
+  it("表示サイズを標準以外にした状態でカラムが作られるとそのカラムに適用される", () => {
+    setup({ isLoaded: true, columnScale: "large" });
+    expect(scriptsSentAfterBuild()).toEqual([buildColumnScaleScript("large")]);
+  });
+
+  it("表示サイズが標準のまま変わっていないときカラムが作られても適用は行われない", () => {
+    setup({ isLoaded: true, columnScale: "default" });
+    expect(scriptsSentAfterBuild()).toEqual([]);
+  });
+
+  it("起動後に表示サイズが標準へ変わったとき、その後に作られたカラムにも標準が適用される", () => {
+    const { rerender } = setup({ isLoaded: true, columnScale: "large" });
+    rerender({ isLoaded: true, columnScale: "default" });
+    expect(scriptsSentAfterBuild()).toEqual([
+      buildColumnScaleScript("default"),
+    ]);
+  });
+
+  it("表示サイズを変えてから標準へ戻したとき、その後に作られたカラムには標準が適用される", () => {
+    const { rerender } = setup({ isLoaded: true, columnScale: "default" });
+    rerender({ isLoaded: true, columnScale: "large" });
+    rerender({ isLoaded: true, columnScale: "default" });
+    expect(scriptsSentAfterBuild()).toEqual([
+      buildColumnScaleScript("default"),
+    ]);
+  });
+
+  it("設定の読み込みで値が決まっただけなら変わったとみなさない", () => {
+    const { rerender } = setup({ isLoaded: false, columnScale: "large" });
+    rerender({ isLoaded: true, columnScale: "default" });
+    expect(scriptsSentAfterBuild()).toEqual([]);
   });
 });

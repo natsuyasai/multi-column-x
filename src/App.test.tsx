@@ -15,6 +15,7 @@ import App from "./App";
 import { WEBVIEW_SCRIPTS } from "./constants/ipc";
 import { resetColumnRebuildQueue } from "./hooks/columnRebuildQueue";
 import { getHeaderHeight, getTopBarHeight } from "./lib/gridLayout";
+import { buildColumnScaleScript } from "./services/columnScaleSync";
 import { useAppStore } from "./store/useAppStore";
 import type { Column, GlobalSettings } from "./types";
 import { DEFAULT_GLOBAL_SETTINGS, DEFAULT_COLUMN_SETTINGS } from "./types";
@@ -1224,7 +1225,7 @@ describe("App (フック抽出前の特性テスト)", () => {
     await waitFor(() => {
       expect(mockInvoke).toHaveBeenCalledWith("eval_in_webview", {
         label: expect.stringContaining("col-1"),
-        script: WEBVIEW_SCRIPTS.applyColumnScale("default"),
+        script: buildColumnScaleScript("default"),
       });
     });
   });
