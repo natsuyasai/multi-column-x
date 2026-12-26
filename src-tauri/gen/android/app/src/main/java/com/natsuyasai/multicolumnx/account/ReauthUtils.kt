@@ -23,3 +23,22 @@ fun reauthSentinelName(
     !expectedUserId.isNullOrEmpty() && expectedUserId != xUserId -> "reauth_mismatch"
     else -> "reauth_complete"
   }
+
+/**
+ * ログイン画面が破棄されるとき、代わりに書くべき取り消しのセンチネル名を返す。不要なら null。
+ *
+ * ランチャーから戻ると、singleTask の MainActivity の上にあるログイン画面は終了させられる。
+ * 結果を書かないと、Rust が時間切れまで待ち続けて追加や再認証をやり直せない。
+ * 終了ではない破棄（構成の変更や、OS が一時的に破棄したとき。[isFinishing] が false）では、
+ * 画面が作り直されてログインを続けるため書かない。
+ */
+fun abandonedLoginSentinel(
+  mode: String,
+  finished: Boolean,
+  isFinishing: Boolean,
+): String? =
+  when {
+    finished || !isFinishing -> null
+    mode == "reauth" -> "reauth_cancelled"
+    else -> "add_account_login_cancelled"
+  }

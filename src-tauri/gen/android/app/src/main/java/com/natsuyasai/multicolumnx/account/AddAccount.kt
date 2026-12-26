@@ -170,8 +170,10 @@ class AddAccount : AppCompatActivity() {
 
   // この画面が閉じられたら、ログイン用の WebView を画面から外して破棄する
   // （描画プロセスの死亡処理と同じ参照を見るため、二重には破棄されない）。
+  // 結果を書かないまま終了させられたときは、取り消しとして Rust の待機を解放する。
   override fun onDestroy() {
     try {
+      abandonedLoginSentinel(mode, finished, isFinishing)?.let { cancelAbandonedLogin(it) }
       val wv = webViewRef
       webViewRef = null
       if (wv != null) {
@@ -184,6 +186,20 @@ class AddAccount : AppCompatActivity() {
     } finally {
       super.onDestroy()
     }
+  }
+
+  // MainActivity は既に前面にあるため、通常の取り消しと違って起動しない。
+  private fun cancelAbandonedLogin(sentinelName: String) {
+    finished = true
+    polling = false
+    handler.removeCallbacksAndMessages(null)
+    try {
+      File(dataDir, sentinelName).writeText("")
+      Log.d(TAG, "onDestroy: abandoned, wrote $sentinelName")
+    } catch (e: Exception) {
+      Log.e(TAG, "onDestroy: failed to write sentinel: $e")
+    }
+    reauthProfile?.let { WebViewProfiles.clearSession(it) }
   }
 
   override fun onResume() {
