@@ -26,6 +26,7 @@
     "listIdPlaceholder": "例: 1234567890",
     "url": "URL",
     "urlPlaceholder": "https://x.com/...",
+    "urlInvalid": "http または https の URL を入力してください（{{max}}文字まで）。",
     "externalHint": "アカウントに依存しない専用セッションで開きます。カスタムCSS以外の設定は無効になります。",
     "label": "表示名（任意）",
     "labelPlaceholder": "例: 仕事用",

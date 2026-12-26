@@ -34,7 +34,7 @@ const BASE = {
   MaxKills: 2,
   MaxExits: 1,
   MaxCorrupt: 1,
-  FixBoundsAtomic: "FALSE",
+  MutUnlockedChange: "FALSE",
   MutSkipValidCheck: "FALSE",
   MutDirectWrite: "FALSE",
   MutNoPrevRestore: "FALSE",
@@ -45,6 +45,7 @@ const QUIET = { MaxUserSaves: 2, MaxKills: 0, MaxExits: 0, MaxCorrupt: 0 };
 
 // expect: null = 違反なし。性質名 = その違反が出る（記録済みの指摘、または壊しの検出）
 // finding-stale-ext / finding-stale-bounds は、store.entries() を SAVE_LOCK の内側へ移して直した指摘。
+// finding-bounds-reverts-user は、appSettings の読み取りと変更も内側へ移して直した指摘。
 // 直したことが崩れていないかを見るため、同じ定数のまま残す。
 const SCENARIOS = [
   { name: "crash-safety", inv: [P1, P2], set: {}, expect: null },
@@ -64,7 +65,7 @@ const SCENARIOS = [
     name: "finding-bounds-reverts-user",
     inv: [P4],
     set: { ...QUIET, MaxExtSaves: 0, MaxPopupSaves: 0 },
-    expect: P4,
+    expect: null,
   },
   {
     // ポップアップの位置とサイズの記憶（別キーへ書くだけで appSettings を読まない）
@@ -74,10 +75,21 @@ const SCENARIOS = [
     expect: null,
   },
   {
-    name: "hypothetical-fix",
+    name: "all-properties",
     inv: [P1, P2, P3, P4],
-    set: { FixBoundsAtomic: "TRUE", MaxExits: 0 },
+    set: {},
     expect: null,
+  },
+  {
+    name: "mutation-unlocked-change",
+    inv: [P4],
+    set: {
+      ...QUIET,
+      MaxExtSaves: 0,
+      MaxPopupSaves: 0,
+      MutUnlockedChange: "TRUE",
+    },
+    expect: P4,
   },
   {
     name: "mutation-skip-valid-check",

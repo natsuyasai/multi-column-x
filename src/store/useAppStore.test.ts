@@ -443,6 +443,7 @@ describe("useAppStore", () => {
   it("loadPreset で指定IDのプリセットのカラムに差し替えられる", () => {
     const { result } = renderHook(() => useAppStore());
     act(() => {
+      result.current.addAccount(mockAccount);
       result.current.addColumn(mockColumn);
       result.current.savePreset("テストレイアウト");
       result.current.removeColumn(mockColumn.id);

@@ -26,6 +26,7 @@
     "listIdPlaceholder": "e.g. 1234567890",
     "url": "URL",
     "urlPlaceholder": "https://x.com/...",
+    "urlInvalid": "Enter an http or https URL (up to {{max}} characters).",
     "externalHint": "Opens in a dedicated session that is independent of any account. Settings other than custom CSS are disabled.",
     "label": "Display name (optional)",
     "labelPlaceholder": "e.g. Work",

@@ -29,8 +29,10 @@ describe("parseLatestRelease", () => {
     });
   });
 
-  it("apk資産が無ければnull", () => {
-    expect(parseLatestRelease({ tag_name: "v1.2.0", assets: [] })).toBeNull();
+  it("apk資産が無ければapkUrlの無いリリースとして返す", () => {
+    expect(parseLatestRelease({ tag_name: "v1.2.0", assets: [] })).toEqual({
+      version: "1.2.0",
+    });
   });
 
   it("tag_nameが無ければnull", () => {
@@ -401,5 +403,33 @@ describe("fetchWhatsNewSelection", () => {
     await expect(fetchWhatsNewSelection("0.8.0", "0.9.1")).rejects.toThrow(
       "network",
     );
+  });
+});
+
+describe("fetchLatestRelease", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each([403, 404, 500, 503])(
+    "更新情報の取得先が %i を返したとき更新なしと区別できるよう例外を投げる",
+    async (status) => {
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status }));
+      await expect(fetchLatestRelease()).rejects.toThrow(String(status));
+    },
+  );
+});
+
+describe("fetchLatestRelease（想定外の応答）", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("応答にバージョンが無いとき更新なしと区別できるよう例外を投げる", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) }),
+    );
+    await expect(fetchLatestRelease()).rejects.toThrow("tag_name");
   });
 });

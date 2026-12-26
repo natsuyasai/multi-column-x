@@ -5,10 +5,10 @@
 import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
 import { platform } from "@tauri-apps/plugin-os";
-import { useEffect, useState } from "react";
-import { IPC_COMMANDS, WEBVIEW_SCRIPTS } from "@/constants/ipc";
+import { useEffect, useRef, useState } from "react";
+import { IPC_COMMANDS } from "@/constants/ipc";
 import { logError } from "@/lib/log";
-import { evalInColumn } from "@/services/columnWebview";
+import { startColumnScaleSync } from "@/services/columnScaleSync";
 import type { Column, ColumnScale } from "@/types";
 
 interface UseAppBootstrapArgs {
@@ -27,6 +27,37 @@ interface UseAppBootstrapArgs {
   topBarHeight: number;
   columns: Column[];
   columnScale: ColumnScale | undefined;
+}
+
+/**
+ * x.com の表示サイズ（localforage の device:rweb.settings）を各カラムへ適用する。
+ * 変更時は今あるカラムへ、以降に作られるカラムへは作成のたびに送る。
+ */
+function useColumnScale(
+  columns: Column[],
+  scale: ColumnScale,
+  isLoaded: boolean,
+): void {
+  // 作られたカラムへ送る値。標準のまま変えていなければ null にして送らない
+  // （x.com 側で利用者が選んだサイズを上書きしないため）。
+  const scaleForNewColumnsRef = useRef<ColumnScale | null>(null);
+
+  const syncRef = useRef<ReturnType<typeof startColumnScaleSync> | null>(null);
+
+  useEffect(() => {
+    const sync = startColumnScaleSync(() => scaleForNewColumnsRef.current);
+    syncRef.current = sync;
+    return sync.stop;
+  }, []);
+
+  useEffect(() => {
+    if (!isLoaded) return;
+    if (scale !== "default" || scaleForNewColumnsRef.current !== null) {
+      scaleForNewColumnsRef.current = scale;
+    }
+    columns.forEach((column) => syncRef.current?.apply(column.id, scale));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- scale / isLoaded 変化時のみ適用し、columns 変化では再適用しない
+  }, [scale, isLoaded]);
 }
 
 interface UseAppBootstrapResult {
@@ -96,18 +127,7 @@ export function useAppBootstrap({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- isLoaded の true 遷移時のみ復元し、topBarHeight 変化で再復元させない
   }, [isLoaded]);
 
-  // x.com の表示サイズを IndexedDB 経由で設定する
-  // localforage の device:rweb:settings.scale を更新し、変化があればページをリロードする
-  // isLoaded 後のみ実行し、WebView 作成前に呼び出されることを防ぐ
-  useEffect(() => {
-    const scale = columnScale ?? "default";
-    if (!isLoaded) return;
-    columns.forEach((column) => {
-      evalInColumn(column.id, WEBVIEW_SCRIPTS.applyColumnScale(scale));
-    });
-    // columnScale/isLoaded 変化時のみ scale を適用し、columns 変化では再適用しない
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- columnScale / isLoaded 変化時のみ適用し、columns 変化では再適用しない
-  }, [columnScale, isLoaded]);
+  useColumnScale(columns, columnScale ?? "default", isLoaded);
 
   return { columnsRestored, visibleColumnsReady, appVersion };
 }

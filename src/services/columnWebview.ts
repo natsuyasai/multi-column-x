@@ -1,7 +1,11 @@
 // src/services/columnWebview.ts
 // カラム WebView に対する Tauri IPC 呼び出しを集約するサービス層
 import { invoke } from "@tauri-apps/api/core";
-import { clearColumnBuild, recordColumnBuild } from "@/lib/columnBuildRegistry";
+import {
+  clearColumnBuild,
+  isColumnBuilt,
+  recordColumnBuild,
+} from "@/lib/columnBuildRegistry";
 import { columnBuildSignature } from "@/lib/columnBuildSignature";
 import { clearColumnLost, markColumnLost } from "@/lib/lostColumnRegistry";
 import { useAppStore } from "@/store/useAppStore";
@@ -46,6 +50,8 @@ export async function createColumnWebview(
       if (mobile) markColumnLost(column.id);
       throw error;
     }
+    // 記録があるなら、今ある WebView を作ったときの署名が正しい。今回の設定では作っていない
+    if (isColumnBuilt(column.id)) return;
   }
   recordColumnBuild(
     column.id,

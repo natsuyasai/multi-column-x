@@ -41,7 +41,6 @@
 .popover {
   position: absolute;
   top: calc(100% + 0.25rem);
-  right: 0;
   z-index: 1000;
   width: 22rem;
   max-height: 22.5rem;
@@ -64,7 +63,6 @@
   position: fixed;
   top: 50%;
   left: 50%;
-  right: auto;
   transform: translate(-50%, -50%);
   width: calc(100vw - 2rem);
   max-width: 22rem;

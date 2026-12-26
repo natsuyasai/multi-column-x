@@ -206,6 +206,20 @@ describe("columnWebview service", () => {
       expect(isColumnBuilt(column.id)).toBe(true);
     });
 
+    it("構築の記録がある WebView が既にあるときは記録を書き換えない", async () => {
+      useAppStore.setState({ isMobile: false });
+      await createColumnWebview(makeColumn(), "/data/acc-1", bounds);
+      const changed = makeColumn(true);
+      vi.mocked(invoke).mockRejectedValueOnce(
+        "a webview with label `column-col-1` already exists",
+      );
+      await createColumnWebview(changed, "/data/acc-1", bounds);
+
+      expect(
+        isColumnBuildStale(changed, useAppStore.getState().globalSettings),
+      ).toBe(true);
+    });
+
     it("作成が失敗したら記録されない", async () => {
       const failing = makeColumn(true);
       vi.mocked(invoke).mockRejectedValueOnce(new Error("失敗"));
