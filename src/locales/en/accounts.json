@@ -34,7 +34,8 @@
   },
   "noAccounts": {
     "message": "Add an account first",
-    "openManager": "Open account manager"
+    "openManager": "Open account manager",
+    "close": "Close"
   },
   "defaultName": "Account {{n}}",
   "notice": {

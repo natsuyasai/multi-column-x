@@ -19,8 +19,15 @@
   color: var(--mcx-text-tertiary);
 }
 
-.openBtn {
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: t.$space-2;
   margin-top: 0.75rem;
+}
+
+.openBtn {
   background: var(--mcx-accent-fill);
   border: none;
   border-radius: t.$radius-sm;
@@ -40,6 +47,32 @@
 
   &:active {
     background: var(--mcx-accent-hover);
+  }
+
+  &:focus-visible {
+    @include m.focus-ring;
+  }
+}
+
+.closeBtn {
+  background: transparent;
+  border: 1px solid var(--mcx-border-strong);
+  border-radius: t.$radius-sm;
+  color: var(--mcx-text-tertiary);
+  cursor: pointer;
+  font-size: t.$font-size-sm;
+  padding: t.$space-2 t.$space-3;
+  @include m.transition-base(background-color);
+  @include m.android-tap-target;
+
+  @include m.hover-capable {
+    &:hover {
+      background: var(--mcx-surface-hover);
+    }
+  }
+
+  &:active {
+    background: var(--mcx-surface-hover);
   }
 
   &:focus-visible {

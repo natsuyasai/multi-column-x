@@ -34,7 +34,8 @@
   },
   "noAccounts": {
     "message": "先にアカウントを追加してください",
-    "openManager": "アカウント管理を開く"
+    "openManager": "アカウント管理を開く",
+    "close": "閉じる"
   },
   "defaultName": "アカウント {{n}}",
   "notice": {
