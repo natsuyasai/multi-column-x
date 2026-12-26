@@ -8,9 +8,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use tauri::{AppHandle, Manager, Monitor, WebviewWindow};
 use tokio::sync::{mpsc, oneshot};
-use tokio::time::MissedTickBehavior;
+use tokio::time::{Instant, MissedTickBehavior};
 
 use super::layout::{monitor_for_point, MonitorArea, Rect};
+use super::page_watch::PageWatch;
 use super::request::ShowMediaPreviewRequest;
 use super::state::{Effect, Input, NewSession, PreviewContent, State};
 use super::{activity, page, source_area, window};
@@ -23,6 +24,10 @@ const TICK_INTERVAL: Duration = Duration::from_millis(100);
 const ACTIVATION_CHECK_INTERVAL: Duration = Duration::from_millis(250);
 /// フォーカスを失った直後は、次のウィンドウがまだ前面になっていないことがあるため待つ時間。
 const FOCUS_LOST_CHECK_DELAY: Duration = Duration::from_millis(100);
+
+/// 破棄したウィンドウが無くなるのを待つ上限と、確かめる間隔。
+const DESTROY_TIMEOUT: Duration = Duration::from_secs(2);
+const DESTROY_CHECK_INTERVAL: Duration = Duration::from_millis(20);
 
 #[derive(Debug)]
 pub(super) enum Message {
@@ -109,6 +114,7 @@ pub(crate) fn start(app: AppHandle) -> MediaPreviewHandle {
         app,
         handle: handle.clone(),
         state: State::default(),
+        page_watch: PageWatch::default(),
         rect: Rect::new(0.0, 0.0, 1.0, 1.0),
         scale: 1.0,
         visible: false,
@@ -121,6 +127,7 @@ struct Actor {
     app: AppHandle,
     handle: MediaPreviewHandle,
     state: State,
+    page_watch: PageWatch,
     /// 直近に指示された表示位置
     rect: Rect,
     /// 表示中の画面の拡大率
@@ -135,6 +142,7 @@ impl Actor {
         let mut activation_check = tokio::time::interval(ACTIVATION_CHECK_INTERVAL);
         activation_check.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
+            let page_deadline = self.page_watch.deadline();
             tokio::select! {
                 message = receiver.recv() => {
                     let Some(message) = message else { break };
@@ -146,6 +154,12 @@ impl Actor {
                 _ = ticker.tick(), if self.state.has_session() => self.tick(),
                 _ = activation_check.tick(), if self.state.awaits_activation() => {
                     self.recheck_activation();
+                }
+                // 拡大表示が閉じた後も、応答があるまで待つ
+                _ = tokio::time::sleep_until(page_deadline.unwrap_or_else(Instant::now)),
+                    if page_deadline.is_some() =>
+                {
+                    self.discard_unresponsive_window().await;
                 }
             }
         }
@@ -183,6 +197,8 @@ impl Actor {
             }
             Message::PageTitle(title) => {
                 if let Some(notice) = page::parse_title(&title) {
+                    // 閉じた後や前の拡大表示の通知でも、ページは動いている
+                    self.page_watch.responded();
                     log::debug!(
                         "[media-preview] page notice: generation={} events={:?} visibility={}",
                         notice.generation,
@@ -343,6 +359,7 @@ impl Actor {
                 self.ensure_window()?
                     .eval(&script)
                     .map_err(|e| e.to_string())?;
+                self.page_watch.render_sent(Instant::now());
             }
             Effect::Place(rect) => {
                 self.rect = rect;
@@ -381,6 +398,29 @@ impl Actor {
             let _ = preview.eval(page::CLEAR_SCRIPT);
             let _ = window::hide(&preview);
         }
+    }
+
+    /// 応答しなくなったウィンドウを破棄する。次の表示で [`Self::ensure_window`] が作り直す。
+    async fn discard_unresponsive_window(&mut self) {
+        log::warn!("[media-preview] the preview page does not respond; discarding the window");
+        // 作り直したウィンドウを古い期限で破棄しないように、見張りも終える
+        self.page_watch.responded();
+        if let Some(preview) = window::find(&self.app) {
+            if let Err(e) = preview.destroy() {
+                log::warn!("[media-preview] failed to destroy the window: {e}");
+            }
+        }
+        // 破棄は main スレッドで後から行われる。残っている間は作り直せない
+        let give_up_at = Instant::now() + DESTROY_TIMEOUT;
+        while window::find(&self.app).is_some() {
+            if Instant::now() >= give_up_at {
+                log::warn!("[media-preview] the window is still alive after destroying it");
+                break;
+            }
+            tokio::time::sleep(DESTROY_CHECK_INTERVAL).await;
+        }
+        self.visible = false;
+        self.dispatch(Input::PageGone);
     }
 
     /// 拡大表示ウィンドウを返す。初回だけ生成して使い回す。

@@ -75,6 +75,8 @@ impl NewSession {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum PageEvent {
     Ready,
+    /// 描画の指示を受け取った（まだ何も読み込めていない）
+    Received,
     Thumb((f64, f64)),
     ThumbError,
     Full((f64, f64)),
@@ -129,6 +131,8 @@ pub enum Input {
     },
     /// メインウィンドウの移動・サイズ変更・最小化・閉じる操作
     MainWindowChanged,
+    /// 応答しなくなった拡大ページのウィンドウを破棄した
+    PageGone,
     /// アプリがアクティブかを監視以外の機会（ウィンドウのフォーカス変化）に観測した
     Activity {
         active: bool,
@@ -412,7 +416,7 @@ impl State {
             Input::SourceWindowChanged { source } => {
                 self.close_if(|session| session.request.source == source)
             }
-            Input::MainWindowChanged => self.close(),
+            Input::MainWindowChanged | Input::PageGone => self.close(),
             Input::Activity { active, now } => {
                 self.activation.observe(active, now);
                 Vec::new()
@@ -524,7 +528,7 @@ impl State {
             return Vec::new();
         }
         match event {
-            PageEvent::Ready => Vec::new(),
+            PageEvent::Ready | PageEvent::Received => Vec::new(),
             PageEvent::Thumb(natural) => {
                 session.thumbnail = Thumbnail::Loaded;
                 if session.source_loaded {

@@ -6,9 +6,14 @@
 
 use std::io::Write;
 
-use m3u8_rs::Playlist;
+use m3u8_rs::{MediaPlaylist, Playlist};
 
 use crate::video::http;
+
+/// プレイリスト 1 件の大きさの上限。
+const MAX_PLAYLIST_BYTES: usize = 4 * 1024 * 1024;
+/// 1 トラックのセグメント数の上限（X の 1 件 3 秒で約 16 時間分）。
+const MAX_SEGMENTS: usize = 20_000;
 
 /// HLSトラックダウンロードの進捗コールバック。(完了セグメント数, 全セグメント数) を渡す。
 /// init segmentのダウンロードはセグメント数にカウントしない（0/N の状態から始まり、
@@ -79,6 +84,7 @@ pub fn select_best_tracks(
 /// 初期化セグメント（EXT-X-MAP の URI、無い場合は None）と、
 /// メディアセグメントURLの一覧（順序通り）を返す。すべて絶対URLに解決する。
 /// `base_url` は相対URL解決に使う（media playlist自体のURL）。
+/// 連結しても正しい動画にならないもの（[`ensure_downloadable`]）は Err。
 pub fn parse_media_segments(
     media_playlist_text: &str,
     base_url: &str,
@@ -91,6 +97,8 @@ pub fn parse_media_segments(
             return Err("expected media playlist but got master playlist".to_string());
         }
     };
+
+    ensure_downloadable(&media)?;
 
     // EXT-X-MAP は最初に現れた時点で以降のセグメントに伝播するため、先頭セグメントの map を見れば十分。
     let init_segment_url = media
@@ -110,6 +118,32 @@ pub fn parse_media_segments(
         init_segment_url,
         segment_urls,
     })
+}
+
+/// 全セグメントを単純に連結しても正しい動画にならない media playlist を拒否する。
+/// 保存してしまうと、壊れた動画や途中までの動画を「完了」として知らせることになる。
+fn ensure_downloadable(media: &MediaPlaylist) -> Result<(), String> {
+    if media.segments.is_empty() {
+        return Err("media playlist has no segments".to_string());
+    }
+    if media.segments.len() > MAX_SEGMENTS {
+        return Err("media playlist has too many segments".to_string());
+    }
+    if !media.end_list {
+        return Err("media playlist is not finished (live stream)".to_string());
+    }
+    // 範囲を無視して取得すると、同じファイル全体をセグメントの数だけ連結してしまう
+    let has_byte_range = media.segments.iter().any(|segment| {
+        segment.byte_range.is_some()
+            || segment
+                .map
+                .as_ref()
+                .is_some_and(|map| map.byte_range.is_some())
+    });
+    if has_byte_range {
+        return Err("media playlist with byte ranges is not supported".to_string());
+    }
+    Ok(())
 }
 
 /// `base_url`（プレイリストのURL）を基準に、プレイリスト内に出てくる相対 or サーバー相対URI (`uri`) を
@@ -143,6 +177,40 @@ async fn fetch_track_resource<W: Write>(
     }
 }
 
+/// 上限を超える書き込みを拒否するバッファ。取得先が大きな内容を返し続けても、
+/// 上限を超えた時点で受信を打ち切る。
+#[derive(Default)]
+struct PlaylistBuffer(Vec<u8>);
+
+impl Write for PlaylistBuffer {
+    fn write(&mut self, chunk: &[u8]) -> std::io::Result<usize> {
+        if self.0.len() + chunk.len() > MAX_PLAYLIST_BYTES {
+            return Err(std::io::Error::other("playlist is too large"));
+        }
+        self.0.extend_from_slice(chunk);
+        Ok(chunk.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+async fn fetch_playlist_text(
+    client: &reqwest::Client,
+    url: &str,
+    validate: bool,
+) -> Result<String, String> {
+    let mut buffer = PlaylistBuffer::default();
+    fetch_track_resource(client, url, &mut buffer, validate).await?;
+    String::from_utf8(buffer.0).map_err(|e| format!("playlist is not valid utf-8: {e}"))
+}
+
+/// プレイリスト（master / media）を取得して文字列にする。URL は検証し、大きさには上限がある。
+pub async fn download_playlist_text(client: &reqwest::Client, url: &str) -> Result<String, String> {
+    fetch_playlist_text(client, url, true).await
+}
+
 /// `download_track_to_writer` の実処理本体。`validate` で
 /// SSRF検証（`crate::video::validate_variant_url`）を経由するかどうかを切り替える。
 /// `validate: false` はテスト専用（wiremockのモックサーバは `video.twimg.com` 以外のホストを
@@ -154,11 +222,7 @@ async fn download_track_to_writer_impl<W: Write>(
     validate: bool,
     on_segment_progress: &mut SegmentProgressCallback<'_>,
 ) -> Result<(), String> {
-    let mut playlist_bytes: Vec<u8> = Vec::new();
-    fetch_track_resource(client, media_playlist_url, &mut playlist_bytes, validate).await?;
-    let playlist_text = String::from_utf8(playlist_bytes)
-        .map_err(|e| format!("media playlist is not valid utf-8: {e}"))?;
-
+    let playlist_text = fetch_playlist_text(client, media_playlist_url, validate).await?;
     let segments = parse_media_segments(&playlist_text, media_playlist_url)?;
     let total_segments = segments.segment_urls.len() as u32;
 
@@ -332,19 +396,50 @@ seg1.ts
             );
         }
 
+        const BASE_URL: &str = "https://video.twimg.com/a/media.m3u8";
+
+        /// `body` を本体に持つ media playlist を作る。
+        fn playlist_of(body: &str) -> String {
+            format!("#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-TARGETDURATION:5\n{body}")
+        }
+
         #[test]
-        fn 空のmedia_playlistはセグメント無しで成功する() {
-            let playlist = "\
-#EXTM3U
-#EXT-X-VERSION:6
-#EXT-X-TARGETDURATION:5
-#EXT-X-PLAYLIST-TYPE:VOD
-#EXT-X-ENDLIST
-";
-            let result =
-                parse_media_segments(playlist, "https://video.twimg.com/a/master.m3u8").unwrap();
-            assert_eq!(result.init_segment_url, None);
-            assert!(result.segment_urls.is_empty());
+        fn セグメントが0件のmedia_playlistはエラーになる() {
+            let playlist = playlist_of("#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-ENDLIST\n");
+            assert!(parse_media_segments(&playlist, BASE_URL).is_err());
+        }
+
+        #[test]
+        fn 終端の無い配信中のmedia_playlistはエラーになる() {
+            let playlist = playlist_of("#EXTINF:3.000,\nseg1.m4s\n#EXTINF:3.000,\nseg2.m4s\n");
+            assert!(parse_media_segments(&playlist, BASE_URL).is_err());
+        }
+
+        #[test]
+        fn バイト範囲の指定があるmedia_playlistはエラーになる() {
+            for body in [
+                "#EXTINF:3.000,\n#EXT-X-BYTERANGE:100@0\nall.mp4\n#EXT-X-ENDLIST\n",
+                "#EXTINF:3.000,\nseg1.m4s\n#EXTINF:3.000,\n#EXT-X-BYTERANGE:100\nall.mp4\n#EXT-X-ENDLIST\n",
+                "#EXT-X-MAP:URI=\"all.mp4\",BYTERANGE=\"100@0\"\n#EXTINF:3.000,\nseg1.m4s\n#EXT-X-ENDLIST\n",
+                "#EXTINF:3.000,\nseg1.m4s\n#EXT-X-MAP:URI=\"all.mp4\",BYTERANGE=\"100@0\"\n#EXTINF:3.000,\nseg2.m4s\n#EXT-X-ENDLIST\n",
+            ] {
+                let playlist = playlist_of(body);
+                assert!(parse_media_segments(&playlist, BASE_URL).is_err(), "{body}");
+            }
+        }
+
+        #[test]
+        fn セグメント数は上限ちょうどまで受け付け超えるとエラーになる() {
+            let parse = |count: usize| {
+                let segments = "#EXTINF:3.000,\ns.m4s\n".repeat(count);
+                let playlist = playlist_of(&format!("{segments}#EXT-X-ENDLIST\n"));
+                parse_media_segments(&playlist, BASE_URL)
+            };
+            assert_eq!(
+                parse(MAX_SEGMENTS).unwrap().segment_urls.len(),
+                MAX_SEGMENTS
+            );
+            assert!(parse(MAX_SEGMENTS + 1).is_err());
         }
 
         #[test]
@@ -541,6 +636,46 @@ seg1.ts
 
             assert!(result.is_ok());
             assert_eq!(buf, b"SEG1");
+        }
+
+        #[tokio::test]
+        async fn プレイリストは上限の大きさまで受け付け超えるとエラーになる() {
+            let server = MockServer::start().await;
+            let base = server.uri();
+            let playlist = format!(
+                "#EXTM3U\n#EXT-X-TARGETDURATION:5\n#EXTINF:3.000,\n{base}/seg.ts\n#EXT-X-ENDLIST\n"
+            );
+            for (name, size) in [
+                ("max.m3u8", MAX_PLAYLIST_BYTES),
+                ("over.m3u8", MAX_PLAYLIST_BYTES + 1),
+            ] {
+                let padding = "\n".repeat(size - playlist.len());
+                Mock::given(method("GET"))
+                    .and(path(format!("/{name}")))
+                    .respond_with(
+                        ResponseTemplate::new(200).set_body_string(format!("{playlist}{padding}")),
+                    )
+                    .mount(&server)
+                    .await;
+            }
+            Mock::given(method("GET"))
+                .and(path("/seg.ts"))
+                .respond_with(ResponseTemplate::new(200).set_body_bytes(b"SEG".to_vec()))
+                .mount(&server)
+                .await;
+
+            let client = http::build_client().unwrap();
+            let mut results = Vec::new();
+            for name in ["max.m3u8", "over.m3u8"] {
+                let mut buf: Vec<u8> = Vec::new();
+                let url = format!("{base}/{name}");
+                let result =
+                    download_track_to_writer_impl(&client, &url, &mut buf, false, &mut |_, _| {})
+                        .await;
+                results.push((result.is_ok(), buf));
+            }
+
+            assert_eq!(results, [(true, b"SEG".to_vec()), (false, Vec::new())]);
         }
 
         #[tokio::test]

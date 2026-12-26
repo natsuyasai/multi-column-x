@@ -2,7 +2,9 @@
 //! variant 選定ロジック（`plan_download`）は純粋関数として分離しテスト容易性を確保する。
 //! 実際の保存ダイアログ・HTTP I/O は `download_video` コマンド本体（`#[cfg(desktop)]`）が担う。
 
-use crate::video::{self, hls, http};
+#[cfg(desktop)]
+use crate::video::http;
+use crate::video::{self, hls};
 
 #[cfg(any(target_os = "android", test))]
 mod android;
@@ -209,7 +211,7 @@ async fn pick_save_path(
 }
 
 /// mp4 progressive を 1 ファイル（`file_index`=1, `file_count`=1）として `path` へ保存し、
-/// 進捗と完了/失敗を通知する。失敗時は途中のファイルを削除する。
+/// 進捗と完了/失敗を通知する。失敗時は `path` を変更しない。
 #[cfg(desktop)]
 async fn download_mp4_track(
     app: &tauri::AppHandle,
@@ -235,7 +237,7 @@ async fn download_mp4_track(
 }
 
 /// HLS の 1 トラック（映像または音声のメディアプレイリスト）を `path` へ保存し、
-/// 進捗と完了/失敗を通知する。失敗時は途中のファイルを削除する。
+/// 進捗と完了/失敗を通知する。失敗時は `path` を変更しない。
 #[cfg(desktop)]
 async fn download_hls_track(
     app: &tauri::AppHandle,
@@ -268,15 +270,7 @@ async fn fetch_master_playlist(
     client: &reqwest::Client,
     master_playlist_url: &str,
 ) -> Result<String, String> {
-    let mut master_bytes: Vec<u8> = Vec::new();
-    http::download_to_writer(
-        client,
-        master_playlist_url,
-        &mut master_bytes,
-        &mut |_, _| {},
-    )
-    .await?;
-    String::from_utf8(master_bytes).map_err(|e| format!("master playlist is not valid utf-8: {e}"))
+    hls::download_playlist_text(client, master_playlist_url).await
 }
 
 /// HLS の保存ファイル数（映像のみなら 1、音声トラックもあれば 2）。
