@@ -173,7 +173,7 @@ class PopupWebViewManager(
     AppBridge.onPopupClosed(id)
   }
 
-  // 退避中の常駐コンポーズ WebView を再表示する。表示中 URL がコンポーズページ以外なら URL へ遷移する。
+  // 退避中の常駐コンポーズ WebView を再表示する（すでに表示中なら最前面へ出す）。表示中 URL がコンポーズページ以外なら URL へ遷移する。
   // JNI スレッドから呼ばれる。対象が無ければ false を返し、呼び出し側（Rust）が新規作成にフォールバックする。
   fun reshowPopupWebView(
     id: String,
@@ -184,7 +184,14 @@ class PopupWebViewManager(
     uiThread.runOnUiThreadSync {
       if (isDestroyed()) return@runOnUiThreadSync
       val pair = persistentComposeWebView
-      if (pair != null && pair.first == id) {
+      val target = reshowTarget(id, popupWebViews.map { it.first }, pair?.first)
+      if (target == ReshowTarget.SHOWN) {
+        // 続けて押されたときの 2 回目。書きかけを保つため、遷移も作り直しもせず最前面へ出すだけにする
+        val index = popupWebViews.indexOfFirst { it.first == id }
+        popupWebViews.addLast(popupWebViews.removeAt(index))
+        restoreOverlayOrder()
+        shown = true
+      } else if (target == ReshowTarget.STASHED && pair != null) {
         persistentComposeWebView = null
         pair.second.onResume()
         pair.second.visibility = View.VISIBLE

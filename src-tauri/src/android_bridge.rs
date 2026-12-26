@@ -487,7 +487,7 @@ pub fn hide_popup_webview(id: &str) -> Result<(), String> {
 }
 
 /// MainActivity.reshowPopupWebView を呼び出して退避中の常駐コンポーズ WebView を再表示し、
-/// 指定 URL へ遷移する。対象が退避されていなければ `Ok(false)` を返し、
+/// 指定 URL へ遷移する。すでに表示中なら最前面へ出す。どちらでもなければ `Ok(false)` を返し、
 /// 呼び出し側（open_compose_window）で新規作成にフォールバックする。
 pub fn reshow_popup_webview(id: &str, url: &str) -> Result<bool, String> {
     with_activity(|env, activity| {
