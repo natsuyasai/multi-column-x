@@ -189,4 +189,4 @@ _"Create a backup" and "Restore from backup" are shown side by side. (The screen
 
 _For each account in the backup, choose the account to restore to. (The screenshot shows the Japanese UI.)_
 
-> Restoring **replaces** your current columns and settings (except window position) with the backup contents. Accounts themselves are not replaced. Your settings just before restoring are backed up automatically.
+> Restoring **replaces** your current columns and settings (except window position) with the backup contents. Accounts themselves are not replaced. Log in again to external URL columns after restoring (login data of the previous columns is removed from the device). Your settings just before restoring are backed up automatically.
