@@ -368,6 +368,7 @@ class MainActivity : TauriActivity() {
   fun launchAddAccount(accountId: String) {
     val intent = Intent(this, AddAccount::class.java)
     intent.putExtra("accountId", accountId)
+    intent.putExtra("startedAt", SystemClock.elapsedRealtime())
     startActivity(intent)
   }
 
@@ -380,6 +381,7 @@ class MainActivity : TauriActivity() {
   ) {
     val intent = Intent(this, AddAccount::class.java)
     intent.putExtra("accountId", accountId)
+    intent.putExtra("startedAt", SystemClock.elapsedRealtime())
     intent.putExtra("mode", "reauth")
     if (expectedUserId != null) intent.putExtra("expectedUserId", expectedUserId)
     startActivity(intent)

@@ -2,6 +2,7 @@ package com.natsuyasai.multicolumnx.account
 
 import com.natsuyasai.multicolumnx.SourceText
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -30,5 +31,17 @@ class AbandonedLoginTest {
     val source = SourceText.mask(File("src/main/java/com/natsuyasai/multicolumnx/account/AddAccount.kt").readText())
     val onDestroy = source.substringAfter("override fun onDestroy()").substringBefore("override fun ")
     assertTrue(onDestroy.contains("abandonedLoginSentinel("))
+  }
+
+  @Test
+  fun `Rustが待つのをやめる10分より前にログイン画面を時間切れにする`() {
+    assertFalse(isLoginExpired(startedAt = 1_000, now = 1_000 + 9 * 60_000))
+    assertTrue(isLoginExpired(startedAt = 1_000, now = 1_000 + 10 * 60_000))
+    assertTrue(isLoginExpired(startedAt = 1_000, now = 1_000 + 10 * 60_000 - 2_000))
+  }
+
+  @Test
+  fun `開始時刻が分からなければ時間切れにしない`() {
+    assertFalse(isLoginExpired(startedAt = 0, now = 100 * 60_000))
   }
 }

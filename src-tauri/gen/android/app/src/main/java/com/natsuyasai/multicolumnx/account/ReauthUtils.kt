@@ -42,3 +42,15 @@ fun abandonedLoginSentinel(
     mode == "reauth" -> "reauth_cancelled"
     else -> "add_account_login_cancelled"
   }
+
+// Rust が結果を待つ時間（account.rs の SENTINEL_MAX_POLLS、10 分）より少し短くする。
+private const val LOGIN_TIMEOUT_MS = 10 * 60 * 1000L - 5000L
+
+/**
+ * ログイン画面を時間切れにするか。Rust が待つのをやめた後にログインしても何も起きないため、その前に閉じる。
+ * [startedAt] は画面の起動を要求した時刻（SystemClock.elapsedRealtime）。不明なら 0。
+ */
+fun isLoginExpired(
+  startedAt: Long,
+  now: Long,
+): Boolean = startedAt > 0 && now - startedAt >= LOGIN_TIMEOUT_MS

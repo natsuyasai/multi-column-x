@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.view.ViewGroup
 import android.webkit.CookieManager
@@ -31,6 +32,7 @@ class AddAccount : AppCompatActivity() {
   private var accountId = "unknown"
   private var mode = "add"
   private var expectedUserId: String? = null
+  private var startedAt = 0L
   private var reauthProfile: Profile? = null
 
   // 追加モードで、アカウント専用のプロファイルを WebView に適用できたか。
@@ -49,6 +51,7 @@ class AddAccount : AppCompatActivity() {
     accountId = intent.getStringExtra("accountId") ?: "unknown"
     mode = intent.getStringExtra("mode") ?: "add"
     expectedUserId = intent.getStringExtra("expectedUserId")
+    startedAt = intent.getLongExtra("startedAt", 0L)
     Log.d(TAG, "onCreate: accountId=$accountId mode=$mode dataDir=${dataDir.absolutePath}")
 
     val wv =
@@ -134,11 +137,7 @@ class AddAccount : AppCompatActivity() {
             wv.goBack()
           } else {
             Log.d(TAG, "onBackPressed: cancel")
-            if (mode == "reauth") {
-              finishReauthWithSentinel("reauth_cancelled")
-            } else {
-              finishWithResult(success = false)
-            }
+            cancelLogin()
           }
         }
       },
@@ -158,11 +157,7 @@ class AddAccount : AppCompatActivity() {
       (view.parent as? ViewGroup)?.removeView(view)
       view.destroy()
       if (isDestroyed || isFinishing) return
-      if (mode == "reauth") {
-        finishReauthWithSentinel("reauth_cancelled")
-      } else {
-        finishWithResult(success = false)
-      }
+      cancelLogin()
     } catch (e: Exception) {
       Log.e(TAG, "handleRenderProcessGone failed: $e")
     }
@@ -218,6 +213,14 @@ class AddAccount : AppCompatActivity() {
     Log.d(TAG, "onPause")
     polling = false
     handler.removeCallbacksAndMessages(null)
+  }
+
+  private fun cancelLogin() {
+    if (mode == "reauth") {
+      finishReauthWithSentinel("reauth_cancelled")
+    } else {
+      finishWithResult(success = false)
+    }
   }
 
   private fun finishWithResult(success: Boolean) {
@@ -375,6 +378,12 @@ class AddAccount : AppCompatActivity() {
     handler.postDelayed({
       if (!polling) return@postDelayed
       pollCount++
+
+      if (isLoginExpired(startedAt, SystemClock.elapsedRealtime())) {
+        Log.w(TAG, "schedulePoll: login timed out")
+        cancelLogin()
+        return@postDelayed
+      }
 
       val wv =
         webViewRef ?: run {
