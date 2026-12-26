@@ -53,13 +53,38 @@ class ExternalLinkWebViewClient(
     url: String,
   ) {
     super.onPageFinished(view, url)
-    if (!loginRetried && shouldRecoverFromLogin(url, recoveryUrl)) {
-      loginRetried = true
-      Log.w(TAG, "ExternalLinkWebViewClient: login page detected, recovering to $recoveryUrl")
-      val recovery = Runnable { view.loadUrl(recoveryUrl) }
-      loginRecovery = recovery
-      view.postDelayed(recovery, LOGIN_RECOVERY_DELAY_MS)
-    }
+    recoverIfLoggedOut(view, url)
+  }
+
+  // X は未ログインと分かると、ページを読み込まずに（history の置き換えで）ログイン画面へ移る。
+  // このとき onPageFinished は呼ばれない。
+  override fun doUpdateVisitedHistory(
+    view: WebView,
+    url: String,
+    isReload: Boolean,
+  ) {
+    super.doUpdateVisitedHistory(view, url, isReload)
+    recoverIfLoggedOut(view, url)
+  }
+
+  private fun recoverIfLoggedOut(
+    view: WebView,
+    url: String,
+  ) {
+    if (loginRetried || !shouldRecoverAtStart(url, recoveryUrl, view.canGoBack())) return
+    loginRetried = true
+    val recovery =
+      Runnable {
+        // 待つ間に X が自分でログイン後の画面へ移っていれば、読み直さない
+        if (shouldRecoverAtStart(view.url.orEmpty(), recoveryUrl, view.canGoBack())) {
+          Log.w(TAG, "ExternalLinkWebViewClient: login page detected, recovering to $recoveryUrl")
+          view.loadUrl(recoveryUrl)
+        } else {
+          loginRetried = false
+        }
+      }
+    loginRecovery = recovery
+    view.postDelayed(recovery, LOGIN_RECOVERY_DELAY_MS)
   }
 
   // 描画プロセスが落ちたら true を返してアプリの異常終了を防ぐ（false だとアプリごと終了する）。
