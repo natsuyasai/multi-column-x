@@ -417,7 +417,7 @@ pub(crate) struct AndroidVideoDownloadPayload {
 }
 
 /// Android版の進捗通知ヘルパー。desktop版の `ProgressEmitter` と対になる存在だが、
-/// `app.emit_to` の代わりに `android_bridge::notify_video_download_progress` をJNI経由で呼ぶ。
+/// `notify_page` の代わりに `android_bridge::notify_video_download_progress` をJNI経由で呼ぶ。
 /// 間引き判定は desktop版と同じ `video::should_emit_progress` + `MIN_PROGRESS_EMIT_INTERVAL` を使う。
 #[cfg(target_os = "android")]
 struct AndroidProgressNotifier {
