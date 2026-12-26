@@ -20,6 +20,9 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 // 通信が継続している限り大きな動画でも打ち切られない。
 const READ_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// 追従するリダイレクトの回数の上限（reqwest の既定と同じ）。
+const MAX_REDIRECTS: usize = 10;
+
 /// ダウンロード進捗のコールバック。呼ばれるたびに (受信済みバイト数, 総バイト数(不明ならNone)) を渡す。
 /// 呼び出し側で間引き（`crate::video::should_emit_progress`）を行うため、この関数自体は
 /// チャンク受信ごとに毎回呼んでよい。トレイトオブジェクト（`&mut dyn FnMut`）で受け取ることで、
@@ -30,21 +33,43 @@ pub type ProgressCallback<'a> = dyn FnMut(u64, Option<u64>) + Send + 'a;
 /// TLS 設定は `http_tls::configure_tls` に従い、接続タイムアウトと無通信タイムアウト（`read_timeout`）を設定する。
 /// リクエスト全体の総時間には上限を設けない（大きな動画のダウンロードが打ち切られないようにするため）。
 pub fn build_client() -> Result<reqwest::Client, String> {
-    build_client_with(READ_TIMEOUT, CONNECT_TIMEOUT)
+    build_client_with(
+        READ_TIMEOUT,
+        CONNECT_TIMEOUT,
+        crate::video::validate_variant_url,
+    )
 }
 
 /// テストのためにタイムアウト値を差し込めるようにした内部関数。
+/// `validate_redirect` はリダイレクト先の検証（テストではモックサーバを許可するために差し替える）。
 /// `read_timeout` は「最後の読み取りから次の読み取りまでの無通信時間」の上限であり、
 /// リクエスト全体の総時間には上限を設けない（`ClientBuilder::timeout` は使わない）。
 fn build_client_with(
     read_timeout: Duration,
     connect_timeout: Duration,
+    validate_redirect: fn(&str) -> Result<(), String>,
 ) -> Result<reqwest::Client, String> {
     crate::http_tls::configure_tls(reqwest::Client::builder())
         .read_timeout(read_timeout)
         .connect_timeout(connect_timeout)
+        .redirect(redirect_policy(validate_redirect))
         .build()
         .map_err(|e| format!("failed to build http client: {e}"))
+}
+
+/// 転送のたびに転送先を検証し、許可外なら接続せずエラーにする。
+/// 独自の policy には回数の上限が付かないため、あわせて上限を設ける。
+fn redirect_policy(validate: fn(&str) -> Result<(), String>) -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(move |attempt| {
+        // previous の先頭は最初の URL で、転送ではない
+        if attempt.previous().len() > MAX_REDIRECTS {
+            return attempt.error("too many redirects");
+        }
+        match validate(attempt.url().as_str()) {
+            Ok(()) => attempt.follow(),
+            Err(e) => attempt.error(e),
+        }
+    })
 }
 
 /// URL検証を経ずに、指定URLをGETしてレスポンスボディをストリーミングで `writer` に書き込む。
@@ -89,7 +114,8 @@ pub(crate) async fn fetch_to_writer_unchecked<W: Write>(
 
 /// 指定URLをGETし、レスポンスボディをストリーミングで `writer` に書き込む。
 /// ダウンロード前に必ず `crate::video::validate_variant_url` を呼び、検証NGなら
-/// 実際のHTTPリクエストを送らずErrを返す（SSRF対策の徹底）。
+/// 実際のHTTPリクエストを送らずErrを返す（SSRF対策の徹底）。リダイレクト先は `client` が検証する
+/// （[`build_client`]）。
 pub async fn download_to_writer<W: Write>(
     client: &reqwest::Client,
     url: &str,
@@ -243,13 +269,58 @@ mod tests {
                 .mount(&server)
                 .await;
 
-            let client = build_client().unwrap();
+            // モックサーバのホストは許可外なので、すべての転送先を許可する
+            let client = build_client_with(READ_TIMEOUT, CONNECT_TIMEOUT, |_| Ok(())).unwrap();
             let mut buf: Vec<u8> = Vec::new();
             let url = format!("{}/old.mp4", server.uri());
             let result = fetch_to_writer_unchecked(&client, &url, &mut buf, &mut |_, _| {}).await;
 
             assert!(result.is_ok());
             assert_eq!(buf, b"redirected");
+        }
+
+        #[tokio::test]
+        async fn 許可外の転送先には接続せずエラーになる() {
+            let destination = MockServer::start().await;
+            Mock::given(method("GET"))
+                .respond_with(ResponseTemplate::new(200).set_body_bytes(b"evil".to_vec()))
+                .expect(0)
+                .mount(&destination)
+                .await;
+            let server = MockServer::start().await;
+            Mock::given(method("GET"))
+                .and(path("/old.mp4"))
+                .respond_with(
+                    ResponseTemplate::new(302)
+                        .insert_header("location", format!("{}/evil.mp4", destination.uri())),
+                )
+                .mount(&server)
+                .await;
+
+            let client = build_client().unwrap();
+            let mut buf: Vec<u8> = Vec::new();
+            let url = format!("{}/old.mp4", server.uri());
+            let result = fetch_to_writer_unchecked(&client, &url, &mut buf, &mut |_, _| {}).await;
+
+            assert!(result.is_err());
+            assert!(buf.is_empty());
+        }
+
+        #[tokio::test]
+        async fn 転送が続く場合は上限の回数で打ち切る() {
+            let server = MockServer::start().await;
+            Mock::given(method("GET"))
+                .respond_with(ResponseTemplate::new(302).insert_header("location", "/loop.mp4"))
+                .expect(MAX_REDIRECTS as u64 + 1)
+                .mount(&server)
+                .await;
+
+            let client = build_client_with(READ_TIMEOUT, CONNECT_TIMEOUT, |_| Ok(())).unwrap();
+            let mut buf: Vec<u8> = Vec::new();
+            let url = format!("{}/loop.mp4", server.uri());
+            let result = fetch_to_writer_unchecked(&client, &url, &mut buf, &mut |_, _| {}).await;
+
+            assert!(result.is_err());
         }
 
         #[tokio::test]
@@ -376,7 +447,8 @@ mod tests {
             let read_timeout = Duration::from_secs(1);
             let base_url = spawn_test_server(15, gap, None).await;
 
-            let client = build_client_with(read_timeout, Duration::from_secs(1)).unwrap();
+            let client =
+                build_client_with(read_timeout, Duration::from_secs(1), |_| Ok(())).unwrap();
             let mut buf: Vec<u8> = Vec::new();
             let url = format!("{base_url}/video.mp4");
             let result = fetch_to_writer_unchecked(&client, &url, &mut buf, &mut |_, _| {}).await;
@@ -391,7 +463,8 @@ mod tests {
             let read_timeout = Duration::from_secs(1);
             let base_url = spawn_test_server(0, Duration::ZERO, Some(Duration::from_secs(3))).await;
 
-            let client = build_client_with(read_timeout, Duration::from_secs(1)).unwrap();
+            let client =
+                build_client_with(read_timeout, Duration::from_secs(1), |_| Ok(())).unwrap();
             let mut buf: Vec<u8> = Vec::new();
             let url = format!("{base_url}/video.mp4");
             let result = fetch_to_writer_unchecked(&client, &url, &mut buf, &mut |_, _| {}).await;
