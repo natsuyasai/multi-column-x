@@ -434,6 +434,125 @@ describe("inject/return_to_last_read", () => {
     });
   });
 
+  describe("タブ切り替え直後の基準", () => {
+    const A = ["11", "12", "13"];
+    const B = ["21", "22", "23"];
+
+    async function setUpTabs(): Promise<{
+      show: (tab: string, ids: string[]) => void;
+      reloadThenShow: (ids: string[]) => boolean;
+    }> {
+      const tablist = addTablist();
+      addTab(tablist, "A", true);
+      const section = addSection();
+      setTimeline(section, A);
+      await importReturnToLastRead({ enabled: true });
+      const show = (tab: string, ids: string[]): void => {
+        selectOnlyTab(tablist, tab);
+        setTimeline(section, ids);
+        window.dispatchEvent(new Event("scroll"));
+      };
+      return {
+        show,
+        // 更新して基準を記録し、次の一覧でボタンが出るか（出なければ基準が無いか、新着が無い）
+        reloadThenShow: (ids) => {
+          window.__multiColumnX.triggerReload?.();
+          setTimeline(section, ids);
+          window.dispatchEvent(new Event("scroll"));
+          return isButtonVisible();
+        },
+      };
+    }
+
+    it("前のタブの一覧が残っている間は、それを基準にしない", async () => {
+      const { show, reloadThenShow } = await setUpTabs();
+      show("B", A);
+
+      expect(reloadThenShow(B)).toBe(false);
+    });
+
+    it("一覧が切り替わった後は、新しいタブの投稿を基準にする", async () => {
+      const { show, reloadThenShow } = await setUpTabs();
+      show("B", A);
+      show("B", B);
+
+      expect(reloadThenShow(["29", ...B])).toBe(true);
+    });
+
+    it("続けて別のタブへ移っても、残っている最初のタブの一覧を基準にしない", async () => {
+      const { show, reloadThenShow } = await setUpTabs();
+      show("B", A);
+      show("C", A);
+
+      expect(reloadThenShow(["31", "32"])).toBe(false);
+    });
+
+    it("一覧が切り替わる前に元のタブへ戻ったら、そのまま基準にする", async () => {
+      const { show, reloadThenShow } = await setUpTabs();
+      show("B", A);
+      show("A", A);
+
+      expect(reloadThenShow(["19", ...A])).toBe(true);
+    });
+
+    it("切り替わった後に元のタブへ戻ったら、残っている一覧を基準にしない", async () => {
+      const { show, reloadThenShow } = await setUpTabs();
+      show("B", B);
+      show("A", B);
+
+      expect(reloadThenShow(A)).toBe(false);
+    });
+
+    it("2つのタブの先頭が同じでも、5秒たてば基準にする", async () => {
+      const { show, reloadThenShow } = await setUpTabs();
+      show("B", A);
+      const later = Date.now() + 5000;
+      vi.spyOn(Date, "now").mockReturnValue(later);
+      show("B", A);
+
+      expect(reloadThenShow(["19", ...A])).toBe(true);
+    });
+  });
+
+  describe("探索の中断", () => {
+    it.each<[string, () => void]>([
+      ["ホームを離れた", () => history.replaceState(null, "", "/explore")],
+      [
+        "別のタブへ切り替えた",
+        () =>
+          selectOnlyTab(
+            document.querySelector('[role="tablist"]') as HTMLElement,
+            "フォロー中",
+          ),
+      ],
+      [
+        "カラムが非表示になった",
+        () => vi.spyOn(document, "hidden", "get").mockReturnValue(true),
+      ],
+    ])("%sら、位置を動かすのをやめる", async (_name, interrupt) => {
+      const tablist = addTablist(53);
+      addTab(tablist, "おすすめ", true);
+      const section = addSection();
+      setTimeline(section, ["11", "12", "13"]);
+      await importReturnToLastRead({ enabled: true });
+      window.__multiColumnX.triggerReload?.();
+      setTimeline(section, ["101", "11", "12"]);
+      window.dispatchEvent(new Event("scroll"));
+      setTimeline(section, ["901"]);
+
+      vi.useFakeTimers();
+      getButton()?.click();
+      await vi.advanceTimersByTimeAsync(200);
+      interrupt();
+      const stoppedAt = document.scrollingElement?.scrollTop;
+      expect(stoppedAt).toBeGreaterThan(0);
+      await vi.advanceTimersByTimeAsync(5000);
+
+      expect(document.scrollingElement?.scrollTop).toBe(stoppedAt);
+      expect(getToast()).toBeNull();
+    });
+  });
+
   describe("新着検知でのボタン表示", () => {
     it("更新で基準より上に新しい投稿が入ったとき戻るボタンが表示される", async () => {
       const tablist = addTablist();
