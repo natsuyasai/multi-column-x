@@ -95,8 +95,10 @@ struct WindowsToCloseOnMainExit {
 /// - コンポーズ(`compose-`): 全 OS で destroy（常駐のため close() が効かない）
 /// - 拡大表示(`media-preview`): 全 OS で destroy（非表示のまま使い回すため残すと終了しない）
 /// - ポップアップ(`popup-`): 全デスクトップ OS で close（独立 WebviewWindow）
+/// - 拡張機能ページ(`extension-`)・アカウント追加と再認証(`add-account-`): 同上。残すとプロセスが終わらず、
+///   二重起動の検出に掛かって起動し直せなくなる
 /// - カラム(`column-`): Linux のみ close（Windows/macOS は親ウィンドウの子 WebView）
-/// - それ以外（`main` / `add-account-` / `extension-` 等）は対象外
+/// - それ以外（`main` 等）は対象外
 #[cfg(desktop)]
 fn windows_to_close_on_main_exit<'a>(
     labels: impl IntoIterator<Item = &'a str>,
@@ -109,6 +111,8 @@ fn windows_to_close_on_main_exit<'a>(
         if label.starts_with(prefix::COMPOSE_PREFIX) || label == prefix::MEDIA_PREVIEW {
             plan.destroy.push(label.to_string());
         } else if label.starts_with(prefix::POPUP_PREFIX)
+            || label.starts_with(prefix::EXTENSION_PREFIX)
+            || label.starts_with(prefix::ADD_ACCOUNT_PREFIX)
             || (is_linux && label.starts_with(prefix::COLUMN_PREFIX))
         {
             plan.close.push(label.to_string());
@@ -228,7 +232,7 @@ fn on_main_window_close_requested(window: &tauri::Window) {
     // 閉じる対象のウィンドウは純粋関数で選定する。
     // - 常駐コンポーズは CloseRequested を prevent_close + hide で握るため close() では
     //   閉じられず、非表示のまま残ってアプリ終了を妨げる。destroy() で明示破棄する（全 OS）。
-    // - ポップアップは全デスクトップ OS で独立ウィンドウのため close() で閉じる。
+    // - ポップアップ・拡張機能ページ・アカウント追加は全デスクトップ OS で独立ウィンドウのため close() で閉じる。
     // - カラムは Linux のみ独立ウィンドウ（Windows/macOS は子 WebView）のため Linux だけ close する。
     let app = window.app_handle();
     let all_labels: Vec<String> = app.webview_windows().keys().cloned().collect();
@@ -769,7 +773,7 @@ mod tests {
     }
 
     #[test]
-    fn メイン終了時はアカウント追加ウィンドウをポップアップ扱いにしない() {
+    fn メイン終了時は拡張機能ページとアカウント追加のウィンドウもclose対象にする() {
         use crate::ipc_constants::labels;
         let add_account = format!("{}01234567", labels::ADD_ACCOUNT_PREFIX);
         let extension = format!("{}abc", labels::EXTENSION_PREFIX);
@@ -778,7 +782,11 @@ mod tests {
                 ["main", add_account.as_str(), extension.as_str()],
                 is_linux,
             );
-            assert_eq!(plan, WindowsToCloseOnMainExit::default());
+            assert_eq!(
+                strs(&plan.close),
+                vec![add_account.as_str(), extension.as_str()]
+            );
+            assert!(plan.destroy.is_empty());
         }
     }
 
