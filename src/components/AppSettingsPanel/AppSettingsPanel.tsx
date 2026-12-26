@@ -73,6 +73,7 @@ import {
 } from "./useColumnLayoutDraft";
 import { useDataDirectoryDeletionRetry } from "./useDataDirectoryDeletionRetry";
 import { useNavCollapsed } from "./useNavCollapsed";
+import { usePresetActions } from "./usePresetActions";
 import { useSettingsCategoryNavigation } from "./useSettingsCategoryNavigation";
 import {
   useVideoNotificationGuide,
@@ -131,6 +132,8 @@ interface CategoryRenderContext extends AppSettingsPanelProps {
   onApplyDefaultsToAllColumns: () => void;
   savePreset: (name: string) => void;
   deletePreset: (id: string) => void;
+  loadPreset: (id: string) => Promise<void>;
+  presetLoading: boolean;
   backup: ReturnType<typeof useBackupFlow>;
   notificationGuide: VideoNotificationGuide;
   dataDirectoryDeletionRetry: ReturnType<typeof useDataDirectoryDeletionRetry>;
@@ -209,13 +212,8 @@ function renderPresetsCategory(ctx: CategoryRenderContext): React.ReactNode {
       presets={ctx.settings.presets ?? []}
       accounts={ctx.accounts}
       onSave={(name) => ctx.savePreset(name)}
-      onLoad={(presetId) => {
-        // WebView の作り直し完了を待ってから閉じる。dialogOpenRef が
-        // 開いている間に作り直させることで、退避状態を維持したまま
-        // プリセットのカラムを構築し、ダイアログを閉じた瞬間に
-        // App 側の anyDialogOpen effect が通常座標へ再表示する。
-        void ctx.onLoadPreset(presetId).then(() => ctx.onClose());
-      }}
+      loading={ctx.presetLoading}
+      onLoad={(presetId) => void ctx.loadPreset(presetId)}
       onDelete={(presetId) => ctx.deletePreset(presetId)}
     />
   );
@@ -461,13 +459,6 @@ function useDraggingFlag() {
   };
 }
 
-/** ストア全体を購読すると未読数などの更新のたびにパネル全体が再描画されるため、操作だけを取り出す */
-function usePresetActions() {
-  const savePreset = useAppStore((s) => s.savePreset);
-  const deletePreset = useAppStore((s) => s.deletePreset);
-  return { savePreset, deletePreset };
-}
-
 export const AppSettingsPanel: React.FC<AppSettingsPanelProps> = (props) => {
   const {
     settings,
@@ -479,7 +470,7 @@ export const AppSettingsPanel: React.FC<AppSettingsPanelProps> = (props) => {
   } = props;
   const { t } = useTranslation();
   const isMobile = useAppStore((s) => s.isMobile);
-  const presetActions = usePresetActions();
+  const presetActions = usePresetActions(props.onLoadPreset, onClose);
   const titleId = useId();
   const navId = useId();
   const { panelRef, navCollapsed } = useNavCollapsed(isMobile);

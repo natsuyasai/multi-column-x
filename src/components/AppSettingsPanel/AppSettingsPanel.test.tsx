@@ -2032,6 +2032,71 @@ describe("AppSettingsPanel プリセット", () => {
     expect(mockStoreState.loadPreset).not.toHaveBeenCalled();
     await waitFor(() => expect(onClose).toHaveBeenCalled());
   });
+
+  const startLoading = () => {
+    let finish = () => {};
+    let fail = (_: Error) => {};
+    const onLoadPreset = vi.fn(
+      () =>
+        new Promise<void>((resolve, reject) => {
+          finish = resolve;
+          fail = reject;
+        }),
+    );
+    const onClose = vi.fn();
+    const settings = {
+      ...baseGlobalSettings,
+      presets: [{ id: "preset-1", name: "プリセット1", columns: [] }],
+    };
+    const view = render(
+      <AppSettingsPanel
+        {...defaultProps}
+        settings={settings}
+        onLoadPreset={onLoadPreset}
+        onClose={onClose}
+      />,
+    );
+    openCategory("プリセット");
+    fireEvent.click(screen.getByRole("button", { name: "読み込む" }));
+    fireEvent.click(
+      within(
+        screen.getByRole("dialog", { name: "プリセットの読み込み" }),
+      ).getByRole("button", { name: "読み込む" }),
+    );
+    return {
+      view,
+      onClose,
+      finish: () => finish(),
+      fail: () => fail(new Error("x")),
+    };
+  };
+
+  it("プリセットの読み込み中は進行中と表示され、ほかの読み込みや削除を始められない", () => {
+    startLoading();
+    expect(
+      screen.getByText("プリセットを読み込んでいます…"),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "読み込む" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "削除" })).toBeDisabled();
+    // ほかのカテゴリへ移って戻っても、読み込み中のまま
+    openCategory("表示");
+    openCategory("プリセット");
+    expect(screen.getByRole("button", { name: "読み込む" })).toBeDisabled();
+  });
+
+  it("読み込みの完了前に閉じた設定画面は、完了しても閉じる処理を呼ばない", async () => {
+    const { view, onClose, finish } = startLoading();
+    view.unmount();
+    await act(async () => finish());
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("プリセットの読み込みに失敗すると、画面を閉じずに再び操作できる", async () => {
+    const { onClose, fail } = startLoading();
+    await act(async () => fail());
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "読み込む" })).toBeEnabled();
+  });
 });
 
 describe("AppSettingsPanel 設定パッチの全項目反映", () => {

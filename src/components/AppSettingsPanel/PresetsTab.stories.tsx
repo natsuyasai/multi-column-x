@@ -120,6 +120,18 @@ export const DarkTheme: Story = {
   ],
 };
 
+export const LoadingLight: Story = {
+  name: "読み込み中（ライト）",
+  args: { loading: true },
+  decorators: LightTheme.decorators,
+};
+
+export const LoadingDark: Story = {
+  name: "読み込み中（ダーク）",
+  args: { loading: true },
+  decorators: DarkTheme.decorators,
+};
+
 export const AndroidTapTargets: Story = {
   name: "Android・すべての操作要素が44px以上で隣り合うボタンに間隔があり横にはみ出さない",
   play: async ({ canvasElement }) => {

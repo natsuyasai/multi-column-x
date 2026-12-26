@@ -82,6 +82,7 @@ Android では「プリセット」、デスクトップでは「Android専用�
 - アプリ設定・カラム設定とも、未適用の変更があるときに **ヘッダーの ✕ / Esc キー** で閉じようとすると確認（「破棄して閉じる」/「戻る」、`variant="danger"`）を出す。共通フック `useUnsavedChangesGuard`（`src/hooks/`）と確認ダイアログ部品 `UnsavedChangesDialog` を使う。アプリ設定は、カラム配置に変更がある状態の「公式設定を開く」でも確認する（`requestLeave`）。設定画面を離れると配置の下書きが失われるため。
 - 未適用の判定は、アプリ設定は `dirtyCategories` とカラム配置の `layout.dirty`（ナビの印と同じ）、カラム設定は `columnSettingsChanges.ts` の `hasColumnSettingsChanges`（開いたときの設定・幅・表示名・行リスト入力と比較）。値を元に戻せば確認は出ない。
 - 「キャンセル」は破棄の意思が明確なので確認しない。パネル内の操作による自動クローズ（全WebView再生成・プリセット読込・バックアップ復元・カラム配置の適用・カラム設定の再読み込み）も確認しない。
+- プリセットの読み込みは、確認（`variant="danger"`）を挟んでから始める。今の配置が置き換わり、元に戻せないため。完了までカラム数に応じて数秒かかるので、進行中の表示を出してプリセットの操作を止める。**完了時に閉じるのは、読み込みを始めたパネルがまだ開いているときだけ**（`usePresetActions`。待たずに閉じて開き直したパネルを、確認なしに閉じてしまうため）。
 - 両パネルと確認ダイアログは `ModalDialog`（ネイティブ `<dialog>`）で、Esc は `ModalDialog` の `onKeyDown` が受けて `stopPropagation()` する。確認（`UnsavedChangesDialog` → `ConfirmDialog`）はパネルの `.overlay` の DOM の内側に描画されるが、内側の Esc は外側へ伝わらないので、Esc で確認だけが閉じ、パネルは閉じない（document の keydown を購読する `useEscapeKey` で閉じる実装だと、確認とパネルが二重に発火する）。パネル側の `onEscape={guard.confirmOpen ? noop : guard.requestClose}` は、この前提が崩れたときの二重の安全策として残している（確認表示中はパネル側の Esc ハンドラを無効にする）。詳細は `ui-design-principles-notes.md` §7。
 
 ## Android の戻る操作

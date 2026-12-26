@@ -278,6 +278,7 @@
     "empty": "No saved presets",
     "load": "Load",
     "delete": "Delete",
+    "loading": "Loading preset…",
     "confirmLoad": {
       "title": "Load preset",
       "message": "Load “{{name}}”? Your current column layout and settings will be replaced with the preset.",

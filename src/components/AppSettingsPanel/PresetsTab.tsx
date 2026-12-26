@@ -58,6 +58,8 @@ const LoadPresetDialog: React.FC<LoadPresetDialogProps> = ({
 interface PresetsTabProps {
   presets: ColumnPreset[];
   accounts: readonly Account[];
+  /** 読み込み中（カラムの作り直しが終わるまで、ほかの操作を止める） */
+  loading?: boolean;
   onSave: (name: string) => void;
   onLoad: (id: string) => void;
   onDelete: (id: string) => void;
@@ -66,6 +68,7 @@ interface PresetsTabProps {
 export const PresetsTab: React.FC<PresetsTabProps> = ({
   presets,
   accounts,
+  loading = false,
   onSave,
   onLoad,
   onDelete,
@@ -101,7 +104,7 @@ export const PresetsTab: React.FC<PresetsTabProps> = ({
             type="button"
             className={styles.saveBtn}
             onClick={handleSave}
-            disabled={!presetName.trim()}
+            disabled={loading || !presetName.trim()}
           >
             {t("settings:presets.saveButton")}
           </button>
@@ -112,6 +115,10 @@ export const PresetsTab: React.FC<PresetsTabProps> = ({
         <h3 className={styles.sectionTitle}>
           {t("settings:presets.savedTitle")}
         </h3>
+        {/* 読み上げに変化を伝えるため、空でも要素は置いておく */}
+        <p role="status" className={styles.loading}>
+          {loading && t("settings:presets.loading")}
+        </p>
         {presets.length === 0 ? (
           <p className={styles.empty}>{t("settings:presets.empty")}</p>
         ) : (
@@ -124,6 +131,7 @@ export const PresetsTab: React.FC<PresetsTabProps> = ({
                     type="button"
                     className={styles.loadBtn}
                     onClick={() => setPresetToLoad(preset)}
+                    disabled={loading}
                   >
                     {t("settings:presets.load")}
                   </button>
@@ -131,6 +139,7 @@ export const PresetsTab: React.FC<PresetsTabProps> = ({
                     type="button"
                     className={styles.deleteBtn}
                     onClick={() => onDelete(preset.id)}
+                    disabled={loading}
                   >
                     {t("settings:presets.delete")}
                   </button>
