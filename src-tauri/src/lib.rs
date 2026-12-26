@@ -95,8 +95,10 @@ struct WindowsToCloseOnMainExit {
 /// - コンポーズ(`compose-`): 全 OS で destroy（常駐のため close() が効かない）
 /// - 拡大表示(`media-preview`): 全 OS で destroy（非表示のまま使い回すため残すと終了しない）
 /// - ポップアップ(`popup-`): 全デスクトップ OS で close（独立 WebviewWindow）
+/// - 拡張機能ページ(`extension-`)・アカウント追加と再認証(`add-account-`): 同上。残すとプロセスが終わらず、
+///   二重起動の検出に掛かって起動し直せなくなる
 /// - カラム(`column-`): Linux のみ close（Windows/macOS は親ウィンドウの子 WebView）
-/// - それ以外（`main` / `add-account-` / `extension-` 等）は対象外
+/// - それ以外（`main` 等）は対象外
 #[cfg(desktop)]
 fn windows_to_close_on_main_exit<'a>(
     labels: impl IntoIterator<Item = &'a str>,
@@ -109,6 +111,8 @@ fn windows_to_close_on_main_exit<'a>(
         if label.starts_with(prefix::COMPOSE_PREFIX) || label == prefix::MEDIA_PREVIEW {
             plan.destroy.push(label.to_string());
         } else if label.starts_with(prefix::POPUP_PREFIX)
+            || label.starts_with(prefix::EXTENSION_PREFIX)
+            || label.starts_with(prefix::ADD_ACCOUNT_PREFIX)
             || (is_linux && label.starts_with(prefix::COLUMN_PREFIX))
         {
             plan.close.push(label.to_string());
@@ -228,7 +232,7 @@ fn on_main_window_close_requested(window: &tauri::Window) {
     // 閉じる対象のウィンドウは純粋関数で選定する。
     // - 常駐コンポーズは CloseRequested を prevent_close + hide で握るため close() では
     //   閉じられず、非表示のまま残ってアプリ終了を妨げる。destroy() で明示破棄する（全 OS）。
-    // - ポップアップは全デスクトップ OS で独立ウィンドウのため close() で閉じる。
+    // - ポップアップ・拡張機能ページ・アカウント追加は全デスクトップ OS で独立ウィンドウのため close() で閉じる。
     // - カラムは Linux のみ独立ウィンドウ（Windows/macOS は子 WebView）のため Linux だけ close する。
     let app = window.app_handle();
     let all_labels: Vec<String> = app.webview_windows().keys().cloned().collect();
@@ -245,6 +249,21 @@ fn on_main_window_close_requested(window: &tauri::Window) {
         if let Some(ww) = app.get_webview_window(label) {
             let _ = ww.close();
         }
+    }
+}
+
+/// 起動中にもう一度起動されたとき、既存のメインウィンドウを前面に出す（2 つ目のプロセスは自分で終わる）。
+#[cfg(desktop)]
+fn focus_main_window(app: &tauri::AppHandle) {
+    // メインは子 WebView を載せる `Window` のため、`get_webview_window` では取れない
+    let Some(window) = app.get_window(crate::ipc_constants::labels::MAIN) else {
+        return;
+    };
+    if window.is_minimized().unwrap_or(false) {
+        let _ = window.unminimize();
+    }
+    if let Err(e) = window.set_focus() {
+        log::warn!("failed to focus the main window for a second launch: {e}");
     }
 }
 
@@ -282,6 +301,26 @@ fn handle_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
     }
 }
 
+/// ストアプラグインの書き込みを止めるための serialize。必ず `Err` を返す。
+///
+/// プラグインは `RunEvent::Exit` で登録済みの全ストアに `Store::save`（`fs::write`）を呼ぶ。
+/// `disable_auto_save` では止まらず、アトミック保存と `SAVE_LOCK` をすり抜けるため、書き込みの手前で失敗させる。
+fn refuse_plugin_save(
+    _: &std::collections::HashMap<String, serde_json::Value>,
+) -> Result<Vec<u8>, Box<dyn std::error::Error + Send + Sync>> {
+    Err("skipped on purpose: this store is written only by save_store_atomically".into())
+}
+
+/// 設定ストアの登録内容。プラグインからの書き込み（自動保存と終了時の保存）を両方とも止める。
+fn settings_store_builder<R: tauri::Runtime, M: Manager<R>>(
+    manager: &M,
+    path: impl AsRef<std::path::Path>,
+) -> tauri_plugin_store::StoreBuilder<R> {
+    tauri_plugin_store::StoreBuilder::new(manager, path)
+        .disable_auto_save()
+        .serialize(refuse_plugin_save)
+}
+
 /// アプリ起動時の初期化（`Builder::setup`）。設定ファイルの復旧 → 自動保存無効のストア登録の順序を崩さないこと。
 fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     // 設定ファイルの検査・復旧は、プラグインが読み込み失敗を握りつぶす前（ストア生成前）に行う。
@@ -293,10 +332,9 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(crate::commands::settings_file::SettingsRecoveryState(
         std::sync::Mutex::new(Some(recovery)),
     ));
-    // 自動保存を無効にしたストアを先に登録する（以降の app.store(SETTINGS_FILE) はこれを返す）。
-    // 自動保存が生きているとアトミック書き込みをすり抜けるため必須。
-    tauri_plugin_store::StoreBuilder::new(app, SETTINGS_FILE)
-        .disable_auto_save()
+    // プラグインからの書き込みを止めたストアを先に登録する（以降の app.store(SETTINGS_FILE) はこれを返す）。
+    // 止めないとアトミック書き込みをすり抜けるため必須。
+    settings_store_builder(app, SETTINGS_FILE)
         .build()
         .map_err(|e| e.to_string())?;
     #[cfg(desktop)]
@@ -324,7 +362,16 @@ pub fn run() {
     #[cfg(all(desktop, target_os = "linux"))]
     linux_codec_env::configure_gstreamer_env();
 
-    let builder = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+
+    // 2 つのプロセスが settings.json を互いに上書きしないよう、二重起動を防ぐ。
+    // 2 つ目のプロセスはこのプラグインの初期化で終わるため、必ず最初に登録する。
+    #[cfg(desktop)]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        focus_main_window(app);
+    }));
+
+    let builder = builder
         .plugin(
             tauri_plugin_opener::Builder::new()
                 .open_js_links_on_click(opener_js_links_on_click())
@@ -415,6 +462,8 @@ pub fn run() {
             commands::openh264_fetch::download_and_enable_h264,
             #[cfg(desktop)]
             commands::relaunch::relaunch_app,
+            #[cfg(desktop)]
+            commands::relaunch::save_window_state,
             #[cfg(desktop)]
             commands::video_download::download_video,
             commands::video_download::can_show_video_notifications,
@@ -646,6 +695,66 @@ mod tests {
         assert_eq!(restored_inner_size(601.0, 401.0), (601, 401));
     }
 
+    /// 設定ストアだけを登録したモックアプリ（ファイルは一時フォルダの絶対パスで指定する）。
+    fn app_with_settings_store(
+        file: &std::path::Path,
+    ) -> (
+        tauri::App<tauri::test::MockRuntime>,
+        std::sync::Arc<tauri_plugin_store::Store<tauri::test::MockRuntime>>,
+    ) {
+        let app = tauri::test::mock_builder()
+            .plugin(tauri_plugin_store::Builder::new().build())
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .expect("モックアプリを作れる");
+        let store = settings_store_builder(&app, file)
+            .build()
+            .expect("ストアを登録できる");
+        (app, store)
+    }
+
+    #[test]
+    fn 終了イベントが起きても設定ファイルは書き換わらない() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join(SETTINGS_FILE);
+        let saved = br#"{"appSettings":{"saved":true}}"#;
+        std::fs::write(&file, saved).unwrap();
+        let (app, store) = app_with_settings_store(&file);
+        store.set("unsaved", 1);
+        tauri::WebviewWindowBuilder::new(&app, "main", tauri::WebviewUrl::default())
+            .build()
+            .unwrap();
+
+        // 唯一のウィンドウを破棄してイベントループを終わらせ、実際の RunEvent::Exit を起こす
+        let exited = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let seen = exited.clone();
+        app.run_return(move |app, event| match event {
+            tauri::RunEvent::Ready => app.get_webview_window("main").unwrap().destroy().unwrap(),
+            tauri::RunEvent::Exit => seen.store(true, std::sync::atomic::Ordering::SeqCst),
+            _ => {}
+        });
+
+        assert!(exited.load(std::sync::atomic::Ordering::SeqCst));
+        assert_eq!(std::fs::read(&file).unwrap(), saved);
+    }
+
+    #[test]
+    fn 登録した設定ストアから保存済みの値と追加した値の両方を読める() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join(SETTINGS_FILE);
+        std::fs::write(&file, br#"{"appSettings":{"saved":true}}"#).unwrap();
+        let (_app, store) = app_with_settings_store(&file);
+
+        store.set("added", 1);
+
+        // 自前の保存（save_store_atomically）が直列化する内容
+        let entries: serde_json::Map<String, serde_json::Value> =
+            store.entries().into_iter().collect();
+        assert_eq!(
+            serde_json::Value::Object(entries),
+            serde_json::json!({ "appSettings": { "saved": true }, "added": 1 })
+        );
+    }
+
     fn strs(v: &[String]) -> Vec<&str> {
         v.iter().map(String::as_str).collect()
     }
@@ -664,7 +773,7 @@ mod tests {
     }
 
     #[test]
-    fn メイン終了時はアカウント追加ウィンドウをポップアップ扱いにしない() {
+    fn メイン終了時は拡張機能ページとアカウント追加のウィンドウもclose対象にする() {
         use crate::ipc_constants::labels;
         let add_account = format!("{}01234567", labels::ADD_ACCOUNT_PREFIX);
         let extension = format!("{}abc", labels::EXTENSION_PREFIX);
@@ -673,7 +782,11 @@ mod tests {
                 ["main", add_account.as_str(), extension.as_str()],
                 is_linux,
             );
-            assert_eq!(plan, WindowsToCloseOnMainExit::default());
+            assert_eq!(
+                strs(&plan.close),
+                vec![add_account.as_str(), extension.as_str()]
+            );
+            assert!(plan.destroy.is_empty());
         }
     }
 
@@ -802,6 +915,22 @@ mod tests {
             .filter(|line| !line.trim_start().starts_with("//"))
             .collect::<Vec<_>>()
             .join("\n")
+    }
+
+    #[test]
+    fn 二重起動の検出は最初のプラグインとして登録されている() {
+        // プラグインは登録順に初期化され、2 つ目のプロセスはその場で終わる。
+        // 後ろに置くと、終わる前に他のプラグインの初期化が走る。
+        let code = production_code();
+        let first = code
+            .find(".plugin(")
+            .expect("プラグインの登録が見つからない");
+        assert!(
+            code[first + ".plugin(".len()..]
+                .trim_start()
+                .starts_with("tauri_plugin_single_instance::"),
+            "最初に登録されるプラグインが二重起動の検出ではない"
+        );
     }
 
     #[test]

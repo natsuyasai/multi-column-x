@@ -45,6 +45,7 @@ fn main() {
             "check_media_codec_support",
             "download_and_enable_h264",
             "relaunch_app",
+            "save_window_state",
             "download_video",
             "can_show_video_notifications",
             "open_notification_settings",
