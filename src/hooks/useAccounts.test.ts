@@ -1248,6 +1248,41 @@ describe("useAccounts (desktop reauth)", () => {
     expect(result.current.accountNotice).toBeNull();
   });
 
+  it("再認証後の旧保存先が作り直されうるときは、削除できても削除保留リストに記録され通知は表示されない", async () => {
+    useAppStore.setState({
+      accounts: [makeReauthAccount("123")],
+      isMobile: false,
+      globalSettings: {
+        ...useAppStore.getState().globalSettings,
+        pendingDataDirectoryDeletions: [],
+      },
+    });
+    mockInvoke.mockImplementation(async (cmd) => {
+      if (cmd === "reauth_account_window") return reauthWindowResult;
+      if (cmd === "delete_account_data") return true;
+      return undefined;
+    });
+    const { result } = renderHook(() =>
+      useAccounts(vi.fn().mockResolvedValue(undefined)),
+    );
+
+    await act(async () => {
+      const reauthPromise = result.current.startReauth("acc-1");
+      await flushMicrotasks();
+      fireListenEvent(IPC_EVENTS.ACCOUNT_REAUTH_COMPLETE, {
+        accountId: "acc-1",
+        xUserId: "123",
+        newDataDirectory: NEW_DATA_DIRECTORY,
+      });
+      await reauthPromise;
+    });
+
+    expect(
+      useAppStore.getState().globalSettings.pendingDataDirectoryDeletions,
+    ).toEqual([OLD_DATA_DIRECTORY]);
+    expect(result.current.accountNotice).toBeNull();
+  });
+
   it("再認証後の保存先の削除に成功したとき削除保留リストには何も追加されない", async () => {
     useAppStore.setState({
       accounts: [makeReauthAccount("123")],

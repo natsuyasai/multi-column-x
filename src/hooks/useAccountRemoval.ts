@@ -1,15 +1,14 @@
 // src/hooks/useAccountRemoval.ts
 // アカウントの削除（確認 → カラムと保存先の削除）と削除保留フォルダの再実行。useAccounts の内部フック
-import { invoke } from "@tauri-apps/api/core";
 import { useCallback } from "react";
-import { IPC_COMMANDS } from "@/constants/ipc";
 import i18n from "@/i18n";
 import { isActiveDataDirectory } from "@/lib/dataDirectoryGuard";
 import { logError } from "@/lib/log";
 import { removeColumnWebview } from "@/services/columnWebview";
+import { takeLeftoverDataDirectory } from "@/store/leftoverDataDirectories";
 import { useAppStore } from "@/store/useAppStore";
 import type { Account, Column } from "@/types";
-import { isAddingDataDirectory } from "./accountWindowFlows";
+import { deleteAccountData, isAddingDataDirectory } from "./accountWindowFlows";
 import type { AccountNotice, PendingAccountRemoval } from "./useAccounts";
 import { notifyColumnsRemoving } from "./useColumnRemoval";
 
@@ -79,10 +78,11 @@ export function useAccountRemoval({
 
     // 3. 保存先データフォルダを削除する。失敗しても致命的にはせず、
     //    再実行対象として記録した上でアカウント自体は削除する。
+    //    消せても作り直されうるなら、次の起動で消せるよう記録する（失敗ではないので通知しない）。
     try {
-      await invoke(IPC_COMMANDS.DELETE_ACCOUNT_DATA, {
-        dataDirectory: pending.dataDirectory,
-      });
+      if (await deleteAccountData(pending.dataDirectory)) {
+        addPendingDataDirectoryDeletion(pending.dataDirectory);
+      }
     } catch (e) {
       logError("confirmRemoval:deleteAccountData")(e);
       addPendingDataDirectoryDeletion(pending.dataDirectory);
@@ -110,6 +110,8 @@ export function useAccountRemoval({
    * 安全策として、現在登録中のいずれかのアカウントの dataDirectory と一致するパスは
    * （誤って生きているアカウント・外部カラムのデータを消さないよう）削除を実行せず、対象からのみ外す。
    * 追加中の保存先は削除せず、予定に残す。
+   * この起動で手放したフォルダは、消しても作り直されうる環境（Linux）では予定に残し、次の起動で外す。
+   * 予定から外せるのは、前回までの起動から残っているものだけ。
    */
   const retryPendingDataDirectoryDeletions = useCallback(async (): Promise<{
     remaining: number;
@@ -117,21 +119,24 @@ export function useAccountRemoval({
     const attempted =
       useAppStore.getState().globalSettings.pendingDataDirectoryDeletions;
     const remaining: string[] = [];
-    // 追加中で消さず、予定に残すもの
-    const adding: string[] = [];
+    // 失敗ではないが予定に残すもの（追加中で消さない・消しても作り直されうる）
+    const kept: string[] = [];
     for (const dir of attempted) {
       if (isAddingDataDirectory(dir)) {
-        adding.push(dir);
+        kept.push(dir);
         continue;
       }
       // 前の削除を待つ間にアカウントやカラムが変わりうるので、1件ごとに読み直す
       const { accounts: currentAccounts, columns: currentColumns } =
         useAppStore.getState();
       if (isActiveDataDirectory(dir, currentAccounts, currentColumns)) {
+        takeLeftoverDataDirectory(dir);
         continue;
       }
       try {
-        await invoke(IPC_COMMANDS.DELETE_ACCOUNT_DATA, { dataDirectory: dir });
+        const mayReappear = await deleteAccountData(dir);
+        const isLeftover = takeLeftoverDataDirectory(dir);
+        if (mayReappear && !isLeftover) kept.push(dir);
       } catch (e) {
         logError("retryPendingDataDirectoryDeletions")(e);
         remaining.push(dir);
@@ -139,7 +144,7 @@ export function useAccountRemoval({
     }
     setPendingDataDirectoryDeletions((current) => [
       ...current.filter(
-        (dir) => !attempted.includes(dir) || adding.includes(dir),
+        (dir) => !attempted.includes(dir) || kept.includes(dir),
       ),
       ...remaining,
     ]);

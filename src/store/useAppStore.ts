@@ -15,6 +15,7 @@ import type {
   LoadSettingsResult,
 } from "../types";
 import { DEFAULT_GLOBAL_SETTINGS } from "../types";
+import { recordLeftoverDataDirectories } from "./leftoverDataDirectories";
 import { orphanedExternalColumnIds } from "./orphanedExternalColumns";
 import { loadablePresetColumns } from "./presetColumns";
 
@@ -212,6 +213,11 @@ function createPersistenceSlice(set: SetState, get: GetState) {
       try {
         const { settings, loadFailed, backupPath } =
           await invoke<LoadSettingsResult>(IPC_COMMANDS.LOAD_SETTINGS);
+        recordLeftoverDataDirectories(
+          settings.globalSettings?.pendingDataDirectoryDeletions ?? [],
+          settings.accounts,
+          settings.columns,
+        );
         set({
           accounts: settings.accounts,
           columns: sortByOrder(settings.columns.map(migrateColumn)),
