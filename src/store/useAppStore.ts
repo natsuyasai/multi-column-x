@@ -14,11 +14,22 @@ import type {
   LoadSettingsResult,
 } from "../types";
 import { DEFAULT_GLOBAL_SETTINGS } from "../types";
+import { loadablePresetColumns } from "./presetColumns";
 
 /** 設定の読み込み失敗時にユーザーへ見せる通知文（退避先があればそのパスを含める） */
 function loadFailedNotice(backupPath: string | null): string {
   if (!backupPath) return i18n.t("messages:settings.loadFailed.withoutBackup");
   return i18n.t("messages:settings.loadFailed.withBackup", { backupPath });
+}
+
+/** 存在しないアカウントを指す既定アカウントの指定を外す（指定が無ければ先頭のアカウントが既定になる） */
+function withoutMissingDefaultAccount(
+  globalSettings: GlobalSettings,
+  accounts: Account[],
+): GlobalSettings {
+  const id = globalSettings.defaultAccountId;
+  if (!id || accounts.some((a) => a.id === id)) return globalSettings;
+  return { ...globalSettings, defaultAccountId: undefined };
 }
 
 export function migrateColumn(
@@ -196,10 +207,11 @@ function createPersistenceSlice(set: SetState, get: GetState) {
         set({
           accounts: settings.accounts,
           columns: sortByOrder(settings.columns.map(migrateColumn)),
-          globalSettings: {
-            ...DEFAULT_GLOBAL_SETTINGS,
-            ...settings.globalSettings,
-          },
+          // 以前の版では、アカウントを削除しても既定の指定が残っていた
+          globalSettings: withoutMissingDefaultAccount(
+            { ...DEFAULT_GLOBAL_SETTINGS, ...settings.globalSettings },
+            settings.accounts,
+          ),
           isLoaded: true,
           settingsSaveBlocked: false,
           settingsLoadNotice: loadFailed ? loadFailedNotice(backupPath) : null,
@@ -267,9 +279,16 @@ function createAccountActions(set: SetState, get: GetState) {
     },
 
     removeAccount: (id: string) => {
-      set((state) => ({
-        accounts: state.accounts.filter((a) => a.id !== id),
-      }));
+      set((state) => {
+        const accounts = state.accounts.filter((a) => a.id !== id);
+        return {
+          accounts,
+          globalSettings: withoutMissingDefaultAccount(
+            state.globalSettings,
+            accounts,
+          ),
+        };
+      });
       get().saveSettings();
     },
   } satisfies Partial<AppStore>;
@@ -378,10 +397,13 @@ function createPresetActions(set: SetState, get: GetState) {
     },
 
     loadPreset: (id: string) => {
-      const { globalSettings } = get();
+      const { accounts, globalSettings } = get();
       const preset = globalSettings.presets.find((p) => p.id === id);
       if (!preset) return;
-      set({ columns: preset.columns.map((c) => ({ ...c })) });
+      const columns = loadablePresetColumns(preset, accounts);
+      // 1 件も読み込めないプリセットで、現在の配置を消さない
+      if (columns.length === 0 && preset.columns.length > 0) return;
+      set({ columns: columns.map((c) => ({ ...c })) });
       get().saveSettings();
     },
 
