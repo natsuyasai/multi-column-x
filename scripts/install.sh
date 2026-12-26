@@ -204,10 +204,16 @@ install() {
 
   mkdir -p "$INSTALL_DIR" "$ICON_DIR" "$DESKTOP_DIR"
 
-  # AppImage をダウンロードして実行権限を付与
+  # AppImage をダウンロードして実行権限を付与する。途中で失敗しても既存のアプリを壊さないよう、
+  # 同じフォルダの一時ファイルに保存し、成功してから置き換える
   echo "AppImage をダウンロード中..."
-  curl -fSL --progress-bar -o "$APPIMAGE_PATH" "$appimage_url"
-  chmod +x "$APPIMAGE_PATH"
+  local download_tmp
+  download_tmp="$(mktemp "$INSTALL_DIR/.${APP_NAME}.AppImage.XXXXXX")"
+  # shellcheck disable=SC2064
+  trap "rm -f '$download_tmp'" EXIT
+  curl -fSL --progress-bar -o "$download_tmp" "$appimage_url"
+  chmod 755 "$download_tmp"
+  mv -f "$download_tmp" "$APPIMAGE_PATH"
   echo "  配置: $APPIMAGE_PATH"
 
   # アイコンを AppImage から抽出

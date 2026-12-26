@@ -196,6 +196,28 @@ else
   echo "[省略] jq が無いため、jq を使う経路のテストは実行しない"
 fi
 
+# 旧版がインストール済みの HOME を用意する
+new_home_with_old_app() {
+  new_home
+  mkdir -p "$INSTALL_DIR"
+  printf 'old version' > "$APPIMAGE"
+  chmod +x "$APPIMAGE"
+}
+
+echo "[テスト] 上書き更新のダウンロードが途中で失敗しても既存のアプリが残る"
+new_home_with_old_app
+run_install "$BASE_BIN" "$PRETTY_JSON" 1
+check "失敗する" failed
+check "既存の AppImage は元の内容のまま" old_app_kept
+check "書きかけのファイルが残らない" no_leftovers
+
+echo "[テスト] 上書き更新が成功すると新しいアプリに置き換わり実行できる"
+new_home_with_old_app
+run_install "$BASE_BIN" "$PRETTY_JSON"
+check "成功する" succeeded
+check "新しい内容に置き換わり実行権限が付く" new_app_installed
+check "書きかけのファイルが残らない" no_leftovers
+
 # --- 集計 -----------------------------------------------------------------
 echo ""
 echo "結果: $PASS 件成功 / $FAIL 件失敗"
