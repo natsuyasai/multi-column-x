@@ -13,6 +13,7 @@
     "src/lib/dataDirectoryGuard.ts",
     "src/lib/backupRestore.ts",
     "src/lib/columnOrder.ts",
+    "src-tauri/src/commands/webview/external_leftovers.rs",
     "src-tauri/src/commands/backup/mod.rs",
     "src-tauri/src/commands/backup/restore.rs"
   ]
