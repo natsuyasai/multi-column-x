@@ -64,6 +64,7 @@ AGP 8.13.2 が引く netty / guava / bouncycastle / commons-compress / jose4j / 
 ## Rust から UI スレッドの処理を待つとき
 
 - `runOnUiThreadSync` は 5 秒で `TimeoutException` になり、Rust では `Err` になる。まだ始まっていない処理は取り消す（「失敗」を返した後で画面だけが出ると、Rust の記録と食い違うため）。WebView の破棄・退避（`removeColumnWebView` / `removePopupWebView` / `hidePopupWebView`）だけは `cancelOnTimeout = false` にする。取り消すと画面に残り続けるため、時間切れでは待つのをやめるだけにし、後から必ず行われるので失敗にもしない（失敗にすると、投稿画面のアカウント切替が途中で止まり、Rust の常駐の記録が古いまま残る）。
+- 起動時のカラムの作成が失敗したら、フロント（`mobileColumnActivation.ts`）が 1 秒後に 1 回だけ作り直す。起動時の作成はほかに機会が無く、空白のまま残るため。表示するたびに作り直すことはしない（描画プロセスが落ち続けるカラムの、作り直しの上限をすり抜ける）。
 - Rust は `MAIN_ACTIVITY` のロックを参照の複製の間だけ持つ（`with_activity`）。持ったまま Kotlin を待つと、APK のダウンロードのような長い処理の間、他の JNI 呼び出しと画面の作り直し（UI スレッドの `initContext`）が止まる。
 
 ## 端末の戻る操作（メイン画面への問い合わせ）
@@ -92,7 +93,7 @@ AGP 8.13.2 が引く netty / guava / bouncycastle / commons-compress / jose4j / 
 - Android は Tauri 標準の自動アップデータを使わず、GitHub Releases API を直接叩いて自前で APK をダウンロード・インストーラ起動する独自経路（JNI 経由で MainActivity 側のダウンロード・インストール処理を呼ぶ）。desktop の更新機構とは UI 層のみ共有し、実処理は完全に別。
 - Android 8.0 以降は `packageManager.canRequestPackageInstalls()` が false の場合、ダウンロードせず「不明アプリのインストール許可」設定画面へ誘導する分岐がある。初回インストール時に必ず踏む導線。
 - **結果の返し方（JS へ必ず通知する）**: `MainActivity.downloadAndInstallApk`（`ApkInstaller`）は **ダウンロード・ハッシュ検証・インストーラ起動までを呼び出しスレッドで同期的に行い、結果コード（String）を返す**（`ApkInstaller.RESULT_*`: `started` / `install_permission_required` / `download_failed` / `hash_mismatch` / `installer_launch_failed`）。Rust の `install_apk_update` は JNI 呼び出しを `spawn_blocking` で実行し（数分かかり得るため非同期ワーカーを塞がない）、`install_result_to_result` が `started` 以外のコードをそのままエラー文字列にして JS へ返す。JS は `updater.ts` が `InstallError`（`src/lib/installError.ts`）にし、`useAppUpdater` が原因別の案内文言（`messages:update.install*`）を `installError` に設定して `installing` を解除する。更新ダイアログは「更新中…」のままにならず、「更新する」「後で」を再び押せる。以前はダウンロードを Kotlin の別スレッドで行い JNI は即 true を返していたため、ダウンロード失敗・ハッシュ不一致・インストーラ起動失敗はログに出るだけで JS に伝わらず、ダイアログが固まっていた（実機試験 A-31 で確認）。結果コードを増減するときは Kotlin / Rust（`install_result_to_result` のテスト）/ `installError.ts` / 文言（ja・en）を同時に更新すること。
-- **背面でダウンロードが終わったとき**: Android 10 以降、背面からの `startActivity` は例外なしに抑止される。前面でなければ検証済みの APK を保持して `started` を返し、`onResume`（`ApkInstaller.onForeground`）でインストーラを起動する。
+- **背面でダウンロードが終わったとき**: Android 10 以降、背面からの `startActivity` は例外なしに抑止される。前面でなければ検証済みの APK を保持して `started` を返し、`onResume`（`ApkInstaller.onForeground`）でインストーラを起動する。前面の画面はプロセスで持つ。ダウンロードは始めた画面の `ApkInstaller` で続くため、途中で画面が作り直されると、その画面の前面・背面では判定できない。
 - 副作用: invoke はダウンロード完了まで解決しないため、その間 JS は `downloading` の進捗（不確定）のまま待つ。`awaitingInstall` はインストーラ起動後だけ通知する。
 - 同一署名であることが上書き更新（アンインストール不要）の前提条件。署名が変わると自己更新は失敗し、ユーザーは手動再インストールが必要になる。
 - APK の整合性は GitHub アセットの `digest`（`sha256:<hex>`）を `install_apk_update` の `expected_sha256` として渡し、Kotlin 側 `ApkHashVerifier` で検証してからインストーラを起動する。URL は自リポジトリの Releases ダウンロード URL に限定され、呼び出し元は main ウィンドウのみ（`commands/update.rs` の `validate_install_request`）。
@@ -105,9 +106,10 @@ AGP 8.13.2 が引く netty / guava / bouncycastle / commons-compress / jose4j / 
 - Profile API 非対応端末では「WebView 生成時 → loadUrl 前に Cookie 設定」という順序が必須。共通化ヘルパーを触る際もこの順序を壊さないこと。
 - 再認証（既存アカウントの Cookie を新規ログイン結果で上書きする機能）まわりでは、プロファイル対応端末においてアカウント追加用 WebView とカラム用 WebView が同一の `account-{accountId}` プロファイルを共有しており、`x_cookies.txt` は非対応端末向けのフォールバックスナップショットに過ぎない点に注意する。`migrateLegacyCookies` はプロファイル初回作成時のみ実行されるため、上書きはファイル更新だけでは既存プロファイルに反映されず、一時プロファイルの Cookie を対象プロファイルの `CookieManager` へ明示的に転記（クリア → 注入 → flush）する必要がある。
 
-- **`ProfileStore.deleteProfile` は、そのプロセスで一度でも読み込んだプロファイルには使えない**（`getProfile` / `getOrCreateProfile` を呼んだだけでも `IllegalStateException`）。そのため使い終えたプロファイルはその場では消さず、`clearSession` で Cookie とサイトのデータだけを消し、次回の起動時、カラムを作る前に `WebViewProfiles.deleteLeftovers` で削除する。対象は次の 2 つ。
+- **`ProfileStore.deleteProfile` は、そのプロセスで一度でも読み込んだプロファイルには使えない**（`getProfile` / `getOrCreateProfile` を呼んだだけでも `IllegalStateException`）。そのため使い終えたプロファイルはその場では消さず、`clearSession` で Cookie とサイトのデータだけを消し、次回の起動時に削除する。対象は次の 2 つ。
   - 削除したアカウント（追加の取り消し・時間切れを含む）: Rust の `delete_account_data` などが `MainActivity.scheduleProfileDeletion` を呼び、`filesDir/pending_profile_deletions.txt` に記録する。記録できなければ `delete_account_data` を失敗にし、既存の「データフォルダの削除を再実行」でやり直す。アカウント ID は使い回されない（復元も現在のアカウントを保つ）ので、記録を取り消す処理は無い。
-  - 再認証の一時プロファイル: 名前（`reauth-tmp-`）で判別するため記録しない。
+    記録の実行（`WebViewProfiles.deleteLeftovers`）は、Rust が現在の設定を確定した後に行い、登録されているものは消さずに記録だけを外す。削除を保存する前にメイン UI の描画プロセスが落ちると、アカウントが登録に戻り、設定を見ずに実行すると再認証後のログインまで消えるため。守るのは現在の設定にあるものだけで、直前の世代は見ない（削除した直後のアカウントが必ず残っている）。設定を確定できない起動では実行せず残す。再認証の転記でも記録を外す。
+  - 再認証の一時プロファイル: 名前（`reauth-tmp-`）で判別するため記録しない。設定に関係しないので、`MainActivity.onCreate` でカラムを作る前に消す（`deleteReauthTemps`）。
 - **登録の無いアカウントの片付け**（`commands/account/leftovers.rs`）: 削除の記録が無いもの（記録の仕組みを入れる前に削除したアカウント、ログインの途中でアプリが終了したアカウント）は、起動時に Rust が見つけて Kotlin（`MainActivity.removeAccountSessions`）に消させる。消しすぎると利用者のログインが失われるため、少しでも判定できなければ何も消さない。
   - 対象は `account-<小文字の UUID>` だけ。設定の復旧の結果が Healthy で、設定が解析でき、登録アカウントが 1 件以上あるときに限る。登録が 0 件の設定は、失われた結果かもしれない。
   - `settings.json*` のすべての世代（`.prev`・`.tmp`・`.bak`）を見て、アカウントかカラムとして現れるものは残す（利用者が手で戻せるため）。解析できない世代は文字列の一致で守り、読み取れない世代が 1 つでもあれば何も消さない。
@@ -130,6 +132,7 @@ AGP 8.13.2 が引く netty / guava / bouncycastle / commons-compress / jose4j / 
 - 対象はメインフレームだけ。iframe の遷移はそのまま進める。
 - X を開く WebView では、X 以外の http / https を外部ブラウザで開く。最初の URL が X 以外の WebView（外部サイトのカラム、リンクのポップアップ）では、http / https を中で進める（リダイレクトだけで外部ブラウザが開き、中身が空になるため）。
 - 他のアプリへ渡すスキームは、デスクトップと同じ http / https / mailto / tel だけ。
+- ログイン画面からの復帰（最初の URL の読み直し。`shouldRecoverFromLogin`）は、X を開く WebView だけで働く。外部サイトの中の「X でログイン」を戻さないため。
 
 `addDocumentStartJavaScript` も一致するすべてのフレームで動くため、init script は `topFrameOnly` で包む。関数で包むので、トップレベルの `var` はグローバルにならない（受け渡しは `window` のプロパティで行う）。
 

@@ -118,16 +118,36 @@ object WebViewProfiles {
     }
 
   /**
-   * 使い終えたプロファイル（[PendingProfileDeletions] の記録と再認証の一時プロファイル）を削除する。
-   * 読み込み済みのプロファイルは削除できないため、起動時、カラムなどの WebView を作る前に UI スレッドで呼ぶこと。
+   * 残っている再認証の一時プロファイルを削除する。読み込み済みのプロファイルは削除できないため、
+   * 起動時、カラムなどの WebView を作る前に UI スレッドで呼ぶこと。
    */
-  fun deleteLeftovers(filesDir: File) {
+  fun deleteReauthTemps() =
+    withStore("deleteReauthTemps") { store ->
+      deleteReauthTempProfiles(store.allProfileNames) {
+        store.deleteProfile(it)
+      }
+    }
+
+  /**
+   * [pending] に記録したプロファイルを削除する。[registered] は、いま設定に登録されているプロファイル名。
+   * 登録の無いプロファイルは読み込まれないため、カラムを作った後でもよい。UI スレッドで呼ぶこと。
+   */
+  fun deleteLeftovers(
+    pending: PendingProfileDeletions,
+    registered: Set<String>,
+  ) = withStore("deleteLeftovers") { store ->
+    runPendingDeletions(store.allProfileNames, pending, registered) { store.deleteProfile(it) }
+  }
+
+  private fun withStore(
+    label: String,
+    action: (ProfileStore) -> Unit,
+  ) {
     if (!isSupported) return
     try {
-      val store = ProfileStore.getInstance()
-      deleteLeftoverProfiles(store.allProfileNames, PendingProfileDeletions(filesDir)) { store.deleteProfile(it) }
+      action(ProfileStore.getInstance())
     } catch (e: Exception) {
-      Log.w(TAG, "deleteLeftovers: failed: ${e.message}")
+      Log.w(TAG, "$label: failed: ${e.message}")
     }
   }
 

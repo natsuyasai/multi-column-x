@@ -18,7 +18,7 @@ import {
   setColumnCookies,
 } from "../services/columnWebview";
 import { syncMobileMediaPopupActive } from "../services/mediaPopup";
-import { useAppStore } from "../store/useAppStore";
+import { isColumnInStore, useAppStore } from "../store/useAppStore";
 import type { Column } from "../types";
 import {
   createMobileColumnCreator,
@@ -166,6 +166,17 @@ function useMobileColumnRestore(
         }
         return true;
       };
+      // 作成を待つ間に選択対象が削除されていたら、残っている先頭のカラムへ選択を移して復元を打ち切る
+      // （まだ選択を確定していないため、削除した側では次のカラムが選ばれない）。
+      const handOverIfRemoved = async () => {
+        if (!targetColumn || isColumnInStore(targetColumn.id)) return false;
+        const next = resolveRestoreTarget(
+          sortByOrder(useAppStore.getState().columns),
+          null,
+        );
+        if (next) await setActiveColumn(next.id);
+        return true;
+      };
       // カラム作成前にネイティブの複数カラム表示フラグを確定させる
       // （新規カラムが正しい初期値を受け取れるようにする）。
       void syncMobileMediaPopupActive(isMultiColumnLayout(layout)).catch(
@@ -193,7 +204,11 @@ function useMobileColumnRestore(
         const allCreated = creator.run();
         // 表示されるカラムが作られたら、残りの作成を待たずに選択を確定して表示する。
         await creator.shownCreated;
-        if (!(await handOverIfSwitched()) && targetColumn) {
+        if (
+          !(await handOverIfSwitched()) &&
+          !(await handOverIfRemoved()) &&
+          targetColumn
+        ) {
           // activeColumnId を保存（バックグラウンド復帰後の復元用）
           setActiveColumnIdState(targetColumn.id);
           saveActiveColumnId(targetColumn.id);

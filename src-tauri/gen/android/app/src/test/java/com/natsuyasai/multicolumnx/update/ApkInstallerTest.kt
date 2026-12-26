@@ -3,6 +3,7 @@ package com.natsuyasai.multicolumnx.update
 import android.content.Context
 import android.content.Intent
 import com.natsuyasai.multicolumnx.util.UiThread
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -30,11 +31,16 @@ class ApkInstallerTest {
   @get:Rule
   val tempFolder = TemporaryFolder()
 
+  // 前面の画面はプロセスで共有するため、テスト間で持ち越さない
+  @After
+  fun forgetForeground() {
+    ApkInstaller.resetForTest()
+  }
+
   private fun installer(
     context: Context,
     apk: File,
     launchInstaller: (File) -> Unit = {},
-    isInForeground: () -> Boolean = { true },
     download: (String, File) -> Unit,
   ) = ApkInstaller(
     context,
@@ -43,13 +49,12 @@ class ApkInstallerTest {
     apkFile = { apk },
     download = download,
     launchInstaller = launchInstaller,
-    isInForeground = isInForeground,
   )
 
   @Test
   fun downloadAndInstallApk_permissionMissing_opensSettingsAndReturnsPermissionRequired() {
     val context = mock<Context>()
-    val installer = ApkInstaller(context, ImmediateUiThread(), canInstallPackages = { false }, isInForeground = { true })
+    val installer = ApkInstaller(context, ImmediateUiThread(), canInstallPackages = { false })
 
     val result = installer.downloadAndInstallApk("https://example.com/app.apk", "0".repeat(64))
 
@@ -60,7 +65,7 @@ class ApkInstallerTest {
   @Test
   fun downloadAndInstallApk_permissionMissing_doesNotStartDownload() {
     val context = mock<Context>()
-    val installer = ApkInstaller(context, ImmediateUiThread(), canInstallPackages = { false }, isInForeground = { true })
+    val installer = ApkInstaller(context, ImmediateUiThread(), canInstallPackages = { false })
 
     installer.downloadAndInstallApk("https://example.com/app.apk", "0".repeat(64))
 
@@ -101,14 +106,14 @@ class ApkInstallerTest {
   fun `背面にいる間はインストーラを起動せず前面に戻ったときに一度だけ起動する`() {
     val apk = tempFolder.newFile("update.apk")
     val launched = mutableListOf<File>()
-    var foreground = false
-    val installer = installer(mock<Context>(), apk, { launched.add(it) }, { foreground }) { _, file -> file.writeText("new") }
+    val installer = installer(mock<Context>(), apk, { launched.add(it) }) { _, file -> file.writeText("new") }
+    installer.onForeground()
+    installer.onBackground()
 
     assertEquals(ApkInstaller.RESULT_STARTED, installer.downloadAndInstallApk("https://example.com/app.apk", sha256OfNew))
     assertEquals(emptyList<File>(), launched)
     assertTrue(apk.exists())
 
-    foreground = true
     installer.onForeground()
     installer.onForeground()
     assertEquals(listOf(apk), launched)
@@ -119,6 +124,7 @@ class ApkInstallerTest {
     val apk = tempFolder.newFile("update.apk")
     val launched = mutableListOf<File>()
     val installer = installer(mock<Context>(), apk, { launched.add(it) }) { _, file -> file.writeText("new") }
+    installer.onForeground()
 
     assertEquals(ApkInstaller.RESULT_STARTED, installer.downloadAndInstallApk("https://example.com/app.apk", sha256OfNew))
     assertEquals(listOf(apk), launched)
@@ -127,9 +133,30 @@ class ApkInstallerTest {
   }
 
   @Test
+  fun `ダウンロード中に画面が作り直されても前面の新しい画面からインストーラを起動する`() {
+    val apk = tempFolder.newFile("update.apk")
+    val launchedFrom = mutableListOf<String>()
+    val newScreen = installer(mock<Context>(), apk, { launchedFrom.add("new") }) { _, _ -> }
+    val oldScreen =
+      installer(mock<Context>(), apk, { launchedFrom.add("old") }) { _, file ->
+        file.writeText("new")
+        newScreen.onForeground()
+      }
+    oldScreen.onForeground()
+
+    assertEquals(ApkInstaller.RESULT_STARTED, oldScreen.downloadAndInstallApk("https://example.com/app.apk", sha256OfNew))
+    // 古い画面の破棄の通知が後から届いても、前面の画面の記録は消えない
+    oldScreen.onBackground()
+    assertEquals(ApkInstaller.RESULT_STARTED, oldScreen.downloadAndInstallApk("https://example.com/app.apk", sha256OfNew))
+
+    assertEquals(listOf("new", "new"), launchedFrom)
+  }
+
+  @Test
   fun `インストーラを起動できなければ失敗を返してAPKを消す`() {
     val apk = tempFolder.newFile("update.apk")
     val installer = installer(mock<Context>(), apk, { throw IllegalStateException("x") }) { _, file -> file.writeText("new") }
+    installer.onForeground()
 
     assertEquals(
       ApkInstaller.RESULT_INSTALLER_LAUNCH_FAILED,

@@ -10,7 +10,7 @@ private const val TAG = "PendingProfileDeletions"
  * 次回の起動時に削除する WebView プロファイル名の記録（1 行に 1 つ）。
  *
  * プロファイルは、このプロセスで一度でも読み込むと削除できない（ProfileStore.deleteProfile が例外を投げる）。
- * そのため使い終えた時点では記録だけを残し、次に起動して読み込む前に [deleteLeftoverProfiles] で削除する。
+ * そのため使い終えた時点では記録だけを残し、次の起動で、設定に登録が無いことを確かめてから [runPendingDeletions] で削除する。
  */
 class PendingProfileDeletions(
   private val directory: File,
@@ -53,24 +53,39 @@ class PendingProfileDeletions(
 }
 
 /**
- * [pending] に記録したプロファイルと、再認証の一時プロファイルを削除する。どのプロファイルも読み込む前に呼ぶこと。
- * 削除できなかったもの（使用中など）は記録に残し、次回の起動でやり直す。
+ * [pending] に記録したプロファイルを削除する。
+ * [registered]（いま設定に登録されているプロファイル名）にあるものは、削除の保存に失敗したなどで登録に戻ったもの
+ * なので、消さずに記録だけを外す。削除できなかったもの（使用中など）は記録に残し、次回の起動でやり直す。
  *
  * @param existing 端末にあるプロファイル名の一覧
  * @param delete プロファイルを削除する。使用中なら例外を投げる
  */
-fun deleteLeftoverProfiles(
+fun runPendingDeletions(
   existing: List<String>,
   pending: PendingProfileDeletions,
+  registered: Set<String>,
   delete: (String) -> Boolean,
 ) {
-  val recorded = pending.names()
-  for (name in recorded + existing.filter { isReauthTempProfile(it) }) {
+  for (name in pending.names()) {
     try {
-      if (name in existing) delete(name)
-      if (name in recorded) pending.remove(name)
+      if (name !in registered && name in existing) delete(name)
+      pending.remove(name)
     } catch (e: Exception) {
-      Log.w(TAG, "deleteLeftoverProfiles: failed for $name: ${e.message}")
+      Log.w(TAG, "runPendingDeletions: failed for $name: ${e.message}")
+    }
+  }
+}
+
+/** 再認証の一時プロファイルを削除する。どのプロファイルも読み込む前に呼ぶこと。使用中のものは次回の起動でやり直す。 */
+fun deleteReauthTempProfiles(
+  existing: List<String>,
+  delete: (String) -> Boolean,
+) {
+  for (name in existing.filter { isReauthTempProfile(it) }) {
+    try {
+      delete(name)
+    } catch (e: Exception) {
+      Log.w(TAG, "deleteReauthTempProfiles: failed for $name: ${e.message}")
     }
   }
 }

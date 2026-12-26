@@ -33,7 +33,7 @@ class StoredAccountsTest {
   fun `控えはRustが起動時の掃除を始める前に取る`() {
     val source = SourceText.mask(File("src/main/java/com/natsuyasai/multicolumnx/MainActivity.kt").readText())
     val onCreate = source.substringAfter("override fun onCreate(").substringBefore("override fun onPause(")
-    val order = listOf("WebViewProfiles.deleteLeftovers(filesDir)", "StoredAccounts.capture(", "AppBridge.initContext(this)")
+    val order = listOf("WebViewProfiles.deleteReauthTemps()", "StoredAccounts.capture(", "AppBridge.initContext(this)")
     val positions = order.map { onCreate.indexOf(it) }
     assertTrue("すべて呼ぶ: $positions", positions.all { it >= 0 })
     assertEquals("この順に呼ぶ", positions.sorted(), positions)

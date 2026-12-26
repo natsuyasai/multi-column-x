@@ -319,6 +319,30 @@ describe("useMobileColumns（起動時の順次作成）", () => {
     expect(resizes().filter((r) => r.x >= 0)).toHaveLength(1);
   });
 
+  it("選択するカラムが作り直しを待つ間に削除されたら、残っている先頭のカラムを選択する", async () => {
+    const record = mockInvoke.getMockImplementation();
+    let failed = false;
+    mockInvoke.mockImplementation(async (cmd, args) => {
+      if (cmd === IPC_COMMANDS.CREATE_COLUMN_WEBVIEW && !failed) {
+        failed = true;
+        throw new Error("timeout");
+      }
+      return record?.(cmd, args);
+    });
+    const { result } = setup();
+    const { restoring } = await startRestore(result, vi.fn(), 500);
+
+    await act(async () => {
+      useAppStore.setState({ columns: columns.slice(1) });
+      await vi.advanceTimersByTimeAsync(10_000);
+      await restoring;
+    });
+
+    expect(result.current.activeColumnId).toBe("col-2");
+    expect(localStorage.getItem(STORAGE_KEYS.ACTIVE_COLUMN_ID)).toBe("col-2");
+    expect(creates().map((c) => c.columnId)).not.toContain("col-1");
+  });
+
   it("復元が終わった後の切り替えではカラムを作成しない", async () => {
     const { result } = setup();
     const { restoring } = await startRestore(result, vi.fn(), 10_000);

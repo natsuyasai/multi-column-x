@@ -57,4 +57,31 @@ class LinkNavigationTest {
     assertFalse(isOpenableExternally("content://com.example/1"))
     assertFalse(isOpenableExternally("httpsx://example.com/"))
   }
+
+  @Test
+  fun `Xのカラムでログイン画面が出たら元のページへ戻す`() {
+    val xUrls =
+      listOf(
+        "https://x.com/home",
+        "https://twitter.com/home",
+        "https://mobile.twitter.com/user/status/1",
+        "https://pro.x.com/",
+      )
+    for (url in xUrls) {
+      assertTrue(url, shouldRecoverFromLogin("https://x.com/i/flow/login", recoveryUrl = url))
+    }
+  }
+
+  @Test
+  fun `外部サイトの中で開いたXのログイン画面からは戻さない`() {
+    for (url in listOf("https://example.com/", "https://x.com.evil.example/", "about:blank")) {
+      assertFalse(url, shouldRecoverFromLogin("https://x.com/i/flow/login", recoveryUrl = url))
+    }
+  }
+
+  @Test
+  fun `ログイン画面を開くためのWebViewとログイン以外のページでは戻さない`() {
+    assertFalse(shouldRecoverFromLogin("https://x.com/login", recoveryUrl = "https://x.com/login"))
+    assertFalse(shouldRecoverFromLogin("https://x.com/home", recoveryUrl = "https://x.com/home"))
+  }
 }
