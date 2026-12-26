@@ -92,6 +92,10 @@ Kotlin の版を上げるときは、release ビルドのログに上記の lint
 - Profile API 非対応端末では「WebView 生成時 → loadUrl 前に Cookie 設定」という順序が必須。共通化ヘルパーを触る際もこの順序を壊さないこと。
 - 再認証（既存アカウントの Cookie を新規ログイン結果で上書きする機能）まわりでは、プロファイル対応端末においてアカウント追加用 WebView とカラム用 WebView が同一の `account-{accountId}` プロファイルを共有しており、`x_cookies.txt` は非対応端末向けのフォールバックスナップショットに過ぎない点に注意する。`migrateLegacyCookies` はプロファイル初回作成時のみ実行されるため、上書きはファイル更新だけでは既存プロファイルに反映されず、一時プロファイルの Cookie を対象プロファイルの `CookieManager` へ明示的に転記（クリア → 注入 → flush）する必要がある。
 
+## カラムとポップアップのキャッシュ
+
+`WebViewFactory` は `cacheMode` を意図的に `LOAD_CACHE_ELSE_NETWORK` にしている。期限切れでもキャッシュがあれば通信せずに使う指定で、アプリの再起動後の読み込みを速くするために入れた（2026-05、コミット `f3ddab64`）。既定の `LOAD_DEFAULT` に戻すと再起動後の表示が遅くなりうる。逆に、X の更新後に古い画面や資源が残る不具合を調べるときは、この指定を疑う（実際に残るかは確かめていない）。
+
 ## 動画ダウンロード（column WebViewへの新規JavaScriptブリッジ追加）
 
 - 動画長押しメニュー（`video_long_press_menu.ts`）から Rust へダウンロード要求を送るため、column WebView にも popup と同様の `addJavascriptInterface` ブリッジ（`VideoDownloadRequestBridge`）を新設した。**column WebView には元々 Tauri IPC もこの種のブリッジも一切無かった**（モバイルタブバーの節参照）ため、column WebView に何らかの操作を Rust へ届けたくなった場合、popup 用ブリッジ（`PopupSessionBridge`）をそのまま転用することはできず、`ColumnWebViewManager.createColumnWebView` 内で個別に `addJavascriptInterface` を登録する対応が必要になる。今後同様のニーズが出た場合の前例として記録する。

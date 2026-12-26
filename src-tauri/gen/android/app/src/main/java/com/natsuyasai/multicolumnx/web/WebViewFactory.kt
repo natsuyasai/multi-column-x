@@ -69,6 +69,8 @@ class WebViewFactory(
     wv.settings.javaScriptEnabled = true
     wv.settings.domStorageEnabled = true
     wv.settings.setSupportMultipleWindows(true)
+    // 意図的に、期限切れのキャッシュも通信より優先して使う（再起動後の読み込みを速くするため）。
+    // 詳細: docs/development/android-notes.md「カラムとポップアップのキャッシュ」
     wv.settings.cacheMode = WebSettings.LOAD_CACHE_ELSE_NETWORK
     if (!profileApplied) {
       // api.x.com は x.com とは別ホストのため、サードパーティ Cookie 送信を許可する。
