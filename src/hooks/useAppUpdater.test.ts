@@ -147,7 +147,7 @@ describe("useAppUpdater", () => {
     expect(result.current.installing).toBe(false);
   });
 
-  it("awaitingInstallが最終phaseのときinstall解決後も状態を維持する", async () => {
+  it("インストーラへ引き継いだ後は案内を残したまま操作できる状態に戻り、閉じると案内も消える", async () => {
     let resolveInstall!: () => void;
     let report!: (p: unknown) => void;
     const install = vi.fn().mockImplementation((onProgress) => {
@@ -172,9 +172,12 @@ describe("useAppUpdater", () => {
       resolveInstall();
       await pending;
     });
-    // awaitingInstallが最終phaseのためOSがダウンロード継続中→リセットしない
+    // インストーラでキャンセルして戻ってきたときに、やり直しも中止もできる
     expect(result.current.progress).toEqual({ phase: "awaitingInstall" });
-    expect(result.current.installing).toBe(true);
+    expect(result.current.installing).toBe(false);
+
+    act(() => result.current.dismiss());
+    expect(result.current.progress).toBeNull();
   });
 
   it("installが失敗してもprogressはnullに戻る", async () => {
@@ -554,4 +557,83 @@ describe("useAppUpdater（Android の更新情報の取得失敗）", () => {
       expect(result.current.checking).toBe(false);
     },
   );
+});
+
+describe("useAppUpdater（ダウンロードが進まないとき）", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  async function startInstall(isMobile: boolean) {
+    let report!: (p: unknown) => void;
+    let fail!: (e: Error) => void;
+    vi.mocked(createUpdater).mockReturnValue({
+      check: vi.fn().mockResolvedValue({ version: "1.2.0" }),
+      install: vi.fn().mockImplementation((onProgress) => {
+        report = onProgress;
+        return new Promise<void>((_resolve, reject) => {
+          fail = reject;
+        });
+      }),
+    });
+    const { result } = renderHook(() => useAppUpdater(isMobile));
+    await act(async () => {});
+    act(() => {
+      void result.current.install();
+    });
+    return {
+      result,
+      report: (p: unknown) => act(() => report(p)),
+      fail: () => act(async () => fail(new Error("boom"))),
+      wait: (ms: number) => act(() => vi.advanceTimersByTime(ms)),
+    };
+  }
+
+  const downloading = { phase: "downloading", downloaded: 1, total: 10 };
+
+  it("一定時間進まなければ止まっていることを知らせ、再開したら進捗に戻る", async () => {
+    const { result, report, wait } = await startInstall(false);
+    report(downloading);
+    wait(59_000);
+    expect(result.current.progress).toEqual(downloading);
+    wait(1_000);
+    expect(result.current.progress).toEqual({ phase: "stalled" });
+    expect(result.current.installing).toBe(true);
+
+    report(downloading);
+    expect(result.current.progress).toEqual(downloading);
+  });
+
+  it("最初のデータが届かないときも止まっていることを知らせる", async () => {
+    const { result, wait } = await startInstall(false);
+    wait(60_000);
+    expect(result.current.progress).toEqual({ phase: "stalled" });
+  });
+
+  it("ダウンロードの後のインストール中は止まっているとみなさない", async () => {
+    const { result, report, wait } = await startInstall(false);
+    report({ phase: "installing" });
+    wait(120_000);
+    expect(result.current.progress).toEqual({ phase: "installing" });
+  });
+
+  it("失敗した後に止まっている表示へ変わらない", async () => {
+    const { result, fail, wait } = await startInstall(false);
+    await fail();
+    wait(120_000);
+    expect(result.current.progress).toBeNull();
+    expect(result.current.installing).toBe(false);
+  });
+
+  it("進捗が届かないAndroidでは止まっているとみなさない", async () => {
+    const { result, report, wait } = await startInstall(true);
+    const unknown = { phase: "downloading", downloaded: 0, total: null };
+    report(unknown);
+    wait(120_000);
+    expect(result.current.progress).toEqual(unknown);
+  });
 });

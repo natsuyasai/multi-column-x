@@ -19,7 +19,9 @@ export type UpdateProgress =
   | { phase: "downloading"; downloaded: number; total: number | null }
   | { phase: "installing" }
   | { phase: "restarting" }
-  // Android: OSがAPKダウンロードを引き継いだ後の待機状態
+  // デスクトップ: ダウンロードの進捗が一定時間届いていない（useAppUpdater が判定する）
+  | { phase: "stalled" }
+  // Android: ダウンロードと検証を終え、OS のインストーラを開いた後
   | { phase: "awaitingInstall" };
 
 export type UpdateProgressCallback = (progress: UpdateProgress) => void;
@@ -31,11 +33,14 @@ export interface Updater {
   install(onProgress?: UpdateProgressCallback): Promise<void>;
 }
 
+/** 更新確認の上限（ms）。プラグインはこの値をダウンロードには引き継がない */
+const CHECK_TIMEOUT_MS = 30_000;
+
 function createDesktopUpdater(): Updater {
   let pending: Update | null = null;
   return {
     async check() {
-      pending = await check();
+      pending = await check({ timeout: CHECK_TIMEOUT_MS });
       if (!pending) return null;
       return { version: pending.version, notes: pending.body || undefined };
     },
@@ -102,7 +107,7 @@ function createMobileUpdater(): Updater {
         throw e;
       }
       // invoke はダウンロード・検証・インストーラ起動までが終わってから返る。
-      // OS のインストーラに引き継いだことを UI に伝え、ボタン再押下を防ぐ。
+      // インストーラの結果は届かないので、開いたことだけを UI に伝える。
       onProgress?.({ phase: "awaitingInstall" });
     },
   };

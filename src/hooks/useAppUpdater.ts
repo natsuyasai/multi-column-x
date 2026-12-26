@@ -19,6 +19,9 @@ const INSTALL_ERROR_MESSAGE_KEYS = {
   installer_launch_failed: "installLauncherFailed",
 } as const satisfies Record<InstallErrorCode, string>;
 
+/** ダウンロードの進捗がこの時間届かなければ、止まっているとみなす（ms） */
+const DOWNLOAD_STALL_MS = 60_000;
+
 type ManualResult = "idle" | "none" | "error";
 
 function readRecord(key: string): string | null {
@@ -100,16 +103,28 @@ export function useAppUpdater(isMobile: boolean, ready: boolean = true) {
     setProgress(null);
     setInstallError(null);
     let lastPhase: string | null = null;
+    // デスクトップのダウンロードは中止できず、データが来ないと終わりもしない。止まっている間は
+    // ダイアログを閉じられるように知らせる。Android は途中の進捗が届かないので判定できない。
+    let stallTimer: ReturnType<typeof setTimeout> | undefined;
+    const watchStall = (downloading: boolean) => {
+      clearTimeout(stallTimer);
+      if (!downloading || isMobile) return;
+      stallTimer = setTimeout(
+        () => setProgress({ phase: "stalled" }),
+        DOWNLOAD_STALL_MS,
+      );
+    };
+    watchStall(true);
     try {
       await updater.install((p) => {
+        watchStall(p.phase === "downloading");
         setProgress(p);
         lastPhase = p.phase;
       });
-      // awaitingInstall: OSがAPKダウンロードを継続中のため状態を維持してボタン再押下を防ぐ
-      if (lastPhase !== "awaitingInstall") {
-        setInstalling(false);
-        setProgress(null);
-      }
+      setInstalling(false);
+      // インストーラを開いた後は、案内を残したままやり直しも中止もできるようにする
+      // （インストーラでキャンセルして戻ってきたことは通知されない）
+      if (lastPhase !== "awaitingInstall") setProgress(null);
     } catch (e) {
       logError("useAppUpdater:install")(e);
       setInstalling(false);
@@ -119,12 +134,15 @@ export function useAppUpdater(isMobile: boolean, ready: boolean = true) {
           ? i18n.t(`messages:update.${INSTALL_ERROR_MESSAGE_KEYS[e.code]}`)
           : i18n.t("messages:update.installFailed"),
       );
+    } finally {
+      clearTimeout(stallTimer);
     }
-  }, [updater]);
+  }, [updater, isMobile]);
 
   const close = useCallback(() => {
     setAvailable(null);
     setInstallError(null);
+    setProgress((p) => (p?.phase === "awaitingInstall" ? null : p));
   }, []);
 
   // 「後で」: 何も記録せずに閉じる（次回起動時に再び表示される）。

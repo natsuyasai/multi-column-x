@@ -35,6 +35,12 @@ describe("desktop updater", () => {
     expect(await u.check()).toBeNull();
   });
 
+  it("応答が無いまま待ち続けないよう時間の上限を付けて確認する", async () => {
+    vi.mocked(check).mockResolvedValue(null as never);
+    await createUpdater(false).check();
+    expect(check).toHaveBeenCalledWith({ timeout: 30_000 });
+  });
+
   it("更新のインストール後にアプリの再起動処理が呼ばれる", async () => {
     const dl = vi.fn().mockResolvedValue(undefined);
     vi.mocked(check).mockResolvedValue({
