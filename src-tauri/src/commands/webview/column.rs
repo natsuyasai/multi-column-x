@@ -21,6 +21,11 @@ use tauri::WebviewUrl;
 use tauri::{AppHandle, Manager};
 #[cfg(all(desktop, not(target_os = "linux")))]
 use tauri::{LogicalPosition, LogicalSize};
+#[cfg(windows)]
+use webview2_com::Microsoft::Web::WebView2::Win32::{
+    COREWEBVIEW2_PROCESS_FAILED_KIND, COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED,
+    COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
+};
 
 fn webview_label(column_id: &str) -> String {
     format!("{}{}", labels::COLUMN_PREFIX, column_id)
@@ -317,6 +322,15 @@ pub async fn delete_external_column_data(
     .await)
 }
 
+/// WebView2 のプロセスの異常終了のうち、カラム全体が表示できなくなり作り直しが要るものか。
+/// 応答なしは自然に戻りうるため、iframe・GPU などはカラムの表示が残るか WebView2 が自分で
+/// 立て直すため対象にしない。ブラウザプロセスの終了は、同じフォルダを使う全カラムに届く。
+#[cfg(windows)]
+fn is_column_process_gone(kind: COREWEBVIEW2_PROCESS_FAILED_KIND) -> bool {
+    kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED
+        || kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED
+}
+
 #[cfg(desktop)]
 #[tauri::command]
 pub async fn create_column_webview(
@@ -421,10 +435,14 @@ pub async fn create_column_webview(
 
     // Windows: カラム WebView が OS フォーカスを得たら column-webview-focused を emit する。
     // TS 側はこれを listen して、フォーカスが当たったカラムの未読バッジを自動的に消す。
+    // 描画プロセスの異常終了は、Linux と同じく通知して TS 側に作り直させる。
     #[cfg(windows)]
     {
         let focus_app = app.clone();
         let focus_column_id = args.column.id.clone();
+        let crash_app = app.clone();
+        let crash_column_id = args.column.id.clone();
+        let crash_label = label.clone();
         let _ = child_webview.with_webview(move |platform_webview| {
             let controller = platform_webview.controller();
             let mut token: i64 = 0;
@@ -435,6 +453,29 @@ pub async fn create_column_webview(
                 }));
             unsafe {
                 let _ = controller.add_GotFocus(&handler, &mut token);
+            }
+
+            let on_failed =
+                webview2_com::ProcessFailedEventHandler::create(Box::new(move |_sender, args| {
+                    let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
+                    if let Some(args) = args {
+                        unsafe { args.ProcessFailedKind(&mut kind)? };
+                    }
+                    if is_column_process_gone(kind) {
+                        log::warn!("[column] WebView2 process failed: kind={}", kind.0);
+                        media_preview::source_gone(&crash_app, &crash_label);
+                        let _ = crash_app.emit(events::COLUMN_WEBVIEW_CRASHED, &crash_column_id);
+                    }
+                    Ok(())
+                }));
+            let mut failed_token: i64 = 0;
+            let subscribed = unsafe {
+                controller
+                    .CoreWebView2()
+                    .and_then(|core| core.add_ProcessFailed(&on_failed, &mut failed_token))
+            };
+            if let Err(e) = subscribed {
+                log::warn!("[column] failed to watch the WebView2 process: {e}");
             }
         });
     }
@@ -811,6 +852,26 @@ fn linux_column_geometry(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn 描画かブラウザのプロセスが終了したときだけカラムの異常終了として扱う() {
+        use webview2_com::Microsoft::Web::WebView2::Win32::*;
+        for kind in [
+            COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
+            COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED,
+        ] {
+            assert!(is_column_process_gone(kind), "{kind:?}");
+        }
+        for kind in [
+            COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE,
+            COREWEBVIEW2_PROCESS_FAILED_KIND_FRAME_RENDER_PROCESS_EXITED,
+            COREWEBVIEW2_PROCESS_FAILED_KIND_GPU_PROCESS_EXITED,
+            COREWEBVIEW2_PROCESS_FAILED_KIND_UTILITY_PROCESS_EXITED,
+        ] {
+            assert!(!is_column_process_gone(kind), "{kind:?}");
+        }
+    }
 
     #[test]
     fn 外部カラムのデータフォルダ判定は許可形のみ通す() {
