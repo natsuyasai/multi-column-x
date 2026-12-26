@@ -1,6 +1,7 @@
 //! ツイート作成ウィンドウ。
 #[cfg(not(target_os = "android"))]
 use super::builder::account_webview_window;
+#[cfg(not(target_os = "android"))]
 use super::parse_url;
 use super::popup::{build_popup_init, PopupInit};
 #[cfg(target_os = "android")]
@@ -230,7 +231,7 @@ pub async fn open_compose_window(
             account_id: accountId,
         });
 
-        return Ok(());
+        Ok(())
     }
 
     #[cfg(not(target_os = "android"))]

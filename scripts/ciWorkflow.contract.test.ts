@@ -115,9 +115,9 @@ describe("CI は Windows 限定の Rust コードを検証する", () => {
 });
 
 describe("CI は Android 向けの Rust コードを検証する", () => {
-  it("rust-android ジョブは Android ターゲットで clippy を実行する", () => {
+  it("rust-android ジョブは Android ターゲットでテストも含めて clippy を警告なしで通す", () => {
     expect(ciJob("rust-android")).toContain(
-      "run: cargo clippy --manifest-path src-tauri/Cargo.toml --target aarch64-linux-android\n",
+      "run: cargo clippy --manifest-path src-tauri/Cargo.toml --target aarch64-linux-android --all-targets -- -D warnings\n",
     );
   });
 

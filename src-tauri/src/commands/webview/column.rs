@@ -3,6 +3,7 @@
 use super::builder::account_child_webview;
 #[cfg(target_os = "linux")]
 use super::external_link;
+#[cfg(desktop)]
 use super::parse_url;
 #[cfg(desktop)]
 use crate::commands::media_preview;
@@ -88,6 +89,8 @@ pub struct CreateWebviewArgs {
     #[serde(rename = "dataDirectory")]
     pub data_directory: String,
     pub x: f64,
+    // Android は位置を show_column_webview で別に受け取るため、作成時の縦位置を使わない
+    #[cfg(desktop)]
     pub y: f64,
     pub width: f64,
     pub height: f64,

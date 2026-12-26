@@ -188,11 +188,9 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop' }}
       - run: pnpm install --frozen-lockfile
       - run: pnpm build:inject
-      # 既存コードに Android だけで出る警告があるため、今はコンパイルエラーでだけ失敗させる。
-      # テストは desktop 専用の項目を参照していてコンパイルできないため --all-targets を付けない。
-      # 解消したら `--all-targets -- -D warnings` に上げる。
-      - name: cargo clippy for Android
-        run: cargo clippy --manifest-path src-tauri/Cargo.toml --target aarch64-linux-android
+      # リンクと実行はできないため、テストはコンパイルできることまでを確かめる（--all-targets）。
+      - name: cargo clippy for Android (deny warnings)
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --target aarch64-linux-android --all-targets -- -D warnings
 
   android:
     runs-on: ubuntu-latest
