@@ -137,10 +137,11 @@ pub async fn open_add_account_window(
         log::info!(
             "[open_add_account] launching AddAccount Activity via JNI, account_id={account_id}"
         );
-        match crate::android_bridge::launch_add_account_activity(&account_id) {
-            Ok(()) => log::info!("[open_add_account] AddAccount Activity launched"),
-            Err(e) => log::warn!("[open_add_account] JNI launch error: {e}"),
-        }
+        check_activity_launch(
+            crate::android_bridge::launch_add_account_activity(&account_id),
+            "open_add_account",
+            Some(&data_dir),
+        )?;
     }
 
     log::info!("[open_add_account] entering poll loop");
@@ -452,13 +453,14 @@ pub async fn reauth_account_window(
         log::info!(
             "[reauth_account_window] launching AddAccount Activity (reauth) via JNI, account_id={account_id}"
         );
-        match crate::android_bridge::launch_reauth_account_activity(
-            &account_id,
-            expected_user_id.as_deref(),
-        ) {
-            Ok(()) => log::info!("[reauth_account_window] AddAccount Activity launched"),
-            Err(e) => log::warn!("[reauth_account_window] JNI launch error: {e}"),
-        }
+        check_activity_launch(
+            crate::android_bridge::launch_reauth_account_activity(
+                &account_id,
+                expected_user_id.as_deref(),
+            ),
+            "reauth_account_window",
+            None,
+        )?;
     }
     #[cfg(not(target_os = "android"))]
     {
@@ -524,6 +526,23 @@ fn cleanup_created_data_dir(data_dir: &Path) {
             data_dir.display()
         );
     }
+}
+
+/// ログイン画面（AddAccount Activity）を起動した結果を確かめる。失敗なら作成済みの保存先を消してエラーを返す
+/// （起動していない画面の結果を待ち続けないため）。
+#[cfg(any(test, target_os = "android"))]
+fn check_activity_launch(
+    result: Result<(), String>,
+    log_tag: &str,
+    created_data_dir: Option<&Path>,
+) -> Result<(), String> {
+    result.map_err(|e| {
+        log::warn!("[{log_tag}] failed to launch AddAccount Activity: {e}");
+        if let Some(dir) = created_data_dir {
+            cleanup_created_data_dir(dir);
+        }
+        format!("launch-failed: {e}")
+    })
 }
 
 /// 削除対象パスが accounts ルートの「配下」であることを検証する（ルート自体・外部・.. 参照は拒否）。
@@ -670,6 +689,34 @@ mod tests {
         cleanup_created_data_dir(&dir);
 
         assert!(!dir.exists());
+    }
+
+    #[test]
+    fn ログイン画面の起動に失敗すると作成済みの保存先を消してエラーを返す() {
+        let dir = std::env::temp_dir().join(format!("mcx-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let result = check_activity_launch(Err("no activity".to_string()), "test", Some(&dir));
+
+        assert!(result.is_err());
+        assert!(!dir.exists());
+    }
+
+    #[test]
+    fn 保存先を作っていない再認証でも起動に失敗すればエラーを返す() {
+        assert!(check_activity_launch(Err("no activity".to_string()), "test", None).is_err());
+    }
+
+    #[test]
+    fn ログイン画面を起動できれば保存先を残して続ける() {
+        let dir = std::env::temp_dir().join(format!("mcx-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let result = check_activity_launch(Ok(()), "test", Some(&dir));
+
+        assert!(result.is_ok());
+        assert!(dir.exists());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
