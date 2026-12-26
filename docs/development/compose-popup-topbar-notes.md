@@ -36,6 +36,7 @@
 ## ポップアップ（投稿・アカウントセッション切り替え）
 
 - Tauri v2 の `WebviewWindow` は作成後に `data_directory` を変更できない。そのためポップアップのアカウント（セッション）切り替えは「現在ウィンドウを `close()` → 同位置・同サイズで新ウィンドウを再作成」という設計になっている。同種のセッション切り替え UI を今後作る際は必ずこの制約に当たる。
+- **切替後に `target_href`（読み込み後に自動でクリックするリンク）を渡すのは、写真・動画のページだけ。** 投稿の個別ページなどにはページ自身へのリンク（投稿時刻）があり、現在の URL をそのまま渡すと「クリック → 読み込み → クリック」を約 0.4 秒ごとに繰り返す。
 - ツールバー高さ（40px）は inject 側の定数（`popup_toolbar.ts` の `TOOLBAR_HEIGHT`）と、コンポーズウィンドウの高さ（`compose.rs` の `COMPOSE_WINDOW_HEIGHT` = コンテンツ 540px + ツールバー 40px）の**両方にマジックナンバーとして重複**している。ツールバー高さを変更する場合は両方を同期する必要があり、キーボードショートカット追加時の複数箇所同期と同種のデグレしやすいポイント。`popup_toolbar_space.ts` は高さを定数で持たず、`window.__mcxReserveToolbarSpace(toolbar, TOOLBAR_HEIGHT, addEndSpace)` の引数で受け取るので、重複箇所は増えていない。
 - ツールバーは inject スクリプト（`popup_toolbar.ts`）が DOM の下端に `position: fixed; bottom: 0; z-index: 99999` で注入する方式。これは同一 WebView 内への注入なので z-index が機能する。親子 WebView 間で z-index が機能しない（`CLAUDE.md` 記載）話とは別の話であり、混同しないこと。
 

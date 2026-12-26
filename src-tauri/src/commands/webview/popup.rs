@@ -761,6 +761,22 @@ fn apply_popup_bounds<'a>(
         .position(p.x as f64 / scale, p.y as f64 / scale)
 }
 
+/// アカウント切替で開き直したページで自動クリックするリンク（`build_popup_init` の `target_href`）を決める（純粋関数）。
+/// 写真・動画のページは、開いたときと同じくビューアを開くためにその URL を渡す。それ以外は空にする。
+/// 投稿のページなどにはページ自身へのリンクがあり、渡すとクリックと読み込みを際限なく繰り返す。
+#[cfg(not(target_os = "android"))]
+fn auto_click_target_after_switch(url: &str) -> &str {
+    let is_media_viewer = url::Url::parse(url).is_ok_and(|parsed| {
+        let segments: Vec<&str> = parsed.path_segments().into_iter().flatten().collect();
+        matches!(segments.as_slice(), [_, "status", _, "photo" | "video", _])
+    });
+    if is_media_viewer {
+        url
+    } else {
+        ""
+    }
+}
+
 /// アカウントを切り替えようとしている投稿ウィンドウが、まだ常駐のものかを確かめる。
 /// 投稿ウィンドウを開く操作と重なって先に置き換えられていたら、2 つ目を作らずに断る。
 #[cfg(any(desktop, target_os = "android"))]
@@ -811,7 +827,12 @@ async fn switch_popup_session_window(
     let PopupInit {
         label: new_label,
         init_script: popup_init,
-    } = build_popup_init(&app, labels::POPUP_PREFIX, &account_id, &url);
+    } = build_popup_init(
+        &app,
+        labels::POPUP_PREFIX,
+        &account_id,
+        auto_click_target_after_switch(&url),
+    );
 
     // 追跡ラベルの付け替えは、旧ウィンドウを実際に破棄する（close）前に行う
     // （破棄イベントが飛んできた時点で追跡ラベルが更新済みでないと、切替を「閉じた」と誤検知するため）。
@@ -1133,6 +1154,26 @@ mod tests {
             open_recording_account(&state, "popup-2", "account-1", || Err("failed".to_string()));
         assert!(failed.is_err());
         assert_eq!(account("popup-2"), None);
+    }
+
+    #[test]
+    fn アカウント切替後の自動クリックは写真と動画のページでだけ行う() {
+        for url in [
+            "https://x.com/user/status/1/photo/2",
+            "https://x.com/user/status/1/video/1?s=20",
+        ] {
+            assert_eq!(auto_click_target_after_switch(url), url);
+        }
+        // ページ自身へのリンクがあり、クリックすると読み込みを繰り返す
+        for url in [
+            "https://x.com/user/status/1",
+            "https://x.com/i/status/1",
+            "https://x.com/user",
+            "https://x.com/home",
+            "https://x.com/settings/display",
+        ] {
+            assert_eq!(auto_click_target_after_switch(url), "", "{url}");
+        }
     }
 
     #[test]
