@@ -182,6 +182,33 @@ describe("プリセットで戻した外部サイトカラムのデータフォ�
     expect(pending()).toEqual([]);
   });
 
+  it("再実行がほかの削除を待つ間に戻してまた閉じたカラムのフォルダは、削除予定に残る", async () => {
+    recordLeftoverDataDirectories([dirOf("x"), dirOf("slow")], [], []);
+    let finishSlow!: () => void;
+    const base = mockInvoke.getMockImplementation()!;
+    mockInvoke.mockImplementation((cmd, args) => {
+      const target = args as { dataDirectory?: string } | undefined;
+      if (target?.dataDirectory === dirOf("slow")) {
+        return new Promise((resolve) => (finishSlow = () => resolve(false)));
+      }
+      // 閉じたカラムのフォルダは消せずに残る
+      if (cmd === IPC_COMMANDS.DELETE_EXTERNAL_COLUMN_DATA) {
+        return Promise.resolve(dirOf("x"));
+      }
+      return base(cmd, args);
+    });
+    setup([], [dirOf("x"), dirOf("slow")]);
+    const retried = renderRetry()();
+    await vi.waitFor(() => expect(finishSlow).toBeDefined());
+
+    store().loadPreset("with-x");
+    await renderColumnRemoval()("x");
+    finishSlow();
+    await retried;
+
+    expect(pending()).toEqual([dirOf("x")]);
+  });
+
   it("以前の版が残した、現存する外部カラムのフォルダは、設定の読み込み時に予定から外れる", async () => {
     mockInvoke.mockResolvedValue({
       settings: {
