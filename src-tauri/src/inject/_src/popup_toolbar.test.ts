@@ -474,6 +474,53 @@ describe("inject/popup_toolbar の各カラムに適用ボタン", () => {
     return button;
   }
 
+  describe("適用の結果の表示", () => {
+    beforeEach(() => {
+      const settings = { local: { themeColor: "blue" } };
+      const respond = (result: unknown): object => {
+        const request = { result, onsuccess: null as unknown };
+        queueMicrotask(() =>
+          (request.onsuccess as (e: unknown) => void)({ target: request }),
+        );
+        return request;
+      };
+      const objectStore = (): object => ({ get: () => respond(settings) });
+      vi.stubGlobal("indexedDB", {
+        open: () => respond({ transaction: () => ({ objectStore }) }),
+      });
+    });
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      vi.stubGlobal("MutationObserver", TrackingMutationObserver);
+    });
+
+    async function applyAndReadStatus(): Promise<string | null | undefined> {
+      await importToolbar();
+      getApplySettingsButton().click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      return document.getElementById("tv-popup-apply-settings-status")
+        ?.textContent;
+    }
+
+    it("要求が拒否されたら適用できなかったことを表示し、ボタンを再び押せる", async () => {
+      tauriInvokeMock.mockRejectedValueOnce(new Error("denied"));
+
+      expect(await applyAndReadStatus()).toBe("各カラムに適用できませんでした");
+      expect(getApplySettingsButton().disabled).toBe(false);
+    });
+
+    it("要求を送る手段が無ければ適用できなかったことを表示する", async () => {
+      window.__TAURI__ = undefined;
+
+      expect(await applyAndReadStatus()).toBe("各カラムに適用できませんでした");
+    });
+
+    it("要求が受け付けられたら適用したことを表示する", async () => {
+      expect(await applyAndReadStatus()).toBe("各カラムに適用しました");
+    });
+  });
+
   it("ツールバーに各カラムに適用ボタンが追加される", async () => {
     await importToolbar();
 
@@ -1089,6 +1136,90 @@ describe("inject/popup_toolbar の動画ダウンロード進捗イベント受�
     vi.advanceTimersByTime(3000);
 
     expect(getStatus().textContent).toBe("ダウンロード中 50%");
+  });
+
+  describe("ダウンロードの要求が拒否されたとき", () => {
+    beforeEach(async () => {
+      const video = document.createElement("div");
+      video.dataset.testid = "videoComponent";
+      document.body.appendChild(video);
+      attachFiber(video, PLAYER_PROPS);
+      await importToolbar();
+    });
+
+    afterEach(() => {
+      document.querySelector('[data-testid="videoComponent"]')?.remove();
+    });
+
+    async function failDownload(): Promise<void> {
+      tauriInvokeMock.mockRejectedValueOnce(new Error("no variant"));
+      clickDownloadButton();
+      await vi.advanceTimersByTimeAsync(0);
+    }
+
+    it("開始前に失敗したら失敗を表示し、3秒後に消す", async () => {
+      await failDownload();
+
+      expect(getStatus().textContent).toBe("ダウンロード失敗");
+
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(getStatus().textContent).toBe("");
+    });
+
+    it("失敗の進捗が表示済みなら上書きしない", async () => {
+      let reject: (reason: unknown) => void = () => {};
+      tauriInvokeMock.mockReturnValueOnce(
+        new Promise((_resolve, rejectPromise) => {
+          reject = rejectPromise;
+        }),
+      );
+      clickDownloadButton();
+      getListenHandler()({
+        event: "video-download-progress",
+        payload: {
+          fileIndex: 1,
+          fileCount: 2,
+          current: 0,
+          total: null,
+          phase: "failed",
+        },
+      });
+
+      reject(new Error("failed"));
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(getStatus().textContent).toBe("ダウンロード失敗 (1/2)");
+    });
+
+    it("前の表示を消すタイマーが新しい表示を消さない", async () => {
+      await failDownload();
+      await vi.advanceTimersByTimeAsync(2000);
+      await failDownload();
+
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(getStatus().textContent).toBe("ダウンロード失敗");
+
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(getStatus().textContent).toBe("");
+    });
+
+    it("前の表示を消すタイマーがダウンロード中の表示を消さない", async () => {
+      await failDownload();
+      getListenHandler()({
+        event: "video-download-progress",
+        payload: {
+          fileIndex: 1,
+          fileCount: 1,
+          current: 0,
+          total: null,
+          phase: "downloading",
+        },
+      });
+
+      await vi.advanceTimersByTimeAsync(3000);
+
+      expect(getStatus().textContent).toBe("ダウンロード中");
+    });
   });
 
   it("phaseがcompletedを受信すると一定時間後にテキストが消える", async () => {

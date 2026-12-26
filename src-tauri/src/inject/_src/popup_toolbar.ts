@@ -288,23 +288,25 @@ function extractVideoIdFromPlayer(startEl?: Element | null): string | null {
   // 対象リンクが現れるのを待つ最大時間（ms）。
   const AUTO_CLICK_TIMEOUT_MS = 10000;
 
+  // 結果（成功したか）を onSettled に渡す。invoke が無い・同期で throw した場合も失敗として扱う。
   function tauriInvoke(
     cmd: string,
     args: Record<string, unknown>,
-    onSettled?: () => void,
+    onSettled?: (succeeded: boolean) => void,
   ): void {
     const invoke = resolveInvoke();
-    if (invoke) {
-      invoke(cmd, args)
-        .catch(function (err: unknown) {
-          console.error("[popup_toolbar]", err);
-        })
-        .finally(function () {
-          onSettled?.();
-        });
-    } else {
-      onSettled?.();
+    if (!invoke) {
+      onSettled?.(false);
+      return;
     }
+    const request = async (): Promise<unknown> => invoke(cmd, args);
+    request().then(
+      () => onSettled?.(true),
+      (err: unknown) => {
+        console.error("[popup_toolbar]", err);
+        onSettled?.(false);
+      },
+    );
   }
 
   // Android ネイティブブリッジ（addWebMessageListener で公開される postMessage）へ、
@@ -438,22 +440,32 @@ function extractVideoIdFromPlayer(startEl?: Element | null): string | null {
       hasVideo && !onHiddenTimeline && canRequestVideoDownload() ? "" : "none";
   }
 
-  /** downloadStatus を一定時間後に空にする（メッセージ自体は呼び出し側で設定済みの前提）。 */
-  function clearDownloadFeedbackAfterDelay(): void {
-    setTimeout(() => {
+  // 表示を差し替えたら前の消去タイマーを取り消す（新しい表示を途中で消さないため）。
+  let downloadFeedbackTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function setDownloadStatus(message: string, autoClear: boolean): void {
+    clearTimeout(downloadFeedbackTimer);
+    downloadStatus.textContent = message;
+    if (!autoClear) return;
+    downloadFeedbackTimer = setTimeout(() => {
       downloadStatus.textContent = "";
     }, FEEDBACK_CLEAR_DELAY_MS);
   }
 
-  function showDownloadFeedback(message: string): void {
-    downloadStatus.textContent = message;
-    clearDownloadFeedbackAfterDelay();
+  // 現在のダウンロードで最後に受け取った進捗。
+  let lastDownloadPhase: VideoDownloadProgressPayload["phase"] | null = null;
+
+  function onDownloadSettled(succeeded: boolean): void {
+    downloadButton.disabled = false;
+    // 失敗の進捗（ファイル番号付き）が表示済みなら、そちらを優先する
+    if (succeeded || lastDownloadPhase === "failed") return;
+    setDownloadStatus(tr("popupToolbar.download.failed", { file: "" }), true);
   }
 
   downloadButton.addEventListener("click", function () {
     const variants = extractVideoVariantsFromPlayer();
     if (!variants) {
-      showDownloadFeedback(tr("popupToolbar.playBeforeDownload"));
+      setDownloadStatus(tr("popupToolbar.playBeforeDownload"), true);
       return;
     }
     const suggestedFileName = extractVideoIdFromPlayer() ?? "";
@@ -469,9 +481,12 @@ function extractVideoIdFromPlayer(startEl?: Element | null): string | null {
       return;
     }
     downloadButton.disabled = true;
-    tauriInvoke(DOWNLOAD_VIDEO, { variants, suggestedFileName }, function () {
-      downloadButton.disabled = false;
-    });
+    lastDownloadPhase = null;
+    tauriInvoke(
+      DOWNLOAD_VIDEO,
+      { variants, suggestedFileName },
+      onDownloadSettled,
+    );
   });
 
   const applySettingsButton = document.createElement("button");
@@ -485,9 +500,13 @@ function extractVideoIdFromPlayer(startEl?: Element | null): string | null {
   applySettingsStatus.id = "tv-popup-apply-settings-status";
   applySettingsStatus.style.cssText = STATUS_SPAN_STYLE;
 
-  /** applySettingsStatus を一定時間後に空にする。 */
-  function clearApplySettingsFeedbackAfterDelay(): void {
-    setTimeout(() => {
+  let applySettingsFeedbackTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /** 適用の結果を一定時間だけ表示する。 */
+  function showApplySettingsFeedback(message: string): void {
+    clearTimeout(applySettingsFeedbackTimer);
+    applySettingsStatus.textContent = message;
+    applySettingsFeedbackTimer = setTimeout(() => {
       applySettingsStatus.textContent = "";
     }, FEEDBACK_CLEAR_DELAY_MS);
   }
@@ -503,8 +522,7 @@ function extractVideoIdFromPlayer(startEl?: Element | null): string | null {
       g.onsuccess = function () {
         const value = g.result;
         if (!value || !value.local) {
-          applySettingsStatus.textContent = tr("popupToolbar.settingsNotFound");
-          clearApplySettingsFeedbackAfterDelay();
+          showApplySettingsFeedback(tr("popupToolbar.settingsNotFound"));
           return;
         }
         // ホワイトリストのフィールドのみ抽出して送信する。
@@ -520,10 +538,11 @@ function extractVideoIdFromPlayer(startEl?: Element | null): string | null {
           nightMode: readNightModeCookie(document.cookie),
         });
         applySettingsButton.disabled = true;
-        const onDone = function () {
+        const onDone = function (succeeded: boolean) {
           applySettingsButton.disabled = false;
-          applySettingsStatus.textContent = tr("popupToolbar.applied");
-          clearApplySettingsFeedbackAfterDelay();
+          showApplySettingsFeedback(
+            tr(succeeded ? "popupToolbar.applied" : "popupToolbar.applyFailed"),
+          );
         };
         // Android ブリッジ優先、その次に Tauri IPC。
         const androidBridge = window.__mcxPopupBridge;
@@ -533,7 +552,7 @@ function extractVideoIdFromPlayer(startEl?: Element | null): string | null {
             accountId: currentAccountId,
             snapshot,
           });
-          onDone();
+          onDone(true);
           return;
         }
         tauriInvoke(
@@ -623,10 +642,11 @@ function extractVideoIdFromPlayer(startEl?: Element | null): string | null {
     listen<VideoDownloadProgressPayload>(
       VIDEO_DOWNLOAD_PROGRESS,
       function (e) {
-        downloadStatus.textContent = formatVideoDownloadProgressText(e.payload);
-        if (e.payload.phase !== "downloading") {
-          clearDownloadFeedbackAfterDelay();
-        }
+        lastDownloadPhase = e.payload.phase;
+        setDownloadStatus(
+          formatVideoDownloadProgressText(e.payload),
+          e.payload.phase !== "downloading",
+        );
       },
       ownLabel ? { target: ownLabel } : undefined,
     ).catch(function (err: unknown) {
