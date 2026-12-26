@@ -12,6 +12,7 @@ jobs:
   create-release:
     permissions:
       contents: write
+      actions: read
     runs-on: ubuntu-latest
     outputs:
       release_id: ${{ steps.create.outputs.result }}
@@ -21,6 +22,25 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+      # CI が失敗したコミットから署名付きの成果物を作らない。desktop / android はこのジョブを待つので、
+      # タグと下書きを作る前にここで1回だけ確認する。main へのマージ直後に始めても、CI の完了を待つ。
+      - name: Wait for CI to succeed on this commit
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const path = require("node:path");
+            const { pathToFileURL } = require("node:url");
+            const { waitForCiSuccess } = await import(
+              pathToFileURL(
+                path.join(process.env.GITHUB_WORKSPACE, "scripts", "ciGate.mjs"),
+              ).href,
+            );
+            await waitForCiSuccess({
+              github,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              sha: context.sha,
+            });
       - name: Read version from tauri.conf.json
         id: version
         run: echo "version=$(jq -r .version src-tauri/tauri.conf.json)" >> "$GITHUB_OUTPUT"
@@ -264,7 +284,10 @@ jobs:
 
   # tauri-action v1 の latest.json は url が api.github.com（未認証は 60回/時/IP の上限がある）になるため、
   # github.com の releases/latest/download へ書き換える。想定外の内容ならここで失敗する。
-  # リリースは常に draft で手動公開だが、公開操作は止められないので、このジョブが成功するまで公開しないこと。
+  # 更新ダイアログに出る notes にも、この時点のリリース本文を入れる。下書きの本文を手直ししたら、
+  # 公開する前にこのジョブだけを再実行する（create-release から再実行すると本文が自動生成に戻る）。
+  # リリースは常に draft で手動公開だが、公開操作は止められないので、全ジョブ（最後の publish-release まで）が
+  # 成功するまで公開しないこと。このジョブは android を待たないため、これだけの成功では APK が無いことがある。
   rewrite-updater-json:
     permissions:
       contents: write
@@ -272,7 +295,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Rewrite download URLs in latest.json
+      - name: Rewrite download URLs and notes in latest.json
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           RELEASE_ID: ${{ needs.create-release.outputs.release_id }}
@@ -370,8 +393,11 @@ jobs:
           path: src-tauri/gen/android/app/build/outputs/apk/**/*release*.apk
           if-no-files-found: warn
 
+  # 全ジョブの成功を示す最後のジョブ。これが成功したら、人が下書きを確認して公開する。
+  # リリースの状態は変えない（draft: true を送ると、先に公開されたリリースを下書きへ戻してしまう）。
   publish-release:
     permissions:
+      # 下書きリリースの取得には書き込み権限が要る
       contents: write
     needs: [create-release, desktop, android, rewrite-updater-json]
     runs-on: ubuntu-latest
@@ -381,9 +407,13 @@ jobs:
           RELEASE_ID: ${{ needs.create-release.outputs.release_id }}
         with:
           script: |
-            await github.rest.repos.updateRelease({
+            const { data: release } = await github.rest.repos.getRelease({
               owner: context.repo.owner,
               repo: context.repo.repo,
               release_id: Number(process.env.RELEASE_ID),
-              draft: true,
             });
+            if (release.draft) {
+              core.notice(`all jobs succeeded; ready to publish: ${release.html_url}`);
+            } else {
+              core.warning(`release was published before all jobs finished: ${release.html_url}`);
+            }
