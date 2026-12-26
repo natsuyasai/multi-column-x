@@ -108,8 +108,6 @@ export const IPC_EVENTS = {
   ACCOUNT_LOGIN_COMPLETE: "account-login-complete",
   /** WebView 横スクロール量（inject script → TS listen） */
   WEBVIEW_SCROLL: "webview-scroll",
-  /** 最前面ポップアップを閉じる（Android JNI → TS listen） */
-  CLOSE_TOPMOST_POPUP: "close-topmost-popup",
   /** 新着投稿カウント（inject script invoke → TS listen）{ label, count } */
   WEBVIEW_NEW_POSTS_COUNT: "webview-new-posts-count",
   /** キーボードショートカット（inject script invoke → TS listen）キー種別文字列 */

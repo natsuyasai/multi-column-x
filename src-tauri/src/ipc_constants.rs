@@ -10,8 +10,6 @@ pub mod events {
     pub const ACCOUNT_LOGIN_COMPLETE: &str = "account-login-complete";
     /// WebView 横スクロール量通知（inject script invoke → TS listen）
     pub const WEBVIEW_SCROLL: &str = "webview-scroll";
-    /// 最前面ポップアップを閉じる（Android JNI → TS listen）
-    pub const CLOSE_TOPMOST_POPUP: &str = "close-topmost-popup";
     /// 新着投稿カウント（inject script invoke → TS listen）{ label, count }
     pub const WEBVIEW_NEW_POSTS_COUNT: &str = "webview-new-posts-count";
     /// キーボードショートカット（inject script invoke → TS listen）キー種別文字列
@@ -116,7 +114,6 @@ mod tests {
         let actual = [
             ("ACCOUNT_LOGIN_COMPLETE", events::ACCOUNT_LOGIN_COMPLETE),
             ("WEBVIEW_SCROLL", events::WEBVIEW_SCROLL),
-            ("CLOSE_TOPMOST_POPUP", events::CLOSE_TOPMOST_POPUP),
             ("WEBVIEW_NEW_POSTS_COUNT", events::WEBVIEW_NEW_POSTS_COUNT),
             (
                 "WEBVIEW_KEYBOARD_SHORTCUT",

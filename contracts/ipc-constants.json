@@ -59,7 +59,6 @@
   "events": {
     "ACCOUNT_LOGIN_COMPLETE": "account-login-complete",
     "WEBVIEW_SCROLL": "webview-scroll",
-    "CLOSE_TOPMOST_POPUP": "close-topmost-popup",
     "WEBVIEW_NEW_POSTS_COUNT": "webview-new-posts-count",
     "WEBVIEW_KEYBOARD_SHORTCUT": "webview-keyboard-shortcut",
     "COLUMN_WEBVIEW_CRASHED": "column-webview-crashed",
