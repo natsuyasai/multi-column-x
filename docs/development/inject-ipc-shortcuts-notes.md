@@ -108,7 +108,7 @@ inject スクリプトは X(twitter.com) の実 DOM 構造に依存する。X �
 
 ## 既知の制約: ポップアップのアカウント切替は操作なしでも呼べる
 
-ポップアップと投稿ウィンドウのアカウント切替（`popup_toolbar.ts` → `switch_popup_session`、Android は `PopupSessionBridge`）は、X のページのスクリプトからも利用者の操作なしに呼べる。できるのは「同じ X のページを、登録済みの別アカウントで開き直す」ことまでで、別アカウントの Cookie や保存先は読めず、X 以外のページや任意の URL も開けない（PC は表示中の URL を Rust が読む。Android はページの申告だが X に限る）。
+ポップアップと投稿ウィンドウのアカウント切替（`popup_toolbar.ts` → `switch_popup_session`、Android は `PopupSessionBridge`）は、X のページのスクリプトからも利用者の操作なしに呼べる。できるのは「同じ X のページを、登録済みの別アカウントで開き直す」ことまでで、別アカウントの Cookie や保存先は読めず、X 以外のページや任意の URL も開けない（表示中の URL とアカウントは、PC は Rust、Android は Kotlin のブリッジが確定し、ページの申告は使わない）。
 
 2026-12-26 に利用者の操作へ結び付ける方法を検討し、影響に対して変更が大きいため見送った。
 
@@ -129,7 +129,7 @@ inject スクリプトは X(twitter.com) の実 DOM 構造に依存する。X �
 - コマンド名・イベント名・ラベルプレフィックスを変更する際は、Rust 側の IPC 定数定義・TS 側の IPC 定数定義・inject 側の参照用定数ファイル（`_src/constants.ts`）・各 inject スクリプトのローカル定数・両方の `window` 型定義、という**5箇所同期**が必要。ショートカット追加時の複数箇所同期と同種の、より広い範囲に及ぶ配線ルールとして把握しておくこと。
 - Android のメディアのポップアップ用ブリッジの JS 名 `__mcxMediaPopupBridge` は、`MainActivity.kt`（`MEDIA_POPUP_BRIDGE_JS_NAME`）と inject（`image_popup.ts` / `video_long_press_menu.ts`）、`types.d.ts` で一致させる。複数カラム表示フラグ `window.__mcxMultiColumnActive` は Kotlin（`MediaPopupFlagSync.kt` の `mediaPopupFlagScript`）が設定する。詳細は `android-notes.md`「メディアのポップアップ（複数カラム表示時）」。
 - Android の長押しの拡大表示用ブリッジの JS 名 `__mcxMediaPreviewBridge` は、`MainActivity.kt`（`MEDIA_PREVIEW_BRIDGE_JS_NAME`）と inject（`media_preview_touch.ts`）、`types.d.ts` で一致させる。ネイティブが呼び返す `window.__mcxMediaPreviewTouch`（`onPlaying` / `onClosed` / `onPopupSelected`）の名前は `MediaLayerController.kt` の `mediaPreviewCallbackScript` と一致させる。詳細は `android-notes.md`「メディアの拡大表示（長押し）」。
-- `window.__mcxVideoMenuInfo.popupUrl(element)` は、`video_long_press_menu.ts` が公開し `media_preview_touch.ts` が読む受け口（inject のエントリ間は import できないため）。動画ポップアップを開ける条件を満たすときだけ表示ページの URL を返す。ポップアップの起動スクリプトには `video_long_press_menu` が無いので、ポップアップ内のメニューに「ポップアップで表示」は出ない。表示ページの URL の `/video/<n>` の n は `findLongPressMediaIndex` が数える。数え方は `image_popup.ts` の `findMediaIndex` と同じ（`tweetPhoto` と、`tweetPhoto` に包まれない `previewInterstitial`）にする。
+- `window.__mcxVideoMenuInfo.popupUrl(element)` は、`video_long_press_menu.ts` が公開し `media_preview_touch.ts` が読む受け口（inject のエントリ間は import できないため）。動画ポップアップを開ける条件を満たすときだけ表示ページの URL を返す。ポップアップの起動スクリプトには `video_long_press_menu` が無いので、ポップアップ内のメニューに「ポップアップで表示」は出ない。表示ページの URL の `/video/<n>` の n は共有ハブが数える（新しい画面は `mediaIndexOf`、旧画面は `mediaIndexIn`。旧画面で数えるのは `tweetPhoto` と、`tweetPhoto` に包まれない `previewInterstitial`）。
 - ページ内に作るメニュー（`video_long_press_menu.ts` の `#tv-video-long-press-menu`、`context_menu.ts` の `#tv-context-menu`）は、ページの移動（`popstate`、呼んだ後に `location.href` が変わる `pushState` / `replaceState`、非表示、`pagehide`）で閉じる。Android の戻る操作は `WebView.goBack()` で SPA の履歴が戻り `popstate` が起きるため、クリックでしか閉じないとビューアを閉じた後もメニューが残る。履歴フックは各ファイルの即時関数内で 1 回だけ包み、元の関数へ this・引数・戻り値をそのまま渡す（`return_to_last_read.ts` の履歴フックと共存させる）。URL が変わらない `replaceState`（X は `/mediaviewer` を `/mediaViewer` に書き換える）では閉じない。
 
 ### 既知の警告（対応不要）: X ページの DevTools に出る `ipc.localhost` の CSP 違反
@@ -149,7 +149,7 @@ inject の自前 UI 文言（ポップアップで開くメニュー、ヘッダ
 - **import しない理由**: 各エントリは独立した IIFE で、複数エントリから同じモジュールを import すると Rollup が共有チャンクを生成し、`include_str!` での連結が壊れる。そのため各エントリは必ず `window.__mcxI18n` 経由で参照する（型は `types.d.ts`）。
 - **`__mcxLang` が `config` でない理由**: 初期言語は `window.__mcxLang`（"ja" | "en"）を Rust がハブより前に定義する。`config_script` の配列長・キー順は既存テストが固定しているため、言語は config に入れず別グローバルにしている。
 - **辞書の追加手順**: 手順: `.claude/skills/inject-script-dev/i18n-dictionary.md`。`i18n.contract.test.ts` がキー集合・補間変数名の一致と日本語直書きを検査する。
-- **翻訳しない日本語**: X の画面（DOM）と照合する値（`hide_ad.ts` / `return_to_last_read_logic.ts` の `AD_TEXTS`、`notification_header_hide.ts` の `aria-label="通知タイムライン"`、`headerCustomizerTypes.ts` のキーと `ariaLabel`）は翻訳せず、`i18n.contract.test.ts` の許可リスト（ファイル＋部分文字列＋理由）に載せる。新たに照合用の日本語を足すときは許可リストに理由付きで追加する。未使用の許可項目が残っていてもテストが失敗する。
+- **翻訳しない日本語**: X の画面（DOM）と照合する値（`hide_ad.ts` / `return_to_last_read_logic.ts` の `AD_TEXTS`、`headerCustomizerTypes.ts` のキーと `ariaLabel`）は翻訳せず、`i18n.contract.test.ts` の許可リスト（ファイル＋部分文字列＋理由）に載せる。新たに照合用の日本語を足すときは許可リストに理由付きで追加する。未使用の許可項目が残っていてもテストが失敗する。
 - **即時反映**: カラムは設定画面で言語を適用すると全カラムへ `WEBVIEW_SCRIPTS.setInjectLanguage(lang)` を送り、再読み込みなしで切り替わる。`setInjectLanguage` は "ja" 以外を "en" に丸め、任意の文字列を埋め込まない。グローバル名 `__mcxI18n` は Rust の `globals::MCX_I18N` と `contracts/ipc-constants.json` で同期され、`__multiColumnX` と同様に `ipc.ts` の eval テンプレートへ直接埋め込まれている（名前を変えるときはここも更新）。
 - **ポップアップ**: 即時反映の対象外。作成時の言語（`current_ui_lang`）で初期化され、新しく開くものから反映される。
 
@@ -178,17 +178,23 @@ inject の自前 UI 文言（ポップアップで開くメニュー、ヘッダ
 
 上の表は刷新前の X の実測。新しい X（`li[data-index]` のセル・`button[role=tab]`）では次のとおり変わる。**取得が起きたかは fetch（Playwright の `page.on('request')` など）で観測して判定する**（DOM の変化や画面だけでは新着が無かっただけと区別できない）。
 
-| ページ（新しい X）             | 方式                                                       | 実測                                                                                                                                                      |
-| ------------------------------ | ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| おすすめ・リストタブ（ホーム） | 選択中のボタンのタブの再クリック（`reselectTab`）          | `HomeTimeline` / `ListTimeline`（Windows・Android とも取得される）。`a[role=tab]`（探索ページなど）は押すと URL が変わるので押さない（`tagName !== "A"`） |
-| フォロー中（ピルが無いとき）   | Windows: 「.」キー / Android: プルして更新（タッチの再現） | `HomeLatestTimelineQuery`。focus・visibilitychange・スクロール往復では Windows・Android とも取得されない（0/N）                                           |
-| 検索                           | Windows: 「.」キー / Android: プルして更新（タッチの再現） | `SearchByRawQuery`。位置の読み出しのずらし・スクロール往復・選択中タブの再クリックでは取得されない                                                        |
-| 通知                           | `visibilitychange`（従来どおり）                           | `NotificationsTimeline`                                                                                                                                   |
+| ページ（新しい X）             | 方式                                                           | 実測                                                                                                                                                      |
+| ------------------------------ | -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| おすすめ・リストタブ（ホーム） | 選択中のボタンのタブの再クリック（`reselectTab`）              | `HomeTimeline` / `ListTimeline`（Windows・Android とも取得される）。`a[role=tab]`（探索ページなど）は押すと URL が変わるので押さない（`tagName !== "A"`） |
+| フォロー中（ピルが無いとき）   | Windows: 「.」キー / Android: プルして更新（タッチの再現）     | `HomeLatestTimelineQuery`。focus・visibilitychange・スクロール往復では Windows・Android とも取得されない（0/N）                                           |
+| 検索                           | Windows: 「.」キー / Android: プルして更新（タッチの再現）     | `SearchByRawQuery`。位置の読み出しのずらし・スクロール往復・選択中タブの再クリックでは取得されない                                                        |
+| 通知                           | `visibilitychange`（従来どおり）。Android の手動更新だけはプル | `NotificationsTimeline`（下記「通知の更新」）                                                                                                             |
 
-- 「.」キー（`dispatchRefreshShortcut`）: X の「新しいポストを読み込む」ショートカット。`document` へ keydown / keyup を送る。入力中（`isEditableTarget(activeElement)`）は送らない。**Android の新しい X は「.」を無視する**（ホーム・検索で取得 0）ので、Android（`__multiColumnXConfig.mediaPopupRequiresMultiColumn`）はプルを使う。
-- プルして更新（`dispatchPullToRefresh`）: `touchstart` → `touchmove` を 15px ずつ（約 16ms 間隔）450px 下へ → `touchend` を、指の位置（画面中央・y=400）にある**要素**へ送る。`document.body` / `section` / `main` へ送ると X は反応しない（実測: 要素 3/3、body は 1/4 以下）。先頭へ戻した直後（`triggerReload(true)` のスクロール直後）は X がスクロール位置を更新する前で無視されるため、250ms 待ってから始める（待ち 0ms: 1/3、100ms: 3/3、250ms: 3/3）。実測は Android エミュレータ（フォロー中 4/4、検索 3/3）。
-- 自前で送る入力（キー・タッチ）は `dispatchingOwnInput` の間だけユーザー操作・更新ローディングバーの合図・押下中の判定に数えない（数えるとプル後に自動更新が止まる／自動更新でバーが出る）。
+- 「.」キー（`dispatchRefreshShortcut`）: X の「新しいポストを読み込む」ショートカット。`document` へ keydown / keyup を送る。入力中（`isTyping`: 変換中・10 秒以内の入力・ダイアログの中・書きかけの投稿）は送らない。入力欄にフォーカスが残っているだけなら送る。X は `document.activeElement` が入力欄だと「.」を無視する（実測）ので、送る間だけフォーカスが無いように見せ、取得の 0.5〜0.8 秒後に X が外すフォーカスは入力欄へ戻す。**Android の新しい X は「.」を無視する**（ホーム・検索で取得 0）ので、Android（`__multiColumnXConfig.mediaPopupRequiresMultiColumn`）はプルを使う。
+- プルして更新（`dispatchPullToRefresh`）: `touchstart` → `touchmove` を 15px ずつ（約 16ms 間隔）450px 下へ → `touchend` を、指の位置（画面中央・y=400）にある**要素**へ送る。`document.body` / `section` / `main` へ送ると X は反応しない（実測: 要素 3/3、body は 1/4 以下）。先頭へ戻した直後（`triggerReload(true)` のスクロール直後）は X がスクロール位置を更新する前で無視されるため、250ms 待ってから始める（待ち 0ms: 1/3、100ms: 3/3、250ms: 3/3）。実測は Android エミュレータ（フォロー中 4/4、検索 3/3）。始めるのは、先頭を表示していて、利用者が触れておらず、指の位置がタイムラインの上のときだけ（`canStartPullAt`）。指の位置は画面中央で、y は 400px か高さの半分の小さい方。それが一覧の下端より下なら一覧の中ほどにする（**一覧の下の余白へ送っても X は反応しない**。結果 0 件の検索で、余白は 0/6、一覧の中は 6/6）。途中でページの変化・スクロール・利用者のタッチ・ダイアログ・拡大表示があれば `touchcancel` で取り消す。引き下げると一覧が動くので、途中では指の位置がタイムラインの上かを見ない。非表示のページでは始めない。
+- **新着ピルの自動クリック**: 押すと先頭へ移動するので、利用者が先頭から離れている間は押さず、監視（最大 30 秒）を続けて先頭へ戻ったら押す。離れているのが X の挿入によるものかは、先頭だった投稿が画面上の同じ場所に残っているかで見分ける。先頭の投稿は更新で入れ替わる（Windows のおすすめで開始の約 0.7 秒後）ので、先頭を表示している間は覚え直し、利用者が離れたら捨てる。確かめられないときは、開始の 1 秒前からの入力か戻る操作があれば利用者によるものとみなす。スクロールの操作だけを数えると、「前回の続きへ」ボタンや戻る操作でスクリプトが動かした位置を X の挿入と取り違える。
+- 自前で送る入力（キー・タッチ・クリック）は `window.__mcxOwnInput` が真の間だけユーザー操作・更新ローディングバーの合図・押下中の判定に数えない（数えるとプル後に自動更新が止まる／自動更新でバーが出る）。
 - 新しい X のタイムラインの判定は `isNewTimelineDom`（セルがあり `[data-testid="cellInnerDiv"]` が無い）。セルが無いときは従来の方式へ回る。旧 DOM の検索は従来どおり位置のずらし。
+- **通知の更新（2026-12-26 実測、Android エミュレータ、すべて・@ポスト）**:
+  - `visibilitychange` の偽装で直接起きるのは件数（`fetchNotificationBadgeCountsQuery`）の取得で、一覧（`NotificationsTimeline`）の取得はその後に続く。**直前の一覧の取得から数秒以内だと、件数だけで一覧は取得されない**（0.7〜3 秒後で 0/3。4〜6 秒後は、1〜2 秒遅れて取得された回と、されなかった回がある）。X は表示中の通知で約 30 秒ごとに一覧を取得するので、その直後の更新は空振りする。十分たっていれば約 0.2 秒後に取得される。
+  - プルは直前の取得から 1〜2 秒でも毎回取得した。このため、続けて操作されうる Android の手動更新（ダブルタップなど。`triggerReload(true)`）だけプルを使う。始められないとき・途中で取り消したとき・裏のカラムでは、従来の偽装を送る。自動更新とデスクトップは偽装のまま。デスクトップ（Windows、すべて）でも、一覧の取得の 3 秒後の偽装は手動・自動とも件数だけで、12 秒後は一覧も取得した（各 1 回）。
+  - 「.」キーは Android の通知では効かない（0/2）。
+  - 裏のカラム（`onPause` と `View.GONE`）は、通知に限らず取得が起きない。表示すると X がすぐ取得する。
 - 検索は 15 分あたりの上限が小さい（`SearchByRawQuery` は 50 回程度）ので、実機の計測で連打しないこと。
 
 従来のスクロール往復（`triggerScrollRoundtrip`。**検索で必要な要素が見つからないときの退避用に残る**方式。通知からは使わない）の実測パラメータ（変更するときは必ず再計測すること）:
@@ -254,7 +260,7 @@ inject の自前 UI 文言（ポップアップで開くメニュー、ヘッダ
 - 旧方式（監視開始時のスナップショットに無い ID が現れたら新着）は、おすすめのように取得のたびに表示が入れ替わるタイムラインで、更新のたびに誤って新着と報告した（実測 8/8）。
 - 現方式: ページを開いてから**見たことのある最大の status ID より新しい ID** が現れたときだけ新着とする（`createNewnessTracker`。ID の大小は数値文字列の比較 `compareStatusIds`。BigInt は inject のビルドターゲットに依存させないため使わない）。実測の誤報告は 8 回中 2 回まで減った。
 - 通知ページは ID ではなく `time[datetime]` の最大値（`collectMaxNotificationTimeMs`）で判定する。いいね等の通知には ID が無いため。
-- 基準はページ読み込み（IIFE 再実行）でリセットされる（通知ページだけは下記の記録から復元する）。古いが未見のおすすめ投稿は新着として数えない。
+- 基準はページ読み込み（IIFE 再実行）でリセットされる（通知ページだけは下記の記録から復元する）。通知以外は `page_newness.ts` がページごとに持つ（検索は `q` と `f` で区別）。カラムが最初に開いたページの基準は、ほかのページへ移っても残す。それ以外のページは開くたびに作り直し、前のページの一覧が残っている間と、一覧が入れ替わってから 2 秒間は報告しない。古いが未見のおすすめ投稿は新着として数えない。
 - ユーザーがスクロール中は報告しない（仮想リストの入れ替えの誤検出ガード）。通常ページの監視窓では見えた値を基準へ取り込む。
 - **通知ページの前回の記録**（`notification_record.ts`）: 見た通知の fiber の ID（最大 200 件）と最新の時刻を、アカウントの WebView の `localStorage` にカラム（WebView のラベル）ごとに保存し、次にページを開いたときの基準にする。記録が無い・読めないときは、最初の表示を基準にするだけで報告しない。
   - fiber 以外の識別子は表示の途中で変わるので保存しない。返信などは fiber が付く前に時刻で新着と分かるため、fiber が付いた後に同じ通知をもう一度報告しない。
@@ -267,7 +273,8 @@ inject の自前 UI 文言（ポップアップで開くメニュー、ヘッダ
 - **背景（2026-10-07 実測、実アプリの通知カラム）**: X 自身の約 30 秒周期のポーリングが新着を先頭へ挿入すると、**先頭（`scrollTop` 0）を表示していても旧先頭の位置が保たれ、`scrollTop` が 0→136 のようにずれる**（新着は画面の上に押し出される）。自動更新の監視窓（30 秒）や先頭固定（1.5 秒）の外で起きるため、更新時だけの補正では次の自動更新まで新着が見えず、報告もされなかった。さらにページを開いて最初の自動更新より前にずれると「ユーザーのスクロール」とみなされ、`triggerReload` が `isScrolling()` で毎回 return して自動更新が止まったままになった。基準も最初の自動更新で初めて作られていたため、それまでに入った新着は報告されなかった。
 - **方式**: 通知・検索ページで scroll イベントと DOM 変化（`document.body` の childList+subtree）を常時監視する（`handleScrollRoundtripPageChange`）。
   - ずれの補正（`correctExternalScrollOffset`）: 最後に観測した位置（`lastObservedTop`、初期値 `null`）が 0 で、今が 0 より下なら、ユーザーによるスクロールの可能性が無い限り `scrollTop = 0` に戻す。先頭以外→先頭以外の変化は補正しない。
-  - ユーザーによるスクロールの可能性（`isLikelyUserScroll`。誤判定は常にこちらへ倒す）: ユーザー入力（`wheel` / `touchstart` / `keydown` / `mousedown`）から 1000ms 以内、マウスボタン・タッチが押されたまま（`mouseup` / `touchend` / `touchcancel` / `blur` まで）、ページを開いてから・`popstate`（戻る/進む）から 2000ms 以内（X が表示位置を復元することがあるため）。**縦に動かないホイール（`deltaY === 0`）は数えない**（カラム群の横スクロールを `scroll_event.ts` が親へ中継するため、数えると横スクロール直後の挿入でずれたまま固着する）。
+  - X の挿入の見分け（`isShiftedByInsertion`）: X は見ている位置を保つので、先頭だった項目が画面上の同じ場所に残る。40px 以上ずれたのに、その項目の移動が 8px 以下なら挿入と確定し、入力やページを開いた直後の猶予に関係なく先頭へ戻す（触れている間は、離してから戻す）。利用者のスクロールと、戻る操作での位置の復元では、項目がずれた分だけ動く。項目が動いたことは利用者の証拠にはせず、下の従来の判定へ回す。
+  - ユーザーによるスクロールの可能性（`isLikelyUserScroll`。誤判定は常にこちらへ倒す）: ユーザー入力（`wheel` / `touchstart` / `keydown` / `mousedown`）から 1000ms 以内、マウスボタン・タッチが押されたまま（`mouseup` / `touchend` / `touchcancel` / `dragend` / `blur` / ボタンを押していない `mousemove` まで。タッチは最後に動いてから 10 秒まで。触れた要素が描き直されると、離したことが届かないため）、ページを開いてから・`popstate`（戻る/進む）から 2000ms 以内（X が表示位置を復元することがあるため）。**縦に動かないホイール（`deltaY === 0`）は数えない**（カラム群の横スクロールを `scroll_event.ts` が親へ中継するため、数えると横スクロール直後の挿入でずれたまま固着する）。
   - 新着の報告: 先頭を表示している間に `absorb` が基準より新しいものを見つけたら、その場で報告する。基準が無ければ基準になるだけ（ページを開いて最初に表示された一覧は報告しない）。**先頭以外を表示している間は基準へ取り込まない**（取り込むと、下を読んでいる間に先頭へ入った新着が黙って吸収され、先頭へ戻っても報告されない）。先頭へ戻ったときの scroll イベントで報告される。
   - 検索の位置の置き換え中・従来のスクロール往復の実行中（`scrollRoundtripRunning`）は補正・判定とも何もしない（往復の下方向スクロールや合成した `scroll` に反応して状態を乱さないため）。
   - 既存の更新時の判定（`primeNewnessBaseline` / `waitForNewTweet` / 先頭固定）は残している。同じ tracker を共有するので二重報告にはならない。
@@ -275,7 +282,7 @@ inject の自前 UI 文言（ポップアップで開くメニュー、ヘッダ
 - **DOM 監視ハブ（`dom_observer.ts`）は変化の記録を持たず、購読者へ引数なしで通知する**: 隠れたページ（非表示のカラム・閉じた投稿画面）では rAF が止まるため、`MutationRecord` を溜めると取り除かれた要素への強参照ごと解放されなくなる。購読者の型は `() => void`。同じ理由で、rAF の flush でだけ空になる入れ物（`Set<Element>` 等）に要素を溜めない。`popup_toolbar_space.ts` は `document.hidden` の間は要素を溜めず、全体の再判定の印だけを付ける。
 - **多重注入対策**: `window.__multiColumnX.disposeAutoReloadWatchers` で前回の監視を解除してから登録する（単体テストはモジュールを読み込み直すため、これが無いと前のテストのインスタンスが干渉する）。
 - **不採用**: 「自分で先頭へ戻したことがあるか（`hasProgrammaticTop`）＋ユーザー操作フラグ」方式（PR #204 の初版）。ずれは更新時にしか直らず、起動直後のデッドロックも解消できない。先頭でホイールを回しただけで、次に自分で先頭へ戻すまでユーザー扱いが続く。
-- **既知の限界**: 先頭でホイールを回した直後（1 秒以内）に X が挿入するとユーザー扱いになり、ユーザーが動かすまで自動更新が止まる（安全側）。WebView2 ではスクロールバーの押下で `mousedown` が届くことを CDP で確認済み（2026-10-07）。他プラットフォームのスクロールバー・実機（Android / macOS / Linux）は手動テストで確認する。
+- **既知の限界**: 先頭の項目で見分けられないとき（先頭の項目が隠れている・識別子が表示の途中で変わったなど）は時間での判定になり、入力から 1 秒以内・ページを開いて 2 秒以内に X が挿入すると、ユーザーが動かすまで自動更新が止まる（安全側）。WebView2 ではスクロールバーの押下で `mousedown` が届くことを CDP で確認済み（2026-10-07）。他プラットフォームのスクロールバー・実機（Android / macOS / Linux）は手動テストで確認する。
 - **計測時の注意**: 往復スクロールの直後に `NotificationsTimeline` の取得が起きない回があった（2026-10-07、高さ 336px の通知カラム。初回自動更新・手動更新とも、取得は X の 30 秒周期だけ）。当時は食い違いの原因が分からなかったが、2026-12-01 の再計測で通知ではスクロール往復が取得されない（0/6）ことが分かり、通知は `visibilitychange` による更新へ変えた（上記「通知・検索の更新方式と X の内部動作」）。`__TAURI_INTERNALS__.invoke` は書き換えられず、Tauri の IPC は CDP の Network にも出ないので、報告の確認はメインウィンドウ（`http://localhost:1420/`、`%LOCALAPPDATA%\com.natsuyasai.multicolumnx\EBWebView\DevToolsActivePort`）の未読バッジ（`[data-testid="unread-badge"]`）で行う。
 
 ### 開発ビルドでの自動更新の二重実行（`useAutoReload`）
@@ -296,8 +303,8 @@ inject の自前 UI 文言（ポップアップで開くメニュー、ヘッダ
 
 ### 未確認事項
 
-- 通知の `visibilitychange` 方式・検索の位置のずらし方式は Windows / WebView2 のみで実測。macOS / Linux / Android のネイティブ WebView での取得は未確認（手動テストで確認する）。従来のスクロール往復（検索の退避）は通常の Chrome での実測のみで、ネイティブ WebView での `scrollingElement` とスクロールイベントの挙動も未確認。
-- 検索の「最新」以外のタブ、`/notifications/mentions`（通知（@ポスト））、動画再生への影響、実際に非表示のカラム（Android の非アクティブタブなど）での通知の取得、取得が起きた回の見た目（画面が動かないことの目視）は未確認。
+- 通知の `visibilitychange` 方式は Windows / WebView2 と Android で、検索の位置のずらし方式は Windows / WebView2 のみで実測。Linux のネイティブ WebView での取得は未確認（手動テストで確認する）。従来のスクロール往復（検索の退避）は通常の Chrome での実測のみで、ネイティブ WebView での `scrollingElement` とスクロールイベントの挙動も未確認。
+- 検索の「最新」以外のタブ、デスクトップの `/notifications/mentions`（通知（@ポスト））、動画再生への影響、取得が起きた回の見た目（画面が動かないことの目視）は未確認。
 - 体感（位置ジャンプの見え方）は目視での評価が必要。
 - フォロー中の更新間隔は最低 1 分が必要とのユーザー申告があるが、実測では未確認。60 秒未満のカラムへの警告や下限は設けていない。
 
@@ -344,7 +351,7 @@ X の XHR ラッパーは `timeout` の既定が 0（無制限）で固定のタ
 
 ## 前回の境目へ戻るボタン（`return_to_last_read.ts`）
 
-対象: `src-tauri/src/inject/_src/return_to_last_read.ts`（DOM グルー・IIFE）と `return_to_last_read_logic.ts`（純粋ロジック）、カラム設定 `returnToLastReadEnabled`（既定 false）。ホームカラム（`pageType: "home"`）にだけ注入し、設定は `WEBVIEW_SCRIPTS.applyReturnToLastRead` → `setReturnToLastReadEnabled` で即時に切り替える（`handleApplySettings` は WebView を作り直さないため、「ON のときだけ注入」方式では再起動まで反映されない）。以下は 2026-09-23 に実 X（Chrome・ログイン済み）で計測・検証した結果。
+対象: `src-tauri/src/inject/_src/return_to_last_read.ts`（DOM グルー・IIFE）と `return_to_last_read_logic.ts`（純粋ロジック）、カラム設定 `returnToLastReadEnabled`（既定 false）。ホームカラム（`pageType: "home"`）にだけ注入し、設定は起動時の config から読む。設定の適用は WebView の作り直し（`columnBuildSignature`）で反映する。以下は 2026-09-23 に実 X（Chrome・ログイン済み）で計測・検証した結果。
 
 ### タブごとの更新後の並び（実測）
 
@@ -480,7 +487,7 @@ X の XHR ラッパーは `timeout` の既定が 0（無制限）で固定のタ
 
 ### `custom_css`（`applyCustomCSS`）に混ぜない理由
 
-`applyCustomCSS` は style 要素を 1 つだけ持つ。設定画面でカラムのカスタム CSS を実行時に差し替えると、そこへ足した Grok のルールも一緒に消える。干渉を避けるため専用の style 要素にした。head から消された場合の作り直しは `custom_css.ts` と同じ（head の `childList` を監視し、100ms 後に再作成）。
+`applyCustomCSS`（Rust の起動スクリプトが呼ぶ）は style 要素を 1 つだけ持ち、呼ぶたびに中身を差し替える。そこへ Grok のルールを足すと一緒に消えるので、専用の style 要素にした。head から消された場合の作り直しは `custom_css.ts` と同じ（head の `childList` を監視し、100ms 後に再作成）。
 
 ### `:has()` のサポート状況
 

@@ -3717,22 +3717,156 @@ describe("inject/auto_reload 新しい X の画面の更新", () => {
       };
     }
 
-    it("スクロール中に現れた新着ピルは自動で押さず、先頭へ戻っても押さない", async () => {
+    it("利用者がスクロールしている間は現れた新着ピルを押さず、先頭へ戻ったら押す", async () => {
       const { showPill, clicks } = mountAndWatch();
       window.__multiColumnX.triggerReload();
 
-      window.dispatchEvent(new WheelEvent("wheel", { deltaY: 100 }));
-      setScrolling(400);
+      dispatchWheel({ deltaY: 100 });
+      scrollTo(400);
       showPill();
-      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(5000);
       expect(clicks()).toBe(0);
 
-      setScrolling(0);
-      document
-        .querySelector("section .rel")!
-        .appendChild(document.createElement("div"));
+      // 先頭へ戻れば、DOM が変わらなくても押す
+      scrollTo(0);
       await vi.advanceTimersByTimeAsync(0);
+      expect(clicks()).toBe(1);
+      scrollTo(0);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(clicks()).toBe(1);
+    });
+
+    it.each<[string, () => void]>([
+      [
+        "監視を解除した",
+        () => window.__multiColumnX.disposeAutoReloadWatchers?.(),
+      ],
+      ["30秒たった", () => vi.advanceTimersByTime(30_000)],
+      ["取得に失敗した", () => finishTimelineRequest(429)],
+    ])("スクロール中に%s後は、先頭へ戻っても押さない", async (_name, end) => {
+      const { showPill, clicks } = mountAndWatch();
+      window.__multiColumnX.triggerReload();
+      dispatchWheel({ deltaY: 100 });
+      scrollTo(400);
+      showPill();
+      await vi.advanceTimersByTimeAsync(0);
+
+      end();
+      scrollTo(0);
+      await vi.advanceTimersByTimeAsync(0);
+
       expect(clicks()).toBe(0);
+    });
+
+    /** 一覧の先頭の投稿が、いま画面上のどこにあるか */
+    function placeFirstPost(y: number): void {
+      const cell = document.querySelector<HTMLElement>("li[data-index='0']")!;
+      cell.getBoundingClientRect = () => ({ top: y, height: 100 }) as DOMRect;
+    }
+
+    const operations: [string, () => void][] = [
+      ["画面に触れた", () => dispatchTap("touchstart", "touchend")],
+      [
+        "指でなぞった",
+        () => dispatchTap("touchstart", "touchmove", "touchend"),
+      ],
+      ["ボタンを押した", () => dispatchTap("mousedown", "mouseup")],
+      ["キーを押した", () => dispatchKey("a")],
+      ["ホイールを回した", () => dispatchWheel({ deltaY: 1 })],
+    ];
+
+    it.each(operations)(
+      "%s後でも、先頭の投稿が同じ場所に残っていれば X の挿入とみなして押す",
+      async (_name, operate) => {
+        const { showPill, clicks } = mountAndWatch();
+        placeFirstPost(100);
+        window.__multiColumnX.triggerReload();
+
+        operate();
+        scrollTo(136);
+        showPill();
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(clicks()).toBe(1);
+      },
+    );
+
+    it.each([
+      ...operations,
+      [
+        "戻る操作をした",
+        () => window.dispatchEvent(new PopStateEvent("popstate")),
+      ] as [string, () => void],
+    ])(
+      "%s後に先頭の投稿が動いていれば、スクリプトによるスクロールでも押さず、先頭へ戻ったら押す",
+      async (_name, operate) => {
+        const { showPill, clicks } = mountAndWatch();
+        placeFirstPost(100);
+        window.__multiColumnX.triggerReload();
+
+        operate();
+        await vi.advanceTimersByTimeAsync(1500);
+        scrollTo(400);
+        placeFirstPost(-300);
+        showPill();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(clicks()).toBe(0);
+
+        scrollTo(0);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(clicks()).toBe(1);
+      },
+    );
+
+    it("更新で一覧が入れ替わっても、新しい先頭の投稿で X の挿入と見分けて押す", async () => {
+      const { showPill, clicks } = mountAndWatch();
+      placeFirstPost(100);
+      window.__multiColumnX.triggerReload();
+
+      const list = document.querySelector("section ul") as HTMLElement;
+      list.replaceChildren(
+        buildCell(0, buildPost({ id: "1900000000000000050" })),
+      );
+      placeFirstPost(100);
+      await vi.advanceTimersByTimeAsync(5000);
+      dispatchTap("touchstart", "touchend");
+      scrollTo(136);
+      showPill();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(clicks()).toBe(1);
+    });
+
+    it("利用者が離れた後に、前の先頭の投稿が同じ場所へ来ても押さない", async () => {
+      const { showPill, clicks } = mountAndWatch();
+      placeFirstPost(100);
+      window.__multiColumnX.triggerReload();
+      showPill();
+      dispatchWheel({ deltaY: 100 });
+      scrollTo(400);
+      placeFirstPost(-300);
+      window.dispatchEvent(new Event("scroll"));
+      await vi.advanceTimersByTimeAsync(0);
+
+      placeFirstPost(100);
+      scrollTo(300);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(clicks()).toBe(0);
+    });
+
+    it("押す直前にピルが描き直されても、描き直されたピルを押す", async () => {
+      const { showPill, clicks } = mountAndWatch();
+      window.__multiColumnX.triggerReload();
+
+      showPill();
+      await Promise.resolve();
+      document.querySelector("section .rel > :first-child")!.remove();
+      showPill();
+      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(clicks()).toBe(1);
     });
 
     it("監視中に投稿の詳細へ移ったら押さない", async () => {
@@ -4669,6 +4803,179 @@ describe("inject/auto_reload Android の新しい X の更新（プルして更�
     expect(keyLog).toEqual([]);
   });
 
+  describe("通知ページ", () => {
+    function mountNotifications(path: string, empty = false): void {
+      history.replaceState({}, "", path);
+      const main = document.createElement("main");
+      main.appendChild(
+        buildTabList(["すべて", "@ポスト"], { selectedIndex: 0, tag: "a" }),
+      );
+      if (!empty) {
+        main.appendChild(
+          buildTimelineSection([buildPost({ id: "1900000000000000001" })]),
+        );
+      }
+      document.body.appendChild(main);
+      setDocumentVisibility("visible");
+    }
+
+    for (const path of ["/notifications", "/notifications/mentions"]) {
+      it(`手動更新はプルで取得を促し、表示状態は偽装しない（${path}）`, async () => {
+        mountNotifications(path);
+        const states = recordVisibilityChanges();
+
+        window.__multiColumnX.triggerReload(true);
+        await vi.advanceTimersByTimeAsync(2000);
+
+        expectPullGesture();
+        expect(states).toEqual([]);
+      });
+
+      it(`自動更新は従来どおり表示状態の偽装で促し、プルは送らない（${path}）`, async () => {
+        mountNotifications(path);
+        const states = recordVisibilityChanges();
+
+        window.__multiColumnX.triggerReload();
+        await vi.advanceTimersByTimeAsync(2000);
+
+        expect(states).toEqual(["hidden", "visible"]);
+        expect(touchLog).toEqual([]);
+      });
+    }
+
+    it("続けて手動更新しても、プルは1回だけで偽装もしない", async () => {
+      mountNotifications("/notifications");
+      const states = recordVisibilityChanges();
+
+      window.__multiColumnX.triggerReload(true);
+      await vi.advanceTimersByTimeAsync(100);
+      window.__multiColumnX.triggerReload(true);
+      window.__multiColumnX.triggerReload();
+      await vi.advanceTimersByTimeAsync(3000);
+
+      expect(touchLog.filter(({ type }) => type === "touchstart")).toHaveLength(
+        1,
+      );
+      expect(states).toEqual([]);
+    });
+
+    it("裏のカラムではプルを予約せず、すぐ偽装する", async () => {
+      mountNotifications("/notifications");
+      setDocumentVisibility("hidden");
+      const states = recordVisibilityChanges();
+
+      window.__multiColumnX.triggerReload(true);
+      expect(states).toEqual(["hidden", "visible", "hidden"]);
+
+      setDocumentVisibility("visible");
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(touchLog).toEqual([]);
+    });
+
+    it("プルが途中で取り消されたら、偽装で1回だけ促す", async () => {
+      mountNotifications("/notifications");
+      const states = recordVisibilityChanges();
+      window.__multiColumnX.triggerReload(true);
+      await vi.advanceTimersByTimeAsync(400);
+
+      window.dispatchEvent(new Event("touchstart"));
+      await vi.advanceTimersByTimeAsync(2000);
+
+      expect(states).toEqual(["hidden", "visible"]);
+    });
+
+    it("タッチのイベントを作れなければ、偽装で1回だけ促す", async () => {
+      mountNotifications("/notifications");
+      const states = recordVisibilityChanges();
+      vi.stubGlobal(
+        "Touch",
+        class {
+          constructor() {
+            throw new TypeError("Illegal constructor");
+          }
+        },
+      );
+
+      window.__multiColumnX.triggerReload(true);
+      await vi.advanceTimersByTimeAsync(2000);
+
+      expect(states).toEqual(["hidden", "visible"]);
+    });
+
+    it("始める前に別のページへ移ったら、プルも偽装もしない", async () => {
+      mountNotifications("/notifications");
+      const states = recordVisibilityChanges();
+      window.__multiColumnX.triggerReload(true);
+
+      history.replaceState({}, "", "/home");
+      await vi.advanceTimersByTimeAsync(2000);
+
+      expect(touchLog).toEqual([]);
+      expect(states).toEqual([]);
+    });
+
+    it("止まっていたカラムで遅れて動き出したプルは捨てる", async () => {
+      mountNotifications("/notifications");
+      window.__multiColumnX.triggerReload(true);
+
+      vi.setSystemTime(Date.now() + 60_000);
+      await vi.advanceTimersByTimeAsync(2000);
+
+      expect(touchLog).toEqual([]);
+    });
+
+    it("一覧が無くてプルを始められなければ、表示状態の偽装で促す", async () => {
+      mountNotifications("/notifications", true);
+      const states = recordVisibilityChanges();
+
+      window.__multiColumnX.triggerReload(true);
+      await vi.advanceTimersByTimeAsync(2000);
+
+      expect(touchLog).toEqual([]);
+      expect(states).toEqual(["hidden", "visible"]);
+    });
+
+    it("旧画面の通知では、手動更新も表示状態の偽装で促す", async () => {
+      mountNotifications("/notifications", true);
+      const section = addSection();
+      const cell = document.createElement("div");
+      cell.dataset.testid = "cellInnerDiv";
+      cell.appendChild(buildBareArticle());
+      section.appendChild(cell);
+      const states = recordVisibilityChanges();
+
+      window.__multiColumnX.triggerReload(true);
+      await vi.advanceTimersByTimeAsync(2000);
+
+      expect(touchLog).toEqual([]);
+      expect(states).toEqual(["hidden", "visible"]);
+    });
+
+    it("プルで届いた新着が X の挿入でずれても、先頭へ戻す", async () => {
+      mountNotifications("/notifications");
+      window.__multiColumnX.triggerReload(true);
+      await vi.advanceTimersByTimeAsync(1000);
+
+      setScrolling(136);
+      (document.querySelector("section ul") as HTMLElement).appendChild(
+        buildCell(1, buildPost({ id: "1900000000000000002" })),
+      );
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(scrollingElementStub.scrollTop).toBe(0);
+    });
+  });
+
+  it("非表示のページではプルを始めない", async () => {
+    mountFollowing();
+    setDocumentVisibility("hidden");
+
+    window.__multiColumnX.triggerReload();
+    await vi.advanceTimersByTimeAsync(2000);
+
+    expect(touchLog).toEqual([]);
+  });
+
   describe("タイムラインを操作できないとき", () => {
     let target: Element | null;
 
@@ -4725,6 +5032,65 @@ describe("inject/auto_reload Android の新しい X の更新（プルして更�
       expectPullGesture();
     });
 
+    it("引き下げの途中で指の位置に X の更新表示が来ても、最後まで続ける", async () => {
+      window.__multiColumnX.triggerReload();
+      await vi.advanceTimersByTimeAsync(400);
+      const indicator = document.createElement("div");
+      document.querySelector("main")!.prepend(indicator);
+      target = indicator;
+      await vi.advanceTimersByTimeAsync(2000);
+
+      expectPullGesture();
+    });
+
+    it.each([
+      [900, 400],
+      [600, 300],
+    ])(
+      "高さ %ipx のカラムでは、上から %ipx の要素へ送る",
+      async (height, y) => {
+        vi.stubGlobal("innerHeight", height);
+        const points: number[] = [];
+        Object.defineProperty(document, "elementFromPoint", {
+          configurable: true,
+          value: (_x: number, at: number) => {
+            points.push(at);
+            return target;
+          },
+        });
+
+        window.__multiColumnX.triggerReload();
+        await vi.advanceTimersByTimeAsync(2000);
+
+        expectPullGesture();
+        expect(new Set(points)).toEqual(new Set([y]));
+      },
+    );
+
+    it.each([
+      ["一覧が短い", 110, 180, 200],
+      ["一覧が十分に長い", 110, 3000, 395],
+    ])("%sとき、指の位置を一覧の中に収める", async (_name, top, height, y) => {
+      vi.stubGlobal("innerHeight", 789);
+      const section = document.querySelector("section") as HTMLElement;
+      section.getBoundingClientRect = () =>
+        ({ top, height, bottom: top + height }) as DOMRect;
+      const points: number[] = [];
+      Object.defineProperty(document, "elementFromPoint", {
+        configurable: true,
+        value: (_x: number, at: number) => {
+          points.push(at);
+          return target;
+        },
+      });
+
+      window.__multiColumnX.triggerReload();
+      await vi.advanceTimersByTimeAsync(2000);
+
+      expectPullGesture();
+      expect(points[0]).toBe(y);
+    });
+
     it("一覧が短く指の位置が余白でも、タイムラインを含む要素へ送って更新する", async () => {
       target = document.querySelector("main");
 
@@ -4752,6 +5118,16 @@ describe("inject/auto_reload Android の新しい X の更新（プルして更�
       expect(touchTypes().pop()).toBe("touchcancel");
       expect(touchTypes()).not.toContain("touchend");
     });
+  });
+
+  it("検索の結果が0件でも、プルして更新する", async () => {
+    mountSearch();
+    document.querySelector("section ul")!.replaceChildren();
+
+    window.__multiColumnX.triggerReload();
+    await vi.advanceTimersByTimeAsync(2000);
+
+    expectPullGesture();
   });
 
   it("検索ではタッチ操作でプルして更新し「.」キーは送らない", async () => {
@@ -4914,6 +5290,22 @@ describe("inject/auto_reload 通知の前回の記録（起動をまたぐ）", 
     expect(await launch(["N", "A"], "column-1")).toBe(1);
   });
 });
+
+function dispatchTap(...types: string[]): void {
+  for (const type of types) {
+    document.body.dispatchEvent(new Event(type, { bubbles: true }));
+  }
+}
+
+function dispatchWheel(init: WheelEventInit): void {
+  window.dispatchEvent(new WheelEvent("wheel", init));
+}
+
+function dispatchKey(key: string): void {
+  document.body.dispatchEvent(
+    new KeyboardEvent("keydown", { key, bubbles: true }),
+  );
+}
 
 /** タイムラインの取得が終わったことを、観測した通信として知らせる。 */
 function finishTimelineRequest(status: number): void {
@@ -5225,5 +5617,150 @@ describe("inject/auto_reload 通知の更新での表示状態の偽装", () => 
     window.__multiColumnX.disposeAutoReloadWatchers?.();
     history.replaceState({}, "", "/");
     expect(flags).toEqual([true, true, false]);
+  });
+});
+
+describe("inject/auto_reload X の挿入と利用者のスクロールの見分け", () => {
+  /** 一覧の先頭の項目が画面上のどこにあるか（data-index 順、上から高さ 100px ずつ） */
+  const LIST_TOP = 60;
+  let section: HTMLElement;
+
+  beforeEach(async () => {
+    await setUpAutoReloadPage("/notifications");
+    section = buildTimelineSection([]);
+    document.body.appendChild(section);
+    insertAtTop("1900000000000000001");
+    layout();
+    await flushDomChanges();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    restoreViewportHeight();
+    history.replaceState({}, "", "/");
+  });
+
+  /** 位置とスクロール量に合わせて、各項目の矩形を決める */
+  function layout(offset = 0): void {
+    section
+      .querySelectorAll<HTMLElement>("li[data-index]")
+      .forEach((cell, index) => {
+        cell.dataset.index = String(index);
+        const y = LIST_TOP + index * 100 - scrollingElementStub.scrollTop;
+        cell.getBoundingClientRect = () =>
+          ({ top: y + offset, height: 100 }) as DOMRect;
+      });
+  }
+
+  function insertAtTop(id: string): void {
+    section.querySelector("ul")!.prepend(buildCell(0, buildPost({ id })));
+  }
+
+  /** X が新着を1件挿入し、見ている位置を保つ（scrollTop が 100 増える） */
+  function insertKeepingPosition(id = "1900000000000000002"): void {
+    insertAtTop(id);
+    setScrolling(scrollingElementStub.scrollTop + 100);
+    layout();
+    window.dispatchEvent(new Event("scroll"));
+  }
+
+  function userScroll(top: number): void {
+    setScrolling(top);
+    layout();
+    window.dispatchEvent(new Event("scroll"));
+  }
+
+  it("ページを開いた直後に挿入されても、先頭へ戻す", async () => {
+    insertKeepingPosition();
+    await flushDomChanges();
+
+    expect(scrollingElementStub.scrollTop).toBe(0);
+  });
+
+  it("指を離した直後に挿入されても、先頭へ戻す", async () => {
+    await vi.advanceTimersByTimeAsync(NAVIGATION_GRACE_MS);
+    dispatchTap("touchstart", "touchend");
+
+    insertKeepingPosition();
+    await flushDomChanges();
+
+    expect(scrollingElementStub.scrollTop).toBe(0);
+  });
+
+  it("位置の変化が DOM の変化より後に見えても、先頭へ戻す", async () => {
+    insertAtTop("1900000000000000002");
+    layout();
+    await flushDomChanges();
+
+    setScrolling(100);
+    layout();
+    window.dispatchEvent(new Event("scroll"));
+
+    expect(scrollingElementStub.scrollTop).toBe(0);
+  });
+
+  it("触れている間は戻さず、離したら戻す", async () => {
+    dispatchTap("touchstart");
+    insertKeepingPosition();
+    await flushDomChanges();
+    expect(scrollingElementStub.scrollTop).toBe(100);
+
+    dispatchTap("touchend");
+    await flushDomChanges();
+    expect(scrollingElementStub.scrollTop).toBe(0);
+  });
+
+  it("離したことが届かなくても、10秒たてば次の更新で先頭へ戻す", async () => {
+    dispatchTap("touchstart");
+    insertKeepingPosition();
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    triggerReload();
+
+    expect(scrollingElementStub.scrollTop).toBe(0);
+  });
+
+  it.each([3, 8, 39, 60, 400])(
+    "利用者が %ipx スクロールした位置は保つ",
+    (top) => {
+      dispatchTap("touchstart", "touchmove", "touchend");
+
+      userScroll(top);
+
+      expect(scrollingElementStub.scrollTop).toBe(top);
+    },
+  );
+
+  it("戻る操作で復元された位置は保つ", async () => {
+    await vi.advanceTimersByTimeAsync(NAVIGATION_GRACE_MS);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+
+    userScroll(500);
+    await vi.advanceTimersByTimeAsync(NAVIGATION_GRACE_MS * 2);
+    window.dispatchEvent(new Event("scroll"));
+
+    expect(scrollingElementStub.scrollTop).toBe(500);
+  });
+
+  it("挿入の直後に、挿入された分だけ利用者がスクロールした位置は保つ", async () => {
+    insertAtTop("1900000000000000002");
+    layout();
+    await flushDomChanges();
+
+    dispatchKey("j");
+    userScroll(100);
+
+    expect(scrollingElementStub.scrollTop).toBe(100);
+  });
+
+  it("読み進めた後に元の先頭の項目が同じ場所へ来ても、先頭へ飛ばさない", async () => {
+    dispatchTap("touchstart", "touchmove", "touchend");
+    userScroll(300);
+    insertKeepingPosition();
+    dispatchTap("touchstart", "touchmove", "touchend");
+
+    userScroll(100);
+
+    expect(scrollingElementStub.scrollTop).toBe(100);
   });
 });
