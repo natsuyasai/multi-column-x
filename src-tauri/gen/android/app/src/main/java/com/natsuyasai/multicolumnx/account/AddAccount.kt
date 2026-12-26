@@ -36,7 +36,6 @@ class AddAccount : AppCompatActivity() {
   // 追加モードで、アカウント専用のプロファイルを WebView に適用できたか。
   // false のときは共有 CookieManager が使われる（Profile API 非対応端末など）。
   private var accountProfileApplied = false
-  private var reauthTempProfileName: String? = null
 
   // ページ遷移中フラグ（shouldOverrideUrlLoading / onPageStarted で true、onPageFinished で false）
   private var isPageLoading = false
@@ -63,7 +62,6 @@ class AddAccount : AppCompatActivity() {
           if (WebViewProfiles.isSupported) {
             if (mode == "reauth") {
               val tempName = reauthTempProfileId(UUID.randomUUID().toString())
-              reauthTempProfileName = tempName
               reauthProfile = WebViewProfiles.applyNamed(this, tempName, "reauth")
               reauthProfile != null
             } else {
@@ -316,14 +314,8 @@ class AddAccount : AppCompatActivity() {
       Log.e(TAG, "finishReauthWithSentinel: failed to write sentinel: $e")
     }
 
-    // 一時プロファイルの後始末（best-effort）。使用中などで失敗しても許容する。
-    reauthTempProfileName?.let {
-      try {
-        WebViewProfiles.deleteProfile(it)
-      } catch (e: Exception) {
-        Log.w(TAG, "finishReauthWithSentinel: temp profile cleanup failed: ${e.message}")
-      }
-    }
+    // 一時プロファイルは使用中のため、ここでは削除できない。ログイン状態だけを消し、次回起動時に削除する
+    reauthProfile?.let { WebViewProfiles.clearSession(it) }
 
     Log.d(TAG, "finishReauthWithSentinel: starting MainActivity, fileName=$fileName")
     startActivity(Intent(this, MainActivity::class.java))

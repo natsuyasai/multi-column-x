@@ -139,6 +139,8 @@ class MainActivity : TauriActivity() {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
     AppBridge.initContext(this)
+    // 読み込んだプロファイルは削除できないため、カラムを作る前に行う（カラムはメイン UI の読み込み後に作られる）
+    WebViewProfiles.deleteLeftovers(filesDir)
 
     val density = resources.displayMetrics.density
 

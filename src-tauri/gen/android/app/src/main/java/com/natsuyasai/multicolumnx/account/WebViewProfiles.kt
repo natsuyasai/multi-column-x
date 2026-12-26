@@ -118,18 +118,32 @@ object WebViewProfiles {
     }
 
   /**
-   * 指定したプロファイルを削除する（best-effort）。再認証用の一時プロファイルの後始末に使う。
-   * 使用中などで削除に失敗しても致命的ではないため警告ログに留める。
-   *
-   * @return 削除に成功したら true。
+   * 使い終えたプロファイル（[PendingProfileDeletions] の記録と再認証の一時プロファイル）を削除する。
+   * 読み込み済みのプロファイルは削除できないため、起動時、カラムなどの WebView を作る前に UI スレッドで呼ぶこと。
    */
-  fun deleteProfile(profileName: String): Boolean =
+  fun deleteLeftovers(filesDir: File) {
+    if (!isSupported) return
     try {
-      ProfileStore.getInstance().deleteProfile(profileName)
+      val store = ProfileStore.getInstance()
+      deleteLeftoverProfiles(store.allProfileNames, PendingProfileDeletions(filesDir)) { store.deleteProfile(it) }
     } catch (e: Exception) {
-      Log.w(TAG, "deleteProfile: failed for $profileName: ${e.message}")
-      false
+      Log.w(TAG, "deleteLeftovers: failed: ${e.message}")
     }
+  }
+
+  /**
+   * [profile] のログイン状態（Cookie とサイトのデータ）を消す。プロファイル自体は使用中に削除できないため、
+   * 次回起動時の削除を待たずにセッションだけを無効にする。UI スレッドで呼ぶこと。
+   */
+  fun clearSession(profile: Profile) {
+    try {
+      val cookieManager = profile.cookieManager
+      cookieManager.removeAllCookies { cookieManager.flush() }
+      profile.webStorage.deleteAllData()
+    } catch (e: Exception) {
+      Log.w(TAG, "clearSession: failed: ${e.message}")
+    }
+  }
 
   // AddAccount ログイン時に保存した Cookie スナップショットを新規プロファイルの
   // CookieManager へ流し込む。auth_token は長寿命のため概ねセッションを引き継げる。

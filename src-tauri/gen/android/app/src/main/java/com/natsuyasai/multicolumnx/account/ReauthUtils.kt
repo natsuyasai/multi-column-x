@@ -1,7 +1,12 @@
 package com.natsuyasai.multicolumnx.account
 
+private const val REAUTH_TEMP_PROFILE_PREFIX = "reauth-tmp-"
+
 /** 再認証で使う一時 WebView プロファイル名。対象アカウントのライブプロファイルと衝突しない prefix を付ける。 */
-fun reauthTempProfileId(uuid: String): String = "reauth-tmp-$uuid"
+fun reauthTempProfileId(uuid: String): String = REAUTH_TEMP_PROFILE_PREFIX + uuid
+
+/** 再認証の一時プロファイルの名前か。 */
+fun isReauthTempProfile(name: String): Boolean = name.startsWith(REAUTH_TEMP_PROFILE_PREFIX)
 
 /**
  * 再認証で得た xUserId と登録済み expectedUserId から、書くべきセンチネル名を決める。
