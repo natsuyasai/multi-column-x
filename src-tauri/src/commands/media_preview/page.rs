@@ -77,6 +77,7 @@ pub(super) fn parse_title(title: &str) -> Option<PageNotice> {
 fn parse_event(name: &str, thumbnail: (f64, f64), source: (f64, f64)) -> Option<PageEvent> {
     match name {
         "ready" => Some(PageEvent::Ready),
+        "received" => Some(PageEvent::Received),
         "thumb" => Some(PageEvent::Thumb(thumbnail)),
         "thumbError" => Some(PageEvent::ThumbError),
         "full" => Some(PageEvent::Full(source)),
@@ -152,7 +153,15 @@ fn is_page_url_for(url: &Url, is_windows: bool) -> bool {
 /// ページの中身を消して音を止める指示。
 pub(super) const CLEAR_SCRIPT: &str = "window.__mcxPreviewPage&&window.__mcxPreviewPage.clear();";
 
-/// 内容を描画させる指示。値は JSON として埋め込み、文字列の組み立てに生の値を混ぜない。
+/// 描画の指示を受け取ったことを知らせるタイトルの、`visibility` より前の部分。
+fn received_title(generation: u64) -> String {
+    format!("{TITLE_PREFIX}:{generation}:received:0:0:0:0:0:")
+}
+
+/// 内容を描画させる指示。ページは読み込めるまで何も知らせないため、受け取ったことも先に知らせさせる
+/// （読み込みが遅いことと、ページが動いていないことを区別するため）。
+/// 同じ描画の通知が既にあれば、まだ読まれていない出来事を消さないよう上書きしない。
+/// 値は JSON として埋め込み、文字列の組み立てに生の値を混ぜない。
 pub(super) fn render_script(generation: u64, content: &PreviewContent) -> Result<String, String> {
     let payload = serde_json::to_string(&PagePayload {
         generation,
@@ -164,7 +173,11 @@ pub(super) fn render_script(generation: u64, content: &PreviewContent) -> Result
     })
     .map_err(|e| e.to_string())?;
     Ok(format!(
-        "window.__mcxPreviewPage&&window.__mcxPreviewPage.render({payload});"
+        "if(window.__mcxPreviewPage){{\
+         if(!document.title.startsWith(\"{TITLE_PREFIX}:{generation}:\"))\
+         document.title=\"{}\"+document.visibilityState;\
+         window.__mcxPreviewPage.render({payload});}}",
+        received_title(generation)
     ))
 }
 
@@ -190,6 +203,41 @@ mod tests {
         response.headers().get(name).and_then(|v| v.to_str().ok())
     }
 
+    /// 描画の指示から、render に渡す JSON を取り出す。
+    fn payload_of(script: &str) -> &str {
+        script
+            .split_once("window.__mcxPreviewPage.render(")
+            .and_then(|(_, rest)| rest.strip_suffix(");}"))
+            .expect("render の呼び出し")
+    }
+
+    #[test]
+    fn 描画の指示は受け取ったことをその世代の通知として知らせさせる() {
+        let content = PreviewContent {
+            kind: PreviewKind::Photo,
+            thumbnail_url: "https://pbs.twimg.com/a".to_string(),
+            source_url: None,
+            labels: preview_labels(UiLang::Ja),
+            sound: true,
+        };
+
+        let script = render_script(7, &content).expect("組み立てられる");
+
+        // ページのスクリプトが無い（読み込み前・エラーページ）なら何も知らせない
+        assert!(script.starts_with(
+            r#"if(window.__mcxPreviewPage){if(!document.title.startsWith("mcx:7:"))document.title="mcx:7:received:"#
+        ));
+        assert!(script.contains(&received_title(7)));
+        assert_eq!(
+            parse_title(&format!("{}visible", received_title(7))),
+            Some(PageNotice {
+                generation: 7,
+                events: vec![PageEvent::Received],
+                visibility: "visible".to_string(),
+            })
+        );
+    }
+
     #[test]
     fn ページの通知から世代と出来事と画素数を読み取る() {
         assert_eq!(
@@ -202,6 +250,7 @@ mod tests {
         );
         for (name, expected) in [
             ("ready", PageEvent::Ready),
+            ("received", PageEvent::Received),
             ("thumb", PageEvent::Thumb((1.0, 2.0))),
             ("thumbError", PageEvent::ThumbError),
             ("full", PageEvent::Full((3.0, 4.0))),
@@ -398,10 +447,7 @@ mod tests {
 
         let script = render_script(7, &content).expect("組み立てられる");
 
-        let payload = script
-            .strip_prefix("window.__mcxPreviewPage&&window.__mcxPreviewPage.render(")
-            .and_then(|rest| rest.strip_suffix(");"))
-            .expect("render の呼び出し");
+        let payload = payload_of(&script);
         let value: serde_json::Value = serde_json::from_str(payload).expect("JSON");
         assert_eq!(
             value,
@@ -437,10 +483,7 @@ mod tests {
 
             let script = render_script(1, &content).expect("組み立てられる");
 
-            let payload = script
-                .strip_prefix("window.__mcxPreviewPage&&window.__mcxPreviewPage.render(")
-                .and_then(|rest| rest.strip_suffix(");"))
-                .expect("render の呼び出し");
+            let payload = payload_of(&script);
             let value: serde_json::Value = serde_json::from_str(payload).expect("JSON");
             assert_eq!(value["sound"], serde_json::json!(sound));
         }

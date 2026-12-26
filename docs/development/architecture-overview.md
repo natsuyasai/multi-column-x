@@ -16,6 +16,16 @@ x.com などの外部 URL を表示するカラム / ポップアップ WebView 
 - **縮退挙動**: 上記以外のドメイン（リンクポップアップで開いた外部サイト等）では IPC が注入されないため、ページ表示自体は正常に行われるが、ツールバーの invoke 系機能（新着バッジ通知・画像ポップアップ等）は無効化される。inject スクリプトは `if (invoke)` 等のガードで未注入時も例外を出さない設計。
 - **多層防御**: ドメイン限定に加え、破壊的コマンドをはじめ多くのコマンド（`delete_account_data` / `eval_in_webview` / `close_window` / `save_settings` など。対象は `src-tauri/src/commands/` のコードが正で、`require_main_caller` を使うかどうかで決まる）は呼び出し元ウィンドウが `main` であることを要求する（`commands::require_main_caller`）。x.com 自体がリモートコンテンツであるため、ドメイン限定だけに依存せず両輪で防御する。
 
+## X のページも信頼しない（IPC と起動スクリプトの境界）
+
+X のページ上のスクリプト（XSS、第三者のスクリプト、ページに介入する拡張機能）は、inject と同じ `window.__TAURI__` を直接呼べる。`column-webview.json` に載せるコマンドは「利用者の操作なしに、任意の引数で呼ばれる」前提で作る。
+
+- **誰の操作かを引数で受けない。** アカウントもラベルも表示中の URL も、`caller: tauri::Webview` から Rust が調べる（`report_official_settings` は `AppState.popup_accounts`、`switch_popup_session` は `caller.url()`）。呼べる WebView の種類もラベルの接頭辞で絞る。
+- **イベントの購読を許可しない。** `core:event:allow-listen` があると、宛先を絞ったイベント（`emit_to`）も既定の target で全件読め、`tauri://close-requested` を購読すればメインウィンドウを閉じられなくできる。`allow-unlisten` は連番の ID だけで他の WebView の購読を消せる（tauri 2.13.0 で確認）。`emit_to` に替えるだけでは防げない。ページへの通知は、ページが `window` に置いた受け口を Rust が eval で呼ぶ（`commands/webview/mod.rs` の `notify_page`）。契約テストは `acl_contract.rs`。
+- **残るリスク**: `switch_popup_session` の `accountId` は利用者がページ内の一覧で選ぶ値なので、ページの申告を使うしかない。X のページのスクリプトは、操作なしに別アカウントへ切り替えて同じ X のページを開ける。
+- **Android は Kotlin のブリッジが送信元を渡さないものがある。** 公式設定の報告は「開いているポップアップのどれかのアカウント」、アカウント切替の URL は「X のページ」までしか絞れていない。
+- **X 以外のページには設定を渡さない。** カラムは「カスタム URL」やリンクの移動で外部サイトも表示するため、起動スクリプトは先頭でホストを判定し、X でなければカスタム CSS だけを動かす（`inject/mod.rs` の `only_on_x_pages`）。設定の変更は `window.__multiColumnXConfig` があるページへ NG ワードを eval で書き込むので、X 以外ではこの変数を未定義のまま固定し、ページが用意した変数で受け取れないようにする。判定を Rust（カラムの URL）で行わないのは、X へ転送される URL や、同じカラム内の移動に追従できないため。
+
 ## アップデート方式のセキュリティ
 
 更新の配信・適用は改ざんを前提に多層で検証する。

@@ -5,6 +5,23 @@ import { OFFICIAL_SETTINGS_WHITELIST_KEYS } from "../constants/ipc";
 /** nightMode として許可する値（Cookie "night_mode" へ直接埋め込まれるため allowlist で検証する） */
 const ALLOWED_NIGHT_MODES: readonly (string | null)[] = ["0", "1", "2", null];
 
+type WhitelistKey = (typeof OFFICIAL_SETTINGS_WHITELIST_KEYS)[number];
+
+const isBoolean = (value: unknown): boolean => typeof value === "boolean";
+
+/** X の設定値として受け付ける形（キーごと）。形が違う値は配布しない。 */
+const VALUE_VALIDATORS: Record<WhitelistKey, (value: unknown) => boolean> = {
+  // 色の名前（"blue500" など）
+  themeColor: (value) =>
+    typeof value === "string" && /^[A-Za-z0-9_-]{1,32}$/.test(value),
+  highContrastEnabled: isBoolean,
+  reducedMotionEnabled: isBoolean,
+  shouldAutoPlayGif: isBoolean,
+  shouldAutoTagLocation: isBoolean,
+  showTweetMediaDetailDrawer: isBoolean,
+  autoPollNewTweets: isBoolean,
+};
+
 /**
  * 公式設定スナップショット（任意の文字列が届き得る）を検証し、ホワイトリストで絞り込んだ
  * 安全な JSON 文字列を返す。JSON として不正、またはオブジェクトでなければ null。
@@ -29,7 +46,10 @@ export function sanitizeOfficialSettingsSnapshot(
       : {};
   const whitelistedLocal: Record<string, unknown> = {};
   for (const key of OFFICIAL_SETTINGS_WHITELIST_KEYS) {
-    if (Object.prototype.hasOwnProperty.call(incomingLocal, key)) {
+    if (
+      Object.prototype.hasOwnProperty.call(incomingLocal, key) &&
+      VALUE_VALIDATORS[key](incomingLocal[key])
+    ) {
       whitelistedLocal[key] = incomingLocal[key];
     }
   }
@@ -40,4 +60,16 @@ export function sanitizeOfficialSettingsSnapshot(
     ? (parsedObj.nightMode as string | null)
     : undefined;
   return JSON.stringify({ local: whitelistedLocal, nightMode });
+}
+
+/**
+ * 配布してよい報告なら、安全なスナップショットを返す。登録に無いアカウントからの報告は配布しない
+ * （配布元が見つからないと、全アカウントが書き込みの対象になるため）。
+ */
+export function acceptOfficialSettingsReport(
+  report: { accountId: string; snapshot: string },
+  accounts: readonly { id: string }[],
+): string | null {
+  if (!accounts.some((account) => account.id === report.accountId)) return null;
+  return sanitizeOfficialSettingsSnapshot(report.snapshot);
 }

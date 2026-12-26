@@ -6,7 +6,7 @@
 #[cfg(desktop)]
 use crate::commands::settings_store::load_compose_keep_open;
 #[cfg(desktop)]
-use crate::ipc_constants::{events, labels};
+use crate::ipc_constants::{events, globals, labels};
 #[cfg(desktop)]
 use crate::state::{is_persistent_compose_label, AppState, ComposeSession};
 #[cfg(desktop)]
@@ -93,8 +93,12 @@ pub fn sync_compose_keep_open(
     let Some(label) = label else {
         return Ok(());
     };
-    app.emit_to(label.as_str(), events::COMPOSE_KEEP_OPEN_CHANGED, enabled)
-        .map_err(|e| e.to_string())
+    super::notify_page(
+        &app,
+        &label,
+        globals::MCX_ON_COMPOSE_KEEP_OPEN_CHANGED,
+        &enabled,
+    )
 }
 
 // モバイルには常駐の投稿ウィンドウのピンが無い。コマンドの一覧をそろえるためだけに置く。

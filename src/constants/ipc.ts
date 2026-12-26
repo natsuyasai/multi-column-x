@@ -44,7 +44,6 @@ export const IPC_COMMANDS = {
 
   // モバイル
   REPORT_WEBVIEW_SCROLL: "report_webview_scroll",
-  GET_MOBILE_INSETS: "get_mobile_insets",
   SET_COLUMN_COOKIES: "set_column_cookies",
   IS_WEBVIEW_PROFILE_SUPPORTED: "is_webview_profile_supported",
 
@@ -121,8 +120,6 @@ export const IPC_EVENTS = {
   COLUMN_WEBVIEW_FOCUSED: "column-webview-focused",
   /** 再認証完了（desktop: Rust emit → TS listen）payload { accountId, xUserId }。account-login-complete とは別イベント。 */
   ACCOUNT_REAUTH_COMPLETE: "account-reauth-complete",
-  /** 動画ダウンロード進捗（desktop: Rust emit_to → TS listen）payload { fileIndex, fileCount, current, total, phase } */
-  VIDEO_DOWNLOAD_PROGRESS: "video-download-progress",
   /** APIレート制限残量通知（inject script invoke → TS listen）{ label, bucketKey, limit, remaining, reset } */
   WEBVIEW_API_RATE_LIMIT: "webview-api-rate-limit",
   /** タイムライン取得の応答通知（inject script invoke → TS listen）{ label, accountId, status, limit, remaining, reset } */
@@ -141,8 +138,6 @@ export const IPC_EVENTS = {
   OFFICIAL_SETTINGS_POPUP_CLOSED: "official-settings-popup-closed",
   /** 投稿ウィンドウのピンが押された通知（desktop: Rust emit_to → TS listen）payload=boolean */
   COMPOSE_KEEP_OPEN_REQUESTED: "compose-keep-open-requested",
-  /** ピンの値の配布（desktop: Rust emit_to → inject listen）payload=boolean */
-  COMPOSE_KEEP_OPEN_CHANGED: "compose-keep-open-changed",
 } as const;
 
 /** WebView / ウィンドウラベルのプレフィックスと生成ヘルパー */

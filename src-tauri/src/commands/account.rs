@@ -392,8 +392,6 @@ struct ReauthCompletePayload {
     account_id: String,
     #[serde(rename = "xUserId")]
     x_user_id: Option<String>,
-    #[serde(rename = "newDataDirectory")]
-    new_data_directory: String,
 }
 
 /// 再認証ウィンドウのラベルを作る。アカウントIDの先頭8バイトを識別部分に使う。
@@ -452,7 +450,6 @@ pub async fn reauth_account_window(
     // Windows で同期コマンド内から呼ぶとデッドロックするため、必ず tokio::spawn
     // した非同期タスク内で読む（open_add_account_window と同じ構造）。
     let account_id_clone = account_id.clone();
-    let new_data_directory_clone = new_data_directory.clone();
     spawn_login_completion_poll(app.clone(), window_label.clone(), move |app, w| {
         let x_user_id = read_x_user_id(w, "reauth_account_window");
         let _ = app.emit(
@@ -460,7 +457,6 @@ pub async fn reauth_account_window(
             ReauthCompletePayload {
                 account_id: account_id_clone,
                 x_user_id,
-                new_data_directory: new_data_directory_clone,
             },
         );
     });
@@ -1101,16 +1097,17 @@ mod tests {
     }
 
     #[test]
-    fn 再認証完了payloadはnewdatadirectoryをキャメルケースで含む() {
+    fn 再認証完了payloadはアカウントとユーザーのidだけを含む() {
         let payload = ReauthCompletePayload {
             account_id: "acc-1".to_string(),
             x_user_id: Some("123".to_string()),
-            new_data_directory: "/data/accounts/account-xyz".to_string(),
         };
         let json = serde_json::to_value(&payload).unwrap();
-        assert_eq!(json["accountId"], "acc-1");
-        assert_eq!(json["xUserId"], "123");
-        assert_eq!(json["newDataDirectory"], "/data/accounts/account-xyz");
+        // 保存先のパスは OS のユーザー名を含むため、全ウィンドウへ配るイベントには載せない
+        assert_eq!(
+            json,
+            serde_json::json!({ "accountId": "acc-1", "xUserId": "123" })
+        );
     }
 
     mod properties {

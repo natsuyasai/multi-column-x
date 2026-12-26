@@ -150,8 +150,6 @@ class MainActivity : TauriActivity() {
     // 読み込んだプロファイルは削除できないため、カラムを作る前に行う（カラムはメイン UI の読み込み後に作られる）
     WebViewProfiles.deleteLeftovers(filesDir)
 
-    val density = resources.displayMetrics.density
-
     ViewCompat.setOnApplyWindowInsetsListener(window.decorView) { v, insets ->
       val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
       val systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
@@ -164,13 +162,6 @@ class MainActivity : TauriActivity() {
         systemBars.right,
         maxOf(systemBars.bottom, ime.bottom),
       )
-
-      // カラム WebView の CSS 処理（オーバーレイ・タブバー位置）のために
-      // Rust 側にも dp 値を通知する
-      val topDp = (systemBars.top / density + 0.5f).toInt()
-      val bottomDp = (systemBars.bottom / density + 0.5f).toInt()
-      Log.d(TAG, "insets top=${systemBars.top}px -> ${topDp}dp  bottom=${systemBars.bottom}px -> ${bottomDp}dp")
-      AppBridge.onInsets(topDp, bottomDp)
 
       insets
     }

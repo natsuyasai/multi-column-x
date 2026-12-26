@@ -3,7 +3,6 @@
 
 use jni::objects::{GlobalRef, JClass, JObject, JString, JValue};
 use jni::{JNIEnv, JavaVM};
-use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Arc, Mutex};
 
 /// MainActivity の参照。Kotlin の処理は UI スレッドの完了を待つことがあるため、
@@ -103,32 +102,6 @@ pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onMediaPopup
             eprintln!("[AppBridge.onMediaPopupRequest] {e}");
         }
     });
-}
-
-/// Kotlin から受け取ったシステムバーの高さ（dp）。
-static STATUS_BAR_HEIGHT_DP: AtomicI32 = AtomicI32::new(0);
-static NAV_BAR_HEIGHT_DP: AtomicI32 = AtomicI32::new(0);
-
-/// AppBridge.onInsets(top, bottom) から呼ばれる JNI エントリポイント。
-/// ステータスバー・ナビゲーションバーの高さ（dp）を保存する。
-#[no_mangle]
-pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onInsets<'local>(
-    _env: JNIEnv<'local>,
-    _class: JClass<'local>,
-    top: i32,
-    bottom: i32,
-) {
-    eprintln!("[AppBridge.onInsets] top={top}dp bottom={bottom}dp");
-    STATUS_BAR_HEIGHT_DP.store(top, Ordering::Relaxed);
-    NAV_BAR_HEIGHT_DP.store(bottom, Ordering::Relaxed);
-}
-
-/// JS 側から呼ばれる get_mobile_insets コマンド用のゲッター。
-pub fn get_system_bar_insets() -> (i32, i32) {
-    let top = STATUS_BAR_HEIGHT_DP.load(Ordering::Relaxed);
-    let bottom = NAV_BAR_HEIGHT_DP.load(Ordering::Relaxed);
-    eprintln!("[get_system_bar_insets] top={top}dp bottom={bottom}dp");
-    (top, bottom)
 }
 
 /// AppBridge.initContext(activity) から呼ばれる JNI エントリポイント。
@@ -293,7 +266,7 @@ pub fn create_column_webview(
 /// column WebView 内の api_rate_limit_monitor.ts が window.__mcxApiRateLimitBridge 経由で
 /// レート制限情報を送ってくる（Android のネイティブ WebView には Tauri IPC が無いため）。
 ///
-/// I/Oを伴わない軽量な処理（Mutexロック+emit）のため、onInsets と同様に同期的に処理する。
+/// I/Oを伴わない軽量な処理（Mutexロック+emit）のため、同期的に処理する。
 #[cfg(target_os = "android")]
 #[no_mangle]
 pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onApiRateLimitReport<'local>(
@@ -324,7 +297,7 @@ pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onApiRateLim
 /// ポップアップ内の popup_toolbar.ts が window.__mcxPopupBridge.reportOfficialSettings 経由で
 /// 公式設定スナップショットを送ってくる（Android のネイティブ WebView には Tauri IPC が無いため）。
 ///
-/// I/Oを伴わない軽量な処理（Mutexロック+emit）のため、onInsets と同様に同期的に処理する。
+/// I/Oを伴わない軽量な処理（Mutexロック+emit）のため、同期的に処理する。
 #[cfg(target_os = "android")]
 #[no_mangle]
 pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onOfficialSettingsReport<
@@ -360,7 +333,7 @@ pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onOfficialSe
 /// 実際に破棄した直後に呼ばれる（終了ボタン／戻るボタン経由）。追跡中の公式設定ポップアップと
 /// 一致する場合のみ OFFICIAL_SETTINGS_POPUP_CLOSED を emit する（handle_popup_closed 側で判定）。
 ///
-/// I/Oを伴わない軽量な処理（Mutexロック+emit）のため、onInsets と同様に同期的に処理する。
+/// I/Oを伴わない軽量な処理（Mutexロック+emit）のため、同期的に処理する。
 /// UI スレッドから呼ばれる想定（既存の onSwipeNavigate 等と同じパターンで安全に emit できる）。
 #[cfg(target_os = "android")]
 #[no_mangle]

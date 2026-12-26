@@ -22,6 +22,7 @@ IPC・capability に頼らず、**Rust 側の `on_new_window`（Tauri 2.12 の `
 - `src-tauri/src/commands/webview/external_link.rs` の `new_window_handler` を、カラム / ポップアップ / コンポーズ / メディアの拡大表示（`commands/media_preview/window.rs`）/ 拡張機能ページ（`commands/extensions/mod.rs`）の**全 WebView builder** に付ける。
   - URL スキームが http / https / mailto / tel のときだけ Rust から外部ブラウザで開く（`OpenerExt::open_url`）。
   - 応答は常に `NewWindowResponse::Deny`（アプリ内に空ウィンドウを作らない）。
+  - 1 つの WebView から 10 秒間に 5 回を超える要求は開かない（`OpenLimiter`）。ページはクリック無しでも `window.open` を繰り返せるため。断った要求も数えるので、要求が続く限り開かない。
   - `javascript:` / `file:` / `data:` / `ms-msdt:` / `about:blank` 等は何も開かず Deny。
 - 不採用案: capability の `remote.urls` に youtube を足す（iframe に IPC 権限を渡すことになり、YouTube 以外にも効かない）。
 - Android は WebView が別実装のため挙動を変えない（opener 自動スクリプトは mobile では従来どおり有効）。
@@ -33,8 +34,8 @@ IPC・capability に頼らず、**Rust 側の `on_new_window`（Tauri 2.12 の `
   - `アカウントのwebviewはヘルパー経由で生成される`: `popup.rs` / `compose.rs` に `Builder::new` やハンドラ・フラグの直書きが無い
   - `カラムの子webviewはヘルパー経由で生成されlinuxの独立ウィンドウだけが直接生成する`: `column.rs` の直接生成は Linux 限定の独立ウィンドウ 1 箇所だけ（デグレ多発領域のためヘルパー化しない）
   - `アカウント用ヘルパーは全webviewに必要な設定を付ける`: ヘルパー本体に必須設定がそろっている
-  - `全てのwebview生成箇所に新規ウィンドウハンドラが付いている`: builder を直接生成するファイル（`builder.rs` / `column.rs` / `media_preview/window.rs`）で builder 数とハンドラ数が一致する
-- **それ以外の場所に新しい WebView builder を追加したら必ず `.on_new_window(external_link::new_window_handler(app.clone()))` を付け**、上記テストの対象にも加えること（拡張機能ページは `commands/extensions/mod.rs` に専用の同種テストがある）。
+  - `全てのwebview生成箇所に新規ウィンドウハンドラが付いている`: builder を直接生成するファイル（`builder.rs` / `column.rs` / `media_preview/window.rs` / `extensions/mod.rs`）で builder 数とハンドラ数が一致する
+- **それ以外の場所に新しい WebView builder を追加したら必ず `.on_new_window(external_link::new_window_handler(app.clone()))` を付け**、上記テストの対象にも加えること。
 - `commands/account.rs` のアカウント追加・再認証ウィンドウの builder は意図的に**対象外**（OAuth 系のポップアップログインが必要になり得るため、従来動作を維持）。
 - `window.open()` / `target=_blank` は全て Deny になる。従来の「WebView2 の新規ウィンドウをアプリ内で開く」挙動は無くなった。
 - Windows では、`NewWindowResponse<Wry>` など**ランタイム型を実体化するテストはテストバイナリが起動しない**（`STATUS_ENTRYPOINT_NOT_FOUND`）。
