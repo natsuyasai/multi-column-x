@@ -49,6 +49,13 @@ Kotlin の版を上げるときは、release ビルドのログに上記の lint
 
 デバッグビルドでは R8 が無効なため症状が出ず、リリースビルドで初めてクラッシュする。変更後はリリースビルドで動作確認すること。
 
+`JniBridgeContractTest` が、`android_bridge.rs` の呼び出し名・シグネチャと `MainActivity`・keep ルール、および `Java_…_AppBridge_*` と `AppBridge` の `external fun` の一致を検査する。ソースを正規表現で読むため、`call_method` には名前とシグネチャを文字列で直接書く（読み取れない呼び出しが増えるとテストが失敗する）。
+
+## Rust から UI スレッドの処理を待つとき
+
+- `runOnUiThreadSync` は 5 秒で `TimeoutException` になり、Rust では `Err` になる。まだ始まっていない処理は取り消す（「失敗」を返した後で画面だけが出ると、Rust の記録と食い違うため）。WebView の破棄・退避（`removeColumnWebView` / `removePopupWebView` / `hidePopupWebView`）だけは `cancelOnTimeout = false` で必ず実行させる（呼び出し元が失敗を無視するため、取り消すと残り続ける）。
+- Rust は `MAIN_ACTIVITY` のロックを参照の複製の間だけ持つ（`with_activity`）。持ったまま Kotlin を待つと、APK のダウンロードのような長い処理の間、他の JNI 呼び出しと画面の作り直し（UI スレッドの `initContext`）が止まる。
+
 ## 端末の戻る操作（メイン画面への問い合わせ）
 
 処理順・画面側の登録方法・メイン WebView を `onWebViewCreate` で受け取る理由（`WryActivity.kt` は生成物で編集しない）・ProGuard 変更が不要な理由は `settings-panel-navigation-notes.md`「Android の戻る操作」を参照。

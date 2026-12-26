@@ -20,7 +20,10 @@ class ApkInstallerTest {
   private class ImmediateUiThread : UiThread {
     override fun runOnUiThread(action: () -> Unit) = action()
 
-    override fun runOnUiThreadSync(action: () -> Unit) = action()
+    override fun runOnUiThreadSync(
+      cancelOnTimeout: Boolean,
+      action: () -> Unit,
+    ) = action()
   }
 
   @get:Rule
