@@ -120,16 +120,16 @@ export const BackupTab: React.FC<BackupTabProps> = ({
 
   return (
     <div className={styles.container}>
-      {saveBlocked && (
-        <p role="alert" className={`${styles.message} ${styles.error}`}>
-          <StatusMark kind="warning" />
-          {t("settings:backup.saveBlocked")}
-        </p>
-      )}
       <section className={styles.section}>
         <h3 className={styles.sectionTitle}>
           {t("settings:backup.export.title")}
         </h3>
+        {saveBlocked && (
+          <p role="alert" className={`${styles.message} ${styles.error}`}>
+            <StatusMark kind="warning" />
+            {t("settings:backup.saveBlocked")}
+          </p>
+        )}
         <p className={styles.note}>{t("settings:backup.export.note")}</p>
         <p className={styles.note}>{t("settings:backup.noCredentials")}</p>
         <p className={`${styles.message} ${styles.warning}`}>
