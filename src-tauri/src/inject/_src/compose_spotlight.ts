@@ -166,7 +166,7 @@
     return hidden;
   }
 
-  const observer = new MutationObserver(() => schedule());
+  const observer = new MutationObserver(() => onDomChange());
 
   function observeDom(): void {
     observer.observe(document.documentElement, {
@@ -298,6 +298,24 @@
         applyComposeSpotlight();
       }, THROTTLE_MS - elapsed);
     }
+  }
+
+  // 投稿ウィンドウでは、X が作り直して印が失われた要素を描画の前に隠し直す。
+  // 隠れている間は rAF が止まり、予約は表示したときに走る
+  let frameRequested = false;
+  function scheduleBeforePaint(): void {
+    if (frameRequested) return;
+    frameRequested = true;
+    requestAnimationFrame(() => {
+      frameRequested = false;
+      applyComposeSpotlight();
+    });
+  }
+
+  // 投稿カラムは X の描画が続く中で常時動くため、間隔を空ける
+  function onDomChange(): void {
+    if (window.__mcxComposeMode === "window") scheduleBeforePaint();
+    else schedule();
   }
 
   function start(): void {

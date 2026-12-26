@@ -355,3 +355,103 @@ describe.each(SCREENS)("ページとして開く付属の画面（%s）", (scree
     expect(document.activeElement).toBe(document.body);
   });
 });
+
+// X が部品を作り直すと隠す印が失われる。描画（rAF）を手動で進めて確かめる。
+describe.each(SCREENS)("X が部品を作り直したとき（%s）", (screen) => {
+  let frames: FrameRequestCallback[] = [];
+
+  beforeEach(() => {
+    frames = [];
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) =>
+      frames.push(callback),
+    );
+  });
+
+  // MutationObserver のコールバックはマイクロタスクで走る
+  const flushMutations = (): Promise<void> => Promise.resolve();
+
+  async function paint(): Promise<void> {
+    await flushMutations();
+    frames.splice(0).forEach((callback) => callback(performance.now()));
+    await flushMutations();
+  }
+
+  async function openSpotlight(mode: "window" | "column"): Promise<void> {
+    mountLoading();
+    await openWindow(mode);
+    renderHome(screen);
+    await paint();
+  }
+
+  // 隠されている部品を、印の無い新しい要素に置き換える
+  function recreateTimeline(): void {
+    const hidden = timeline(screen).closest(`[${HIDDEN_ATTR}]`)!;
+    const fresh = hidden.cloneNode(true) as Element;
+    fresh.removeAttribute(HIDDEN_ATTR);
+    hidden.replaceWith(fresh);
+  }
+
+  // 適用のたびに投稿欄を 1 回だけ探す
+  function countApplies() {
+    return vi.spyOn(window.__mcxComposeDom!, "inlineTextarea");
+  }
+
+  it("投稿欄だけの表示になった後に X が作り直した要素は次の描画の前に隠れる", async () => {
+    await openSpotlight("window");
+    expect(isShownToUser(timeline(screen))).toBe(false);
+
+    recreateTimeline();
+    await paint();
+
+    expect(isShownToUser(timeline(screen))).toBe(false);
+  });
+
+  it("続けて変化しても 1 フレームに 1 回だけ適用する", async () => {
+    await openSpotlight("window");
+    const applies = countApplies();
+
+    recreateTimeline();
+    await flushMutations();
+    document.body.appendChild(element("<div></div>"));
+    await flushMutations();
+
+    expect(frames).toHaveLength(1);
+    await paint();
+    expect(applies).toHaveBeenCalledTimes(1);
+    expect(isShownToUser(timeline(screen))).toBe(false);
+  });
+
+  it("自分の変更では適用を繰り返さない", async () => {
+    await openSpotlight("window");
+
+    recreateTimeline();
+    await paint();
+
+    expect(frames).toHaveLength(0);
+  });
+
+  it("描画が止まっていたウィンドウは再開した後も適用を続ける", async () => {
+    await openSpotlight("window");
+    recreateTimeline();
+    await vi.advanceTimersByTimeAsync(60000);
+    await paint();
+
+    recreateTimeline();
+    await paint();
+
+    expect(isShownToUser(timeline(screen))).toBe(false);
+  });
+
+  it("投稿カラムは従来の間隔のまま適用する", async () => {
+    await openSpotlight("column");
+
+    recreateTimeline();
+    await paint();
+
+    expect(frames).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(249);
+    expect(isShownToUser(timeline(screen))).toBe(true);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(isShownToUser(timeline(screen))).toBe(false);
+  });
+});
