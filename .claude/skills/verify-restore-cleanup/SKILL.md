@@ -96,6 +96,8 @@ Apalache はポート 8822 でサーバーを開くので、`check.mjs`（や `q
 | `backup.ts` `performRestore` の `beginRestore` / `finally` の `finishRestore`（依存の `restoreInProgress` が変わり effect が再評価される）                        | `RestoreBegin` / `RestoreFinish`                                                |
 | `dataDirectoryGuard.ts` `isActiveDataDirectory`                                                                                                                   | `startRetry` の `waits`（使用中を除く）                                         |
 
+モデルに無い経路: プリセットの読み込み・削除で参照が無くなった外部カラムの削除（`useAppStore.ts` `deleteOrphanedExternalData`）。`useColumnRemoval` と違い、持ち主を消して保存した**後に**フォルダを消すので、その間（最大で約 1 秒）にアプリが終了すると予定に載らずに残る。順番を逆にすると、保存できなかったときに参照中のデータを失う。
+
 ### `model/RestorePayload.als`（A1〜A5）
 
 | コード（関数）                                                 | モデル                         |

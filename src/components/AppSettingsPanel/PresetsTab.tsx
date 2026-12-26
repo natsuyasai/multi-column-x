@@ -1,14 +1,18 @@
 import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { NAME_MAX_LENGTH } from "@/store/backupLimits";
+import { orphanedExternalColumnIds } from "@/store/orphanedExternalColumns";
 import { loadablePresetColumns } from "@/store/presetColumns";
-import type { Account, ColumnPreset } from "../../types";
+import type { Account, Column, ColumnPreset } from "../../types";
 import { ConfirmDialog } from "../ConfirmDialog/ConfirmDialog";
 import styles from "./PresetsTab.module.scss";
 
 interface LoadPresetDialogProps {
   preset: ColumnPreset;
+  presets: readonly ColumnPreset[];
   accounts: readonly Account[];
+  /** 現在の配置 */
+  columns: readonly Column[];
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -16,16 +20,23 @@ interface LoadPresetDialogProps {
 /** 現在の配置を置き換える前の確認。読み込めるカラムが無ければ、その旨だけを知らせる */
 const LoadPresetDialog: React.FC<LoadPresetDialogProps> = ({
   preset,
+  presets,
   accounts,
+  columns,
   onConfirm,
   onCancel,
 }) => {
   const { t } = useTranslation();
-  const { name, columns } = preset;
-  const loadableCount = loadablePresetColumns(preset, accounts).length;
-  const skippedCount = columns.length - loadableCount;
+  const { name } = preset;
+  const loadable = loadablePresetColumns(preset, accounts);
+  const skippedCount = preset.columns.length - loadable.length;
+  const lostDataCount = orphanedExternalColumnIds(
+    columns,
+    loadable,
+    presets,
+  ).length;
 
-  if (skippedCount > 0 && loadableCount === 0) {
+  if (skippedCount > 0 && loadable.length === 0) {
     return (
       <ConfirmDialog
         singleButton
@@ -36,18 +47,22 @@ const LoadPresetDialog: React.FC<LoadPresetDialogProps> = ({
       />
     );
   }
+  const message = [
+    t("settings:presets.confirmLoad.message", { name }),
+    skippedCount > 0 &&
+      t("settings:presets.confirmLoad.skippedSuffix", { count: skippedCount }),
+    lostDataCount > 0 &&
+      t("settings:presets.confirmLoad.lostDataSuffix", {
+        count: lostDataCount,
+      }),
+  ]
+    .filter(Boolean)
+    .join("");
   return (
     <ConfirmDialog
       variant="danger"
       title={t("settings:presets.confirmLoad.title")}
-      message={
-        skippedCount > 0
-          ? t("settings:presets.confirmLoad.messageWithSkipped", {
-              name,
-              count: skippedCount,
-            })
-          : t("settings:presets.confirmLoad.message", { name })
-      }
+      message={message}
       confirmLabel={t("settings:presets.load")}
       onConfirm={onConfirm}
       onCancel={onCancel}
@@ -58,6 +73,8 @@ const LoadPresetDialog: React.FC<LoadPresetDialogProps> = ({
 interface PresetsTabProps {
   presets: ColumnPreset[];
   accounts: readonly Account[];
+  /** 現在の配置 */
+  columns: readonly Column[];
   /** 読み込み中（カラムの作り直しが終わるまで、ほかの操作を止める） */
   loading?: boolean;
   onSave: (name: string) => void;
@@ -68,6 +85,7 @@ interface PresetsTabProps {
 export const PresetsTab: React.FC<PresetsTabProps> = ({
   presets,
   accounts,
+  columns,
   loading = false,
   onSave,
   onLoad,
@@ -152,7 +170,9 @@ export const PresetsTab: React.FC<PresetsTabProps> = ({
       {presetToLoad && (
         <LoadPresetDialog
           preset={presetToLoad}
+          presets={presets}
           accounts={accounts}
+          columns={columns}
           onConfirm={() => {
             setPresetToLoad(null);
             onLoad(presetToLoad.id);

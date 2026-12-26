@@ -212,6 +212,7 @@ function renderPresetsCategory(ctx: CategoryRenderContext): React.ReactNode {
       presets={ctx.settings.presets ?? []}
       accounts={ctx.accounts}
       onSave={(name) => ctx.savePreset(name)}
+      columns={ctx.columns}
       loading={ctx.presetLoading}
       onLoad={(presetId) => void ctx.loadPreset(presetId)}
       onDelete={(presetId) => ctx.deletePreset(presetId)}

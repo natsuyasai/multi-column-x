@@ -72,6 +72,7 @@ const meta: Meta<typeof PresetsTab> = {
   args: {
     presets,
     accounts: [],
+    columns: [],
     onSave: fn(),
     onLoad: fn(),
     onDelete: fn(),

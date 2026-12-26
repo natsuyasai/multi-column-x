@@ -86,7 +86,7 @@ pub async fn read_backup(
 /// 現在の設定を退避してから、カラムと設定を復元内容で置き換える。
 /// 保存は 1 回のアトミック書き込みで、失敗したらメモリ上のストアも元に戻す。
 /// 途中の状態をほかの保存が書かないよう、読み取りから巻き戻しまでを 1 つの排他の中で行う。
-///置換後の設定を返す。
+/// 置換後の設定を返す。
 #[tauri::command]
 pub async fn apply_restore(
     caller: tauri::Webview,
@@ -116,6 +116,6 @@ pub async fn apply_restore(
             store.delete(APP_SETTINGS_KEY);
         }
     };
-    let (next, _) = change_and_save_store(&app, &store, replace, undo, |e| io_error(e))?;
+    let (next, _) = change_and_save_store(&app, &store, replace, undo, io_error)?;
     Ok(next)
 }

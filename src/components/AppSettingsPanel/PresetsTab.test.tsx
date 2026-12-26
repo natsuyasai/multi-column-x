@@ -28,6 +28,7 @@ describe("PresetsTab", () => {
     render(
       <PresetsTab
         accounts={[]}
+        columns={[]}
         presets={[]}
         onSave={vi.fn()}
         onLoad={vi.fn()}
@@ -43,6 +44,7 @@ describe("PresetsTab", () => {
     render(
       <PresetsTab
         accounts={[]}
+        columns={[]}
         presets={[]}
         onSave={vi.fn()}
         onLoad={vi.fn()}
@@ -58,6 +60,7 @@ describe("PresetsTab", () => {
     render(
       <PresetsTab
         accounts={[]}
+        columns={[]}
         presets={[]}
         onSave={vi.fn()}
         onLoad={vi.fn()}
@@ -74,6 +77,7 @@ describe("PresetsTab", () => {
     render(
       <PresetsTab
         accounts={[]}
+        columns={[]}
         presets={[]}
         onSave={vi.fn()}
         onLoad={vi.fn()}
@@ -93,6 +97,7 @@ describe("PresetsTab", () => {
     render(
       <PresetsTab
         accounts={[]}
+        columns={[]}
         presets={[]}
         onSave={onSave}
         onLoad={vi.fn()}
@@ -112,6 +117,7 @@ describe("PresetsTab", () => {
     render(
       <PresetsTab
         accounts={[]}
+        columns={[]}
         presets={mockPresets}
         onSave={vi.fn()}
         onLoad={vi.fn()}
@@ -127,6 +133,7 @@ describe("PresetsTab", () => {
     render(
       <PresetsTab
         accounts={[]}
+        columns={[]}
         presets={mockPresets}
         onSave={vi.fn()}
         onLoad={vi.fn()}
@@ -142,6 +149,7 @@ describe("PresetsTab", () => {
     render(
       <PresetsTab
         accounts={[]}
+        columns={[]}
         presets={[]}
         onSave={vi.fn()}
         onLoad={vi.fn()}
@@ -161,6 +169,7 @@ describe("PresetsTab デザイン原則（アクセシビリティ）", () => {
     render(
       <PresetsTab
         accounts={[]}
+        columns={[]}
         presets={mockPresets}
         onSave={vi.fn()}
         onLoad={vi.fn()}
@@ -221,11 +230,12 @@ describe("PresetsTab の読み込みの確認", () => {
   });
   const orphan = (id: string) => makeColumn(id, { accountId: "removed" });
 
-  const clickLoad = (columns: Column[]) => {
+  const clickLoad = (columns: Column[], currentColumns: Column[] = []) => {
     const onLoad = vi.fn();
     render(
       <PresetsTab
         presets={[{ id: "preset-1", name: "仕事用", columns }]}
+        columns={currentColumns}
         accounts={[account]}
         onSave={vi.fn()}
         onLoad={onLoad}
@@ -265,6 +275,18 @@ describe("PresetsTab の読み込みの確認", () => {
     ]);
     expect(screen.getByRole("dialog")).toHaveTextContent(
       "削除済みのアカウントのカラム2件は読み込まれません。",
+    );
+  });
+
+  it("読み込みで外れてデータも消える外部サイトのカラムがあると、その件数が確認に出る", () => {
+    const external = (id: string) =>
+      makeColumn(id, { pageType: "external", accountId: id });
+    clickLoad(
+      [makeColumn("c1"), external("kept")],
+      [external("kept"), external("lost"), makeColumn("c2")],
+    );
+    expect(screen.getByRole("dialog")).toHaveTextContent(
+      "どのプリセットにも無い外部サイトのカラム1件は、ログイン情報などのデータも削除されます。",
     );
   });
 
