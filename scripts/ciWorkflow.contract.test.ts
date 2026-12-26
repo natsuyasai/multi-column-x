@@ -27,12 +27,15 @@ describe("CI は main と develop への push でキャッシュを作る", () =
     ]);
   });
 
-  it("rust ジョブは main と develop の実行でキャッシュを保存する", () => {
-    const saveIf = ciJob("rust").match(/^\s+save-if: (.*)$/m)?.[1];
+  it.each(["rust", "rust-windows", "rust-android"])(
+    "%s ジョブは main と develop の実行でキャッシュを保存する",
+    (jobName) => {
+      const saveIf = ciJob(jobName).match(/^\s+save-if: (.*)$/m)?.[1];
 
-    expect(saveIf).toContain("github.ref == 'refs/heads/main'");
-    expect(saveIf).toContain("github.ref == 'refs/heads/develop'");
-  });
+      expect(saveIf).toContain("github.ref == 'refs/heads/main'");
+      expect(saveIf).toContain("github.ref == 'refs/heads/develop'");
+    },
+  );
 
   it("android ジョブは release.yml と衝突する Rust のキャッシュを持たない", () => {
     const job = ciJob("android");
@@ -48,13 +51,16 @@ describe("CI は main と develop への push でキャッシュを作る", () =
     },
   );
 
-  it.each(["frontend-story", "rust", "android"])(
-    "キャッシュを作る %s ジョブは push でも動く",
-    (jobName) => {
-      expect(ciJob(jobName)).not.toBe("");
-      expect(jobCondition(jobName)).toBeUndefined();
-    },
-  );
+  it.each([
+    "frontend-story",
+    "rust",
+    "rust-windows",
+    "rust-android",
+    "android",
+  ])("キャッシュを作る %s ジョブは push でも動く", (jobName) => {
+    expect(ciJob(jobName)).not.toBe("");
+    expect(jobCondition(jobName)).toBeUndefined();
+  });
 });
 
 describe("CI は同じ PR の古い実行だけを中止する", () => {
@@ -77,7 +83,10 @@ describe("frontend のジョブ分割で検査が抜けない", () => {
     ["frontend-static", "pnpm lint"],
     ["frontend-static", "pnpm lint:unused"],
     ["frontend-static", "pnpm typecheck"],
+    ["frontend-static", "pnpm build"],
     ["frontend-static", "pnpm docs:build"],
+    ["frontend-static", "./scripts/bump-version.test.sh"],
+    ["frontend-static", "./scripts/strip-appimage-wayland-libs.test.sh"],
     ["frontend-unit", "pnpm build:inject"],
     ["frontend-unit", "pnpm test"],
     ["frontend-story", "pnpm build:inject"],
@@ -88,5 +97,55 @@ describe("frontend のジョブ分割で検査が抜けない", () => {
     );
 
     expect(commands).toContain(command);
+  });
+});
+
+describe("CI は Windows 限定の Rust コードを検証する", () => {
+  it("rust-windows ジョブは Windows で動く", () => {
+    expect(ciJob("rust-windows")).toContain("runs-on: windows-latest");
+  });
+
+  it.each([
+    "pnpm build:inject",
+    "cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings",
+    "cargo test --manifest-path src-tauri/Cargo.toml",
+  ])("rust-windows ジョブは %s を実行する", (command) => {
+    expect(ciJob("rust-windows")).toContain(`run: ${command}\n`);
+  });
+});
+
+describe("CI は Android 向けの Rust コードを検証する", () => {
+  it("rust-android ジョブは Android ターゲットで clippy を実行する", () => {
+    expect(ciJob("rust-android")).toContain(
+      "run: cargo clippy --manifest-path src-tauri/Cargo.toml --target aarch64-linux-android\n",
+    );
+  });
+
+  it("rust-android ジョブは release.yml と同じ NDK を使う", () => {
+    const ndk = jobBlock("release.yml", "android").match(/ndk;([\d.]+)/)?.[1];
+
+    expect(ndk).toBeDefined();
+    expect(ciJob("rust-android")).toContain(`ndk;${ndk}`);
+  });
+});
+
+describe("Pages の書き込み権限は公開するジョブだけに付く", () => {
+  it("ワークフロー全体の権限は読み取りだけ", () => {
+    const permissions = readWorkflow("pages.yml").match(
+      /^permissions:\n((?:  .*\n)*)/m,
+    )?.[1];
+
+    expect(permissions).toBe("  contents: read\n");
+  });
+
+  it("build ジョブは書き込み権限を持たない", () => {
+    expect(jobBlock("pages.yml", "build")).not.toContain(": write");
+  });
+
+  it("deploy ジョブは公開に必要な権限を持つ", () => {
+    const job = jobBlock("pages.yml", "deploy");
+
+    expect(job).toContain("pages: write");
+    expect(job).toContain("id-token: write");
   });
 });
