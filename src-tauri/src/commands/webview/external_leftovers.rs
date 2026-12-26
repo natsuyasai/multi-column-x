@@ -89,6 +89,51 @@ pub async fn take_unreferenced_external_directories(
         .collect())
 }
 
+/// 保存済みの設定（`settings.json`）のどのカラム・プリセット・アカウントも `column_id` を使っていないか。
+/// 確かめられなければ false。設定ストアではなくファイルを読むのは、保存に失敗してもストアは新しい値のまま残り、
+/// 次の起動で戻ってくるカラムを「使っていない」と取り違えるため。
+#[cfg(any(test, target_os = "android"))]
+fn is_unreferenced_on_disk(app_data: &Path, column_id: &str) -> bool {
+    let read = || {
+        let text = std::fs::read_to_string(app_data.join(SETTINGS_FILE)).ok()?;
+        let file: Value = serde_json::from_str(&text).ok()?;
+        let settings = file.get(APP_SETTINGS_KEY)?;
+        let uses = |list: &Value| {
+            list.as_array().map(|items| {
+                items.iter().any(|item| {
+                    ["id", "accountId"]
+                        .iter()
+                        .any(|key| item.get(key).and_then(Value::as_str) == Some(column_id))
+                })
+            })
+        };
+        let mut used = uses(settings.get("accounts")?)? || uses(settings.get("columns")?)?;
+        // プリセットは、一度も保存していない設定には無い
+        if let Some(presets) = settings.pointer("/globalSettings/presets") {
+            for preset in presets.as_array()? {
+                used |= uses(preset.get("columns")?)?;
+            }
+        }
+        Some(!used)
+    };
+    read().unwrap_or(false)
+}
+
+/// Android のログイン状態は WebView Profile（`account-<カラム ID>`）にあり、フォルダを消しても残る。
+/// 保存済みの設定が使っていないカラムのものなら消してもらう。閉じただけでプリセットに残るカラムの分は消さない。
+#[cfg(target_os = "android")]
+pub(crate) fn forget_session(app_data: &Path, data_dir: &Path) -> Result<(), String> {
+    let column_id = data_dir
+        .file_name()
+        .and_then(|name| name.to_str()?.strip_prefix(EXTERNAL_COLUMN_DIR_PREFIX));
+    match column_id {
+        Some(id) if is_unreferenced_on_disk(app_data, id) => {
+            crate::android_bridge::schedule_profile_deletion(id)
+        }
+        _ => Ok(()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -240,5 +285,46 @@ mod tests {
                 fixture.0.path()
             ));
         }
+    }
+
+    #[test]
+    fn 保存済みの設定が使っていないカラムだけを使っていないと判定する() {
+        let fixture = Fixture::new();
+        let unreferenced = |id| is_unreferenced_on_disk(fixture.0.path(), id);
+        assert!(unreferenced(OLD));
+        assert!(!unreferenced(USED));
+        assert!(!unreferenced(PRESET));
+
+        // 削除予定にフォルダのパスが載っていても、使っていることにはしない
+        let mut closing = settings();
+        closing["globalSettings"]["pendingDataDirectoryDeletions"] =
+            json!([fixture.dir(OLD).to_string_lossy()]);
+        fixture.write("settings.json", &json!({ "appSettings": closing }));
+        assert!(unreferenced(OLD));
+
+        let mut accounts = settings();
+        accounts["accounts"] = json!([{ "id": OLD }]);
+        fixture.write("settings.json", &json!({ "appSettings": accounts }));
+        assert!(!unreferenced(OLD));
+    }
+
+    #[test]
+    fn 保存済みの設定を確かめられないときは使っていないと判定しない() {
+        let fixture = Fixture::new();
+        for broken in [
+            json!({}),
+            json!({ "appSettings": {} }),
+            json!({ "appSettings": { "accounts": [], "columns": "壊れている" } }),
+            json!({ "appSettings": {
+                "accounts": [], "columns": [], "globalSettings": { "presets": [{}] }
+            } }),
+        ] {
+            fixture.write("settings.json", &broken);
+            assert!(!is_unreferenced_on_disk(fixture.0.path(), OLD), "{broken}");
+        }
+        fs::write(fixture.0.path().join("settings.json"), "{ 途中").unwrap();
+        assert!(!is_unreferenced_on_disk(fixture.0.path(), OLD));
+        fs::remove_file(fixture.0.path().join("settings.json")).unwrap();
+        assert!(!is_unreferenced_on_disk(fixture.0.path(), OLD));
     }
 }
