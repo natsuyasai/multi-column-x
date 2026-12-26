@@ -57,4 +57,12 @@ class AccountSessionRemoverTest {
     }
     assertEquals(emptySet<String>(), PendingProfileDeletions(folder.root).names())
   }
+
+  @Test
+  fun `まとめて消すときは一つが失敗しても残りを続け最後に失敗を伝える`() {
+    val target = snapshot("a1")
+    assertThrows(IllegalArgumentException::class.java) { remover().removeAll(listOf("../x", "a1")) }
+    assertFalse(target.exists())
+    assertEquals(setOf("account-a1"), PendingProfileDeletions(folder.root).names())
+  }
 }

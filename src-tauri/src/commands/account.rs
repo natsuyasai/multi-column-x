@@ -7,6 +7,9 @@ use tauri::{AppHandle, Manager};
 #[cfg(desktop)]
 use tauri::{Emitter, WebviewUrl};
 
+#[cfg(any(test, target_os = "android"))]
+pub(crate) mod leftovers;
+
 /// ログイン完了（/home 到達）の検出ポーリング間隔（ミリ秒）。desktop 用。
 #[cfg(desktop)]
 const LOGIN_POLL_MS: u64 = 500;
@@ -186,6 +189,11 @@ pub async fn open_add_account_window(
         log::info!(
             "[open_add_account] launching AddAccount Activity via JNI, account_id={account_id}"
         );
+        // ログインの途中でアプリが終了しても、次の起動で作りかけを片付けられるようにする。
+        // 記録できなくても追加は続ける（残るだけで、登録済みのアカウントには影響しない）
+        if let Err(e) = leftovers::record_addition(&app_data, &account_id) {
+            log::warn!("[open_add_account] failed to record the addition: {e}");
+        }
         check_activity_launch(
             crate::android_bridge::launch_add_account_activity(&account_id),
             "open_add_account",

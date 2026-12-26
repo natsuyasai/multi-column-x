@@ -108,9 +108,20 @@ AGP 8.13.2 が引く netty / guava / bouncycastle / commons-compress / jose4j / 
 - **`ProfileStore.deleteProfile` は、そのプロセスで一度でも読み込んだプロファイルには使えない**（`getProfile` / `getOrCreateProfile` を呼んだだけでも `IllegalStateException`）。そのため使い終えたプロファイルはその場では消さず、`clearSession` で Cookie とサイトのデータだけを消し、次回の起動時、カラムを作る前に `WebViewProfiles.deleteLeftovers` で削除する。対象は次の 2 つ。
   - 削除したアカウント（追加の取り消し・時間切れを含む）: Rust の `delete_account_data` などが `MainActivity.scheduleProfileDeletion` を呼び、`filesDir/pending_profile_deletions.txt` に記録する。記録できなければ `delete_account_data` を失敗にし、既存の「データフォルダの削除を再実行」でやり直す。アカウント ID は使い回されない（復元も現在のアカウントを保つ）ので、記録を取り消す処理は無い。
   - 再認証の一時プロファイル: 名前（`reauth-tmp-`）で判別するため記録しない。
-  - この仕組みを入れる前に削除したアカウントのプロファイルは、記録が無いため残る。
+- **登録の無いアカウントの片付け**（`commands/account/leftovers.rs`）: 削除の記録が無いもの（記録の仕組みを入れる前に削除したアカウント、ログインの途中でアプリが終了したアカウント）は、起動時に Rust が見つけて Kotlin（`MainActivity.removeAccountSessions`）に消させる。消しすぎると利用者のログインが失われるため、少しでも判定できなければ何も消さない。
+  - 対象は `account-<小文字の UUID>` だけ。設定の復旧の結果が Healthy で、設定が解析でき、登録アカウントが 1 件以上あるときに限る。登録が 0 件の設定は、失われた結果かもしれない。
+  - `settings.json*` のすべての世代（`.prev`・`.tmp`・`.bak`）を見て、アカウントかカラムとして現れるものは残す（利用者が手で戻せるため）。解析できない世代は文字列の一致で守り、読み取れない世代が 1 つでもあれば何も消さない。
+  - プリセットの X のカラムは、削除したアカウントを参照したまま残るので守る理由にしない。外部サイトのカラムの参照だけを守る。
+  - ログイン画面を開く前に、`<app_data>/pending_account_additions.txt` へ ID を書く。次の起動で登録が無ければ、登録アカウントが 0 件でも消す（追加の途中だったと分かっているため）。
+  - 材料は `setup` の時点の写しと、`MainActivity.onCreate` で取った控え（`StoredAccounts`）だけを使う。後から読み直すと、いま追加しているアカウントを巻き込む。`setup` と `initContext` は別のスレッドで動き順序が決まっていないため、両方がそろった側で始める。
 - **Rust の `accounts/account-<id>` と Kotlin の `accounts/account-<id>` は別の場所**。Rust は `dataDir`、Kotlin の `x_cookies.txt` は `filesDir`（`dataDir/files`）の下にある。
 - **Cookie の転記は `writeXCookies` を通す**（`CookieTransfer.kt`）。`CookieManager.getCookie` は `name=value` しか返さず、そのまま `setCookie` すると、ホスト限定（`api.x.com` へ送られない）・`auth_token` がページの JS から読める・期限なしになる。対応端末では `CookieManagerCompat.getCookieInfo` で属性ごと読む。`x_cookies.txt` は `name=value` のままなので、復元時に既知の名前へ属性を補う。ページの JS が読む `ct0` には HttpOnly を付けない。
+
+## ポップアップのブリッジが信じてよい値
+
+`PopupSessionBridge` は、送信元のアカウント（ポップアップを作ったときの値）と URL（WebView の現在の値）をネイティブ側で確定する。メッセージの `accountId` / `url` は、ページのスクリプトが自由に書けるため読まない。例外はアカウントの切替先だけで、利用者の選択なのでメッセージの値を使い、登録済みかを Rust が確かめる。
+
+常駐の投稿画面は、退避中だけでなく表示中も「再利用できる」と答える（`reshowTarget`）。投稿ボタンを続けて押すと、1 回目の画面が出た後に 2 回目が届き、「無い」と答えると Rust が 2 つ目を作る。Rust の排他（`lock_compose_creation`）は順番に処理するだけで、これは防げない。
 
 ## カラムとポップアップのリンクの扱い
 

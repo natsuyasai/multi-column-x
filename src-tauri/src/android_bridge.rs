@@ -3,6 +3,8 @@
 
 use jni::objects::{GlobalRef, JClass, JObject, JString, JValue};
 use jni::{JNIEnv, JavaVM};
+
+use crate::commands::account::leftovers::{self, StartupMaterials};
 use std::sync::{Arc, Mutex};
 
 /// MainActivity の参照。Kotlin の処理は UI スレッドの完了を待つことがあるため、
@@ -17,9 +19,40 @@ fn jstring_to_string(env: &mut JNIEnv, s: &JString) -> Option<String> {
     env.get_string(s).ok().map(Into::into)
 }
 
-/// アプリ起動時に AppHandle を保存する。
+/// 起動時に集めた、登録の無いアカウントを見つける材料。片付けを始めるときに取り出す（プロセスで 1 回だけ）。
+static STARTUP_MATERIALS: Mutex<Option<StartupMaterials>> = Mutex::new(None);
+
+/// アプリ起動時に AppHandle を保存する。`setup` の、設定の復旧とストアの登録の後に呼ぶこと。
 pub fn store_app_handle(app: tauri::AppHandle) {
+    *STARTUP_MATERIALS
+        .lock()
+        .expect("STARTUP_MATERIALS mutex poisoned") = leftovers::collect_at_startup(&app);
     *TAURI_APP.lock().expect("TAURI_APP mutex poisoned") = Some(app);
+    discard_leftover_accounts_once_ready();
+}
+
+/// 登録の無いアカウントのログイン状態を片付ける。
+/// `setup` と `initContext` は別のスレッドで動き、順序が決まっていないため、両方から呼び、そろった側で始める。
+fn discard_leftover_accounts_once_ready() {
+    if current_activity().is_err() {
+        return;
+    }
+    let Some(app) = current_app_handle() else {
+        return;
+    };
+    let Some(materials) = STARTUP_MATERIALS
+        .lock()
+        .expect("STARTUP_MATERIALS mutex poisoned")
+        .take()
+    else {
+        return;
+    };
+    // UI スレッド（initContext）から JNI の処理を待たないよう、別のスレッドで行う
+    std::thread::spawn(move || {
+        if let Err(e) = leftovers::discard(&app, &materials) {
+            log::warn!("failed to discard the leftover accounts: {e}");
+        }
+    });
 }
 
 /// 保存済みの AppHandle を複製して返す。ロックは複製後すぐ放す（emit や後続処理をロック外で行うため）。
@@ -128,6 +161,7 @@ pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_initContext<
     };
     *MAIN_ACTIVITY.lock().expect("MAIN_ACTIVITY mutex poisoned") = Some(Arc::new((vm, global_ref)));
     println!("[AppBridge] context initialized");
+    discard_leftover_accounts_once_ready();
 }
 
 /// MainActivity.launchComposeTweet() 経由で X アプリのツイート画面を Intent で起動する。
@@ -167,6 +201,36 @@ pub fn schedule_profile_deletion(account_id: &str) -> Result<(), String> {
             "scheduleProfileDeletion",
             "(Ljava/lang/String;)V",
             &[JValue::Object(&*j_account_id)],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    })
+}
+
+/// MainActivity.storedAccountIds() を呼び出し、起動時にログイン状態が端末に残っていたアカウントの ID を得る。
+pub fn stored_account_ids() -> Result<Vec<String>, String> {
+    with_activity(|env, activity| {
+        let result = env
+            .call_method(activity, "storedAccountIds", "()Ljava/lang/String;", &[])
+            .and_then(|v| v.l())
+            .map_err(|e| e.to_string())?;
+        let ids: String = env
+            .get_string(&JString::from(result))
+            .map_err(|e| e.to_string())?
+            .into();
+        Ok(ids.lines().map(String::from).collect())
+    })
+}
+
+/// MainActivity.removeAccountSessions(accountIds) を呼び出し、アカウントのログイン状態をまとめて消してもらう。
+pub fn remove_account_sessions(account_ids: &[String]) -> Result<(), String> {
+    call_activity_method(|env, activity| {
+        let j_ids = new_jstring(env, &account_ids.join("\n"))?;
+        env.call_method(
+            activity,
+            "removeAccountSessions",
+            "(Ljava/lang/String;)V",
+            &[JValue::Object(&*j_ids)],
         )
         .map_err(|e| e.to_string())?;
         Ok(())
@@ -487,7 +551,7 @@ pub fn hide_popup_webview(id: &str) -> Result<(), String> {
 }
 
 /// MainActivity.reshowPopupWebView を呼び出して退避中の常駐コンポーズ WebView を再表示し、
-/// 指定 URL へ遷移する。対象が退避されていなければ `Ok(false)` を返し、
+/// 指定 URL へ遷移する。すでに表示中なら最前面へ出す。どちらでもなければ `Ok(false)` を返し、
 /// 呼び出し側（open_compose_window）で新規作成にフォールバックする。
 pub fn reshow_popup_webview(id: &str, url: &str) -> Result<bool, String> {
     with_activity(|env, activity| {

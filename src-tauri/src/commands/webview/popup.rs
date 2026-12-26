@@ -629,7 +629,7 @@ pub fn switch_popup_session_android(
 ) -> Result<(), String> {
     // popup_toolbar → PopupSessionBridge → AppBridge.onPopupSwitchSession（JNI）経由の
     // 呼び出しは switch_popup_session（Tauri コマンド）を経由しないため、ここでも検証する。
-    // url はページの申告なので、別アカウントのセッションで開けるのは X のページに限る。
+    // url は WebView の現在の URL（PopupSessionBridge が読む）。別アカウントのセッションで開けるのは X のページに限る。
     validate_media_popup_url(url)?;
     // デスクトップの switch_popup_session（resolve_account_data_directory）と同様に、
     // 登録済みアカウントだけを受け付ける（任意の accountId でプロファイルを作らせない）。

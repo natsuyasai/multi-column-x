@@ -131,12 +131,36 @@ object WebViewProfiles {
     }
   }
 
-  /** 名前を指定して [clearSession] を行う。プロファイルが無ければ作らずに何もしない。 */
-  fun clearSessionByName(profileName: String) {
-    try {
-      ProfileStore.getInstance().getProfile(profileName)?.let { clearSession(it) }
+  /** 端末にあるプロファイル名の一覧（読み込みはしない）。UI スレッドで呼ぶこと。非対応・失敗なら空。 */
+  fun allNames(): List<String> {
+    if (!isSupported) return emptyList()
+    return try {
+      ProfileStore.getInstance().allProfileNames
     } catch (e: Exception) {
-      Log.w(TAG, "clearSessionByName: failed for $profileName: ${e.message}")
+      Log.w(TAG, "allNames: failed: ${e.message}")
+      emptyList()
+    }
+  }
+
+  /**
+   * [pending] に記録済みのプロファイルを消す。このプロセスで読み込み済みなら削除できないため、
+   * ログイン状態だけを消し、記録を残して次の起動での削除に任せる。UI スレッドで呼ぶこと。
+   */
+  fun deleteOrClearSession(
+    profileName: String,
+    pending: PendingProfileDeletions,
+  ) {
+    try {
+      val store = ProfileStore.getInstance()
+      try {
+        store.deleteProfile(profileName)
+        pending.remove(profileName)
+      } catch (e: IllegalStateException) {
+        Log.i(TAG, "deleteOrClearSession: $profileName is in use, deleting on the next launch")
+        store.getProfile(profileName)?.let { clearSession(it) }
+      }
+    } catch (e: Exception) {
+      Log.w(TAG, "deleteOrClearSession: failed for $profileName: ${e.message}")
     }
   }
 
