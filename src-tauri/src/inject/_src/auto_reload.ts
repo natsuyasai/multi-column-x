@@ -309,9 +309,12 @@ export function createNotificationNewnessTracker(
 // --- 副作用（import 時に実行される IIFE） ---
 
 (function () {
-  // tweetText 差分監視用の observer。waitAndClickNewPostsButton のボタン出現待ち
-  // observer とは別物であり、互いに干渉しないよう独立した変数で管理する。
-  let currentTweetObserver: MutationObserver | null = null;
+  // 更新後の監視（新着の出現・新着ピルの出現）の解除関数。互いに干渉しないよう別々に持ち、
+  // それぞれ同時に 1 本だけにする。
+  let stopNewTweetWatch: (() => void) | null = null;
+  let stopNewPostsButtonWatch: (() => void) | null = null;
+  // 更新後の監視を続ける最大時間（ms）。
+  const AFTER_RELOAD_WATCH_MS = 30000;
 
   // 検索ページの更新（スクロール往復）: 下へスクロールする距離の決め方。
   // 必要な距離はビューポート高さの約 21〜24%（実測: 実カラム高さ 1424px で 300px は
@@ -478,6 +481,21 @@ export function createNotificationNewnessTracker(
     return getNewnessTracker().absorb(section);
   }
 
+  /** section の変化を一定時間だけ監視し、解除関数を返す。 */
+  function watchSection(
+    section: HTMLElement,
+    onChange: (stop: () => void) => void,
+  ): () => void {
+    const stop = (): void => {
+      observer.disconnect();
+      clearTimeout(timeoutId);
+    };
+    const observer = new MutationObserver(() => onChange(stop));
+    const timeoutId = setTimeout(stop, AFTER_RELOAD_WATCH_MS);
+    observer.observe(section, { childList: true, subtree: true });
+    return stop;
+  }
+
   /**
    * 見たことのある最新より新しいポスト（通知ページでは通知）の出現を最大 30 秒監視し、
    * 出現したら新着として 1 回だけ報告する。
@@ -485,25 +503,12 @@ export function createNotificationNewnessTracker(
   function waitForNewTweet(): void {
     const section = xdom().timelineSection();
     if (!section) return;
-
-    // 前回の tweetText 差分監視 observer が残っていれば disconnect
-    if (currentTweetObserver) {
-      currentTweetObserver.disconnect();
-    }
+    stopNewTweetWatch?.();
 
     const tracker = getNewnessTracker();
     tracker.absorb(section);
 
-    let timeoutId: ReturnType<typeof setTimeout> | null = null;
-
-    const cleanUp = (): void => {
-      if (timeoutId !== null) {
-        clearTimeout(timeoutId);
-      }
-      currentTweetObserver = null;
-    };
-
-    const observer = new MutationObserver(function () {
+    stopNewTweetWatch = watchSection(section, (stop) => {
       // 新しく見えたものは、報告するかどうかに関わらず「見たことがある」ものとして取り込む。
       const foundNewer = tracker.absorb(section);
 
@@ -512,29 +517,20 @@ export function createNotificationNewnessTracker(
       // ただしユーザー操作によらないずれ（遅れて挿入された新着等）は先に先頭へ補正する。
       correctExternalScrollOffset();
       if (isScrolling()) {
-        observer.disconnect();
-        cleanUp();
+        stop();
         return;
       }
 
       if (foundNewer) {
-        observer.disconnect();
-        cleanUp();
+        stop();
         reportNewPostsCount(1);
       }
     });
-
-    observer.observe(section, { childList: true, subtree: true });
-
-    timeoutId = setTimeout(function () {
-      observer.disconnect();
-      cleanUp();
-    }, 30000);
-
-    currentTweetObserver = observer;
   }
 
+  /** 新着ピルを押す。無ければ最大 30 秒、現れるのを待って 1 回だけ押す。 */
   function waitAndClickNewPostsButton(): void {
+    stopNewPostsButtonWatch?.();
     const btn = findNewPostsButton();
     if (btn) {
       btn.click();
@@ -542,17 +538,13 @@ export function createNotificationNewnessTracker(
     }
     const section = xdom().timelineSection();
     if (!section) return;
-    const observer = new MutationObserver(function () {
+    stopNewPostsButtonWatch = watchSection(section, (stop) => {
       const found = findNewPostsButton();
-      if (found) {
-        observer.disconnect();
-        found.click();
-      }
+      if (!found) return;
+      stop();
+      // 押すと先頭へ移動するため、待つ間に下へスクロールしていたら押さない。
+      if (!isScrolling()) found.click();
     });
-    observer.observe(section, { childList: true, subtree: true });
-    setTimeout(function () {
-      observer.disconnect();
-    }, 30000);
   }
 
   // 自前で送る入力（「.」キー・プルのタッチ）の送出中か。ユーザー操作・更新ローディングバーの合図に数えない（dispatchEvent は同期なので、送出中だけ真にする）。
@@ -1394,6 +1386,8 @@ export function createNotificationNewnessTracker(
   const disposeWatchers = startWatchers();
   window.__multiColumnX.disposeAutoReloadWatchers = function (): void {
     disposeWatchers();
+    stopNewTweetWatch?.();
+    stopNewPostsButtonWatch?.();
     cancelSearchShift?.();
     disposeRefreshLoading();
   };

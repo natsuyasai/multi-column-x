@@ -3692,6 +3692,95 @@ describe("inject/auto_reload 新しい X の画面の更新", () => {
     expect(pillClick).toHaveBeenCalledTimes(1);
   });
 
+  describe("遅れて現れる新着ピルの監視", () => {
+    function mountAndWatch(): { showPill: () => void; clicks: () => number } {
+      const { section } = mountHome({
+        selectedIndex: 1,
+        pill: null,
+        posts: [buildPost({ id: "1900000000000000001" })],
+      });
+      const pillClick = vi.fn();
+      return {
+        showPill: () => {
+          const pill = buildMobileNewPostsPill(5);
+          pill
+            .querySelector("button")!
+            .addEventListener("click", () => pillClick());
+          const root = section.querySelector(".rel")!;
+          root.insertBefore(pill, root.firstChild);
+        },
+        clicks: () => pillClick.mock.calls.length,
+      };
+    }
+
+    it("スクロール中に現れた新着ピルは自動で押さず、先頭へ戻っても押さない", async () => {
+      const { showPill, clicks } = mountAndWatch();
+      window.__multiColumnX.triggerReload();
+
+      setScrolling(400);
+      showPill();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(clicks()).toBe(0);
+
+      setScrolling(0);
+      document
+        .querySelector("section .rel")!
+        .appendChild(document.createElement("div"));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(clicks()).toBe(0);
+    });
+
+    it("更新を続けて行っても、先頭で現れた新着ピルは1回だけ押す", async () => {
+      const { showPill, clicks } = mountAndWatch();
+      window.__multiColumnX.triggerReload();
+      window.__multiColumnX.triggerReload();
+
+      showPill();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(clicks()).toBe(1);
+    });
+
+    it("前回の監視の期限が来ても、後から始めた監視は続く", async () => {
+      const { showPill, clicks } = mountAndWatch();
+      window.__multiColumnX.triggerReload();
+      await vi.advanceTimersByTimeAsync(20_000);
+      window.__multiColumnX.triggerReload();
+      await vi.advanceTimersByTimeAsync(15_000);
+      window.__multiColumnX.triggerReload();
+
+      showPill();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(clicks()).toBe(1);
+    });
+
+    it("監視を解除した後に現れた新着ピルは押さない", async () => {
+      const { showPill, clicks } = mountAndWatch();
+      window.__multiColumnX.triggerReload();
+
+      window.__multiColumnX.disposeAutoReloadWatchers?.();
+      showPill();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(clicks()).toBe(0);
+    });
+
+    it("監視を解除した後に現れた新しい投稿は報告しない", async () => {
+      mountAndWatch();
+      window.__multiColumnX.triggerReload();
+
+      window.__multiColumnX.disposeAutoReloadWatchers?.();
+      invokeMock.mockClear();
+      document
+        .querySelector("section ul > li")!
+        .appendChild(buildPost({ id: "1900000000000000009" }));
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(invokeMock).not.toHaveBeenCalled();
+    });
+  });
+
   it("選択中がおすすめのときは選択中のタブを押す", async () => {
     const { tabs } = mountHome({
       selectedIndex: 0,
