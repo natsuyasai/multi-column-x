@@ -4,6 +4,8 @@
 
 Click the **Settings** (gear icon) button on the toolbar (`Ctrl+,`) to open the app-wide settings. Choose a category in the navigation on the left to switch to that category's page (it always opens on "Display").
 
+On desktop the settings screen fills the whole window. When the window is narrow (less than 896px at the "Standard" app UI display size; larger sizes reach this at wider windows), the navigation on the left is hidden, and a button in the header showing the current category opens the same list.
+
 | Group             | Category           | Contents                                                                                  | Availability                    |
 | ----------------- | ------------------ | ----------------------------------------------------------------------------------------- | ------------------------------- |
 | General           | Display            | Language, theme and display size, API usage monitor                                       | All                             |
@@ -12,7 +14,7 @@ Click the **Settings** (gear icon) button on the toolbar (`Ctrl+,`) to open the 
 | General           | Auto-reload        | Reload timing and when to pause auto-reload                                               | All                             |
 | General           | Column defaults    | Initial settings for new columns, and applying them to existing columns                   | All                             |
 | General           | Android            | Posting, swipe switching, multi-column view                                               | Android only                    |
-| Columns           | Column layout      | Column placement and order ([grid layout](./columns#grid-layout-advanced))                | All                             |
+| Columns           | Column layout      | Column placement, order, height ([grid layout](./columns#grid-layout-advanced))           | All                             |
 | Columns           | Presets            | Save and load layouts                                                                     | Desktop only                    |
 | Data & extensions | Extensions         | Add and manage Chrome / Edge extensions                                                   | Windows only                    |
 | Data & extensions | Backup             | Export and restore your settings and column setup                                         | All                             |
@@ -27,13 +29,13 @@ _Switch categories with the navigation on the left. "Display" lets you configure
 
 ### Applying settings and the unapplied mark
 
-The six categories "Display", "Browsing & filters", "Media", "Auto-reload", "Column defaults", and "Android" share a single draft. Changes you make across these categories are saved together when you press **"Apply"** at the bottom (**"Cancel"** discards them and closes). A category that has changes you have not applied yet gets a mark (●) in the navigation; the mark disappears if you set the value back.
+The six categories "Display", "Browsing & filters", "Media", "Auto-reload", "Column defaults", and "Android" share a single draft, and "Column layout" is applied from the same bottom bar. Changes you make across these categories are saved together when you press **"Apply"** at the bottom (**"Cancel"** discards them and closes). A category that has changes you have not applied yet gets a mark (●) in the navigation; the mark disappears if you set the value back.
 
-If a muted-words or hidden-repost-users field has an input error, the settings cannot be applied, and the view switches to "Browsing & filters" and shows the error.
+If a muted-words or hidden-repost-users field has an input error, the settings cannot be applied, and the view switches to "Browsing & filters" and shows the error (the column layout is not applied either). You also can't apply while the column layout has unassigned columns ([grid layout](./columns#grid-layout-advanced)).
 
-If you try to close with **✕** in the header, the Esc key, or **"Close"** while there are unapplied changes, a confirmation "You have unapplied changes" appears. **"Discard and close"** throws the changes away and closes; **"Back"** returns to the settings with your edits intact. **"Cancel"** discards the changes and closes without asking.
+If you try to close with **✕** in the header or the Esc key while there are unapplied changes, a confirmation "You have unapplied changes" appears. The same confirmation appears if you press **"Open official settings"** after changing the column layout. **"Discard and close"** throws the changes away and closes; **"Back"** returns to the settings with your edits intact. **"Cancel"** discards the changes and closes without asking.
 
-For the other categories (Column layout, Presets, Extensions, Backup, Maintenance, About), the only button at the bottom is **"Close"**. Column layout is applied with the **"Apply"** button on the page itself; the others take effect as soon as you use them.
+The other categories (Presets, Extensions, Backup, Maintenance, About) take effect as soon as you use them, and the only button at the bottom is **"Close"** (if another category has unapplied changes, **"Cancel"** / **"Apply"** are shown instead).
 
 On Android, a list of categories (grouped, with a short description for each) is shown first, and tapping a category opens its detail screen. On a detail screen, you can go back to the list with the back button in the header or with the device's back gesture or button (your edits are kept).
 

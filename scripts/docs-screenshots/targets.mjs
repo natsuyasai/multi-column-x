@@ -90,14 +90,14 @@ export const targets = [
     storyId: "components-appsettingspanel-columnlayouttab--default",
     viewport: DESKTOP,
     theme: "light",
-    clip: { x: 0, y: 0, width: 1280, height: 550 },
+    clip: { x: 0, y: 0, width: 1280, height: 116 },
   },
   {
     file: "column-layout-stacked",
     storyId: "components-appsettingspanel-columnlayouttab--stacked-columns",
     viewport: DESKTOP,
     theme: "light",
-    clip: { x: 0, y: 0, width: 1280, height: 480 },
+    clip: { x: 0, y: 0, width: 1280, height: 152 },
   },
   {
     file: "presets-tab",
@@ -175,7 +175,7 @@ export const targets = [
     storyId: "components-appsettingspanel-columnlayouttab--mobile",
     viewport: MOBILE,
     theme: "light",
-    clip: { x: 0, y: 0, width: 390, height: 280 },
+    clip: { x: 0, y: 0, width: 390, height: 210 },
   },
   {
     file: "android-app-settings-android",
