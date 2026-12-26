@@ -464,6 +464,18 @@ describe("復元で使われなくなった外部サイトカラムのデータ�
     );
   });
 
+  it("復元の途中で入れ替わった配置の外部カラムのデータも削除する", async () => {
+    respond(restoredSettings());
+    await performRestore(makeContent(), { A: "acc-1" }, async (apply) => {
+      // 先に始まっていたプリセットの読み込みが、復元の置換より前に終わる
+      useAppStore.setState({ columns: [external("ext-late")] });
+      apply();
+    });
+    await vi.waitFor(() =>
+      expect(deletedIds()).toEqual(["ext-old", "ext-preset", "ext-late"]),
+    );
+  });
+
   it("復元が拒否されたら何も削除しない", async () => {
     mockInvoke.mockImplementation(async (cmd) => {
       if (cmd === IPC_COMMANDS.APPLY_RESTORE) throw { kind: "io" };

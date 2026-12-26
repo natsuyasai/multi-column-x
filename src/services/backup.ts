@@ -135,7 +135,7 @@ export async function performRestore(
   const store = useAppStore.getState();
   store.beginRestore();
   let outcome: RestoreOutcome;
-  let replaced: Column[] = [];
+  const replaced: Column[] = [];
   try {
     await store.flushPendingSaves();
     let restored: AppSettings;
@@ -145,10 +145,12 @@ export async function performRestore(
       outcome = { status: "rejected", error: toBackupErrorInfo(e) };
       return outcome;
     }
-    replaced = allColumns();
+    replaced.push(...allColumns());
     let applied = false;
     const apply = () => {
       applied = true;
+      // 先に始まっていたプリセットの読み込みで、ここまでの間に配置が変わりうる
+      replaced.push(...allColumns());
       useAppStore.getState().applyRestoredSettings(restored);
     };
     try {

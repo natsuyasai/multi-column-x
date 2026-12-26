@@ -21,6 +21,11 @@ export function recordLeftoverDataDirectories(
   );
 }
 
+/** 設定に記録が無いまま、前回までの起動から残っていたフォルダを足す（起動時の掃除で見つけたもの） */
+export function addLeftoverDataDirectories(dataDirectories: string[]): void {
+  dataDirectories.forEach((dir) => leftovers.add(dir));
+}
+
 /** 前回までの起動から残っていて、まだ処理していないフォルダか */
 export function isLeftoverDataDirectory(dataDirectory: string): boolean {
   return leftovers.has(dataDirectory);
