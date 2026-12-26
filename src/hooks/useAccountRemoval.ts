@@ -9,7 +9,11 @@ import { removeColumnWebview } from "@/services/columnWebview";
 import { takeLeftoverDataDirectory } from "@/store/leftoverDataDirectories";
 import { useAppStore } from "@/store/useAppStore";
 import type { Account, Column } from "@/types";
-import { deleteAccountData, isAddingDataDirectory } from "./accountWindowFlows";
+import {
+  deleteAccountData,
+  deleteUnusedDataDirectory,
+  isAddingDataDirectory,
+} from "./accountWindowFlows";
 import type { AccountNotice, PendingAccountRemoval } from "./useAccounts";
 import { notifyColumnsRemoving } from "./useColumnRemoval";
 
@@ -97,7 +101,20 @@ export function useAccountRemoval({
       });
     }
 
+    // 4. 確認や削除を待つ間に再認証が終わっていると、保存先が替わっている。登録を消すとどこからも
+    //    参照されなくなるので、先に削除予定へ載せてから消す。
+    const latest = useAppStore
+      .getState()
+      .accounts.find((a) => a.id === pending.id)?.dataDirectory;
+    const replaced = latest !== undefined && latest !== pending.dataDirectory;
+    if (replaced) addPendingDataDirectoryDeletion(latest);
     removeAccount(pending.id);
+    if (replaced) {
+      await deleteUnusedDataDirectory(
+        latest,
+        "confirmRemoval:deleteReauthenticatedData",
+      );
+    }
   }, [
     pendingRemoval,
     setPendingRemoval,

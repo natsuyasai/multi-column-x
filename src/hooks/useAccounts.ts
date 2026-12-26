@@ -2,11 +2,9 @@
 import { useCallback, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import i18n from "@/i18n";
-import { logError } from "../lib/log";
 import { useAppStore } from "../store/useAppStore";
 import { useAccountNoticeReceiver } from "./accountNoticeChannel";
 import {
-  deleteAccountData,
   reauthOnDesktop,
   reauthOnMobile,
   type ReauthDeps,
@@ -107,21 +105,10 @@ export function useAccounts(reloadAllWebviews?: () => void | Promise<void>) {
           message,
         });
 
-      const deleteDataDirectory = async (dataDirectory: string) => {
-        try {
-          const mayReappear = await deleteAccountData(dataDirectory);
-          if (mayReappear) addPendingDataDirectoryDeletion(dataDirectory);
-        } catch (e) {
-          logError("startReauth:deleteAccountData")(e);
-          addPendingDataDirectoryDeletion(dataDirectory);
-        }
-      };
-
       const deps: ReauthDeps = {
         updateAccount,
         reloadAllWebviews,
         showReauthNotice,
-        deleteDataDirectory,
       };
 
       try {
@@ -140,13 +127,7 @@ export function useAccounts(reloadAllWebviews?: () => void | Promise<void>) {
         isReauthingRef.current = false;
       }
     },
-    [
-      accounts,
-      isMobile,
-      reloadAllWebviews,
-      updateAccount,
-      addPendingDataDirectoryDeletion,
-    ],
+    [accounts, isMobile, reloadAllWebviews, updateAccount],
   );
 
   const {
