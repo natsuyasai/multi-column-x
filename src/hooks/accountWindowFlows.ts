@@ -124,7 +124,7 @@ function onceWindowDestroyed(
 }
 
 /** ログイン完了前にログインウィンドウが閉じられた（利用者によるキャンセル） */
-export class LoginWindowClosedError extends Error {}
+class LoginWindowClosedError extends Error {}
 
 /** アカウント追加の中断が利用者のキャンセルか（それ以外は失敗として通知する） */
 export function isAccountAdditionCancelled(error: unknown): boolean {
