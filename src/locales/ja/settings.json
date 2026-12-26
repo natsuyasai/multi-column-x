@@ -277,7 +277,17 @@
     "savedTitle": "保存済みプリセット",
     "empty": "保存済みプリセットはありません",
     "load": "読み込む",
-    "delete": "削除"
+    "delete": "削除",
+    "loading": "プリセットを読み込んでいます…",
+    "confirmLoad": {
+      "title": "プリセットの読み込み",
+      "message": "「{{name}}」を読み込みますか？現在のカラムの配置と設定は、プリセットの内容に置き換わります。",
+      "skippedSuffix_one": "削除済みのアカウントのカラム{{count}}件は読み込まれません。",
+      "skippedSuffix_other": "削除済みのアカウントのカラム{{count}}件は読み込まれません。",
+      "lostDataSuffix_one": "どのプリセットにも無い外部サイトのカラム{{count}}件は、ログイン情報などのデータも削除されます。",
+      "lostDataSuffix_other": "どのプリセットにも無い外部サイトのカラム{{count}}件は、ログイン情報などのデータも削除されます。",
+      "nothingToLoad": "「{{name}}」には読み込めるカラムがありません。すべて削除済みのアカウントのカラムです。"
+    }
   },
   "info": {
     "officialSettings": {

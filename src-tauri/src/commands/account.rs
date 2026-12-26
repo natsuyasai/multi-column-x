@@ -32,9 +32,45 @@ fn create_account_data_dir(app: &AppHandle, account_id: &str) -> Result<PathBuf,
     Ok(data_dir)
 }
 
+/// ログインウィンドウを 1 回見た結果。
+#[cfg(desktop)]
+enum LoginProbe {
+    Waiting,
+    Home,
+    Closed,
+}
+
+/// ログイン待ちの終わり方。
+#[cfg(desktop)]
+#[derive(Debug, PartialEq)]
+enum LoginWait {
+    Home,
+    Closed,
+    TimedOut,
+}
+
+/// `interval` ごとに `probe` を呼び、ログイン完了かウィンドウのクローズを待つ。`max_polls` 回で時間切れ。
+#[cfg(desktop)]
+async fn wait_for_login<P>(max_polls: u64, interval: std::time::Duration, mut probe: P) -> LoginWait
+where
+    P: FnMut() -> LoginProbe,
+{
+    for _ in 0..max_polls {
+        tokio::time::sleep(interval).await;
+        match probe() {
+            LoginProbe::Home => return LoginWait::Home,
+            LoginProbe::Closed => return LoginWait::Closed,
+            LoginProbe::Waiting => {}
+        }
+    }
+    LoginWait::TimedOut
+}
+
 /// ログインウィンドウの URL を `LOGIN_POLL_MS` ごとに見て、`/home` へ到達したら `on_home` を呼ぶ。
-/// 通知後は仕事がないため終了する。ウィンドウが閉じられた場合、または開始から最大 10 分
-/// （`LOGIN_MAX_POLLS` 回）で打ち切る。cookies_for_url は Windows で同期コマンド内から
+/// 通知後は仕事がないため終了する。ウィンドウが閉じられた場合も終了する。
+/// 開始から 10 分（`LOGIN_MAX_POLLS` 回）で時間切れにし、ウィンドウを閉じる。残すと、その後にログインしても
+/// 何も起きないため。フロントは閉じたこと（tauri://destroyed）を取り消しとして扱い、作成済みのフォルダを消す。
+/// cookies_for_url は Windows で同期コマンド内から
 /// 呼ぶとデッドロックするため、`on_home` はこの tokio タスク内で実行される。
 #[cfg(desktop)]
 fn spawn_login_completion_poll<F>(app: AppHandle, window_label: String, on_home: F)
@@ -42,18 +78,26 @@ where
     F: FnOnce(&AppHandle, &tauri::WebviewWindow) + Send + 'static,
 {
     tokio::spawn(async move {
-        for _ in 0..LOGIN_MAX_POLLS {
-            tokio::time::sleep(std::time::Duration::from_millis(LOGIN_POLL_MS)).await;
-            match app.get_webview_window(&window_label) {
-                Some(w) => {
-                    if let Ok(url) = w.url() {
-                        if url.path() == "/home" {
-                            on_home(&app, &w);
-                            break;
-                        }
-                    }
+        let interval = std::time::Duration::from_millis(LOGIN_POLL_MS);
+        let outcome = wait_for_login(LOGIN_MAX_POLLS, interval, || {
+            match app.get_webview_window(&window_label).map(|w| w.url()) {
+                None => LoginProbe::Closed,
+                Some(Ok(url)) if url.path() == "/home" => LoginProbe::Home,
+                Some(_) => LoginProbe::Waiting,
+            }
+        })
+        .await;
+        let Some(window) = app.get_webview_window(&window_label) else {
+            return;
+        };
+        match outcome {
+            LoginWait::Home => on_home(&app, &window),
+            LoginWait::Closed => {}
+            LoginWait::TimedOut => {
+                log::warn!("[{window_label}] login timed out, closing the window");
+                if let Err(e) = window.close() {
+                    log::warn!("[{window_label}] failed to close the window: {e}");
                 }
-                None => break,
             }
         }
     });
@@ -90,8 +134,8 @@ pub async fn open_add_account_window(
     .map_err(|e| e.to_string())?;
 
     // Rust側でURLをポーリングしてログイン完了を検出する。
-    // 通知後は仕事がないため break し、ウィンドウが閉じられないまま放置された
-    // 場合に備えて開始から最大10分でポーリングを打ち切る（mobile 側と同値）。
+    // ウィンドウが閉じられないまま放置された場合に備えて、開始から最大10分で打ち切って
+    // ウィンドウを閉じる（mobile 側と同値）。
     spawn_login_completion_poll(app.clone(), window_label.clone(), |app, w| {
         let x_user_id = read_x_user_id(w, "open_add_account_window");
         let _ = app.emit(
@@ -137,10 +181,11 @@ pub async fn open_add_account_window(
         log::info!(
             "[open_add_account] launching AddAccount Activity via JNI, account_id={account_id}"
         );
-        match crate::android_bridge::launch_add_account_activity(&account_id) {
-            Ok(()) => log::info!("[open_add_account] AddAccount Activity launched"),
-            Err(e) => log::warn!("[open_add_account] JNI launch error: {e}"),
-        }
+        check_activity_launch(
+            crate::android_bridge::launch_add_account_activity(&account_id),
+            "open_add_account",
+            Some(&data_dir),
+        )?;
     }
 
     log::info!("[open_add_account] entering poll loop");
@@ -166,7 +211,7 @@ pub async fn open_add_account_window(
         if cancel_sentinel.exists() {
             log::info!("[open_add_account] cancel sentinel found at poll #{i}");
             let _ = std::fs::remove_file(&cancel_sentinel);
-            cleanup_created_data_dir(&data_dir);
+            discard_added_account(&account_id, &data_dir);
             return Err("cancelled".to_string());
         }
 
@@ -176,7 +221,7 @@ pub async fn open_add_account_window(
     }
 
     log::warn!("[open_add_account] timeout");
-    cleanup_created_data_dir(&data_dir);
+    discard_added_account(&account_id, &data_dir);
     Err("timeout".to_string())
 }
 
@@ -448,13 +493,14 @@ pub async fn reauth_account_window(
         log::info!(
             "[reauth_account_window] launching AddAccount Activity (reauth) via JNI, account_id={account_id}"
         );
-        match crate::android_bridge::launch_reauth_account_activity(
-            &account_id,
-            expected_user_id.as_deref(),
-        ) {
-            Ok(()) => log::info!("[reauth_account_window] AddAccount Activity launched"),
-            Err(e) => log::warn!("[reauth_account_window] JNI launch error: {e}"),
-        }
+        check_activity_launch(
+            crate::android_bridge::launch_reauth_account_activity(
+                &account_id,
+                expected_user_id.as_deref(),
+            ),
+            "reauth_account_window",
+            None,
+        )?;
     }
     #[cfg(not(target_os = "android"))]
     {
@@ -522,6 +568,35 @@ fn cleanup_created_data_dir(data_dir: &Path) {
     }
 }
 
+/// 追加を終えなかったアカウントの、作成済みの保存先とログイン状態を片付ける。失敗はログのみ。
+#[cfg(mobile)]
+fn discard_added_account(account_id: &str, data_dir: &Path) {
+    cleanup_created_data_dir(data_dir);
+    #[cfg(target_os = "android")]
+    if let Err(e) = crate::android_bridge::schedule_profile_deletion(account_id) {
+        log::warn!("[open_add_account] failed to schedule the profile deletion: {e}");
+    }
+    #[cfg(not(target_os = "android"))]
+    let _ = account_id;
+}
+
+/// ログイン画面（AddAccount Activity）を起動した結果を確かめる。失敗なら作成済みの保存先を消してエラーを返す
+/// （起動していない画面の結果を待ち続けないため）。
+#[cfg(any(test, target_os = "android"))]
+fn check_activity_launch(
+    result: Result<(), String>,
+    log_tag: &str,
+    created_data_dir: Option<&Path>,
+) -> Result<(), String> {
+    result.map_err(|e| {
+        log::warn!("[{log_tag}] failed to launch AddAccount Activity: {e}");
+        if let Some(dir) = created_data_dir {
+            cleanup_created_data_dir(dir);
+        }
+        format!("launch-failed: {e}")
+    })
+}
+
 /// 削除対象パスが accounts ルートの「配下」であることを検証する（ルート自体・外部・.. 参照は拒否）。
 /// canonicalize は存在しないパスで失敗するため、字句的な正規化（components ベース）で判定する。
 fn is_safe_account_dir(path: &Path, accounts_root: &Path) -> bool {
@@ -572,6 +647,17 @@ fn is_safe_deletable_data_dir(path: &Path, app_data: &Path) -> bool {
         || crate::commands::webview::is_external_column_data_dir(path, app_data)
 }
 
+/// アカウントのデータフォルダ（`<app_data>/accounts/account-<id>`）からアカウント ID を取り出す。
+/// それ以外のパス（外部カラムのフォルダ、アカウントのフォルダの中など）は None。
+#[cfg(any(test, target_os = "android"))]
+fn account_id_from_data_dir<'a>(path: &'a Path, app_data: &Path) -> Option<&'a str> {
+    if path.parent()? != app_data.join("accounts") {
+        return None;
+    }
+    let id = path.file_name()?.to_str()?.strip_prefix("account-")?;
+    (!id.is_empty()).then_some(id)
+}
+
 #[tauri::command]
 pub async fn delete_account_data(
     caller: tauri::Webview,
@@ -583,6 +669,11 @@ pub async fn delete_account_data(
     let path = PathBuf::from(&data_directory);
     if !is_safe_deletable_data_dir(&path, &app_data) {
         return Err("invalid account data directory".to_string());
+    }
+    // Android のログイン状態は WebView Profile にあり、フォルダを消しても残る
+    #[cfg(target_os = "android")]
+    if let Some(account_id) = account_id_from_data_dir(&path, &app_data) {
+        crate::android_bridge::schedule_profile_deletion(account_id)?;
     }
     retry_with_delay(DELETE_RETRY_MAX_ATTEMPTS, DELETE_RETRY_INTERVAL, || async {
         if path.exists() {
@@ -666,6 +757,74 @@ mod tests {
         cleanup_created_data_dir(&dir);
 
         assert!(!dir.exists());
+    }
+
+    #[test]
+    fn ログイン画面の起動に失敗すると作成済みの保存先を消してエラーを返す() {
+        let dir = std::env::temp_dir().join(format!("mcx-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let result = check_activity_launch(Err("no activity".to_string()), "test", Some(&dir));
+
+        assert!(result.is_err());
+        assert!(!dir.exists());
+    }
+
+    #[test]
+    fn 保存先を作っていない再認証でも起動に失敗すればエラーを返す() {
+        assert!(check_activity_launch(Err("no activity".to_string()), "test", None).is_err());
+    }
+
+    #[test]
+    fn ログイン画面を起動できれば保存先を残して続ける() {
+        let dir = std::env::temp_dir().join(format!("mcx-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let result = check_activity_launch(Ok(()), "test", Some(&dir));
+
+        assert!(result.is_ok());
+        assert!(dir.exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(desktop)]
+    #[tokio::test]
+    async fn ログインが時間内に終わらなければ時間切れになる() {
+        let outcome = wait_for_login(3, std::time::Duration::ZERO, || LoginProbe::Waiting).await;
+        assert_eq!(outcome, LoginWait::TimedOut);
+    }
+
+    #[cfg(desktop)]
+    #[tokio::test]
+    async fn ログイン待ちの途中で閉じられたら時間切れにしない() {
+        let mut polls = 0;
+        let outcome = wait_for_login(3, std::time::Duration::ZERO, || {
+            polls += 1;
+            if polls == 2 {
+                LoginProbe::Closed
+            } else {
+                LoginProbe::Waiting
+            }
+        })
+        .await;
+        assert_eq!(outcome, LoginWait::Closed);
+        assert_eq!(polls, 2);
+    }
+
+    #[cfg(desktop)]
+    #[tokio::test]
+    async fn 最後の確認でログインが終わっていれば完了になる() {
+        let mut polls = 0;
+        let outcome = wait_for_login(3, std::time::Duration::ZERO, || {
+            polls += 1;
+            if polls == 3 {
+                LoginProbe::Home
+            } else {
+                LoginProbe::Waiting
+            }
+        })
+        .await;
+        assert_eq!(outcome, LoginWait::Home);
     }
 
     #[test]
@@ -789,6 +948,33 @@ mod tests {
         let app_data = Path::new("/data/app");
         let dir = app_data.join("accounts").join("account-abc");
         assert!(is_safe_deletable_data_dir(&dir, app_data));
+    }
+
+    #[test]
+    fn アカウントのデータフォルダからアカウントidを取り出す() {
+        let app_data = Path::new("/data/app");
+        let dir = app_data.join("accounts").join("account-abc-123");
+        assert_eq!(account_id_from_data_dir(&dir, app_data), Some("abc-123"));
+    }
+
+    #[test]
+    fn アカウントのデータフォルダでなければアカウントidを取り出さない() {
+        let app_data = Path::new("/data/app");
+        let accounts = app_data.join("accounts");
+        for path in [
+            accounts.clone(),
+            accounts.join("account-"),
+            accounts.join("other"),
+            accounts.join("account-abc").join("sub"),
+            app_data.join("external_columns").join("column-abc"),
+            app_data.join("external_columns").join("account-abc"),
+        ] {
+            assert_eq!(
+                account_id_from_data_dir(&path, app_data),
+                None,
+                "path={path:?}"
+            );
+        }
     }
 
     #[test]

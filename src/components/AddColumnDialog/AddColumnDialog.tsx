@@ -1,10 +1,12 @@
 import React, { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ModalDialog } from "@/components/ModalDialog/ModalDialog";
+import { COLUMN_TEXT_MAX_LENGTH, URL_MAX_LENGTH } from "@/store/backupLimits";
 import type { Account, Column, GlobalSettings, PageType } from "../../types";
 import { COLUMN_LABEL_MAX_LENGTH } from "../../types";
 import styles from "./AddColumnDialog.module.scss";
 import { buildNewColumn } from "./buildNewColumn";
+import { normalizeCustomUrl } from "./normalizeCustomUrl";
 
 interface AddColumnDialogProps {
   accounts: Account[];
@@ -19,6 +21,50 @@ interface TextFieldState {
   onChange: (value: string) => void;
 }
 
+interface CustomUrlFieldProps extends TextFieldState {
+  id: string;
+  invalid: boolean;
+  /** 外部サイト向けの注意書きを出す */
+  isExternal: boolean;
+}
+
+/** カスタム URL・外部サイトの URL の入力欄 */
+const CustomUrlField: React.FC<CustomUrlFieldProps> = ({
+  id,
+  value,
+  onChange,
+  invalid,
+  isExternal,
+}) => {
+  const { t } = useTranslation();
+  const errorId = `${id}-error`;
+  return (
+    <div className={styles.field}>
+      <label className={styles.label} htmlFor={id}>
+        {t("columns:addDialog.url")}
+      </label>
+      <input
+        id={id}
+        className={styles.input}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={t("columns:addDialog.urlPlaceholder")}
+        aria-invalid={invalid}
+        aria-describedby={invalid ? errorId : undefined}
+        required
+      />
+      {invalid && (
+        <p id={errorId} role="alert" className={styles.error}>
+          {t("columns:addDialog.urlInvalid", { max: URL_MAX_LENGTH })}
+        </p>
+      )}
+      {isExternal && (
+        <p className={styles.hint}>{t("columns:addDialog.externalHint")}</p>
+      )}
+    </div>
+  );
+};
+
 interface PageTypeFieldsProps {
   pageType: PageType;
   isExternal: boolean;
@@ -26,7 +72,7 @@ interface PageTypeFieldsProps {
   homeTabName: TextFieldState;
   searchQuery: TextFieldState;
   listId: TextFieldState;
-  customUrl: TextFieldState;
+  customUrl: TextFieldState & { invalid: boolean };
 }
 
 /** ページタイプごとの入力欄（ホームのタブ名・検索クエリ・リストID・URL） */
@@ -58,6 +104,7 @@ const PageTypeFields: React.FC<PageTypeFieldsProps> = ({
             value={homeTabName.value}
             onChange={(e) => homeTabName.onChange(e.target.value)}
             placeholder={t("columns:addDialog.homeTabNamePlaceholder")}
+            maxLength={COLUMN_TEXT_MAX_LENGTH}
           />
         </div>
       )}
@@ -73,6 +120,7 @@ const PageTypeFields: React.FC<PageTypeFieldsProps> = ({
             value={searchQuery.value}
             onChange={(e) => searchQuery.onChange(e.target.value)}
             placeholder={t("columns:addDialog.searchQueryPlaceholder")}
+            maxLength={COLUMN_TEXT_MAX_LENGTH}
             required
           />
         </div>
@@ -89,28 +137,18 @@ const PageTypeFields: React.FC<PageTypeFieldsProps> = ({
             value={listId.value}
             onChange={(e) => listId.onChange(e.target.value)}
             placeholder={t("columns:addDialog.listIdPlaceholder")}
+            maxLength={COLUMN_TEXT_MAX_LENGTH}
             required
           />
         </div>
       )}
 
       {(pageType === "custom" || isExternal) && (
-        <div className={styles.field}>
-          <label className={styles.label} htmlFor={fieldId("custom-url")}>
-            {t("columns:addDialog.url")}
-          </label>
-          <input
-            id={fieldId("custom-url")}
-            className={styles.input}
-            value={customUrl.value}
-            onChange={(e) => customUrl.onChange(e.target.value)}
-            placeholder={t("columns:addDialog.urlPlaceholder")}
-            required
-          />
-          {isExternal && (
-            <p className={styles.hint}>{t("columns:addDialog.externalHint")}</p>
-          )}
-        </div>
+        <CustomUrlField
+          id={fieldId("custom-url")}
+          {...customUrl}
+          isExternal={isExternal}
+        />
       )}
     </>
   );
@@ -175,14 +213,22 @@ export const AddColumnDialog: React.FC<AddColumnDialogProps> = ({
   const [searchQuery, setSearchQuery] = useState("");
   const [listId, setListId] = useState("");
   const [customUrl, setCustomUrl] = useState("");
+  const [customUrlInvalid, setCustomUrlInvalid] = useState(false);
   const [label, setLabel] = useState("");
 
   // Column ではなく選択中の pageType 文字列だけを扱うため isExternalColumn は使えない
   // eslint-disable-next-line no-restricted-syntax -- フォームの選択値（Column 未作成）の判定のため
   const isExternal = pageType === "external";
 
+  const needsUrl = pageType === "custom" || isExternal;
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const url = needsUrl ? normalizeCustomUrl(customUrl) : "";
+    if (url === null) {
+      setCustomUrlInvalid(true);
+      return;
+    }
     onAdd(
       buildNewColumn({
         id: crypto.randomUUID(),
@@ -192,7 +238,7 @@ export const AddColumnDialog: React.FC<AddColumnDialogProps> = ({
           homeTabName,
           searchQuery,
           listId,
-          customUrl,
+          customUrl: url,
           label,
         },
         isExternal,
@@ -247,7 +293,14 @@ export const AddColumnDialog: React.FC<AddColumnDialogProps> = ({
           homeTabName={{ value: homeTabName, onChange: setHomeTabName }}
           searchQuery={{ value: searchQuery, onChange: setSearchQuery }}
           listId={{ value: listId, onChange: setListId }}
-          customUrl={{ value: customUrl, onChange: setCustomUrl }}
+          customUrl={{
+            value: customUrl,
+            onChange: (value) => {
+              setCustomUrl(value);
+              setCustomUrlInvalid(false);
+            },
+            invalid: customUrlInvalid,
+          }}
         />
 
         <div className={styles.field}>

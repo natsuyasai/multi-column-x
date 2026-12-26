@@ -277,7 +277,17 @@
     "savedTitle": "Saved presets",
     "empty": "No saved presets",
     "load": "Load",
-    "delete": "Delete"
+    "delete": "Delete",
+    "loading": "Loading preset…",
+    "confirmLoad": {
+      "title": "Load preset",
+      "message": "Load “{{name}}”? Your current column layout and settings will be replaced with the preset.",
+      "skippedSuffix_one": " {{count}} column of a deleted account will not be loaded.",
+      "skippedSuffix_other": " {{count}} columns of deleted accounts will not be loaded.",
+      "lostDataSuffix_one": " {{count}} external site column that is not in any preset will lose its data, such as login information.",
+      "lostDataSuffix_other": " {{count}} external site columns that are not in any preset will lose their data, such as login information.",
+      "nothingToLoad": "“{{name}}” has no columns that can be loaded. All of them belong to deleted accounts."
+    }
   },
   "info": {
     "officialSettings": {

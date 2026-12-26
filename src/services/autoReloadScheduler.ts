@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { IPC_COMMANDS, WEBVIEW_LABELS, WEBVIEW_SCRIPTS } from "@/constants/ipc";
 import {
+  AUTO_STOP_RATE_LIMIT_MAX_MS,
   decideWaitMs,
   detectAutoStop,
   enqueueOnce,
@@ -137,6 +138,61 @@ function dueEntries(entries: ReadonlyMap<string, Entry>, now: number): Entry[] {
 }
 
 /**
+ * 端末の時計が戻ったことを検知する時計。前回より戻っていたら、戻った量(ms)を onRewind へ渡してから
+ * 現在時刻を返す。記録済みの時刻をそのままにすると、戻った分だけ更新が止まる。
+ * 記録を捨てずに同じだけずらすのは、自動停止と回数制限を保つため。
+ */
+function createRewindAwareClock(
+  now: () => number,
+  onRewind: (ms: number, now: number) => void,
+): () => number {
+  let last = -Infinity;
+  return () => {
+    const current = now();
+    const rewound = last - current;
+    last = current;
+    if (rewound > 0) onRewind(rewound, current);
+    return current;
+  };
+}
+
+function rewindRecords(
+  entries: ReadonlyMap<string, Entry>,
+  startsByAccount: Record<string, number[]>,
+  ms: number,
+): void {
+  for (const entry of entries.values()) {
+    if (entry.dueAt !== null) entry.dueAt -= ms;
+  }
+  for (const [accountId, starts] of Object.entries(startsByAccount)) {
+    startsByAccount[accountId] = starts.map((t) => t - ms);
+  }
+}
+
+/**
+ * 拒否による停止は「検知から 15 分」なので同じだけずらす。レート制限の期限はサーバーが返した
+ * 絶対時刻なのでずらさず（早く再開してしまう）、上限だけを今の時刻で掛け直す。
+ */
+function rewindStops(
+  autoStops: Readonly<Record<string, AutoStop>>,
+  ms: number,
+  now: number,
+): Record<string, AutoStop> {
+  return Object.fromEntries(
+    Object.entries(autoStops).map(([accountId, stop]) => [
+      accountId,
+      {
+        ...stop,
+        until:
+          stop.reason === "rateLimit"
+            ? Math.min(stop.until, now + AUTO_STOP_RATE_LIMIT_MAX_MS)
+            : stop.until - ms,
+      },
+    ]),
+  );
+}
+
+/**
  * 自動更新のスケジューラ本体。対象カラム全体を 1 か所で管理する（時計・乱数・発火は deps で差し替え可能）。
  * 見送り中のカラムの dueAt は進めない（条件が外れた時点で時刻を過ぎていれば 1 回だけ更新する）。
  */
@@ -147,11 +203,18 @@ export function createAutoReloadScheduler(deps: SchedulerDeps) {
   const startsByAccount: Record<string, number[]> = {};
   let autoStops: Record<string, AutoStop> = {};
 
+  const currentTime = createRewindAwareClock(deps.now, (ms, now) => {
+    rewindRecords(entries, startsByAccount, ms);
+    autoStops = rewindStops(autoStops, ms, now);
+    if (lastStartAt !== null) lastStartAt -= ms;
+  });
+
   const decide = (spec: TargetSpec, timing = deps.getEnv().timing): number =>
-    deps.now() + decideWaitMs(spec.intervalSec, timing, deps.random);
+    currentTime() + decideWaitMs(spec.intervalSec, timing, deps.random);
 
   function publish(): void {
-    deps.publish(buildView(entries, autoStops, deps.now(), deps.getEnv()), {
+    const now = currentTime();
+    deps.publish(buildView(entries, autoStops, now, deps.getEnv()), {
       ...autoStops,
     });
   }
@@ -272,7 +335,7 @@ export function createAutoReloadScheduler(deps: SchedulerDeps) {
 
     /** タイムライン応答から自動停止を判定する */
     ingestTimelineResponse(accountId: string, res: TimelineResponse): void {
-      const now = deps.now();
+      const now = currentTime();
       const detected = detectAutoStop(res, now);
       if (detected === null) return;
       const current = autoStops[accountId];
@@ -288,7 +351,7 @@ export function createAutoReloadScheduler(deps: SchedulerDeps) {
 
     /** 1 秒ごと */
     tick(): void {
-      const now = deps.now();
+      const now = currentTime();
       const env = deps.getEnv();
       autoStops = withoutExpired(autoStops, now);
       for (const entry of dueEntries(entries, now)) handleDue(entry, now, env);

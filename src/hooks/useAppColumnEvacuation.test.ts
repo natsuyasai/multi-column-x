@@ -10,7 +10,7 @@ vi.mock("@/hooks/useColumnWebviewEvacuation", () => ({
   },
 }));
 
-function render(overrides: { autoReloadPausePopoverOpen: boolean }) {
+function render(overrides: Record<string, unknown>) {
   const args = {
     store: {
       topBarExpanded: false,
@@ -39,11 +39,12 @@ function render(overrides: { autoReloadPausePopoverOpen: boolean }) {
     dialogOpen: false,
     columnRemovalOpen: false,
     apiRateLimitPopoverOpen: false,
+    autoReloadPausePopoverOpen: false,
     resolvedTheme: "dark",
     ...overrides,
   };
   // 必要な項目だけを持つ最小のスタブ
-  renderHook(() => useAppColumnEvacuation(args as never));
+  return renderHook(() => useAppColumnEvacuation(args as never)).result.current;
 }
 
 describe("useAppColumnEvacuation", () => {
@@ -63,5 +64,40 @@ describe("useAppColumnEvacuation", () => {
     expect(evacuation.anyDialogOpen[evacuation.anyDialogOpen.length - 1]).toBe(
       false,
     );
+  });
+
+  const startup = {
+    updater: { available: null },
+    whatsNew: { selection: null },
+    h264Setup: { isDialogOpen: false },
+  };
+  const accountsApi = {
+    pendingAccountName: null,
+    pendingRemoval: null,
+    accountNotice: null,
+  };
+
+  it.each([
+    ["カラムの削除の確認", { columnRemovalOpen: true }],
+    [
+      "アカウントの削除の確認",
+      { accountsApi: { ...accountsApi, pendingRemoval: {} } },
+    ],
+    [
+      "アカウント名の入力",
+      { accountsApi: { ...accountsApi, pendingAccountName: {} } },
+    ],
+    ["更新の通知", { startup: { ...startup, updater: { available: {} } } }],
+    ["更新内容", { startup: { ...startup, whatsNew: { selection: {} } } }],
+    [
+      "H.264 の案内",
+      { startup: { ...startup, h264Setup: { isDialogOpen: true } } },
+    ],
+  ])("%s が開いている間はダイアログ表示中と判定する", (_name, overrides) => {
+    expect(render(overrides)).toBe(true);
+  });
+
+  it("どのダイアログも開いていなければダイアログ表示中と判定しない", () => {
+    expect(render({})).toBe(false);
   });
 });

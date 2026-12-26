@@ -13,7 +13,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { expectNoJapanese } from "@/test-utils/japanese";
 import App from "./App";
 import { WEBVIEW_SCRIPTS } from "./constants/ipc";
+import { resetColumnRebuildQueue } from "./hooks/columnRebuildQueue";
 import { getHeaderHeight, getTopBarHeight } from "./lib/gridLayout";
+import { buildColumnScaleScript } from "./services/columnScaleSync";
 import { useAppStore } from "./store/useAppStore";
 import type { Column, GlobalSettings } from "./types";
 import { DEFAULT_GLOBAL_SETTINGS, DEFAULT_COLUMN_SETTINGS } from "./types";
@@ -167,6 +169,11 @@ async function expectColumnRemoved(columnId: string) {
   expect(getRemoveCalls()).toHaveLength(1);
 }
 
+// 前のテストで作り終えていないカラムの復元を、次のテストの復元が待たないようにする
+beforeEach(() => {
+  resetColumnRebuildQueue();
+});
+
 describe("App (desktop)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -286,6 +293,19 @@ describe("App (desktop)", () => {
         ).not.toBeInTheDocument();
       });
       expectColumnKept("col-1");
+    });
+
+    it("確認ダイアログの表示中はショートカットが効かず閉じると再び効く", async () => {
+      render(<App />);
+      fireEvent.click(screen.getByTitle("カラムを閉じる"));
+      await findRemoveColumnDialog();
+
+      fireEvent.keyDown(window, { key: "b", ctrlKey: true });
+      expect(useAppStore.getState().topBarExpanded).toBe(false);
+
+      fireEvent.click(screen.getByRole("button", { name: "キャンセル" }));
+      fireEvent.keyDown(window, { key: "b", ctrlKey: true });
+      expect(useAppStore.getState().topBarExpanded).toBe(true);
     });
 
     it("外部サイトカラムの確認ダイアログにはログイン情報などデータも削除される旨が表示される", async () => {
@@ -674,14 +694,14 @@ describe("App (desktop)", () => {
     });
     render(<App />);
     expect(
-      screen.getByText("設定の読み込みに失敗しました"),
+      screen.getByText("設定の読み込みまたは保存に失敗しました"),
     ).toBeInTheDocument();
     expect(screen.getByText(/バックアップしました/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByText("OK"));
 
     expect(
-      screen.queryByText("設定の読み込みに失敗しました"),
+      screen.queryByText("設定の読み込みまたは保存に失敗しました"),
     ).not.toBeInTheDocument();
   });
 });
@@ -1209,7 +1229,7 @@ describe("App (フック抽出前の特性テスト)", () => {
     await waitFor(() => {
       expect(mockInvoke).toHaveBeenCalledWith("eval_in_webview", {
         label: expect.stringContaining("col-1"),
-        script: WEBVIEW_SCRIPTS.applyColumnScale("default"),
+        script: buildColumnScaleScript("default"),
       });
     });
   });
@@ -1427,7 +1447,7 @@ describe("App (表示言語)", () => {
     );
     render(<App />);
     expect(
-      await screen.findByText("Failed to load settings"),
+      await screen.findByText("Failed to load or save settings"),
     ).toBeInTheDocument();
     expect(
       screen.getByText(/The original settings were backed up to/),

@@ -199,3 +199,25 @@ export const KeyboardFocusShowsRing: Story = {
     await expect(getComputedStyle(trigger).outlineStyle).not.toBe("none");
   },
 };
+
+export const OpensInsideFromLeftEdge: Story = {
+  name: "画面の左側で開いても一覧が画面内に収まる",
+  parameters: { layout: "fullscreen" },
+  decorators: [
+    withStops(many),
+    (Story) => (
+      <div style={{ paddingLeft: "3rem" }}>
+        <Story />
+      </div>
+    ),
+  ],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      canvas.getByRole("button", { name: "自動更新の停止中の内容" }),
+    );
+    const rect = canvas.getByRole("dialog").getBoundingClientRect();
+    await expect(rect.left).toBeGreaterThanOrEqual(0);
+    await expect(rect.right).toBeLessThanOrEqual(window.innerWidth);
+  },
+};
