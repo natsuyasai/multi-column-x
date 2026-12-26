@@ -1,11 +1,16 @@
+import { useDraggable, useDroppable } from "@dnd-kit/core";
 import React from "react";
 import { useTranslation } from "react-i18next";
 import { StatusMark } from "@/components/StatusMark/StatusMark";
+import { joinClassNames } from "@/lib/joinClassNames";
+import { laneDragId, laneDropId } from "./columnLayoutDnd";
 import styles from "./ColumnLayoutEditor.module.scss";
 
 interface LayoutLaneProps {
   /** 1始まりの列番号 */
   col: number;
+  laneKey: string;
+  isDropTarget: boolean;
   isPending: boolean;
   canAssign: boolean;
   canRemove: boolean;
@@ -16,6 +21,8 @@ interface LayoutLaneProps {
 
 export const LayoutLane: React.FC<LayoutLaneProps> = ({
   col,
+  laneKey,
+  isDropTarget,
   isPending,
   canAssign,
   canRemove,
@@ -24,12 +31,34 @@ export const LayoutLane: React.FC<LayoutLaneProps> = ({
   children,
 }) => {
   const { t } = useTranslation();
+  const { setNodeRef: setDropRef } = useDroppable({ id: laneDropId(laneKey) });
+  const {
+    attributes,
+    listeners,
+    setNodeRef: setDragRef,
+    isDragging,
+  } = useDraggable({ id: laneDragId(laneKey) });
   return (
-    <div className={styles.lane} data-testid={`lane-${col}`}>
+    <div
+      ref={setDropRef}
+      className={joinClassNames(
+        styles.lane,
+        isDragging && styles.dragging,
+        isDropTarget && styles.dropTarget,
+      )}
+      data-testid={`lane-${col}`}
+      data-drop-target={isDropTarget || undefined}
+    >
       <div className={styles.laneHeader}>
-        <span className={styles.laneTitle}>
+        <button
+          ref={setDragRef}
+          type="button"
+          className={styles.laneTitle}
+          aria-describedby={attributes["aria-describedby"]}
+          {...listeners}
+        >
           {t("settings:layout.colHeader", { col })}
-        </span>
+        </button>
         <button
           type="button"
           className={styles.laneButton}

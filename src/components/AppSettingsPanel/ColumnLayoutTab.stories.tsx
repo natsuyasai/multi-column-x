@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import type { ComponentProps, ReactNode } from "react";
 import { useEffect } from "react";
-import { expect, userEvent, within } from "storybook/test";
+import { expect, fireEvent, userEvent, waitFor, within } from "storybook/test";
 import { ColumnLayoutTab } from "@/components/AppSettingsPanel/ColumnLayoutTab";
 import { useColumnLayoutDraft } from "@/components/AppSettingsPanel/useColumnLayoutDraft";
 import { installThemeTokens } from "@/test-utils/storyTheme";
@@ -477,5 +477,205 @@ export const Unassigned: Story = {
     const card = area.getByRole("button", { name: "検索" });
     await expect(card).toBeVisible();
     await expect(card).not.toHaveTextContent("変更");
+  },
+};
+
+// 列1「ホーム」、列2に上から「main」「通知（高さ30%）」、列3に「IT」、未割当「検索」
+const dragColumns: Column[] = (
+  [
+    ["home", "ホーム", 1, 1],
+    ["main", "main", 2, 1],
+    ["notice", "通知", 2, 2],
+    ["it", "IT", 3, 1],
+    ["search", "検索", 0, 0],
+  ] as const
+).map(([id, label, gridCol, gridRow], order) => ({
+  ...columns[0],
+  id,
+  label,
+  gridCol,
+  gridRow,
+  order,
+  ...(id === "notice" && {
+    heightMode: "fixed" as const,
+    heightValue: 30,
+    heightUnit: "%" as const,
+  }),
+}));
+
+interface Point {
+  clientX: number;
+  clientY: number;
+}
+
+const centerOf = (element: Element): Point => {
+  const rect = element.getBoundingClientRect();
+  return {
+    clientX: rect.left + rect.width / 2,
+    clientY: rect.top + rect.height / 2,
+  };
+};
+
+/** 列の中の、カードの下の空いた部分 */
+const emptyPartOf = (lane: Element): Point => {
+  const rect = lane.getBoundingClientRect();
+  return { clientX: rect.left + rect.width / 2, clientY: rect.bottom - 2 };
+};
+
+const nextFrame = () =>
+  new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+
+/** 実ブラウザの座標でポインタを押して運び、離す */
+async function pointerDrag(source: Element, to: Point) {
+  const from = centerOf(source);
+  const pointer = { pointerId: 1, isPrimary: true, button: 0 };
+  await fireEvent.pointerDown(source, { ...pointer, ...from });
+  // ドラッグ開始とみなす距離を超える
+  await fireEvent.pointerMove(document, {
+    ...pointer,
+    clientX: from.clientX + 10,
+    clientY: from.clientY,
+  });
+  await nextFrame();
+  await fireEvent.pointerMove(document, { ...pointer, ...to });
+  await nextFrame();
+  await fireEvent.pointerUp(document, { ...pointer, ...to });
+  await nextFrame();
+}
+
+const cardNamesIn = (area: Element) =>
+  Array.from(area.querySelectorAll("[data-card-id]")).map((el) =>
+    el.getAttribute("aria-label"),
+  );
+
+function dragTargets(canvasElement: HTMLElement) {
+  const canvas = within(canvasElement);
+  return {
+    canvas,
+    lane: (col: number) => canvas.getByTestId(`lane-${col}`),
+    area: () => canvas.getByTestId("unassigned-area"),
+    card: (name: string) => canvas.getByRole("button", { name }),
+    expectLanes: (expected: string[][]) =>
+      waitFor(() =>
+        expect(canvas.getAllByTestId(/^lane-\d+$/).map(cardNamesIn)).toEqual(
+          expected,
+        ),
+      ),
+  };
+}
+
+export const DragLane: Story = {
+  name: "列の見出しをドラッグすると列がカラムごと移動する",
+  args: { columns: dragColumns },
+  play: async ({ canvasElement }) => {
+    const { canvas, lane, expectLanes } = dragTargets(canvasElement);
+
+    await pointerDrag(
+      canvas.getByRole("button", { name: "列 3" }),
+      centerOf(lane(1)),
+    );
+
+    await expectLanes([["IT"], ["ホーム"], ["main", "通知"]]);
+  },
+};
+
+export const DragCardToLane: Story = {
+  name: "カードを別の列の空きへドラッグするとその列の一番下へ移動する",
+  args: { columns: dragColumns },
+  play: async ({ canvasElement }) => {
+    const { card, lane, expectLanes } = dragTargets(canvasElement);
+
+    await pointerDrag(card("ホーム"), emptyPartOf(lane(3)));
+
+    await expectLanes([[], ["main", "通知"], ["IT", "ホーム"]]);
+    // ドラッグの後に吹き出しは開かない
+    await expect(
+      within(canvasElement).queryByRole("dialog"),
+    ).not.toBeInTheDocument();
+  },
+};
+
+export const DragCardOntoCard: Story = {
+  name: "カードを別のカードへドラッグすると位置が入れ替わる",
+  args: { columns: dragColumns },
+  play: async ({ canvasElement }) => {
+    const { card, expectLanes } = dragTargets(canvasElement);
+
+    await pointerDrag(card("通知"), centerOf(card("IT")));
+
+    await expectLanes([["ホーム"], ["main", "IT"], ["通知"]]);
+    await expect(card("通知")).toHaveTextContent("30%");
+  },
+};
+
+export const DragToUnassigned: Story = {
+  name: "カードを未割当の帯へドラッグすると未割当になる",
+  args: { columns: dragColumns },
+  play: async ({ canvasElement }) => {
+    const { card, area, expectLanes } = dragTargets(canvasElement);
+
+    await pointerDrag(card("IT"), centerOf(area()));
+
+    await expectLanes([["ホーム"], ["main", "通知"], []]);
+    await expect(cardNamesIn(area())).toEqual(["検索", "IT"]);
+  },
+};
+
+export const DragUnassignedToLane: Story = {
+  name: "未割当のカードを列の空きへドラッグすると割り当てられる",
+  args: { columns: dragColumns },
+  play: async ({ canvasElement }) => {
+    const { card, lane, area, expectLanes } = dragTargets(canvasElement);
+
+    await pointerDrag(card("検索"), emptyPartOf(lane(1)));
+
+    await expectLanes([["ホーム", "検索"], ["main", "通知"], ["IT"]]);
+    await expect(area()).toHaveTextContent("なし");
+  },
+};
+
+export const DragOutside: Story = {
+  name: "置けない場所で離すと配置は変わらない",
+  args: { columns: dragColumns },
+  play: async ({ canvasElement }) => {
+    const { card, expectLanes } = dragTargets(canvasElement);
+    const bottom = canvasElement.getBoundingClientRect().bottom;
+
+    await pointerDrag(card("IT"), {
+      clientX: centerOf(card("ホーム")).clientX,
+      clientY: bottom + 100,
+    });
+
+    await expectLanes([["ホーム"], ["main", "通知"], ["IT"]]);
+  },
+};
+
+export const DragHighlight: Story = {
+  name: "ドラッグ中は落とし先が太い枠で示される",
+  args: { columns: dragColumns },
+  play: async ({ canvasElement }) => {
+    installThemeTokens();
+    const { card, lane } = dragTargets(canvasElement);
+    const from = centerOf(card("IT"));
+    const to = emptyPartOf(lane(1));
+    const pointer = { pointerId: 1, isPrimary: true, button: 0 };
+
+    await fireEvent.pointerDown(card("IT"), { ...pointer, ...from });
+    await fireEvent.pointerMove(document, {
+      ...pointer,
+      clientX: from.clientX + 10,
+      clientY: from.clientY,
+    });
+    await nextFrame();
+    await fireEvent.pointerMove(document, { ...pointer, ...to });
+
+    await waitFor(() =>
+      expect(lane(1)).toHaveAttribute("data-drop-target", "true"),
+    );
+    await expect(getComputedStyle(lane(1)).outlineStyle).toBe("solid");
+    await fireEvent.keyDown(document, { key: "Escape", code: "Escape" });
+    await waitFor(() =>
+      expect(lane(1)).not.toHaveAttribute("data-drop-target"),
+    );
   },
 };

@@ -1,4 +1,5 @@
-import { render, screen, fireEvent, within } from "@testing-library/react";
+import { act, render, screen, fireEvent, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type React from "react";
 import { describe, it, expect, vi } from "vitest";
 import { expectAccessibleControls } from "@/test-utils/a11y";
@@ -228,7 +229,7 @@ describe("ColumnLayoutTab 配置の表示", () => {
     const notice = card("テストアカウント - 通知");
     expect(notice.children[0]).toHaveTextContent(/^テストアカウント$/);
     expect(notice.children[1]).toHaveTextContent("通知30%");
-    expect(notice).toHaveAccessibleDescription("30%");
+    expect(notice).toHaveAccessibleDescription(/^30% /);
   });
 
   it("表示名を付けたカラムのカードには表示名が表示される", () => {
@@ -551,6 +552,141 @@ describe("ColumnLayoutTab Android の並び順", () => {
     renderMobile();
     expect(screen.queryByTestId("unassigned-area")).not.toBeInTheDocument();
     expect(screen.queryByTestId("lane-1")).not.toBeInTheDocument();
+  });
+});
+
+/** dnd-kit はキーの監視を次のタスクで始め、フォーカスの復帰も遅れて行う */
+const tick = () => act(() => new Promise<void>((r) => setTimeout(r, 0)));
+const keyDown = (element: Element, code: string) =>
+  fireEvent.keyDown(element, { code, key: code === "Space" ? " " : code });
+
+/** 対象にフォーカスして Space で掴み、矢印キーで運んで Space で置く */
+async function moveByKeyboard(element: HTMLElement, arrows: string[]) {
+  element.focus();
+  keyDown(element, "Space");
+  await tick();
+  for (const code of arrows) keyDown(document.body, code);
+  keyDown(document.body, "Space");
+  await tick();
+}
+
+const laneHeader = (col: number) =>
+  screen.getByRole("button", { name: `列 ${col}` });
+const laneNames = () =>
+  screen.getAllByTestId(/^lane-\d+$/).map((el) => cardNames(el));
+
+describe("ColumnLayoutTab キーボードでの移動", () => {
+  it("列の見出しを列1の位置へ運ぶと、列が中のカラムごと移動する", async () => {
+    renderTab();
+
+    await moveByKeyboard(laneHeader(3), ["ArrowLeft", "ArrowLeft"]);
+
+    expect(laneNames()).toEqual([["IT"], ["ホーム"], ["main", "通知"]]);
+  });
+
+  it("カードを列1へ運ぶと、その列の一番下へ移動する", async () => {
+    renderTab();
+
+    await moveByKeyboard(card("IT"), ["ArrowLeft", "ArrowLeft"]);
+
+    expect(laneNames()).toEqual([["ホーム", "IT"], ["main", "通知"], []]);
+  });
+
+  it("未割当のカラムを列へ入れられる", async () => {
+    renderTab({ columns: [...background, search] });
+
+    await moveByKeyboard(card("検索"), ["ArrowDown"]);
+
+    expect(cardNames(lane(1))).toEqual(["ホーム", "検索"]);
+    expect(cardNames(unassignedArea())).toEqual([]);
+  });
+
+  it("カードを未割当の領域へ運ぶと未割当になる", async () => {
+    renderTab();
+
+    await moveByKeyboard(card("IT"), ["ArrowUp"]);
+
+    expect(cardNames(unassignedArea())).toEqual(["IT"]);
+    expect(cardNames(lane(3))).toEqual([]);
+  });
+
+  it("移動した後もフォーカスは移動したカードに残り、吹き出しは開かない", async () => {
+    renderTab();
+    const user = userEvent.setup();
+    card("IT").focus();
+
+    await user.keyboard("[Space]");
+    await tick();
+    keyDown(document.body, "ArrowLeft");
+    await user.keyboard("[Space]");
+    await act(() => new Promise<void>((r) => setTimeout(r, 50)));
+
+    expect(cardNames(lane(2))).toEqual(["main", "通知", "IT"]);
+    expect(card("IT")).toHaveFocus();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("Escで取り消すと配置は変わらない", async () => {
+    renderTab();
+    card("IT").focus();
+
+    keyDown(card("IT"), "Space");
+    await tick();
+    keyDown(document.body, "ArrowLeft");
+    keyDown(document.body, "Escape");
+    await tick();
+
+    expect(laneNames()).toEqual([["ホーム"], ["main", "通知"], ["IT"]]);
+  });
+
+  it("移動先は読み上げと落とし先の強調で分かる", async () => {
+    renderTab();
+    card("IT").focus();
+
+    keyDown(card("IT"), "Space");
+    await tick();
+    keyDown(document.body, "ArrowLeft");
+
+    expect(screen.getByText("移動先: 列 2")).toBeInTheDocument();
+    expect(lane(2)).toHaveAttribute("data-drop-target", "true");
+    // ドラッグを終えないと、dnd-kit のキー監視が次のテストに残る
+    keyDown(document.body, "Escape");
+    await tick();
+  });
+
+  it("移動の操作方法が日本語で説明される", () => {
+    renderTab();
+
+    expect(card("IT")).toHaveAccessibleDescription(
+      /Spaceで移動を開始し、矢印キーで移動先を選び/,
+    );
+    expect(laneHeader(1)).toHaveAccessibleDescription(/Spaceで移動を開始し/);
+  });
+
+  it("カードで Enter を押すと吹き出しが開き、移動は始まらない", async () => {
+    renderTab();
+    const user = userEvent.setup();
+    card("IT").focus();
+
+    await user.keyboard("{Enter}");
+
+    expect(screen.getByRole("dialog", { name: "ITの設定" })).toBeVisible();
+    expect(screen.queryByText(/^移動先:/)).not.toBeInTheDocument();
+  });
+
+  it("移動を始めると割当先の選択は解除される", async () => {
+    renderTab({ columns: [...background, search] });
+    press("列1に割り当て");
+    card("IT").focus();
+
+    keyDown(card("IT"), "Space");
+    await tick();
+
+    expect(
+      screen.queryByText("列1に割り当てるカラムを選んでください"),
+    ).not.toBeInTheDocument();
+    keyDown(document.body, "Escape");
+    await tick();
   });
 });
 

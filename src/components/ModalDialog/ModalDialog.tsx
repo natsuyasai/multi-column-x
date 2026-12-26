@@ -90,11 +90,14 @@ interface ModalDialogProps extends Omit<
 > {
   /** Esc・Android の戻る操作で呼ばれる。 */
   onEscape?: () => void;
+  /** true の間は Esc を stopPropagation せず内側の document リスナーへ渡し、onEscape も呼ばない */
+  passEscape?: () => boolean;
   ref?: React.Ref<HTMLDialogElement>;
 }
 
 export const ModalDialog: React.FC<ModalDialogProps> = ({
   onEscape,
+  passEscape,
   onKeyDown,
   children,
   ref,
@@ -135,7 +138,8 @@ export const ModalDialog: React.FC<ModalDialogProps> = ({
       return;
     }
     if (e.key === "Escape" && !e.defaultPrevented) {
-      e.preventDefault();
+      e.preventDefault(); // UA の close request（cancel）を止める
+      if (passEscape?.()) return;
       e.stopPropagation();
       onEscape?.();
     }
@@ -150,6 +154,7 @@ export const ModalDialog: React.FC<ModalDialogProps> = ({
       onKeyDown={handleKeyDown}
       onCancel={(e) => {
         e.preventDefault();
+        if (passEscape?.()) return;
         onEscape?.();
       }}
       onClose={() => {

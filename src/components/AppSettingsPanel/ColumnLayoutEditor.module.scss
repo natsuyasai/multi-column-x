@@ -68,14 +68,46 @@
   @include m.android-button-gap;
 }
 
+// 列の掴み手
 .laneTitle {
   flex: 1;
   min-width: 0;
-  font-size: t.$font-size-xs;
+  height: 1.5rem;
+  padding: 0 t.$space-1;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: t.$radius-sm;
   color: var(--mcx-text-muted);
+  cursor: grab;
+  font-size: t.$font-size-xs;
+  text-align: left;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  touch-action: none;
+  @include m.transition-base(color, border-color, background-color);
+  @include m.android-tap-target;
+
+  @include m.hover-capable {
+    &:hover {
+      color: var(--mcx-text);
+      background: var(--mcx-surface-hover);
+    }
+  }
+
+  &:active {
+    color: var(--mcx-text);
+    background: var(--mcx-surface-hover);
+    cursor: grabbing;
+  }
+
+  &:focus-visible {
+    @include m.focus-ring;
+  }
+
+  &:disabled {
+    cursor: default;
+  }
 }
 
 .laneButton {
@@ -139,6 +171,7 @@
   font-size: t.$font-size-xs;
   line-height: 1.25;
   text-align: left;
+  touch-action: none;
   @include m.transition-base(border-color, background-color);
   @include m.android-tap-target;
 
@@ -160,6 +193,26 @@
   &:disabled {
     cursor: default;
   }
+}
+
+// ドラッグ中の元の要素
+.lane.dragging,
+.card.dragging {
+  opacity: 0.4;
+}
+
+// 落とし先。色だけでなく太い外枠でも示す
+.lane.dropTarget,
+.card.dropTarget,
+.unassigned.dropTarget {
+  outline: 0.125rem solid var(--mcx-accent);
+  outline-offset: 1px;
+}
+
+// ドラッグ中にポインタへ付いてくる写し
+.dragPreview {
+  cursor: grabbing;
+  box-shadow: 0 0.25rem 1rem var(--mcx-shadow);
 }
 
 // 開いた時点から変えたカード。色だけでなく「変更」の文字でも示す

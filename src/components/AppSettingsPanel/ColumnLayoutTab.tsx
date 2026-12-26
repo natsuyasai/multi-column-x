@@ -17,6 +17,8 @@ interface ColumnLayoutTabProps {
   /** 下書きはカテゴリを切り替えても消えないよう、パネルが持つ */
   layout: ColumnLayoutDraft;
   isMobile?: boolean;
+  /** ドラッグ中かどうかの通知（デスクトップのみ） */
+  onDraggingChange?: (dragging: boolean) => void;
 }
 
 interface MobileOrderListProps {
@@ -75,8 +77,9 @@ export const ColumnLayoutTab: React.FC<ColumnLayoutTabProps> = ({
   accounts,
   layout,
   isMobile = false,
+  onDraggingChange,
 }) => {
-  const Content = isMobile ? MobileOrderList : ColumnLayoutEditor;
+  const contentProps = { layout, columns, accounts };
 
   return (
     <div
@@ -85,12 +88,15 @@ export const ColumnLayoutTab: React.FC<ColumnLayoutTabProps> = ({
         !isMobile && styles.containerDesktop,
       )}
     >
-      <Content
-        key={layout.revision}
-        layout={layout}
-        columns={columns}
-        accounts={accounts}
-      />
+      {isMobile ? (
+        <MobileOrderList key={layout.revision} {...contentProps} />
+      ) : (
+        <ColumnLayoutEditor
+          key={layout.revision}
+          {...contentProps}
+          onDraggingChange={onDraggingChange}
+        />
+      )}
     </div>
   );
 };

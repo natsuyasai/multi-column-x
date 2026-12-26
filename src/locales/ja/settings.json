@@ -261,7 +261,14 @@
     "popoverLabel": "{{label}}の設定",
     "heightInvalid": "1以上の整数を入力してください（%は100まで）",
     "changed": "変更",
-    "origin": "列{{col}} {{row}}行目"
+    "origin": "列{{col}} {{row}}行目",
+    "dnd": {
+      "instructions": "Spaceで移動を開始し、矢印キーで移動先を選び、Spaceで確定します。Escで取り消します",
+      "picked": "{{name}}の移動を開始しました",
+      "over": "移動先: {{name}}",
+      "dropped": "{{name}}を移動しました",
+      "cancelled": "移動を取り消しました"
+    }
   },
   "presets": {
     "saveTitle": "現在のレイアウトを保存",

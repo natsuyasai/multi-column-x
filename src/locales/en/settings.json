@@ -261,7 +261,14 @@
     "popoverLabel": "Settings for {{label}}",
     "heightInvalid": "Enter a whole number of 1 or more (up to 100 for %)",
     "changed": "Changed",
-    "origin": "Col {{col}} row {{row}}"
+    "origin": "Col {{col}} row {{row}}",
+    "dnd": {
+      "instructions": "Press Space to start moving, use arrow keys to choose a target, press Space to drop, Esc to cancel",
+      "picked": "Picked up {{name}}",
+      "over": "Target: {{name}}",
+      "dropped": "Moved {{name}}",
+      "cancelled": "Move cancelled"
+    }
   },
   "presets": {
     "saveTitle": "Save current layout",

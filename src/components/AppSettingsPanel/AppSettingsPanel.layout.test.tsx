@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -269,7 +270,7 @@ describe("AppSettingsPanel カラム配置の未適用表示", () => {
     expect(cardNames(lane(3))).toEqual(["IT", "ホーム"]);
     expect(card("ホーム")).toHaveTextContent("変更");
     expect(card("ホーム")).toHaveTextContent("列1 1行目");
-    expect(card("ホーム")).toHaveAccessibleDescription("変更 列1 1行目");
+    expect(card("ホーム")).toHaveAccessibleDescription(/^変更 列1 1行目 /);
     expect(card("IT")).not.toHaveTextContent("変更");
     expect(screen.getByText("変更 1件")).toBeInTheDocument();
     expect(categoryItem("カラム配置")).toHaveAccessibleName(/未適用の変更あり/);
@@ -285,7 +286,7 @@ describe("AppSettingsPanel カラム配置の未適用表示", () => {
     press("列1に割り当て");
     press("検索");
 
-    expect(card("検索")).toHaveAccessibleDescription("変更 未割当");
+    expect(card("検索")).toHaveAccessibleDescription(/^変更 未割当 /);
   });
 
   it("高さだけを変えたカラムには印を付けるが元の位置は表示しない", () => {
@@ -294,7 +295,7 @@ describe("AppSettingsPanel カラム配置の未適用表示", () => {
       target: { value: "40" },
     });
 
-    expect(card("通知")).toHaveAccessibleDescription("40% 変更");
+    expect(card("通知")).toHaveAccessibleDescription(/^40% 変更 /);
     expect(screen.getByText("変更 1件")).toBeInTheDocument();
   });
 
@@ -549,5 +550,58 @@ describe("AppSettingsPanel Android のカラム配置", () => {
     openCategory("カラム配置");
 
     expect(screen.getAllByRole("listitem")[0]).toHaveTextContent("main / 通知");
+  });
+});
+
+describe("AppSettingsPanel カラム配置のドラッグ中の Esc", () => {
+  const tick = () => act(() => new Promise<void>((r) => setTimeout(r, 0)));
+  const keyDown = (element: Element, code: string) =>
+    fireEvent.keyDown(element, {
+      code,
+      key: code === "Space" ? " " : code,
+    });
+
+  /** 「IT」を掴んで左の列へ運んでいる状態にする */
+  const startDragging = async () => {
+    renderPanel();
+    openCategory("カラム配置");
+    card("IT").focus();
+    keyDown(card("IT"), "Space");
+    await tick();
+    keyDown(card("IT"), "ArrowLeft");
+  };
+
+  it("ドラッグだけが取り消され、設定画面は開いたままになる", async () => {
+    await startDragging();
+
+    keyDown(card("IT"), "Escape");
+    await tick();
+
+    expect(cardNames(lane(3))).toEqual(["IT"]);
+    expect(defaultProps.onClose).not.toHaveBeenCalled();
+    expect(confirmDialog()).not.toBeInTheDocument();
+  });
+
+  it("ドラッグ中に届く cancel イベントでも閉じない", async () => {
+    await startDragging();
+
+    fireEvent(
+      screen.getByRole("dialog", { name: "アプリ設定" }),
+      new Event("cancel", { cancelable: true }),
+    );
+
+    expect(defaultProps.onClose).not.toHaveBeenCalled();
+    keyDown(card("IT"), "Escape");
+    await tick();
+  });
+
+  it("ドラッグを終えた後の Esc は設定画面を閉じる", async () => {
+    await startDragging();
+    keyDown(card("IT"), "Escape");
+    await tick();
+
+    keyDown(card("IT"), "Escape");
+
+    expect(defaultProps.onClose).toHaveBeenCalledTimes(1);
   });
 });

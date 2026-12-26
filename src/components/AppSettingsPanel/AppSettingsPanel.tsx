@@ -1,4 +1,4 @@
-import React, { useId } from "react";
+import React, { useId, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { ModalDialog } from "@/components/ModalDialog/ModalDialog";
 import type { AppTFunction } from "@/i18n/types";
@@ -134,6 +134,7 @@ interface CategoryRenderContext extends AppSettingsPanelProps {
   notificationGuide: VideoNotificationGuide;
   dataDirectoryDeletionRetry: ReturnType<typeof useDataDirectoryDeletionRetry>;
   layout: ColumnLayoutDraft;
+  onDraggingChange: (dragging: boolean) => void;
 }
 
 function renderDisplayCategory(ctx: CategoryRenderContext): React.ReactNode {
@@ -196,6 +197,7 @@ function renderLayoutCategory(ctx: CategoryRenderContext): React.ReactNode {
       accounts={ctx.accounts}
       layout={ctx.layout}
       isMobile={ctx.isMobile}
+      onDraggingChange={ctx.onDraggingChange}
     />
   );
 }
@@ -428,6 +430,17 @@ const PanelBody: React.FC<PanelBodyProps> = ({
   );
 };
 
+/** カラム配置のドラッグ中は、Esc でダイアログを閉じずドラッグの取り消しに使う */
+function useDraggingFlag() {
+  const draggingRef = useRef(false);
+  return {
+    isDragging: () => draggingRef.current,
+    onDraggingChange: (dragging: boolean) => {
+      draggingRef.current = dragging;
+    },
+  };
+}
+
 export const AppSettingsPanel: React.FC<AppSettingsPanelProps> = (props) => {
   const {
     settings,
@@ -460,6 +473,7 @@ export const AppSettingsPanel: React.FC<AppSettingsPanelProps> = (props) => {
     showValidationErrorCategory,
   } = useSettingsCategoryNavigation(isMobile);
   const layout = useColumnLayoutDraft(props.columns);
+  const dragging = useDraggingFlag();
   // Android は並び順だけを変えるので、未割当があっても適用できる
   const blockingUnassignedCount = isMobile ? 0 : layout.unassignedCount;
   const {
@@ -516,6 +530,7 @@ export const AppSettingsPanel: React.FC<AppSettingsPanelProps> = (props) => {
     notificationGuide,
     dataDirectoryDeletionRetry,
     layout,
+    onDraggingChange: dragging.onDraggingChange,
     onOpenOfficialSettings: () => {
       if (layout.dirty) guard.requestLeave(props.onOpenOfficialSettings);
       else props.onOpenOfficialSettings();
@@ -539,6 +554,7 @@ export const AppSettingsPanel: React.FC<AppSettingsPanelProps> = (props) => {
       className={styles.overlay}
       aria-labelledby={titleId}
       onEscape={guard.confirmOpen ? noop : guard.requestClose}
+      passEscape={dragging.isDragging}
     >
       <div className={styles.panel}>
         <PanelHeader
