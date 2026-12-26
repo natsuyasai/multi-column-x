@@ -178,6 +178,7 @@ describe("compose_dom の付属の画面の判定", () => {
     ['<div role="listbox"></div>'],
     ['<div role="menu"></div>'],
     ['<main><div role="dialog" aria-modal="true"></div></main>'],
+    ['<main><div role="listbox"></div></main>'],
   ])("%s が表示されていれば開いていると判定する", (markup) => {
     document.body.innerHTML = markup;
 
@@ -195,6 +196,14 @@ describe("compose_dom の付属の画面の判定", () => {
     ['<div data-testid="GrokDrawer"><div role="menu"></div></div>'],
   ])("%s は開いていると判定しない", (markup) => {
     document.body.innerHTML = markup;
+
+    expect(hub().hasOpenLayer()).toBe(false);
+  });
+
+  it("main の中の表示されていない候補は開いていると判定しない", () => {
+    document.body.innerHTML = '<main><div role="listbox"></div></main>';
+    vi.restoreAllMocks();
+    stubShown(() => [q('[role="listbox"]')]);
 
     expect(hub().hasOpenLayer()).toBe(false);
   });

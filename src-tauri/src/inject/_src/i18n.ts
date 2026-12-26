@@ -50,6 +50,8 @@
     "popupToolbar.applied": "各カラムに適用しました",
     "popupToolbar.exit": "終了",
 
+    "composeWindow.backToComposer": "投稿欄に戻る",
+
     "lastRead.notFound": "前回の位置が見つかりませんでした",
     "lastRead.aria": "前回の続きへ戻る",
     "lastRead.ariaClose": "前回の続きへ戻るボタンを閉じる",
@@ -93,6 +95,8 @@
     "popupToolbar.settingsNotFound": "Settings not found",
     "popupToolbar.applied": "Applied to columns",
     "popupToolbar.exit": "Exit",
+
+    "composeWindow.backToComposer": "Back to composer",
 
     "lastRead.notFound": "Couldn't find your last position",
     "lastRead.aria": "Back to where you left off",

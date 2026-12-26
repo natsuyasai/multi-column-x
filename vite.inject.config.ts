@@ -35,6 +35,7 @@ const plainEntries = [
   "compose_only",
   "compose_dom",
   "compose_spotlight",
+  "compose_window",
   "video_long_press_menu",
   "api_rate_limit_monitor",
   "emoji_font_fix",

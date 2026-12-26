@@ -40,6 +40,11 @@
     );
   }
 
+  // 同じパスを持つ別のサイトは投稿欄のページではない
+  function isComposerPage(): boolean {
+    return location.hostname === "x.com" && isComposerPath(location.pathname);
+  }
+
   function fieldsIn(root: ParentNode): HTMLElement[] {
     return Array.from(
       root.querySelectorAll<HTMLElement>(FIELD_SELECTOR),
@@ -124,13 +129,16 @@
       (layer) =>
         isShown(layer) &&
         (!layer.closest("main") ||
-          layer.getAttribute("aria-modal") === "true") &&
+          layer.getAttribute("aria-modal") === "true" ||
+          // 旧 DOM の @ の候補は main の中に出る
+          layer.getAttribute("role") === "listbox") &&
         !layer.closest(NOT_LAYER_SELECTOR),
     );
   }
 
   window.__mcxComposeDom = {
     isComposerPath,
+    isComposerPage,
     inlineTextarea,
     dialogComposer,
     composerState,

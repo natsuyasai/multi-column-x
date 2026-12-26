@@ -36,7 +36,7 @@ const CONCAT_TARGETS = [
   "api_rate_limit_monitor",
 ];
 
-// mod.rs の build_popup_init_script と popup_media_preview_script が連結する対象
+// mod.rs の build_popup_init_script / popup_media_preview_script / compose_window_script が連結する対象
 const POPUP_CONCAT_TARGETS = [
   "dom_observer",
   "i18n",
@@ -45,6 +45,9 @@ const POPUP_CONCAT_TARGETS = [
   "popup_toolbar",
   "popup_video_autoplay",
   "media_preview",
+  "compose_dom",
+  "compose_spotlight",
+  "compose_window",
 ];
 
 const built = import.meta.glob("../*.js", {

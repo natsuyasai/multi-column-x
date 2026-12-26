@@ -360,6 +360,21 @@ pub fn popup_media_preview_script(label_prefix: &str, enabled: bool, is_mobile: 
     )
 }
 
+/// PC の投稿ウィンドウの起動スクリプトにだけ足す断片（投稿欄だけの表示と下部バーの操作）。
+/// 通常のポップアップと、同じラベルを使う Android・iOS の投稿画面には足さない。
+pub fn compose_window_script(label_prefix: &str, is_desktop: bool) -> String {
+    if !is_desktop || label_prefix != crate::ipc_constants::labels::COMPOSE_PREFIX {
+        return String::new();
+    }
+    format!(
+        "\n;window.{}=\"window\";\n{}\n{}\n{}",
+        globals::MCX_COMPOSE_MODE,
+        include_str!("compose_dom.js"),
+        include_str!("compose_spotlight.js"),
+        include_str!("compose_window.js")
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -441,6 +456,42 @@ mod tests {
         // 拡大表示以外のポップアップの起動スクリプトには含まれない
         let base = build_popup_init_script("[]", "acc1", "", true, "ja");
         assert!(!base.contains(MEDIA_PREVIEW_MARKER));
+    }
+
+    const COMPOSE_WINDOW_MARKERS: [&str; 4] = [
+        "window.__mcxComposeMode=\"window\";",
+        "window.__mcxComposeDom = {",
+        "mcx-compose-spotlight",
+        "tv-compose-back-button",
+    ];
+
+    #[test]
+    fn 投稿ウィンドウの追加スクリプトはpcの投稿ウィンドウにだけ入る() {
+        use crate::ipc_constants::labels::{COMPOSE_PREFIX, POPUP_PREFIX};
+
+        let script = compose_window_script(COMPOSE_PREFIX, true);
+        for marker in COMPOSE_WINDOW_MARKERS {
+            assert!(script.contains(marker), "{marker}");
+        }
+        assert_eq!(compose_window_script(COMPOSE_PREFIX, false), "");
+        assert_eq!(compose_window_script(POPUP_PREFIX, true), "");
+        assert_eq!(compose_window_script(POPUP_PREFIX, false), "");
+
+        let base = build_popup_init_script("[]", "acc1", "", true, "ja");
+        for marker in [COMPOSE_WINDOW_MARKERS[0], COMPOSE_WINDOW_MARKERS[3]] {
+            assert!(!base.contains(marker), "{marker}");
+        }
+    }
+
+    #[test]
+    fn modeの定義は投稿ウィンドウの他のスクリプトより前にある() {
+        let script = compose_window_script(crate::ipc_constants::labels::COMPOSE_PREFIX, true);
+
+        let positions: Vec<usize> = COMPOSE_WINDOW_MARKERS
+            .iter()
+            .map(|marker| script.find(marker).expect(marker))
+            .collect();
+        assert!(positions.windows(2).all(|pair| pair[0] < pair[1]));
     }
 
     fn default_params() -> InitScriptParams<'static> {

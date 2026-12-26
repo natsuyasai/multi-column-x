@@ -23,6 +23,8 @@ declare global {
      * compose_spotlight.ts が公開し、テストからの検証にも用いる。
      */
     applyComposeSpotlight?: () => void;
+    /** 投稿ウィンドウのページ遷移。compose_window.ts が公開し、テストで差し替える */
+    navigateComposeWindow?: (url: string) => void;
     /**
      * #layers配下の投稿ボタン/ヘッダー要素の個別表示切替の再適用。
      * mobile_area_hide.ts が公開し、設定変更時の即時反映に用いる。
@@ -262,6 +264,8 @@ declare global {
   interface McxComposeDom {
     /** 投稿欄のあるページ（/home と /compose 配下）か */
     isComposerPath: (pathname: string) => boolean;
+    /** 表示中のページが X の投稿欄のあるページか */
+    isComposerPage: () => boolean;
     /** ダイアログの外で表示中の投稿欄 */
     inlineTextarea: () => HTMLElement | null;
     /** 投稿欄を含む表示中のダイアログ */

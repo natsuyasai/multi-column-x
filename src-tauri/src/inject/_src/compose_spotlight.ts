@@ -5,6 +5,7 @@
 // 投稿欄から <body> までの各階層で経路外の兄弟を隠すが、X の通知と付属の画面
 // （body 直下のポータル、旧 DOM の #layers）は後から開くので入れ物ごと残す。
 // 投稿欄や付属の画面の特定は compose_dom.ts のハブを使う。
+// 投稿ウィンドウでは、読み込み中の覆いと投稿欄へのフォーカスも受け持つ。
 (function () {
   if (!window.__mcxComposeMode) return;
 
@@ -12,6 +13,8 @@
   const STYLE_ID = "mcx-compose-spotlight";
   const FAB_SELECTOR = '[data-testid="FloatingActionButtons_Tweet_Button"]';
   const COMPOSE_POST_PATH = "/compose/post";
+  const LOADING_ATTR = "data-mcx-compose-loading";
+  const LOADING_TIMEOUT_MS = 10000;
   const THROTTLE_MS = 250;
   // X は <script> 等を高頻度で付け外しするため、対象にすると属性の付け外しが続く
   const NON_RENDERING_TAGS = new Set([
@@ -49,7 +52,11 @@
     if (document.getElementById(STYLE_ID)) return;
     const style = document.createElement("style");
     style.id = STYLE_ID;
-    style.textContent = `[${HIDDEN_ATTR}]{display:none !important;}`;
+    // 覆いを display:none にすると、投稿欄が表示中と判定できなくなる
+    style.textContent = [
+      `[${HIDDEN_ATTR}]{display:none !important;}`,
+      `html[${LOADING_ATTR}] body > *:not(#tv-popup-toolbar){visibility:hidden !important;}`,
+    ].join("\n");
     (document.head || document.documentElement).appendChild(style);
   }
 
@@ -211,11 +218,55 @@
     );
   }
 
+  function isComposerPage(): boolean {
+    return window.__mcxComposeDom?.isComposerPage() === true;
+  }
+
+  function uncover(): void {
+    document.documentElement.removeAttribute(LOADING_ATTR);
+  }
+
+  // 読み込み中にホーム画面の全体が一瞬見えないようにする
+  function coverWhileLoading(): void {
+    if (!isComposerPage()) return;
+    ensureStyle();
+    document.documentElement.setAttribute(LOADING_ATTR, "");
+    // 投稿欄が見つからないまま覆い続けると、X の画面を操作できない
+    setTimeout(uncover, LOADING_TIMEOUT_MS);
+  }
+
+  // 絵文字の検索欄など、利用者が操作中の場所からはフォーカスを奪わない
+  function focusComposer(): void {
+    const hub = window.__mcxComposeDom;
+    if (!hub || !isComposerPage() || hub.hasOpenLayer()) return;
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    hub.inlineTextarea()?.focus();
+  }
+
+  let composerShown = false;
+  function showComposer(): void {
+    uncover();
+    if (composerShown) return;
+    composerShown = true;
+    focusComposer();
+  }
+
+  function showWholePage(): void {
+    uncover();
+    applyHidden(new Set());
+  }
+
   function applyComposeSpotlight(): void {
+    const isWindow = window.__mcxComposeMode === "window";
+    if (isWindow && !isComposerPage()) {
+      showWholePage();
+      return;
+    }
     const keep = findKeep();
     // 投稿欄が一時的に無いときは、点滅させないよう前回の状態を保つ
     if (!keep) {
-      if (window.__mcxComposeMode === "column") {
+      if (!isWindow) {
         navigateToComposePost();
       } else if (hidesComposer()) {
         applyHidden(new Set());
@@ -225,6 +276,7 @@
     }
     ensureStyle();
     applyHidden(computeHiddenSet(keep));
+    if (isWindow) showComposer();
   }
 
   window.__multiColumnX.applyComposeSpotlight = applyComposeSpotlight;
@@ -248,6 +300,25 @@
   function start(): void {
     applyComposeSpotlight();
     observeDom();
+  }
+
+  // document-start では <html> がまだ無いことがある
+  function whenRootExists(callback: () => void): void {
+    if (document.documentElement) {
+      callback();
+      return;
+    }
+    const waiter = new MutationObserver(() => {
+      if (!document.documentElement) return;
+      waiter.disconnect();
+      callback();
+    });
+    waiter.observe(document, { childList: true });
+  }
+
+  if (window.__mcxComposeMode === "window") {
+    whenRootExists(coverWhileLoading);
+    window.addEventListener("focus", focusComposer);
   }
 
   if (document.body) {

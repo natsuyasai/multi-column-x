@@ -188,6 +188,10 @@ pub(super) fn build_popup_init(
         load_media_preview_enabled(app),
         cfg!(mobile),
     ));
+    init_script.push_str(&crate::inject::compose_window_script(
+        label_prefix,
+        cfg!(desktop),
+    ));
     init_script.push_str(crate::inject::emoji_font_fix_script(cfg!(
         target_os = "linux"
     )));
@@ -731,7 +735,7 @@ async fn switch_popup_session_window(
             // ため、置換時は destroy() で確実に破棄する。
             window.destroy().map_err(|e| e.to_string())?;
         }
-        let _ = url; // compose は常に COMPOSE_URL へ遷移するため url は使わない
+        let _ = url; // compose は常に投稿欄のページを開くため url は使わない
         return super::compose::create_compose_window(
             &app,
             &account_id,

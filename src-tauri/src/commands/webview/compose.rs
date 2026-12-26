@@ -16,15 +16,22 @@ use tauri::Manager;
 #[cfg(not(target_os = "android"))]
 use tauri::WebviewUrl;
 
-// desktop / android 共通のコンポーズ遷移先。
-// 常駐再表示時は表示中 URL がここ以外のときだけ遷移する（表示済みならスキップ）。
+// Android / iOS のコンポーズ遷移先。
+#[cfg(mobile)]
 pub(super) const COMPOSE_URL: &str = "https://x.com/compose/post";
 
-/// コンポーズ新規作成ページ（https://x.com/compose/post）を表示中かどうかを判定する。
-/// クエリ・ハッシュの差異は無視し、scheme / host / path の一致のみを見る。
+// PC は投稿してもページが移らないホームの投稿欄を使う。
 #[cfg(desktop)]
-fn is_compose_post_url(url: &tauri::Url) -> bool {
-    url.scheme() == "https" && url.host_str() == Some("x.com") && url.path() == "/compose/post"
+const COMPOSE_HOME_URL: &str = "https://x.com/home";
+
+/// X の投稿欄のあるページ（/home と /compose 配下）を表示中かどうかを判定する。
+/// 真のときは再表示で読み込み直さない（連投や予約の途中の書きかけを守るため）。
+#[cfg(desktop)]
+fn is_composer_page_url(url: &tauri::Url) -> bool {
+    let path = url.path();
+    url.scheme() == "https"
+        && url.host_str() == Some("x.com")
+        && (path == "/home" || path == "/compose" || path.starts_with("/compose/"))
 }
 
 /// デスクトップ用: ツイート作成ウィンドウを新規作成し、常駐状態（`AppState.compose`）に登録する。
@@ -48,7 +55,7 @@ pub(super) fn create_compose_window(
     let builder = account_webview_window(
         app,
         &compose_label,
-        WebviewUrl::External(parse_url(COMPOSE_URL)?),
+        WebviewUrl::External(parse_url(COMPOSE_HOME_URL)?),
         &popup_init,
         data_dir,
     )
@@ -56,7 +63,9 @@ pub(super) fn create_compose_window(
         app,
         crate::commands::ui_language::UiText::WindowTitleCompose,
     ))
-    .inner_size(COMPOSE_WIDTH, COMPOSE_WINDOW_HEIGHT);
+    .inner_size(COMPOSE_WIDTH, COMPOSE_WINDOW_HEIGHT)
+    // X は幅 512px 未満で投稿欄を出さない。高さは予約の日時の画面が収まる大きさ
+    .min_inner_size(540.0, 480.0);
     let mut builder = builder;
 
     if let Some(window) = app.get_window(labels::MAIN) {
@@ -113,15 +122,17 @@ pub async fn open_compose_window(
     match action {
         ComposeAction::Reuse { label } => {
             if let Some(w) = app.get_webview_window(&label) {
-                // 既にコンポーズページを表示中なら遷移せず再表示のみ（下書きもそのまま維持）。
+                // 投稿欄のページを表示中なら遷移せず再表示のみ（下書きもそのまま維持）。
                 // url() 取得失敗時は従来どおり遷移させる。
-                let already_on_compose = w.url().is_ok_and(|u| is_compose_post_url(&u));
+                let already_on_compose = w.url().is_ok_and(|u| is_composer_page_url(&u));
                 if already_on_compose {
                     let _ = w.show();
                     let _ = w.set_focus();
                     return Ok(());
                 }
-                if w.eval(format!("location.href = '{COMPOSE_URL}';")).is_ok() {
+                if w.eval(format!("location.href = '{COMPOSE_HOME_URL}';"))
+                    .is_ok()
+                {
                     let _ = w.show();
                     let _ = w.set_focus();
                     return Ok(());
@@ -228,92 +239,80 @@ pub async fn open_compose_window(
 
 #[cfg(all(test, desktop))]
 mod tests {
-    use super::is_compose_post_url;
+    use super::is_composer_page_url;
 
     fn parse(s: &str) -> tauri::Url {
         s.parse().expect("test url")
     }
 
     #[test]
-    fn compose_postを表示中ならtrueを返す() {
-        assert!(is_compose_post_url(&parse("https://x.com/compose/post")));
+    fn ホームと投稿の画面を表示中なら読み込み直さない() {
+        for url in [
+            "https://x.com/home",
+            "https://x.com/compose/post",
+            "https://x.com/compose/post/schedule",
+            "https://x.com/compose/post?foo=1",
+            "https://x.com/home#bar",
+        ] {
+            assert!(is_composer_page_url(&parse(url)), "{url}");
+        }
     }
 
     #[test]
-    fn クエリ付きでもtrueを返す() {
-        assert!(is_compose_post_url(&parse(
-            "https://x.com/compose/post?foo=1"
-        )));
+    fn 投稿欄以外のページを表示中ならホームへ移る() {
+        for url in [
+            "https://x.com/user/status/1",
+            "https://example.com/home",
+            "http://x.com/home",
+            "https://twitter.com/home",
+            "https://x.com/composer",
+            "https://x.com/homes",
+        ] {
+            assert!(!is_composer_page_url(&parse(url)), "{url}");
+        }
     }
 
-    #[test]
-    fn ハッシュ付きでもtrueを返す() {
-        assert!(is_compose_post_url(&parse(
-            "https://x.com/compose/post#bar"
-        )));
-    }
-
-    #[test]
-    fn 別パスならfalseを返す() {
-        assert!(!is_compose_post_url(&parse("https://x.com/home")));
-    }
-
-    #[test]
-    fn サブパスならfalseを返す() {
-        assert!(!is_compose_post_url(&parse(
-            "https://x.com/compose/post/quote"
-        )));
-    }
-
-    #[test]
-    fn 別ホストならfalseを返す() {
-        assert!(!is_compose_post_url(&parse(
-            "https://twitter.com/compose/post"
-        )));
-    }
-
-    #[test]
-    fn httpならfalseを返す() {
-        assert!(!is_compose_post_url(&parse("http://x.com/compose/post")));
-    }
-
-    /// is_compose_post_url のプロパティテスト。
-    /// 仕様「origin が https://x.com かつ pathname が /compose/post のときのみ true。
-    /// クエリ・ハッシュの差異は無視」を任意入力の広い入力域で検証する。
+    /// 仕様「origin が https://x.com で pathname が /home・/compose・/compose/ 配下のときだけ true。
+    /// クエリ・ハッシュの差異は無視」を広い入力域で検証する。
     mod properties {
         use super::*;
         use proptest::prelude::*;
 
+        fn is_composer_path(path: &str) -> bool {
+            path == "/home" || path == "/compose" || path.starts_with("/compose/")
+        }
+
         proptest! {
             #[test]
-            fn 任意のクエリを付けてもtrueのまま(q in "[a-z0-9=&_-]{0,30}") {
-                let url = parse(&format!("https://x.com/compose/post?{q}"));
-                prop_assert!(is_compose_post_url(&url));
+            fn 任意のクエリとハッシュを付けてもtrueのまま(
+                q in "[a-z0-9=&_-]{0,30}",
+                f in "[a-z0-9=&_-]{0,30}",
+            ) {
+                let url = parse(&format!("https://x.com/home?{q}#{f}"));
+                prop_assert!(is_composer_page_url(&url));
             }
 
             #[test]
-            fn 任意のハッシュを付けてもtrueのまま(f in "[a-z0-9=&_-]{0,30}") {
-                let url = parse(&format!("https://x.com/compose/post#{f}"));
-                prop_assert!(is_compose_post_url(&url));
+            fn compose配下の任意のパスはtrue(p in "[a-z0-9/_-]{0,30}") {
+                let url = parse(&format!("https://x.com/compose/{p}"));
+                prop_assert!(is_composer_page_url(&url));
             }
 
             #[test]
-            fn パスがcompose_post以外なら常にfalse(p in "[a-z0-9/_-]{0,30}") {
+            fn 投稿欄のパス以外は常にfalse(p in "[a-z0-9/_-]{0,30}") {
                 let url = parse(&format!("https://x.com/{p}"));
-                prop_assume!(url.path() != "/compose/post");
-                prop_assert!(!is_compose_post_url(&url));
+                prop_assume!(!is_composer_path(url.path()));
+                prop_assert!(!is_composer_page_url(&url));
             }
 
             #[test]
             fn ホストがx_com以外なら常にfalse(h in "[a-z0-9-]{1,20}\\.(com|net|org)") {
                 prop_assume!(h != "x.com");
-                // 生成された文字列は "xn--" で始まる不正な punycode ラベル等、
-                // URL として解析できない場合がある（is_compose_post_url の不具合ではない）。
-                // その場合は URL として成立しているケースのみを検証対象とする。
-                let Ok(url) = format!("https://{h}/compose/post").parse::<tauri::Url>() else {
+                // "xn--" で始まる不正な punycode ラベル等は URL にならないため対象外
+                let Ok(url) = format!("https://{h}/home").parse::<tauri::Url>() else {
                     return Ok(());
                 };
-                prop_assert!(!is_compose_post_url(&url));
+                prop_assert!(!is_composer_page_url(&url));
             }
         }
     }
