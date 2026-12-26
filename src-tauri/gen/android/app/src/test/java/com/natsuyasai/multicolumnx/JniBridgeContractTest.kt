@@ -48,7 +48,8 @@ class JniBridgeContractTest {
 
   /** Rust が呼び出す MainActivity のメソッド（名前とシグネチャ）。 */
   private fun calledFromRust(): Set<Pair<String, String>> {
-    val callSites = Regex("""\.call_method\(""").findAll(rust).count()
+    // 例外の内容を取り出す toString の呼び出しは、MainActivity のメソッドではない
+    val callSites = Regex("""\.call_method\((?!\s*&throwable,)""").findAll(rust).count()
     val literal =
       Regex("""\.call_method\(\s*[\w.()]+,\s*"(\w+)",\s*"([^"]+)"""")
         .findAll(rust)

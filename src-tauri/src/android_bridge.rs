@@ -1130,10 +1130,32 @@ where
         let _ = env.exception_clear();
     }
     let result = f(&mut env, activity_ref.as_obj());
+    if let Some(description) = take_pending_exception(&mut env) {
+        log::warn!("[android_bridge] Kotlin exception: {description}");
+    }
+    result
+}
+
+/// 未処理の Java 例外があればクリアし、種類とメッセージを返す（jni のエラーは「例外が起きた」としか示さない）。
+fn take_pending_exception(env: &mut JNIEnv) -> Option<String> {
+    if !env.exception_check().unwrap_or(false) {
+        return None;
+    }
+    // 例外が残ったままでは次の JNI 呼び出しができないため、取り出してからクリアする
+    let throwable = env.exception_occurred();
+    let _ = env.exception_clear();
+    let description = throwable.ok().and_then(|throwable| {
+        let text = env
+            .call_method(&throwable, "toString", "()Ljava/lang/String;", &[])
+            .and_then(|v| v.l())
+            .ok()?;
+        jstring_to_string(env, &JString::from(text))
+    });
+    // toString 自体が例外を投げた場合に残さない
     if env.exception_check().unwrap_or(false) {
         let _ = env.exception_clear();
     }
-    result
+    Some(description.unwrap_or_else(|| "unknown".to_string()))
 }
 
 /// 戻り値の無い MainActivity のメソッドを呼び出すヘルパー。
