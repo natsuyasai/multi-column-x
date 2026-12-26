@@ -229,7 +229,11 @@ export const AddColumnDialog: React.FC<AddColumnDialogProps> = ({
   const uid = useId();
   const fieldId = (name: string) => `${uid}-${name}`;
 
-  const [accountId, setAccountId] = useState(accounts[0]?.id ?? "");
+  // 開いている間にアカウントが登録・削除されうるので、選択が一覧に無ければ先頭を使う
+  const [selectedAccountId, setSelectedAccountId] = useState("");
+  const accountId = accounts.some((a) => a.id === selectedAccountId)
+    ? selectedAccountId
+    : (accounts[0]?.id ?? "");
   // 外部サイトのカラムだけは、アカウントが無くても追加できる
   const noAccounts = accounts.length === 0;
   const [pageType, setPageType] = useState<PageType>(
@@ -295,7 +299,7 @@ export const AddColumnDialog: React.FC<AddColumnDialogProps> = ({
               className={styles.select}
               data-autofocus=""
               value={accountId}
-              onChange={(e) => setAccountId(e.target.value)}
+              onChange={(e) => setSelectedAccountId(e.target.value)}
             >
               {accounts.map((a) => (
                 <option key={a.id} value={a.id}>

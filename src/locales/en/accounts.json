@@ -46,6 +46,7 @@
     "reauthSkipped": "This was the first re-authentication, so the identity check was skipped and the account identifier was recorded.",
     "removeFailedTitle": "Delete account",
     "removeFailedMessage": "Could not delete the account's data folder. You can delete it later with “Retry deleting data folders” in the app settings.",
+    "removeFailedRetryOnLaunchMessage": "Could not delete the account's data folder. The app will try again automatically the next time it starts.",
     "addFailedTitle": "Add account",
     "addFailedMessage": "Could not add the account. Please try again."
   }

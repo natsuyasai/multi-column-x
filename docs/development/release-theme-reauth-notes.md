@@ -81,9 +81,9 @@
 
 - **背景**: 既存アカウントの `dataDirectory` を再利用してログイン画面を開くと、既存 Cookie が残って実質「新規ログイン」にならない。そのため以下の設計にしている。
 - **設計の核心**: 空の一時プロファイル／一時 `dataDirectory` で完全に新規のログインを行い、Cookie による同一性照合を行った上で、一致または初回（未登録）の場合のみ対象アカウントへ上書きコミットする。不一致・失敗・キャンセル時は元セッションを一切変更せず温存する。
-- desktop はストア上の `dataDirectory` を差し替えて WebView 群を再生成するだけで新セッションに切り替わる（カラムは常にアカウントの `dataDirectory` を参照する設計のため）。旧ディレクトリの削除は、Windows の WebView2 がウィンドウ生存中プロファイルフォルダをロックするため、ウィンドウを閉じた後にベストエフォートで実行する（失敗しても致命的ではなく、孤児ディレクトリの残留を許容する設計）。
+- desktop はストア上の `dataDirectory` を差し替えて WebView 群を再生成するだけで新セッションに切り替わる（カラムは常にアカウントの `dataDirectory` を参照する設計のため）。旧ディレクトリの削除は、Windows の WebView2 がウィンドウ生存中プロファイルフォルダをロックするため、全カラムを作り直した後に実行する（失敗しても致命的ではなく、削除予定に残して次の起動で消す）。
 - JNI シグネチャ変更を避ける工夫として、一時プロファイル ID は Kotlin 内部で生成し、既存の呼び出しインタフェースのシグネチャ自体は変更していない。これにより ProGuard keep ルールの追加同期を回避している。
 - 再認証まわりを触る際は、次の3点の方針を前提として踏まえること。
-  - mobile 側の一時プロファイルの後始末: `AddAccount.kt` の `finishReauthWithSentinel` が `WebViewProfiles.deleteProfile` で削除するが、使用中などの失敗は握りつぶすベストエフォート実装であり、「確実な」後始末は意図的に目指していない（desktop の孤児ディレクトリ許容と同じ設計判断）。
+  - mobile 側の一時プロファイルの後始末: 読み込み済みのプロファイルは同じプロセスの中では消せない。`AddAccount.kt` の `finishReauthWithSentinel` は `WebViewProfiles.clearSession` でログイン状態だけを消し、プロファイル自体は次の起動時に `deleteLeftovers` が `reauth-tmp-` をまとめて消す。
   - Cookie クリアの非同期完了待ち: `commitReauthCookies`（`AddAccount.kt`）は `cm.removeAllCookies { ... }` のコールバック内で新しい Cookie の `setCookie` / `flush` を行っており、クリア完了を待ってから注入する実装になっている。
-  - desktop 側の新ディレクトリ削除リトライ: `delete_account_data`（`src-tauri/src/commands/account.rs`）自体は `retry_with_delay` で最大5回・200ms間隔のリトライを行う。さらに再認証で不要になったディレクトリ（キャンセル・取得失敗・不一致時の新ディレクトリ、成功時の旧ディレクトリ）を消す `startReauth` 内の `deleteDataDirectory`（`src/hooks/useAccounts.ts`）は、失敗時に `logError` した上で `addPendingDataDirectoryDeletion` により `pendingDataDirectoryDeletions`（保留キュー）へ積む。通常のアカウント削除（`confirmRemoval`）と同じく、設定画面の「データフォルダの削除を再実行」から再試行できる。
+  - desktop 側の使わない保存先（キャンセル・取得失敗・不一致時の新しい保存先、成功時の古い保存先）: 途中でアプリが終了しても残らないよう、削除を始める前に削除予定（`pendingDataDirectoryDeletions`）へ載せ、消せたら外す（`accountWindowFlows.ts` の `deleteUnusedDataDirectory`）。`delete_account_data` は最大5回・200ms間隔で再試行する。消せなければ予定に残り、次の起動で自動で再実行される。Linux では、消せても作り直されうるので必ず残す。Windows では設定画面の「データフォルダの削除を再実行」からも試せる（Linux の設定画面には、この起動で手放した分は出ない）。詳細は [external-column-data-cleanup-notes.md](external-column-data-cleanup-notes.md)。

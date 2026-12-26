@@ -803,6 +803,50 @@ describe("useDesktopColumns（起動時・一斉読み込みの順次作成）",
     expect(afterCreate.every((c) => c.x === OFFSCREEN.DESKTOP_X)).toBe(true);
   });
 
+  /** col-2 を画面外で作っている最中にダイアログを閉じる。閉じたときの再配置も行う */
+  async function closeDialogWhileCreatingCol2() {
+    const { result, dialogOpenRef } = renderDesktopColumns({
+      dialogOpen: true,
+    });
+    const baseImpl = mockInvoke.getMockImplementation()!;
+    let closing: Promise<void> | undefined;
+    mockInvoke.mockImplementation(async (cmd, args) => {
+      const r = await baseImpl(cmd, args);
+      if (cmd !== IPC_COMMANDS.CREATE_COLUMN_WEBVIEW) return r;
+      const { id } = (args as { args: { column: { id: string } } }).args.column;
+      if (id === "col-2") {
+        dialogOpenRef.current = false;
+        closing = result.current.recalculateAllBounds();
+        await closing;
+      }
+      return r;
+    });
+    await runRestore(result);
+    await closing;
+    const created = creates().find((c) => c.columnId === "col-2")!;
+    expect(created.x).toBe(OFFSCREEN.DESKTOP_X);
+    return {
+      created,
+      placed: resizes().find(
+        (r) => r.columnId === "col-2" && r.x !== OFFSCREEN.DESKTOP_X,
+      )!,
+    };
+  }
+
+  it("カラムを画面外で作っている間にダイアログを閉じたら、作り終えた時点で通常位置へ置く", async () => {
+    const { created, placed } = await closeDialogWhileCreatingCol2();
+    expect(placed.at).toBe(created.at);
+  });
+
+  it("Linux では作成直後に表示せず、次のカラムを作る直前に置く", async () => {
+    mockPlatform.mockReturnValue("linux");
+    mockGetCurrentWindow.mockReturnValue({
+      onMoved: vi.fn().mockResolvedValue(() => {}),
+    } as unknown as ReturnType<typeof getCurrentWindow>);
+    const { created, placed } = await closeDialogWhileCreatingCol2();
+    expect(placed.at - created.at).toBe(1000);
+  });
+
   it("ダイアログを開いたまま復元が終わった後に閉じると全カラムが通常位置へ並ぶ", async () => {
     const { result, dialogOpenRef } = renderDesktopColumns({
       dialogOpen: true,

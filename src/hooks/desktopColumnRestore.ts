@@ -83,10 +83,18 @@ export async function createDesktopColumnsSerially({
           created.add(column.id);
           // 作成中にダイアログが開いた場合、ダイアログ側の退避は作成前（存在しない WebView）に
           // 当たって空振りしている。通常座標で作ったこのカラムをここで退避し直す。
-          if (!isDialogOpen() || createBounds === offscreen) return;
-          await resizeColumnWebview(column.id, offscreen).catch(
-            logError("restoreDesktopColumns:evacuateCreatedColumn"),
-          );
+          if (isDialogOpen()) {
+            if (createBounds === offscreen) return;
+            await resizeColumnWebview(column.id, offscreen).catch(
+              logError("restoreDesktopColumns:evacuateCreatedColumn"),
+            );
+            return;
+          }
+          // 画面外で作っている間にダイアログが閉じた場合、閉じたときの再配置はこのカラムを
+          // 対象にできていない。Linux は作成直後に出せないので、次の作成の直前の配置に任せる。
+          if (createBounds === offscreen && platform() !== "linux") {
+            await recalculate();
+          }
         } catch (e) {
           logError("restoreDesktopColumns:createColumnWebview")(e);
         }

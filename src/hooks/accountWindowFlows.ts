@@ -80,10 +80,13 @@ export function buildAccount(
   };
 }
 
-/** 追加中（ログイン済みで未登録）のアカウントの保存先。アプリの終了で消える */
+/**
+ * 追加・再認証の途中で使っている保存先（まだ登録していない新しい保存先と、
+ * 全カラムを作り直すまで使われる再認証前の保存先）。アプリの終了で消える
+ */
 const addingDataDirectories = new Set<string>();
 
-/** 追加中の保存先か。削除予定に載っていても削除してはならない */
+/** 追加・再認証の途中で使っている保存先か。削除予定に載っていても削除してはならない */
 export function isAddingDataDirectory(dataDirectory: string): boolean {
   return addingDataDirectories.has(dataDirectory);
 }
@@ -105,6 +108,14 @@ export function beginAddingDataDirectory(dataDirectory: string): void {
   useAppStore.getState().addPendingDataDirectoryDeletion(dataDirectory);
 }
 
+/**
+ * 再認証で使わなくなった保存先を削除予定に登録する。全カラムを作り直すまでは古い WebView が
+ * 使っているので、deleteUnusedDataDirectory を呼ぶまで再実行の対象にしない
+ */
+function retireDataDirectory(dataDirectory: string): void {
+  beginAddingDataDirectory(dataDirectory);
+}
+
 /** アカウントに登録した保存先を削除予定から外す（addAccount の後に呼ぶ） */
 export function commitAddingDataDirectory(dataDirectory: string): void {
   addingDataDirectories.delete(dataDirectory);
@@ -121,7 +132,7 @@ export function deleteAccountData(dataDirectory: string): Promise<boolean> {
 }
 
 /**
- * 追加を取りやめたアカウントの保存先（ログイン済み Cookie を含みうる）を削除する。
+ * 使わなくなった保存先（ログイン済み Cookie を含みうる）を削除する。削除予定に登録してから呼ぶこと。
  * 消せれば削除予定から外し、消せないか作り直されうるなら削除予定に残す。
  */
 export async function deleteUnusedDataDirectory(
@@ -290,7 +301,6 @@ export interface ReauthDeps {
   ) => void;
   reloadAllWebviews?: () => void | Promise<void>;
   showReauthNotice: (message: string) => void;
-  deleteDataDirectory: (dataDirectory: string) => Promise<void>;
 }
 
 /**
@@ -330,6 +340,12 @@ interface DesktopReauthResult {
   newDataDirectory: string;
 }
 
+const closeWindow = (label: string) =>
+  invoke(IPC_COMMANDS.CLOSE_WINDOW, { label }).catch(() => {});
+
+const deleteReauthDirectory = (dataDirectory: string) =>
+  deleteUnusedDataDirectory(dataDirectory, "startReauth:deleteAccountData");
+
 async function applyDesktopReauthResult(
   account: Account,
   {
@@ -338,42 +354,44 @@ async function applyDesktopReauthResult(
     oldDataDirectory,
     newDataDirectory,
   }: DesktopReauthResult,
-  {
-    updateAccount,
-    reloadAllWebviews,
-    showReauthNotice,
-    deleteDataDirectory,
-  }: ReauthDeps,
+  { updateAccount, reloadAllWebviews, showReauthNotice }: ReauthDeps,
 ): Promise<void> {
-  const closeReauthWindow = () => {
-    invoke(IPC_COMMANDS.CLOSE_WINDOW, { label: windowLabel }).catch(() => {});
-  };
+  void closeWindow(windowLabel);
+
+  // ログイン画面を開いたままアカウントを削除できる。登録先が無いので、新しい保存先は使わない
+  if (!useAppStore.getState().accounts.some((a) => a.id === account.id)) {
+    await deleteReauthDirectory(newDataDirectory);
+    return;
+  }
 
   if (!xUserId) {
-    closeReauthWindow();
-    await deleteDataDirectory(newDataDirectory);
+    await deleteReauthDirectory(newDataDirectory);
     showReauthNotice(i18n.t("accounts:notice.reauthFailed"));
     return;
   }
 
   const verdict = evaluateReauthIdentity(account.xUserId, xUserId);
   if (verdict === "mismatch") {
-    closeReauthWindow();
-    await deleteDataDirectory(newDataDirectory);
+    await deleteReauthDirectory(newDataDirectory);
     showReauthNotice(i18n.t("accounts:notice.reauthMismatch"));
     return;
   }
 
-  closeReauthWindow();
+  // 途中でアプリが終了しても、使わない方の保存先が必ず削除予定に載っているよう、同期で切り替える
   updateAccount(account.id, {
     xUserId,
     dataDirectory: newDataDirectory,
   });
+  commitAddingDataDirectory(newDataDirectory);
+  retireDataDirectory(oldDataDirectory);
   // 旧保存先を使っているWebViewがまだ生きている可能性があるため、
   // 新セッションで全WebViewを作り直した後に旧保存先を削除する
   // （Windows の WebView2 はプロセス生存中フォルダをロックするため）。
-  await reloadAllWebviews?.();
-  await deleteDataDirectory(oldDataDirectory);
+  try {
+    await reloadAllWebviews?.();
+  } finally {
+    await deleteReauthDirectory(oldDataDirectory);
+  }
   if (verdict === "skip") {
     showReauthNotice(i18n.t("accounts:notice.reauthSkipped"));
   }
@@ -390,10 +408,19 @@ export async function reauthOnDesktop(
     dataDirectory: account.dataDirectory,
   });
   const { windowLabel, newDataDirectory } = parseReauthWindowResult(raw);
+  beginAddingDataDirectory(newDataDirectory);
 
-  const outcome = await waitForReauthWindowOutcome(account.id, windowLabel);
+  let outcome: ReauthWindowOutcome;
+  try {
+    outcome = await waitForReauthWindowOutcome(account.id, windowLabel);
+  } catch (e) {
+    // 完了を受け取れないので、ログイン画面を残さない
+    await closeWindow(windowLabel);
+    await deleteReauthDirectory(newDataDirectory);
+    throw e;
+  }
   if (outcome.kind === "cancelled") {
-    await deps.deleteDataDirectory(newDataDirectory);
+    await deleteReauthDirectory(newDataDirectory);
     return;
   }
   await applyDesktopReauthResult(

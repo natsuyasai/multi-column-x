@@ -36,6 +36,7 @@ const D1 = "D1_NeverDeleteActive";
 const D2 = "D2_NoLostPending";
 const D3 = "D3_StartupCleanupRuns";
 const D4 = "D4_AddingRecorded";
+const D5 = "D5_ActiveNotPending";
 
 // expect: null = 違反なし。性質名 = その違反が出る（記録済みの指摘、または壊しの検出）
 // step: 次の状態を作るアクション（省略時は step。壊しを別のアクションで表すときに使う）
@@ -230,6 +231,46 @@ const QUINT = [
     name: "mutation-forget-on-retry",
     file: "Cleanup.qnt",
     main: "mutForgetOnRetry",
+    inv: [D2],
+    steps: 6,
+    expect: D2,
+  },
+  {
+    name: "revive-guard",
+    file: "Cleanup.qnt",
+    main: "revive",
+    inv: [D1],
+    steps: 6,
+    expect: null,
+  },
+  {
+    name: "revive-lost-pending",
+    file: "Cleanup.qnt",
+    main: "revive",
+    inv: [D2],
+    steps: 6,
+    expect: null,
+  },
+  {
+    name: "revive-not-pending",
+    file: "Cleanup.qnt",
+    main: "revive",
+    inv: [D5],
+    steps: 6,
+    expect: null,
+  },
+  {
+    name: "mutation-keep-revived",
+    file: "Cleanup.qnt",
+    main: "mutKeepRevived",
+    inv: [D5],
+    steps: 6,
+    expect: D5,
+  },
+  {
+    name: "mutation-keep-leftover",
+    file: "Cleanup.qnt",
+    main: "mutKeepLeftover",
     inv: [D2],
     steps: 6,
     expect: D2,

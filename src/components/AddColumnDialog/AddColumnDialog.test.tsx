@@ -398,6 +398,35 @@ describe("AddColumnDialog", () => {
       );
     });
 
+    it("開いている間にアカウントが登録されたら、そのアカウントのカラムを追加できる", async () => {
+      const onAdd = vi.fn();
+      const dialog = (accounts: Account[]) => (
+        <AddColumnDialog
+          accounts={accounts}
+          globalSettings={mockGlobalSettings}
+          existingColumns={[]}
+          onAdd={onAdd}
+          onCancel={vi.fn()}
+        />
+      );
+      const { rerender } = render(dialog([]));
+      rerender(dialog(mockAccounts));
+      await userEvent.selectOptions(
+        screen.getByLabelText("ページタイプ"),
+        "ホーム",
+      );
+      expect(screen.getByLabelText("アカウント")).toHaveValue(
+        mockAccounts[0].id,
+      );
+      await userEvent.click(screen.getByRole("button", { name: "追加" }));
+      expect(onAdd).toHaveBeenCalledWith(
+        expect.objectContaining({
+          pageType: "home",
+          accountId: mockAccounts[0].id,
+        }),
+      );
+    });
+
     it("URLを入力して追加すると、アカウントに紐付かないカラムになる", async () => {
       const onAdd = renderWithoutAccounts();
       await userEvent.type(

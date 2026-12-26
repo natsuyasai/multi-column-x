@@ -55,8 +55,12 @@ export function normalizeBackupFile(raw: RawBackupFile): BackupContent {
  * 現在の設定をバックアップファイルとして書き出す。保存先の選択をキャンセルしたら false。
  * 直前の変更が保存済みの状態を書き出すため、保留中の保存の完了を待ってから呼ぶ。
  * 保存に失敗していれば一度だけ保存し直し、それでも失敗なら古い内容を書き出さずに中止する。
+ * 起動時に設定を読めなかったとき（保存を止めている状態）は、ストアが空なので書き出さない。
  */
 export async function exportBackup(): Promise<boolean> {
+  if (useAppStore.getState().settingsSaveBlocked) {
+    throw { kind: "io", code: "settingsNotSaved" } satisfies BackupErrorInfo;
+  }
   await useAppStore.getState().flushPendingSaves();
   if (useAppStore.getState().settingsSaveFailed) {
     await useAppStore.getState().saveSettings();

@@ -3,12 +3,17 @@
 import { useCallback } from "react";
 import i18n from "@/i18n";
 import { isActiveDataDirectory } from "@/lib/dataDirectoryGuard";
+import { currentPlatformName } from "@/lib/extensionsSupport";
 import { logError } from "@/lib/log";
 import { removeColumnWebview } from "@/services/columnWebview";
 import { takeLeftoverDataDirectory } from "@/store/leftoverDataDirectories";
 import { useAppStore } from "@/store/useAppStore";
 import type { Account, Column } from "@/types";
-import { deleteAccountData, isAddingDataDirectory } from "./accountWindowFlows";
+import {
+  deleteAccountData,
+  deleteUnusedDataDirectory,
+  isAddingDataDirectory,
+} from "./accountWindowFlows";
 import type { AccountNotice, PendingAccountRemoval } from "./useAccounts";
 import { notifyColumnsRemoving } from "./useColumnRemoval";
 
@@ -88,11 +93,28 @@ export function useAccountRemoval({
       addPendingDataDirectoryDeletion(pending.dataDirectory);
       setAccountNotice({
         title: i18n.t("accounts:notice.removeFailedTitle"),
-        message: i18n.t("accounts:notice.removeFailedMessage"),
+        // Linux の設定画面は、この起動で手放したフォルダを再実行の対象に出さない
+        message:
+          currentPlatformName() === "linux"
+            ? i18n.t("accounts:notice.removeFailedRetryOnLaunchMessage")
+            : i18n.t("accounts:notice.removeFailedMessage"),
       });
     }
 
+    // 4. 確認や削除を待つ間に再認証が終わっていると、保存先が替わっている。登録を消すとどこからも
+    //    参照されなくなるので、先に削除予定へ載せてから消す。
+    const latest = useAppStore
+      .getState()
+      .accounts.find((a) => a.id === pending.id)?.dataDirectory;
+    const replaced = latest !== undefined && latest !== pending.dataDirectory;
+    if (replaced) addPendingDataDirectoryDeletion(latest);
     removeAccount(pending.id);
+    if (replaced) {
+      await deleteUnusedDataDirectory(
+        latest,
+        "confirmRemoval:deleteReauthenticatedData",
+      );
+    }
   }, [
     pendingRemoval,
     setPendingRemoval,
@@ -106,7 +128,7 @@ export function useAccountRemoval({
   /**
    * アプリ設定画面から呼ばれる、削除保留中のデータフォルダの再実行。
    * 各パスへ DELETE_ACCOUNT_DATA を実行し、成功したものを再実行対象から外し、失敗したものを残す。
-   * 再実行中に他の操作で追加された削除予定は残す（一覧は更新時点の最新から計算する）。
+   * 再実行中に他の操作で追加・取り消しされた削除予定は、そのまま尊重する。
    * 安全策として、現在登録中のいずれかのアカウントの dataDirectory と一致するパスは
    * （誤って生きているアカウント・外部カラムのデータを消さないよう）削除を実行せず、対象からのみ外す。
    * 追加中の保存先は削除せず、予定に残す。
@@ -116,39 +138,39 @@ export function useAccountRemoval({
   const retryPendingDataDirectoryDeletions = useCallback(async (): Promise<{
     remaining: number;
   }> => {
+    // 予定から外すのは、その 1 件の判定が済んだ時点で行う。最後にまとめて外すと、ほかの削除を待つ間に
+    // 載せ直されたもの（プリセットで戻してまた閉じた外部カラムなど）まで外れる
+    const forget = (dir: string) =>
+      setPendingDataDirectoryDeletions((current) =>
+        current.filter((d) => d !== dir),
+      );
     const attempted =
       useAppStore.getState().globalSettings.pendingDataDirectoryDeletions;
-    const remaining: string[] = [];
-    // 失敗ではないが予定に残すもの（追加中で消さない・消しても作り直されうる）
-    const kept: string[] = [];
+    let remaining = 0;
     for (const dir of attempted) {
-      if (isAddingDataDirectory(dir)) {
-        kept.push(dir);
-        continue;
-      }
-      // 前の削除を待つ間にアカウントやカラムが変わりうるので、1件ごとに読み直す
-      const { accounts: currentAccounts, columns: currentColumns } =
-        useAppStore.getState();
+      if (isAddingDataDirectory(dir)) continue;
+      // 前の削除を待つ間にアカウント・カラム・予定が変わりうるので、1件ごとに読み直す
+      const {
+        accounts: currentAccounts,
+        columns: currentColumns,
+        globalSettings,
+      } = useAppStore.getState();
+      if (!globalSettings.pendingDataDirectoryDeletions.includes(dir)) continue;
       if (isActiveDataDirectory(dir, currentAccounts, currentColumns)) {
         takeLeftoverDataDirectory(dir);
+        forget(dir);
         continue;
       }
       try {
         const mayReappear = await deleteAccountData(dir);
         const isLeftover = takeLeftoverDataDirectory(dir);
-        if (mayReappear && !isLeftover) kept.push(dir);
+        if (!mayReappear || isLeftover) forget(dir);
       } catch (e) {
         logError("retryPendingDataDirectoryDeletions")(e);
-        remaining.push(dir);
+        remaining += 1;
       }
     }
-    setPendingDataDirectoryDeletions((current) => [
-      ...current.filter(
-        (dir) => !attempted.includes(dir) || kept.includes(dir),
-      ),
-      ...remaining,
-    ]);
-    return { remaining: remaining.length };
+    return { remaining };
   }, [setPendingDataDirectoryDeletions]);
 
   const cancelRemoval = useCallback(() => {

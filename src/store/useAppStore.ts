@@ -3,6 +3,7 @@ import { create, type StoreApi } from "zustand";
 import i18n from "@/i18n";
 import { IPC_COMMANDS } from "../constants/ipc";
 import { sortByOrder } from "../lib/columnOrder";
+import { isExternalColumnDataDirectory } from "../lib/dataDirectoryGuard";
 import { logError } from "../lib/log";
 import { deleteExternalColumnData } from "../services/externalColumn";
 import type {
@@ -15,7 +16,10 @@ import type {
   LoadSettingsResult,
 } from "../types";
 import { DEFAULT_GLOBAL_SETTINGS } from "../types";
-import { recordLeftoverDataDirectories } from "./leftoverDataDirectories";
+import {
+  recordLeftoverDataDirectories,
+  takeLeftoverDataDirectory,
+} from "./leftoverDataDirectories";
 import { orphanedExternalColumnIds } from "./orphanedExternalColumns";
 import { loadablePresetColumns } from "./presetColumns";
 
@@ -33,6 +37,24 @@ function withoutMissingDefaultAccount(
   const id = globalSettings.defaultAccountId;
   if (!id || accounts.some((a) => a.id === id)) return globalSettings;
   return { ...globalSettings, defaultAccountId: undefined };
+}
+
+/**
+ * 削除予定から、存在する外部サイトカラムのフォルダを外す。閉じたカラムはプリセットの読み込みで
+ * 同じフォルダのまま戻りうる。載せたままだと、別のプリセットへ移って使用中でなくなったときに、
+ * プリセットがまだ参照しているログイン情報ごと消える。
+ * アカウントの保存先は外さない（登録を消す前に削除予定へ載せるため）。
+ */
+function withoutRestoredColumnDirectories(
+  dirs: string[],
+  columns: Column[],
+): string[] {
+  const restored = dirs.filter((dir) =>
+    isExternalColumnDataDirectory(dir, columns),
+  );
+  // この起動で使うので、前回の起動の残りではなくなる
+  restored.forEach(takeLeftoverDataDirectory);
+  return dirs.filter((dir) => !restored.includes(dir));
 }
 
 export function migrateColumn(
@@ -223,7 +245,14 @@ function createPersistenceSlice(set: SetState, get: GetState) {
           columns: sortByOrder(settings.columns.map(migrateColumn)),
           // 以前の版では、アカウントを削除しても既定の指定が残っていた
           globalSettings: withoutMissingDefaultAccount(
-            { ...DEFAULT_GLOBAL_SETTINGS, ...settings.globalSettings },
+            {
+              ...DEFAULT_GLOBAL_SETTINGS,
+              ...settings.globalSettings,
+              pendingDataDirectoryDeletions: withoutRestoredColumnDirectories(
+                settings.globalSettings?.pendingDataDirectoryDeletions ?? [],
+                settings.columns,
+              ),
+            },
             settings.accounts,
           ),
           isLoaded: true,
@@ -351,23 +380,10 @@ function createGlobalSettingsActions(set: SetState, get: GetState) {
   return {
     globalSettings: DEFAULT_GLOBAL_SETTINGS,
 
-    addPendingDataDirectoryDeletion: (dir: string) => {
-      set((state) => {
-        if (state.globalSettings.pendingDataDirectoryDeletions.includes(dir)) {
-          return state;
-        }
-        return {
-          globalSettings: {
-            ...state.globalSettings,
-            pendingDataDirectoryDeletions: [
-              ...state.globalSettings.pendingDataDirectoryDeletions,
-              dir,
-            ],
-          },
-        };
-      });
-      get().saveSettings();
-    },
+    addPendingDataDirectoryDeletion: (dir: string) =>
+      get().setPendingDataDirectoryDeletions((current) =>
+        current.includes(dir) ? current : [...current, dir],
+      ),
 
     setPendingDataDirectoryDeletions: (
       dirs: string[] | ((current: string[]) => string[]),
@@ -375,10 +391,12 @@ function createGlobalSettingsActions(set: SetState, get: GetState) {
       set((state) => ({
         globalSettings: {
           ...state.globalSettings,
-          pendingDataDirectoryDeletions:
+          pendingDataDirectoryDeletions: withoutRestoredColumnDirectories(
             typeof dirs === "function"
               ? dirs(state.globalSettings.pendingDataDirectoryDeletions)
               : dirs,
+            state.columns,
+          ),
         },
       }));
       get().saveSettings();
@@ -450,7 +468,16 @@ function createPresetActions(set: SetState, get: GetState) {
       const columns = loadablePresetColumns(preset, accounts);
       // 1 件も読み込めないプリセットで、現在の配置を消さない
       if (columns.length === 0 && preset.columns.length > 0) return;
-      set({ columns: columns.map((c) => ({ ...c })) });
+      set((state) => ({
+        columns: columns.map((c) => ({ ...c })),
+        globalSettings: {
+          ...state.globalSettings,
+          pendingDataDirectoryDeletions: withoutRestoredColumnDirectories(
+            state.globalSettings.pendingDataDirectoryDeletions,
+            columns,
+          ),
+        },
+      }));
       void deleteOrphanedExternalData(get, before, get().saveSettings());
     },
 

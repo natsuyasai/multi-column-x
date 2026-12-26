@@ -46,6 +46,7 @@
     "reauthSkipped": "初回の再認証のため同一性の照合をスキップし、アカウント識別子を記録しました",
     "removeFailedTitle": "アカウントの削除",
     "removeFailedMessage": "アカウントのデータフォルダを削除できませんでした。アプリ設定の「データフォルダの削除を再実行」から後で削除できます。",
+    "removeFailedRetryOnLaunchMessage": "アカウントのデータフォルダを削除できませんでした。次にアプリを起動したときに、自動でもう一度削除します。",
     "addFailedTitle": "アカウントの追加",
     "addFailedMessage": "アカウントを追加できませんでした。もう一度お試しください。"
   }

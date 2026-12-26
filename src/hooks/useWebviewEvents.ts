@@ -212,7 +212,7 @@ export function pickOfficialSettingsTargetColumn(
  * 書き込み済みのため、書き込みはせずリロードのみ実行して表示を最新化する（対象カラムが
  * 無ければ配布元も何もしない）。
  *
- * accountId は Rust が送信元のポップアップから解決するが（Android はページの申告）、snapshot は
+ * accountId はネイティブ側が送信元のポップアップから解決するが、snapshot は
  * x.com 側スクリプトが送ってくる任意の文字列である。そのため acceptOfficialSettingsReport で
  * 配布元の登録・キー・値の形を検証し、組み立て直した安全な文字列だけを eval_in_webview に渡す
  * （popup_toolbar.ts 側の絞り込みは信用しない）。
