@@ -112,6 +112,20 @@ describe("inject/video_long_press_menu のページ移動でメニューを閉�
     spy.mockRestore();
   });
 
+  it("自動更新が表示状態を偽装している間はメニューは閉じない", () => {
+    openMenu();
+    const spy = vi
+      .spyOn(document, "visibilityState", "get")
+      .mockReturnValue("hidden");
+    window.__mcxFakingVisibility = true;
+
+    document.dispatchEvent(new Event("visibilitychange"));
+
+    window.__mcxFakingVisibility = false;
+    expect(getMenu()).not.toBeNull();
+    spy.mockRestore();
+  });
+
   it("ページが表示状態のvisibilitychangeではメニューは閉じない", () => {
     openMenu();
     const spy = vi
@@ -145,10 +159,13 @@ describe("inject/video_long_press_menu のページ移動でメニューを閉�
       originalPushState.apply(history, args),
     );
     const other = vi.fn();
-    history.pushState = function (this: History, ...args: unknown[]) {
+    history.pushState = function (
+      this: History,
+      ...args: Parameters<History["pushState"]>
+    ) {
       other();
       return original.apply(this, args);
-    } as typeof history.pushState;
+    };
     registered.splice(0).forEach((remove) => remove());
     vi.resetModules();
     await import("./video_long_press_menu");

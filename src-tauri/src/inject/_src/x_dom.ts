@@ -18,7 +18,7 @@
 // 投稿・セル・タイムライン・URL
 // ---------------------------------------------------------------------------
 (function () {
-  if (window.__mcxXDom?.postsIn) return;
+  if (window.__mcxXDom?.postsIn !== undefined) return;
 
   const POST_SELECTOR = '[role="article"]';
   // 新: section 内の ul > li[data-index]（仮想リストのセル）。旧: cellInnerDiv
@@ -271,7 +271,7 @@
 // タブと新着ピル
 // ---------------------------------------------------------------------------
 (function () {
-  if (window.__mcxXDom?.tabsIn) return;
+  if (window.__mcxXDom?.tabsIn !== undefined) return;
 
   const TAB_SELECTOR = '[role="tablist"] [role="tab"]';
 
@@ -431,7 +431,7 @@
 // レイアウト（ナビの枝・トップバー行・投稿欄・右サイドバー）
 // ---------------------------------------------------------------------------
 (function () {
-  if (window.__mcxXDom?.navBranches) return;
+  if (window.__mcxXDom?.navBranches !== undefined) return;
 
   const TABLIST_SELECTOR = '[role="tablist"]';
 
@@ -594,10 +594,122 @@
 })();
 
 // ---------------------------------------------------------------------------
+// 旧 DOM のメディア（data-testid の部品と React fiber。動画の保存・ポップアップの対象の特定）
+// ---------------------------------------------------------------------------
+(function () {
+  if (window.__mcxXDom?.legacyVideoInfoOf !== undefined) return;
+
+  const PHOTO_SELECTOR = 'div[data-testid="tweetPhoto"]';
+  const INTERSTITIAL_SELECTOR = 'div[data-testid="previewInterstitial"]';
+  const QUOTE_SELECTOR = 'div[role="link"][tabindex="0"]';
+  // 引用の入れ物から引用元の投稿までは実測で 12 段ほど。動画の部品（再生ボタン）から始めると
+  // 70 段を超えて届かないので、入れ物から始める
+  const FIBER_DEPTH = 50;
+
+  interface Fiber {
+    memoizedProps?: unknown;
+    return?: Fiber | null;
+  }
+
+  function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === "object" && value !== null;
+  }
+
+  // el の fiber から上へ辿り、pick が値を返した最初の props の値
+  function pickFromFiber<T>(
+    el: Element,
+    pick: (props: Record<string, unknown>) => T | null,
+  ): T | null {
+    const key = Object.keys(el).find((k) => k.startsWith("__reactFiber$"));
+    let fiber = key ? (el as unknown as Record<string, Fiber>)[key] : null;
+    for (let depth = 0; fiber && depth < FIBER_DEPTH; depth++) {
+      const props = fiber.memoizedProps;
+      const picked = isRecord(props) ? pick(props) : null;
+      if (picked !== null) return picked;
+      fiber = fiber.return ?? null;
+    }
+    return null;
+  }
+
+  function toVariants(raw: unknown[]): McxVideoVariant[] {
+    return raw.filter(isRecord).flatMap(({ type, src, bitrate }) => {
+      if (typeof type !== "string" || typeof src !== "string") return [];
+      const variant: McxVideoVariant = { contentType: type, url: src };
+      if (typeof bitrate === "number") variant.bitrate = bitrate;
+      return [variant];
+    });
+  }
+
+  // 動画の部品（videoComponent）の props から、保存に使う variants と投稿 ID を取る
+  function legacyVideoInfoOf(player: Element): McxLegacyVideoInfo {
+    const variants = pickFromFiber(player, (props) =>
+      Array.isArray(props.variants) ? (props.variants as unknown[]) : null,
+    );
+    const videoId = pickFromFiber(player, ({ videoId: id }) =>
+      isRecord(id) && typeof id.id === "string" ? id.id : null,
+    );
+    return { variants: toVariants(variants ?? []), videoId };
+  }
+
+  // 引用は DOM に引用元の status リンクが無いので、fiber の tweet.id_str だけが手がかりになる
+  function quotedPathOf(quote: Element): string | null {
+    const id = pickFromFiber(quote, ({ tweet }) =>
+      isRecord(tweet) &&
+      typeof tweet.id_str === "string" &&
+      /^\d+$/.test(tweet.id_str)
+        ? tweet.id_str
+        : null,
+    );
+    // /i/ の形なら、X が投稿者名を解決する
+    return id === null ? null : `/i/status/${id}`;
+  }
+
+  function permalinkPathOf(article: Element): string | null {
+    const link = Array.from(
+      article.querySelectorAll('a[href*="/status/"]'),
+    ).find((a) => a.querySelector("time"));
+    const href = link?.getAttribute("href") ?? "";
+    return /^(.*\/status\/\d+)/.exec(href)?.[1] ?? null;
+  }
+
+  // el を含むメディア項目の container の中での 1 始まりの番号。取れなければ 1。
+  // 項目は tweetPhoto と、それに包まれない previewInterstitial（Android のタイムライン動画）
+  function mediaIndexIn(container: Element, el: Element): number {
+    const item =
+      el.closest(PHOTO_SELECTOR) ?? el.closest(INTERSTITIAL_SELECTOR);
+    if (!item) return 1;
+    const items = Array.from(
+      container.querySelectorAll(`${PHOTO_SELECTOR}, ${INTERSTITIAL_SELECTOR}`),
+    ).filter(
+      (node) =>
+        !node.matches(INTERSTITIAL_SELECTOR) || !node.closest(PHOTO_SELECTOR),
+    );
+    return Math.max(items.indexOf(item), 0) + 1;
+  }
+
+  // el（再生ボタンや動画の部品）の動画のページの絶対 URL。投稿を特定できなければ null
+  function legacyVideoPageUrlOf(el: Element): string | null {
+    const quote = el.closest(QUOTE_SELECTOR);
+    const container =
+      quote ?? el.closest('[role="article"]') ?? el.closest("article");
+    if (!container) return null;
+    const path = quote ? quotedPathOf(quote) : permalinkPathOf(container);
+    if (path === null) return null;
+    return new URL(
+      `${path}/video/${mediaIndexIn(container, el)}`,
+      "https://x.com",
+    ).href;
+  }
+
+  const part: McxXDomLegacyMedia = { legacyVideoInfoOf, legacyVideoPageUrlOf };
+  window.__mcxXDom = Object.assign(window.__mcxXDom ?? {}, part) as McxXDom;
+})();
+
+// ---------------------------------------------------------------------------
 // メディア（写真・動画プレイヤー・引用・fiber・ドック）
 // ---------------------------------------------------------------------------
 (function () {
-  if (window.__mcxXDom?.videoPlayerOf) return;
+  if (window.__mcxXDom?.videoPlayerOf !== undefined) return;
 
   const PHOTO_HREF_RE = /\/status\/\d+\/photo\/(\d+)/;
   const STATUS_PATH_RE = /(\/[^/?#]+\/status\/\d+)/;

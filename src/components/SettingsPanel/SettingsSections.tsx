@@ -10,6 +10,7 @@ import {
 } from "@/lib/autoReloadScheduler";
 import { useAppStore } from "@/store/useAppStore";
 import type { Column, ColumnSettings } from "@/types";
+import { AUTO_RELOAD_INTERVAL_RANGE } from "../AppSettingsPanel/numericRanges";
 import styles from "./SettingsPanel.module.scss";
 
 type UpdateSetting = <K extends keyof ColumnSettings>(
@@ -115,8 +116,8 @@ export const AutoReloadSection: React.FC<AutoReloadSectionProps> = ({
             <input
               type="number"
               className={styles.numberInput}
-              min={10}
-              max={3600}
+              min={AUTO_RELOAD_INTERVAL_RANGE.min}
+              max={AUTO_RELOAD_INTERVAL_RANGE.max}
               value={settings.autoReloadInterval}
               onChange={(e) =>
                 updateSetting("autoReloadInterval", Number(e.target.value))

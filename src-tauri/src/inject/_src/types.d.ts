@@ -4,10 +4,6 @@ declare global {
   interface MultiColumnXAPI {
     applyCustomCSS: (css: string) => void;
     triggerReload: (scrollToTop?: boolean) => void;
-    applyAreaVisibility: (
-      hideHeaderEnabled: boolean,
-      hideTweetInputEnabled: boolean,
-    ) => void;
     recheckNgWords: () => void;
     /**
      * 通知・検索ページの常時監視（auto_reload.ts）を解除する。多重注入時に前回の監視を外すために使う。
@@ -25,16 +21,6 @@ declare global {
     applyComposeSpotlight?: () => void;
     /** 投稿ウィンドウのページ遷移。compose_window.ts が公開し、テストで差し替える */
     navigateComposeWindow?: (url: string) => void;
-    /**
-     * #layers配下の投稿ボタン/ヘッダー要素の個別表示切替の再適用。
-     * mobile_area_hide.ts が公開し、設定変更時の即時反映に用いる。
-     */
-    applyLayersHide?: () => void;
-    /**
-     * ホームタイムライン「前回の境目へ戻る」ボタンの有効/無効を即時切り替える。
-     * return_to_last_read.ts が公開する。
-     */
-    setReturnToLastReadEnabled?: (enabled: boolean) => void;
   }
 
   interface MultiColumnXConfig {
@@ -254,8 +240,24 @@ declare global {
     isInDock: (node: Element) => boolean;
   }
 
+  /** 旧 DOM の動画の部品の props から取った、保存に必要な情報。 */
+  interface McxLegacyVideoInfo {
+    variants: McxVideoVariant[];
+    videoId: string | null;
+  }
+
+  interface McxXDomLegacyMedia {
+    legacyVideoInfoOf: (player: Element) => McxLegacyVideoInfo;
+    legacyVideoPageUrlOf: (el: Element) => string | null;
+  }
+
   interface McxXDom
-    extends McxXDomPosts, McxXDomTabs, McxXDomLayout, McxXDomMedia {}
+    extends
+      McxXDomPosts,
+      McxXDomTabs,
+      McxXDomLayout,
+      McxXDomLegacyMedia,
+      McxXDomMedia {}
 
   /** 投稿欄の状態。empty は本文が無く投稿ボタンも押せない。判定できないときは unknown */
   type McxComposerState = "empty" | "filled" | "unknown";
@@ -358,6 +360,10 @@ declare global {
     __mcxMediaPreview?: McxMediaPreviewApi;
     /** 拡大表示を要求してから閉じるまで true。auto_reload.ts が自動更新を持ち越す。 */
     __mcxMediaPreviewHold?: boolean;
+    /** auto_reload.ts が自前の入力（キー・タッチ・クリック）を送っている間だけ true。利用者の入力と区別する。 */
+    __mcxOwnInput?: boolean;
+    /** auto_reload.ts が表示状態を偽装して visibilitychange を送っている間だけ true。 */
+    __mcxFakingVisibility?: boolean;
     /** 動画の長押しメニューの情報。video_long_press_menu.ts が公開する。 */
     __mcxVideoMenuInfo?: { popupUrl: (element: Element) => string | null };
     /** Android のポップアップの起動スクリプトが、拡大表示を長押しで動かす目印。 */

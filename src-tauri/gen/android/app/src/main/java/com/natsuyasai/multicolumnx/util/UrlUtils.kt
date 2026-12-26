@@ -71,3 +71,16 @@ fun isComposePostUrl(url: String?): Boolean {
   val rest = url.substring(prefix.length)
   return rest.isEmpty() || rest.startsWith("?") || rest.startsWith("#")
 }
+
+private val OPENABLE_EXTERNALLY_PATTERN = Regex("^(https?://|mailto:|tel:)", RegexOption.IGNORE_CASE)
+
+/**
+ * 端末の他のアプリ（ブラウザ・メール・電話）へ渡してよい URL か。デスクトップで許可するスキームと同じ。
+ * intent: などを渡すと、ページから他のアプリの画面を直接開けてしまう。
+ */
+fun isOpenableExternally(url: String): Boolean = OPENABLE_EXTERNALLY_PATTERN.containsMatchIn(url)
+
+private val WEB_URL_PATTERN = Regex("^https?://", RegexOption.IGNORE_CASE)
+
+/** http / https の URL か。 */
+fun isWebUrl(url: String): Boolean = WEB_URL_PATTERN.containsMatchIn(url)

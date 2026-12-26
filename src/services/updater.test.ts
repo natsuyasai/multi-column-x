@@ -53,10 +53,12 @@ describe("desktop updater", () => {
     const progress = vi.fn();
     await u.install(progress);
     expect(dl).toHaveBeenCalledOnce();
-    expect(invoke).toHaveBeenCalledTimes(1);
-    expect(invoke).toHaveBeenCalledWith(IPC_COMMANDS.RELAUNCH_APP);
+    expect(vi.mocked(invoke).mock.calls.map(([command]) => command)).toEqual([
+      IPC_COMMANDS.SAVE_WINDOW_STATE,
+      IPC_COMMANDS.RELAUNCH_APP,
+    ]);
     // ダウンロードとインストールの完了後、restarting 通知の後に呼ばれる
-    const relaunchOrder = vi.mocked(invoke).mock.invocationCallOrder[0];
+    const relaunchOrder = vi.mocked(invoke).mock.invocationCallOrder[1];
     expect(dl.mock.invocationCallOrder[0]).toBeLessThan(relaunchOrder);
     const restartingIdx = progress.mock.calls.findIndex(
       (c) => c[0].phase === "restarting",
@@ -64,6 +66,48 @@ describe("desktop updater", () => {
     expect(progress.mock.invocationCallOrder[restartingIdx]).toBeLessThan(
       relaunchOrder,
     );
+  });
+
+  it("更新のダウンロードとインストールより先にウィンドウの状態を保存する", async () => {
+    // Windows はインストーラの起動と同時にプロセスが終わるため、後からでは保存できない
+    let saved = false;
+    vi.mocked(invoke).mockImplementationOnce(async () => {
+      await Promise.resolve();
+      saved = true;
+    });
+    const dl = vi.fn(async () => {
+      expect(saved).toBe(true);
+    });
+    vi.mocked(check).mockResolvedValue({
+      version: "1.2.0",
+      body: "",
+      downloadAndInstall: dl,
+    } as never);
+    const u = createUpdater(false);
+    await u.check();
+    await u.install();
+    expect(vi.mocked(invoke).mock.calls[0]).toEqual([
+      IPC_COMMANDS.SAVE_WINDOW_STATE,
+    ]);
+    expect(dl).toHaveBeenCalledOnce();
+  });
+
+  it("ウィンドウの状態の保存に失敗しても更新を続ける", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.mocked(invoke).mockRejectedValueOnce("save failed");
+    const dl = vi.fn().mockResolvedValue(undefined);
+    vi.mocked(check).mockResolvedValue({
+      version: "1.2.0",
+      body: "",
+      downloadAndInstall: dl,
+    } as never);
+    const u = createUpdater(false);
+    await u.check();
+    await u.install();
+    expect(dl).toHaveBeenCalledOnce();
+    expect(invoke).toHaveBeenLastCalledWith(IPC_COMMANDS.RELAUNCH_APP);
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
   });
 
   it("installはダウンロードイベントを進捗通知へ変換する", async () => {

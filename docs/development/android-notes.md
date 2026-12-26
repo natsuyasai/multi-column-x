@@ -27,13 +27,23 @@ app モジュールの variant は universal フレーバー付きのため、`t
 
 ## Kotlin の版
 
-Kotlin（`build.gradle.kts` の `kotlin-gradle-plugin`）は 2.3.21。AGP 8.13.2 のまま 2.5.0 にしない理由は次のとおり。
+Kotlin（`build.gradle.kts` の `kotlin-gradle-plugin`）は 2.4.21（2.3.21 は CVE-2026-53914 の影響を受けるため上げた）。AGP 8.13.2 のまま 2.5.0 にしない理由は次のとおり。
 
 - 同梱の lint が 2.5.0 のメタデータを読めず、release ビルドの lintVital で `Module was compiled with an incompatible version of Kotlin` が出る（ビルドは止まらない）。
 - 同梱の R8 8.13.19 は、[Android の対応表](https://developer.android.com/build/kotlin-support)（2026-12 確認）で 2.5.0 への対応を確認できない。
 - 2.5.0 では `org.jetbrains.kotlin.android` の非推奨警告が出る。lint のエラーを `android.experimental.lint.version` で解消すると experimental の警告も増える。
 
 Kotlin の版を上げるときは、release ビルドのログに上記の lint エラーが無いことと、対応表を確認する。
+
+### ビルドツールが引く脆弱な依存は上書きしない
+
+AGP 8.13.2 が引く netty / guava / bouncycastle / commons-compress / jose4j / jdom2 と、ktlint 1.5.0 が引く logback には既知の脆弱性がある。修正版へ上書きするコミットを一度入れて取り消した（[PR 395](https://github.com/natsuyasai/multi-column-x/pull/395)）。ビルドや動作の不具合が理由ではなく、次の判断による。
+
+- 推移的な依存は上書きせず、各ツール（AGP・ktlint・Tauri）が指定する版に合わせる。
+- どちらもビルドと lint のときだけ使われ、APK には入らない。
+- ツールを上げても解消しきれない（2026-12 の確認で、AGP 9.5.3 にも guava・bouncycastle・jose4j・jdom2 の、ktlint 1.8.0 にも logback の影響する版が残る）。
+
+脆弱性の検査で再び挙がったら、上書きではなくツール側の更新で解消するかを確かめる。直接指定している依存（Gradle 本体・Kotlin Gradle Plugin など）は修正版へ上げる。
 
 ## Android ProGuard keep ルールの同期
 
@@ -49,6 +59,13 @@ Kotlin の版を上げるときは、release ビルドのログに上記の lint
 
 デバッグビルドでは R8 が無効なため症状が出ず、リリースビルドで初めてクラッシュする。変更後はリリースビルドで動作確認すること。
 
+`JniBridgeContractTest` が、`android_bridge.rs` の呼び出し名・シグネチャと `MainActivity`・keep ルール、および `Java_…_AppBridge_*` と `AppBridge` の `external fun` の一致を検査する。ソースを正規表現で読むため、`call_method` には名前とシグネチャを文字列で直接書く（読み取れない呼び出しが増えるとテストが失敗する）。
+
+## Rust から UI スレッドの処理を待つとき
+
+- `runOnUiThreadSync` は 5 秒で `TimeoutException` になり、Rust では `Err` になる。まだ始まっていない処理は取り消す（「失敗」を返した後で画面だけが出ると、Rust の記録と食い違うため）。WebView の破棄・退避（`removeColumnWebView` / `removePopupWebView` / `hidePopupWebView`）だけは `cancelOnTimeout = false` にする。取り消すと画面に残り続けるため、時間切れでは待つのをやめるだけにし、後から必ず行われるので失敗にもしない（失敗にすると、投稿画面のアカウント切替が途中で止まり、Rust の常駐の記録が古いまま残る）。
+- Rust は `MAIN_ACTIVITY` のロックを参照の複製の間だけ持つ（`with_activity`）。持ったまま Kotlin を待つと、APK のダウンロードのような長い処理の間、他の JNI 呼び出しと画面の作り直し（UI スレッドの `initContext`）が止まる。
+
 ## 端末の戻る操作（メイン画面への問い合わせ）
 
 処理順・画面側の登録方法・メイン WebView を `onWebViewCreate` で受け取る理由（`WryActivity.kt` は生成物で編集しない）・ProGuard 変更が不要な理由は `settings-panel-navigation-notes.md`「Android の戻る操作」を参照。
@@ -59,6 +76,8 @@ Kotlin の版を上げるときは、release ビルドのログに上記の lint
 - `WebviewWindowBuilder::build()` を呼んだ直後、Android の IPC ルーティング先が新規 Activity の WebView に切り替わる。そのままコマンドが `Ok(...)` を返すと、コールバックが新規 Activity 側に届いてしまい、呼び出し元（メイン WebView）の `invoke()` Promise が永久に unresolved になる。対策として `build()` を `tokio::spawn` 内に隔離し、`Ok(...)` を `build()` より先に返している。
 - x.com は SPA であり、ログイン後の `/home` 遷移は `pushState` によるもの。Android WebView の `onPageStarted` は `pushState` では発火しないため、Rust 側の `WebviewWindow::url()` ポーリングでは遷移を検知できない（デスクトップ版は Chromium の挙動でこのポーリングが機能するため非対称）。対策として `location.pathname` を見る init script 経由の JS ポーリングに切り替えている。
 - Rust から `window.close()` しても Android の別 Activity（アカウント追加用）は閉じない（multi-window の close dispatch が機能しない）。Kotlin 側（`AddAccount.kt`）が自分で sentinel ファイル（`app_data_dir()` 配下の `add_account_login_complete` / `add_account_login_cancelled`）を書いて `finish()` し、Rust の `open_add_account_window` がそのファイルを 500ms 間隔でポーリングして完了を検知する方式で回避している。
+- **センチネルを書かずに終わる経路を作らない**（Rust が最大 10 分待ち、その間やり直せない）。`MainActivity` は `singleTask` なので、ログイン画面の表示中にホームへ出てランチャーから戻ると、上にある `AddAccount` は結果を書く機会なく終了させられる。`onDestroy` で「`isFinishing` かつ未完了」なら取り消しのセンチネルを書く（`abandonedLoginSentinel`）。`isFinishing` が false の破棄では画面が作り直されてログインを続けるため書かない。Rust 側も、画面を起動できなかったら待たずに `launch-failed` を返す。時間切れでは、Rust が待つのをやめる少し前に画面が自分で閉じる（`isLoginExpired`）。
+  - 既知の制約: 背面にいる間に OS が画面を先に破棄し（`isFinishing` が false）、その後にランチャーから戻ると、`onDestroy` が再び呼ばれず取り消しを書けない（開発者オプション「アクティビティを保持しない」やメモリ不足のとき）。Rust の時間切れで解ける。
 - 前面 Activity（アカウント追加用）がある間、MainActivity の WebView は Android に suspend されるため、Rust から `emit()` してもメイン側 JS は実行されずイベントを受信できない。そのため `document.visibilitychange`（可視化時に1回確認）を主系、遅延 emit を副系とする二重経路を設けている。
 - リスクとして残っている点: `WebviewBuilder::data_directory()` によるアカウント間セッション分離は、Android ではデスクトップほど確実ではない可能性がある。複数アカウントを実機で分離検証する際は注意すること。
 
@@ -73,6 +92,7 @@ Kotlin の版を上げるときは、release ビルドのログに上記の lint
 - Android は Tauri 標準の自動アップデータを使わず、GitHub Releases API を直接叩いて自前で APK をダウンロード・インストーラ起動する独自経路（JNI 経由で MainActivity 側のダウンロード・インストール処理を呼ぶ）。desktop の更新機構とは UI 層のみ共有し、実処理は完全に別。
 - Android 8.0 以降は `packageManager.canRequestPackageInstalls()` が false の場合、ダウンロードせず「不明アプリのインストール許可」設定画面へ誘導する分岐がある。初回インストール時に必ず踏む導線。
 - **結果の返し方（JS へ必ず通知する）**: `MainActivity.downloadAndInstallApk`（`ApkInstaller`）は **ダウンロード・ハッシュ検証・インストーラ起動までを呼び出しスレッドで同期的に行い、結果コード（String）を返す**（`ApkInstaller.RESULT_*`: `started` / `install_permission_required` / `download_failed` / `hash_mismatch` / `installer_launch_failed`）。Rust の `install_apk_update` は JNI 呼び出しを `spawn_blocking` で実行し（数分かかり得るため非同期ワーカーを塞がない）、`install_result_to_result` が `started` 以外のコードをそのままエラー文字列にして JS へ返す。JS は `updater.ts` が `InstallError`（`src/lib/installError.ts`）にし、`useAppUpdater` が原因別の案内文言（`messages:update.install*`）を `installError` に設定して `installing` を解除する。更新ダイアログは「更新中…」のままにならず、「更新する」「後で」を再び押せる。以前はダウンロードを Kotlin の別スレッドで行い JNI は即 true を返していたため、ダウンロード失敗・ハッシュ不一致・インストーラ起動失敗はログに出るだけで JS に伝わらず、ダイアログが固まっていた（実機試験 A-31 で確認）。結果コードを増減するときは Kotlin / Rust（`install_result_to_result` のテスト）/ `installError.ts` / 文言（ja・en）を同時に更新すること。
+- **背面でダウンロードが終わったとき**: Android 10 以降、背面からの `startActivity` は例外なしに抑止される。前面でなければ検証済みの APK を保持して `started` を返し、`onResume`（`ApkInstaller.onForeground`）でインストーラを起動する。
 - 副作用: invoke はダウンロード完了まで解決しないため、その間 JS は `downloading` の進捗（不確定）のまま待つ。`awaitingInstall` はインストーラ起動後だけ通知する。
 - 同一署名であることが上書き更新（アンインストール不要）の前提条件。署名が変わると自己更新は失敗し、ユーザーは手動再インストールが必要になる。
 - APK の整合性は GitHub アセットの `digest`（`sha256:<hex>`）を `install_apk_update` の `expected_sha256` として渡し、Kotlin 側 `ApkHashVerifier` で検証してからインストーラを起動する。URL は自リポジトリの Releases ダウンロード URL に限定され、呼び出し元は main ウィンドウのみ（`commands/update.rs` の `validate_install_request`）。
@@ -85,6 +105,27 @@ Kotlin の版を上げるときは、release ビルドのログに上記の lint
 - Profile API 非対応端末では「WebView 生成時 → loadUrl 前に Cookie 設定」という順序が必須。共通化ヘルパーを触る際もこの順序を壊さないこと。
 - 再認証（既存アカウントの Cookie を新規ログイン結果で上書きする機能）まわりでは、プロファイル対応端末においてアカウント追加用 WebView とカラム用 WebView が同一の `account-{accountId}` プロファイルを共有しており、`x_cookies.txt` は非対応端末向けのフォールバックスナップショットに過ぎない点に注意する。`migrateLegacyCookies` はプロファイル初回作成時のみ実行されるため、上書きはファイル更新だけでは既存プロファイルに反映されず、一時プロファイルの Cookie を対象プロファイルの `CookieManager` へ明示的に転記（クリア → 注入 → flush）する必要がある。
 
+- **`ProfileStore.deleteProfile` は、そのプロセスで一度でも読み込んだプロファイルには使えない**（`getProfile` / `getOrCreateProfile` を呼んだだけでも `IllegalStateException`）。そのため使い終えたプロファイルはその場では消さず、`clearSession` で Cookie とサイトのデータだけを消し、次回の起動時、カラムを作る前に `WebViewProfiles.deleteLeftovers` で削除する。対象は次の 2 つ。
+  - 削除したアカウント（追加の取り消し・時間切れを含む）: Rust の `delete_account_data` などが `MainActivity.scheduleProfileDeletion` を呼び、`filesDir/pending_profile_deletions.txt` に記録する。記録できなければ `delete_account_data` を失敗にし、既存の「データフォルダの削除を再実行」でやり直す。アカウント ID は使い回されない（復元も現在のアカウントを保つ）ので、記録を取り消す処理は無い。
+  - 再認証の一時プロファイル: 名前（`reauth-tmp-`）で判別するため記録しない。
+  - この仕組みを入れる前に削除したアカウントのプロファイルは、記録が無いため残る。
+- **Rust の `accounts/account-<id>` と Kotlin の `accounts/account-<id>` は別の場所**。Rust は `dataDir`、Kotlin の `x_cookies.txt` は `filesDir`（`dataDir/files`）の下にある。
+- **Cookie の転記は `writeXCookies` を通す**（`CookieTransfer.kt`）。`CookieManager.getCookie` は `name=value` しか返さず、そのまま `setCookie` すると、ホスト限定（`api.x.com` へ送られない）・`auth_token` がページの JS から読める・期限なしになる。対応端末では `CookieManagerCompat.getCookieInfo` で属性ごと読む。`x_cookies.txt` は `name=value` のままなので、復元時に既知の名前へ属性を補う。ページの JS が読む `ct0` には HttpOnly を付けない。
+
+## カラムとポップアップのリンクの扱い
+
+`decideLinkNavigation`（`web/LinkNavigation.kt`）に集約している。
+
+- 対象はメインフレームだけ。iframe の遷移はそのまま進める。
+- X を開く WebView では、X 以外の http / https を外部ブラウザで開く。最初の URL が X 以外の WebView（外部サイトのカラム、リンクのポップアップ）では、http / https を中で進める（リダイレクトだけで外部ブラウザが開き、中身が空になるため）。
+- 他のアプリへ渡すスキームは、デスクトップと同じ http / https / mailto / tel だけ。
+
+`addDocumentStartJavaScript` も一致するすべてのフレームで動くため、init script は `topFrameOnly` で包む。関数で包むので、トップレベルの `var` はグローバルにならない（受け渡しは `window` のプロパティで行う）。
+
+## カラムとポップアップのキャッシュ
+
+`WebViewFactory` は `cacheMode` を意図的に `LOAD_CACHE_ELSE_NETWORK` にしている。期限切れでもキャッシュがあれば通信せずに使う指定で、アプリの再起動後の読み込みを速くするために入れた（2026-05、コミット `f3ddab64`）。既定の `LOAD_DEFAULT` に戻すと再起動後の表示が遅くなりうる。逆に、X の更新後に古い画面や資源が残る不具合を調べるときは、この指定を疑う（実際に残るかは確かめていない）。
+
 ## 動画ダウンロード（column WebViewへの新規JavaScriptブリッジ追加）
 
 - 動画長押しメニュー（`video_long_press_menu.ts`）から Rust へダウンロード要求を送るため、column WebView にも popup と同様の `addJavascriptInterface` ブリッジ（`VideoDownloadRequestBridge`）を新設した。**column WebView には元々 Tauri IPC もこの種のブリッジも一切無かった**（モバイルタブバーの節参照）ため、column WebView に何らかの操作を Rust へ届けたくなった場合、popup 用ブリッジ（`PopupSessionBridge`）をそのまま転用することはできず、`ColumnWebViewManager.createColumnWebView` 内で個別に `addJavascriptInterface` を登録する対応が必要になる。今後同様のニーズが出た場合の前例として記録する。
@@ -92,7 +133,7 @@ Kotlin の版を上げるときは、release ビルドのログに上記の lint
 - 順序の制御は Rust の `DownloadCoordinator`（`commands/video_download/android.rs`）に集約している: 通知の許可 → 保存先の選択（全ファイル）→ ダウンロードと書き込み（1 本ずつ）→ 完了・失敗の通知。Kotlin（`VideoDownloadController`）は 1 つずつの操作だけを行い、結果を requestId 付きで `AppBridge.onVideoDownloadReply` に返す。副作用を `DownloadPort` の裏に置いたので、順序と後始末は Windows の `cargo test` で検証できる。以前は「全部ダウンロードしてから保存先を聞く」順序で、動画が大きいほど保存先の選択画面が開くまで待たされた。
 - 許可と保存先のダイアログは全要求で直列にする（保存ダイアログは同時に 1 つしか扱えない）。ダウンロードは保存先が決まった順に 1 本ずつ行う。結果待ちに時間制限は無いため、**画面の破棄では `PendingVideoRequest.destroy` が必ず `aborted` を返すこと**（返さないと以後の保存先の選択がアプリ再起動まで開かない）。
 - SAF で得た URI の一時権限は、結果を受けた Activity が破棄されると失効する。保存先を選んでから書き込むまでに時間が空くため、選択時に `takePersistableUriPermission` で永続化し、書き込みの成功後か削除の後に解放する（永続権限はアプリごとに数の上限がある）。
-- 保存先の文書は選んだ時点で空のまま作られる。失敗・中断したら削除するが、削除に対応していない保存先やプロセスの強制終了では空・途中のファイルが残る（許容）。
+- 保存先の文書は選んだ時点で空のまま作られる。失敗・中断したら削除する。ただし利用者は既存のファイルも選べるため、削除するのは空の文書と、空から書き始めた文書だけにする（`DestinationDeleter`。大きさが分からなければ消さない）。また、削除に対応していない保存先やプロセスの強制終了では空・途中のファイルが残る（許容）。
 - X の動画がHLS配信のみ（mp4 progressiveが無い）場合、映像・音声が別々のHLSストリームに分離されている（fMP4/CMAF、`.m4s`セグメント）。ffmpeg等を同梱しない制約下では、映像・音声を1本の音声付き動画に多重化（mux）することはできず、別ファイルとして保存する設計にせざるを得ない。この制約は desktop 側にも共通する。
 
 ## 動画ダウンロード（進捗表示 + Foreground Serviceによるバックグラウンド中断対策）
@@ -422,7 +463,7 @@ Android ではクールダウン中の通知を捨てるとカラムが消えた
 - `ColumnRendererRecovery` の保留分は捨ててよい（新しい画面のメイン UI が全カラムを作り直す）。開いていたポップアップと投稿画面は閉じ、書きかけの内容は失われる（仕様）。
 - **破棄済みの画面に届いた要求（`isDestroyed`）**: 作り直しの途中に Rust から古い画面へ届いた作成の要求は、破棄の後に実行されると誰も破棄しない WebView を作る（ウィンドウを引き継ぐ作り直しでは新しい画面の上に重なりうる）。そのため WebView を作る・表示する入口は何もしない: `createColumnWebView` / `createPopupWebView`（呼ぶ前と UI スレッドの処理の中の両方）、`onCreateWindow`（false）、`reshowPopupWebView`（false）、`showMediaLayer`、`showColumnWebView`、`setSwipeBarOverlay`。契約テストが「`WebView(this` / `newConfiguredWebView(` / `contentRoot.addView(` を含む関数は、それより前に `isDestroyed` を確認する」ことを検査する。`isDestroyed` は `onDestroy` の中で既に true。
 - **確認を付けない入口**: `removeColumnWebView` / `removePopupWebView` / `hidePopupWebView` / `closeTopPopupWebView`（付けると、破棄の処理が何もしなくなる）、`launchAddAccount` / `launchReauthAccount`（何もしないと Rust が結果を待ち続ける）、`startBackupExport` / `startBackupImport`（破棄済みの画面に届いた場合の扱いは別件で調べる。今回は触らない）。契約テストが「付けない」ことも検査する。
-- `AddAccount` にも `onDestroy` を足し、`webViewRef` を取り出して null にしてから親から外して破棄する（`WebViewTeardown` を使う）。センチネルの書き込みやプロファイルの削除はしない。描画プロセスの死亡処理と同じ参照を見るので二重破棄にならない。
+- `AddAccount` にも `onDestroy` を足し、`webViewRef` を取り出して null にしてから親から外して破棄する（`WebViewTeardown` を使う）。結果を書かないまま終了させられたとき（`isFinishing`）だけ、取り消しのセンチネルを書く（「アカウント追加（別 Activity 方式）」参照）。描画プロセスの死亡処理と同じ参照を見るので二重破棄にならない。
 - **許容する残留**: Tauri とプラグイン（通知など）が、最初の Activity と、その破棄済みのメイン UI の WebView オブジェクトを持ち続ける（外部ライブラリ。増え続けはしない）。そのため GC 後の Activities は 2、WebViews は「カラム数 + 2」まで許容し、2 回目以降の作り直しで増えないことを確認する。
 - **既知の警告（Tauri 由来。動作への影響なし）**: 作り直すたびに logcat へ `W cr_AwContents: Application attempted to call on a destroyed WebView` が 1 回出る。Tauri の `AppPlugin`（`tauri` クレート同梱の `mobile/android/.../AppPlugin.kt`）は、最初の `onWebViewCreated` で受け取ったメイン UI の WebView を `private var webView` に持ち続け（`PluginManager` は読み込み済みのプラグインを読み込み直さない）、新しい画面の `RustWebViewClient.doUpdateVisitedHistory` → `TauriActivity.onWebViewHistoryChanged` → `PluginManager` → `AppPlugin.updateCallback` で、破棄済みの古い WebView の `canGoBack()` を呼ぶ。修正前は古い WebView を破棄していなかったので出なかった。`updateCallback` が切り替えるのは古い画面に登録された戻る操作のコールバックだけで、アプリの戻る操作は `MainActivity` が自前で処理しているため影響しない。破棄の前に WebView のコールバックを外しても消えないことを実測で確かめた。アプリ側で消すには、履歴更新の通知を止める（Tauri の全プラグインへの通知が止まる）か、リフレクションで `AppPlugin` の private なフィールドを書き換える（Tauri の更新で壊れうる）しかないため、どちらも採らない。
 - **`configChanges` に `fontScale` を足して作り直しを避ける方法は採らない**。実測で、表示中のメイン UI とカラムの文字サイズが追従しなくなり、新しく作った WebView とだけ大きさが食い違った。作り直しによって端末の設定に追従する現在の挙動を保つ。

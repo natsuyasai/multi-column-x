@@ -696,14 +696,14 @@ describe("App (desktop)", () => {
     });
     render(<App />);
     expect(
-      screen.getByText("設定の読み込みに失敗しました"),
+      screen.getByText("設定の読み込みまたは保存に失敗しました"),
     ).toBeInTheDocument();
     expect(screen.getByText(/バックアップしました/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByText("OK"));
 
     expect(
-      screen.queryByText("設定の読み込みに失敗しました"),
+      screen.queryByText("設定の読み込みまたは保存に失敗しました"),
     ).not.toBeInTheDocument();
   });
 });
@@ -1449,7 +1449,7 @@ describe("App (表示言語)", () => {
     );
     render(<App />);
     expect(
-      await screen.findByText("Failed to load settings"),
+      await screen.findByText("Failed to load or save settings"),
     ).toBeInTheDocument();
     expect(
       screen.getByText(/The original settings were backed up to/),
