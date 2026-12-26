@@ -142,10 +142,13 @@ describe("inject/context_menu のページ移動でメニューを閉じる", ()
       originalPushState.apply(history, args),
     );
     const other = vi.fn();
-    history.pushState = function (this: History, ...args: unknown[]) {
+    history.pushState = function (
+      this: History,
+      ...args: Parameters<History["pushState"]>
+    ) {
       other();
       return original.apply(this, args);
-    } as typeof history.pushState;
+    };
     registered.splice(0).forEach((remove) => remove());
     vi.resetModules();
     await import("./context_menu");

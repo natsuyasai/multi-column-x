@@ -8,7 +8,7 @@
     "build:inject": "vite build --config vite.inject.config.ts && vite build --config vite.inject.config.ts --mode react",
     "dev": "pnpm run build:inject && vite",
     "build": "pnpm run build:inject && tsc && vite build",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.inject.json --noEmit",
     "preview": "vite preview",
     "format": "pnpm run format:ts && pnpm run format:rust && pnpm run format:kotlin",
     "format:ts": "prettier --write .",

@@ -18,7 +18,7 @@
 // 投稿・セル・タイムライン・URL
 // ---------------------------------------------------------------------------
 (function () {
-  if (window.__mcxXDom?.postsIn) return;
+  if (window.__mcxXDom?.postsIn !== undefined) return;
 
   const POST_SELECTOR = '[role="article"]';
   // 新: section 内の ul > li[data-index]（仮想リストのセル）。旧: cellInnerDiv
@@ -271,7 +271,7 @@
 // タブと新着ピル
 // ---------------------------------------------------------------------------
 (function () {
-  if (window.__mcxXDom?.tabsIn) return;
+  if (window.__mcxXDom?.tabsIn !== undefined) return;
 
   const TAB_SELECTOR = '[role="tablist"] [role="tab"]';
 
@@ -431,7 +431,7 @@
 // レイアウト（ナビの枝・トップバー行・投稿欄・右サイドバー）
 // ---------------------------------------------------------------------------
 (function () {
-  if (window.__mcxXDom?.navBranches) return;
+  if (window.__mcxXDom?.navBranches !== undefined) return;
 
   const TABLIST_SELECTOR = '[role="tablist"]';
 
@@ -597,7 +597,7 @@
 // メディア（写真・動画プレイヤー・引用・fiber・ドック）
 // ---------------------------------------------------------------------------
 (function () {
-  if (window.__mcxXDom?.videoPlayerOf) return;
+  if (window.__mcxXDom?.videoPlayerOf !== undefined) return;
 
   const PHOTO_HREF_RE = /\/status\/\d+\/photo\/(\d+)/;
   const STATUS_PATH_RE = /(\/[^/?#]+\/status\/\d+)/;

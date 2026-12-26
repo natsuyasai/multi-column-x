@@ -221,9 +221,9 @@ async function importReturnToLastRead(
 
   const triggerReloadMock =
     options.triggerReload === null ? null : (options.triggerReload ?? vi.fn());
-  window.__multiColumnX = (
-    triggerReloadMock ? { triggerReload: triggerReloadMock } : {}
-  ) as MultiColumnXAPI;
+  window.__multiColumnX = (triggerReloadMock
+    ? { triggerReload: triggerReloadMock }
+    : {}) as Partial<MultiColumnXAPI> as MultiColumnXAPI;
   window.__multiColumnXConfig = {
     returnToLastReadEnabled: options.enabled ?? false,
     scrollPosRestoreEnabled: options.scrollPosRestoreEnabled ?? false,

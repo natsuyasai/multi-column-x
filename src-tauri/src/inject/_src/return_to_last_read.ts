@@ -599,15 +599,11 @@ function tr(key: string, params?: Record<string, string | number>): string {
       ["touchstart", handleUserInput, passiveCaptureOptions],
       ["touchmove", handleUserInput, passiveCaptureOptions],
       ["mousedown", handleUserInput, passiveCaptureOptions],
-      [
-        "keydown",
-        handleKeydown as EventListenerOrEventListenerObject,
-        passiveCaptureOptions,
-      ],
-      ["click", handlePhotoLinkClick, captureOptions],
-      ["click", handleRefreshClick, passiveCaptureOptions],
-      ["touchstart", handlePullStart, passiveCaptureOptions],
-      ["touchend", handlePullEnd, passiveCaptureOptions],
+      ["keydown", handleKeydown as EventListener, passiveCaptureOptions],
+      ["click", handlePhotoLinkClick as EventListener, captureOptions],
+      ["click", handleRefreshClick as EventListener, passiveCaptureOptions],
+      ["touchstart", handlePullStart as EventListener, passiveCaptureOptions],
+      ["touchend", handlePullEnd as EventListener, passiveCaptureOptions],
     ];
     for (const [type, handler, options] of listeners) {
       window.addEventListener(type, handler, options);
