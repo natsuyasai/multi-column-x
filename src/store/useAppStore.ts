@@ -136,6 +136,11 @@ interface AppStore {
   savePreset: (name: string) => void;
   loadPreset: (id: string) => void;
   deletePreset: (id: string) => void;
+  /**
+   * candidates のうち、どこからも参照されなくなった外部サイトカラムのデータフォルダを消す。
+   * これまでに要求された保存の完了を待ち、保存できていなければ何もしない
+   */
+  deleteUnreferencedExternalData: (candidates: Column[]) => Promise<void>;
 }
 
 // saveSettings の直列化用チェーン。呼び出しごとにこのチェーンへ連結し、
@@ -447,6 +452,9 @@ async function deleteOrphanedExternalData(
 /** カラム構成のプリセットの保存・読み込み・削除（変更のたびに保存する） */
 function createPresetActions(set: SetState, get: GetState) {
   return {
+    deleteUnreferencedExternalData: (candidates: Column[]) =>
+      deleteOrphanedExternalData(get, candidates, get().flushPendingSaves()),
+
     savePreset: (name: string) => {
       const { columns, globalSettings } = get();
       const preset: ColumnPreset = {

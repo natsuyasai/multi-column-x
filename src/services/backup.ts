@@ -111,6 +111,12 @@ export type RestoreOutcome =
 /** 現在のカラム WebView を破棄し、apply でストアを更新してから WebView を作り直す処理 */
 export type ReplaceColumnsAndRecreate = (apply: () => void) => Promise<void>;
 
+/** 現在の配置と、すべてのプリセットのカラム */
+function allColumns(): Column[] {
+  const { columns, globalSettings } = useAppStore.getState();
+  return [...columns, ...globalSettings.presets.flatMap((p) => p.columns)];
+}
+
 /**
  * 復元の全体手順。
  * 1. 復元中フラグを立てる（自動保存・自動更新・アカウント追加／再認証を止める）
@@ -118,6 +124,8 @@ export type ReplaceColumnsAndRecreate = (apply: () => void) => Promise<void>;
  * 3. apply_restore（Rust が退避 → 置換 → アトミック保存）。失敗したら旧 WebView に触れず終了
  * 4. 旧 WebView 破棄 → ストア置換（保存しない）→ WebView 再生成
  * 5. フラグを下ろす
+ * 6. 復元で使われなくなった外部サイトカラムのデータフォルダを消す（完了を待たない）。
+ *    全カラムの ID を採番し直すので、消さないと復元のたびにログイン情報が端末に残る
  */
 export async function performRestore(
   content: BackupContent,
@@ -127,6 +135,7 @@ export async function performRestore(
   const store = useAppStore.getState();
   store.beginRestore();
   let outcome: RestoreOutcome;
+  let replaced: Column[] = [];
   try {
     await store.flushPendingSaves();
     let restored: AppSettings;
@@ -136,6 +145,7 @@ export async function performRestore(
       outcome = { status: "rejected", error: toBackupErrorInfo(e) };
       return outcome;
     }
+    replaced = allColumns();
     let applied = false;
     const apply = () => {
       applied = true;
@@ -153,6 +163,7 @@ export async function performRestore(
     return outcome;
   } finally {
     useAppStore.getState().finishRestore();
+    void useAppStore.getState().deleteUnreferencedExternalData(replaced);
   }
 }
 
