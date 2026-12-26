@@ -103,6 +103,13 @@ AGP 8.13.2 が引く netty / guava / bouncycastle / commons-compress / jose4j / 
 - Profile API 非対応端末では「WebView 生成時 → loadUrl 前に Cookie 設定」という順序が必須。共通化ヘルパーを触る際もこの順序を壊さないこと。
 - 再認証（既存アカウントの Cookie を新規ログイン結果で上書きする機能）まわりでは、プロファイル対応端末においてアカウント追加用 WebView とカラム用 WebView が同一の `account-{accountId}` プロファイルを共有しており、`x_cookies.txt` は非対応端末向けのフォールバックスナップショットに過ぎない点に注意する。`migrateLegacyCookies` はプロファイル初回作成時のみ実行されるため、上書きはファイル更新だけでは既存プロファイルに反映されず、一時プロファイルの Cookie を対象プロファイルの `CookieManager` へ明示的に転記（クリア → 注入 → flush）する必要がある。
 
+- **`ProfileStore.deleteProfile` は、そのプロセスで一度でも読み込んだプロファイルには使えない**（`getProfile` / `getOrCreateProfile` を呼んだだけでも `IllegalStateException`）。そのため使い終えたプロファイルはその場では消さず、`clearSession` で Cookie とサイトのデータだけを消し、次回の起動時、カラムを作る前に `WebViewProfiles.deleteLeftovers` で削除する。対象は次の 2 つ。
+  - 削除したアカウント（追加の取り消し・時間切れを含む）: Rust の `delete_account_data` などが `MainActivity.scheduleProfileDeletion` を呼び、`filesDir/pending_profile_deletions.txt` に記録する。記録できなければ `delete_account_data` を失敗にし、既存の「データフォルダの削除を再実行」でやり直す。アカウント ID は使い回されない（復元も現在のアカウントを保つ）ので、記録を取り消す処理は無い。
+  - 再認証の一時プロファイル: 名前（`reauth-tmp-`）で判別するため記録しない。
+  - この仕組みを入れる前に削除したアカウントのプロファイルは、記録が無いため残る。
+- **Rust の `accounts/account-<id>` と Kotlin の `accounts/account-<id>` は別の場所**。Rust は `dataDir`、Kotlin の `x_cookies.txt` は `filesDir`（`dataDir/files`）の下にある。
+- **Cookie の転記は `writeXCookies` を通す**（`CookieTransfer.kt`）。`CookieManager.getCookie` は `name=value` しか返さず、そのまま `setCookie` すると、ホスト限定（`api.x.com` へ送られない）・`auth_token` がページの JS から読める・期限なしになる。対応端末では `CookieManagerCompat.getCookieInfo` で属性ごと読む。`x_cookies.txt` は `name=value` のままなので、復元時に既知の名前へ属性を補う。ページの JS が読む `ct0` には HttpOnly を付けない。
+
 ## カラムとポップアップのキャッシュ
 
 `WebViewFactory` は `cacheMode` を意図的に `LOAD_CACHE_ELSE_NETWORK` にしている。期限切れでもキャッシュがあれば通信せずに使う指定で、アプリの再起動後の読み込みを速くするために入れた（2026-05、コミット `f3ddab64`）。既定の `LOAD_DEFAULT` に戻すと再起動後の表示が遅くなりうる。逆に、X の更新後に古い画面や資源が残る不具合を調べるときは、この指定を疑う（実際に残るかは確かめていない）。
