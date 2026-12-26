@@ -43,11 +43,11 @@ describe("X 以外のページ用の断片", () => {
   // Rust の format! の文字列なので、波括弧・引用符のエスケープと名前付き引数を戻す
   function fragment(pattern: RegExp): string {
     return extract(pattern)
-      .replaceAll("{config}", "__multiColumnXConfig")
-      .replaceAll("{api}", "__multiColumnX")
-      .replaceAll("{{", "{")
-      .replaceAll("}}", "}")
-      .replaceAll('\\"', '"');
+      .replace(/\{config\}/g, "__multiColumnXConfig")
+      .replace(/\{api\}/g, "__multiColumnX")
+      .replace(/\{\{/g, "{")
+      .replace(/\}\}/g, "}")
+      .replace(/\\"/g, '"');
   }
 
   afterEach(() => {
