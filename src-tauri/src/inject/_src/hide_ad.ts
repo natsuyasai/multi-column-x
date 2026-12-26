@@ -90,7 +90,11 @@ import { hasAdTrackingHref, isAdLabelText } from "./hide_ad_matcher";
   }
 
   function handleMutations(mutations: MutationRecord[]): void {
-    const changed = new Set(mutations.map(({ target }) => adCellOf(target)));
+    const changed = new Set(
+      mutations
+        .flatMap(({ target, addedNodes }) => [target, ...addedNodes])
+        .map(adCellOf),
+    );
     changed.forEach((cell) => {
       if (cell) recheckAdCell(cell);
     });

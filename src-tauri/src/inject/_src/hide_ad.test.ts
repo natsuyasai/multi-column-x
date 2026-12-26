@@ -376,6 +376,18 @@ describe("inject/hide_ad", () => {
         expectCollapsed(cell);
       });
 
+      it("高さの指定が欠けたままセルごと入れ直されても畳み直す", async () => {
+        const { cell } = await mountCollapsedAd();
+        const list = cell.parentElement!;
+        cell.style.removeProperty("height");
+
+        cell.remove();
+        list.appendChild(cell);
+        await Promise.resolve();
+
+        expectCollapsed(cell);
+      });
+
       it("広告と通常の投稿が同じセルにあれば畳んだままにする", async () => {
         const { cell, ad } = await mountCollapsedAd([
           buildPost({ id: NORMAL_ID }),
