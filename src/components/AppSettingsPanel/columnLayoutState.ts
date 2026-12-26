@@ -12,7 +12,7 @@ export interface HeightSpec {
   heightUnit?: "px" | "%";
 }
 
-export interface Lane {
+interface Lane {
   key: string;
   cardIds: string[];
 }

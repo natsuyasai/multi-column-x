@@ -1,16 +1,18 @@
+import type { DragEndEvent } from "@dnd-kit/core";
 import React from "react";
 import { useTranslation } from "react-i18next";
-import type { AppTFunction } from "@/i18n/types";
-import type { ColumnGroup } from "../../lib/columnOrder";
-import { getPageTypeLabel, type Account, type Column } from "../../types";
-import {
-  ColumnOrderList,
-  GridPreview,
-  HeightSettings,
-  UnassignedList,
-} from "./ColumnLayoutParts";
+import type { ColumnGroup } from "@/lib/columnOrder";
+import { joinClassNames } from "@/lib/joinClassNames";
+import type { Account, Column } from "@/types";
+import { fullCardName } from "./cardLabel";
+import { ColumnLayoutEditor } from "./ColumnLayoutEditor";
+import { moveFilledLane } from "./columnLayoutState";
 import styles from "./ColumnLayoutTab.module.scss";
-import { useColumnLayoutDraft } from "./useColumnLayoutDraft";
+import { ColumnOrderList } from "./ColumnOrderList";
+import {
+  useColumnLayoutDraft,
+  type ColumnLayoutDraft,
+} from "./useColumnLayoutDraft";
 
 interface ColumnLayoutTabProps {
   columns: Column[];
@@ -20,17 +22,56 @@ interface ColumnLayoutTabProps {
   isMobile?: boolean;
 }
 
-function getColumnLabel(
-  col: Column,
-  accounts: Account[],
-  t: AppTFunction,
-): string {
-  const account = accounts.find((a) => a.id === col.accountId);
-  return (
-    col.label ||
-    `${account?.label ?? col.accountId} - ${getPageTypeLabel(col, t)}`
-  );
+interface MobileOrderListProps {
+  layout: ColumnLayoutDraft;
+  columns: Column[];
+  accounts: Account[];
 }
+
+/** 列（カードのある列だけ）の並び順を変える Android 向けのリスト */
+const MobileOrderList: React.FC<MobileOrderListProps> = ({
+  layout,
+  columns,
+  accounts,
+}) => {
+  const { t } = useTranslation();
+  const byId = new Map(columns.map((c) => [c.id, c]));
+  const filled = layout.state.lanes
+    .filter((lane) => lane.cardIds.length > 0)
+    .map((lane, filledIndex) => ({
+      filledIndex,
+      gridCol: filledIndex + 1,
+      columns: lane.cardIds.flatMap((id) => byId.get(id) ?? []),
+    }))
+    .filter((group) => group.columns.length > 0);
+
+  const move = (from: number, to: number) => {
+    if (!filled[from] || !filled[to]) return;
+    layout.update((s) =>
+      moveFilledLane(s, filled[from].filledIndex, filled[to].filledIndex),
+    );
+  };
+
+  const handleDragEnd = ({ active, over }: DragEndEvent) => {
+    const indexOf = (id: unknown) =>
+      filled.findIndex((group) => group.columns[0].id === id);
+    move(indexOf(active.id), indexOf(over?.id));
+  };
+
+  const getGroupLabel = (group: ColumnGroup) =>
+    group.columns.map((c) => fullCardName(c, accounts, t)).join(" / ");
+
+  return (
+    <ColumnOrderList
+      groups={filled}
+      isMobile
+      getGroupLabel={getGroupLabel}
+      onMoveUp={(index) => move(index, index - 1)}
+      onMoveDown={(index) => move(index, index + 1)}
+      onDragEnd={handleDragEnd}
+    />
+  );
+};
 
 export const ColumnLayoutTab: React.FC<ColumnLayoutTabProps> = ({
   columns,
@@ -40,90 +81,17 @@ export const ColumnLayoutTab: React.FC<ColumnLayoutTabProps> = ({
   isMobile = false,
 }) => {
   const { t } = useTranslation();
-  const {
-    draft,
-    groups,
-    cols,
-    assigned,
-    unassigned,
-    selectedCellKey,
-    pendingCell,
-    selectedColumn,
-    handleMoveGroupUp,
-    handleMoveGroupDown,
-    handleDragEnd,
-    handleCellClick,
-    handleAssign,
-    handleRemove,
-    handleHeightChange,
-    handleColsChange,
-  } = useColumnLayoutDraft(columns);
-
-  const getLabel = (col: Column) => getColumnLabel(col, accounts, t);
-  const getGroupLabel = (group: ColumnGroup) =>
-    group.columns.map((c) => getLabel(c)).join(" / ");
+  const layout = useColumnLayoutDraft(columns);
+  const Content = isMobile ? MobileOrderList : ColumnLayoutEditor;
 
   return (
-    <div className={styles.container}>
-      {!isMobile && (
-        <>
-          <label className={styles.gridSizeRow}>
-            <span>{t("settings:layout.gridCols")}</span>
-            <input
-              type="number"
-              className={styles.numberInput}
-              min={1}
-              value={cols}
-              onChange={(e) => handleColsChange(e.target.value)}
-            />
-          </label>
-
-          <div className={styles.body}>
-            <GridPreview
-              cols={cols}
-              draft={draft}
-              assigned={assigned}
-              selectedCellKey={selectedCellKey}
-              pendingCell={pendingCell}
-              getLabel={getLabel}
-              onCellClick={handleCellClick}
-              onRemove={handleRemove}
-            />
-
-            <UnassignedList
-              unassigned={unassigned}
-              pendingCell={pendingCell}
-              getLabel={getLabel}
-              onAssign={handleAssign}
-            />
-          </div>
-
-          {selectedColumn && (
-            <HeightSettings
-              column={selectedColumn}
-              getLabel={getLabel}
-              onHeightChange={handleHeightChange}
-            />
-          )}
-        </>
+    <div
+      className={joinClassNames(
+        styles.container,
+        !isMobile && styles.containerDesktop,
       )}
-
-      {isMobile && (
-        <div
-          className={styles.gridPreview}
-          data-testid="grid-preview"
-          style={{ display: "none" }}
-        />
-      )}
-
-      <ColumnOrderList
-        groups={groups}
-        isMobile={isMobile}
-        getGroupLabel={getGroupLabel}
-        onMoveUp={handleMoveGroupUp}
-        onMoveDown={handleMoveGroupDown}
-        onDragEnd={handleDragEnd}
-      />
+    >
+      <Content layout={layout} columns={columns} accounts={accounts} />
 
       <div className={styles.actions}>
         <button type="button" className={styles.cancelBtn} onClick={onCancel}>
@@ -132,7 +100,7 @@ export const ColumnLayoutTab: React.FC<ColumnLayoutTabProps> = ({
         <button
           type="button"
           className={styles.applyBtn}
-          onClick={() => onApply(draft)}
+          onClick={() => onApply(layout.merge(columns))}
         >
           {t("settings:panel.actions.apply")}
         </button>

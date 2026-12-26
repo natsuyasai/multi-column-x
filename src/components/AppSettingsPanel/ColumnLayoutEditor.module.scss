@@ -1,0 +1,382 @@
+@use "../../styles/tokens" as t;
+@use "../../styles/mixins" as m;
+
+.editor {
+  display: flex;
+  flex-direction: column;
+  gap: t.$space-2;
+  flex: 1;
+}
+
+.topRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: t.$space-2;
+}
+
+.unassigned {
+  flex: 1 1 12rem;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: t.$space-1;
+
+  .card {
+    width: 8rem;
+    max-width: 100%;
+  }
+}
+
+.unassignedLabel,
+.emptyNotice {
+  font-size: t.$font-size-xs;
+  color: var(--mcx-text-muted);
+}
+
+.pendingHint {
+  font-size: t.$font-size-xs;
+  color: var(--mcx-accent);
+}
+
+// 横スクロールを出さず、入りきらない列は次の段へ折り返す
+.lanes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: t.$space-2;
+}
+
+.lane {
+  flex: 1 0 5.5rem;
+  max-width: 12rem;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: t.$space-1;
+  padding: t.$space-1;
+  background: var(--mcx-surface-muted);
+  border-radius: t.$radius-sm;
+}
+
+.laneHeader {
+  display: flex;
+  align-items: center;
+  gap: t.$space-1;
+
+  @include m.android-button-gap;
+}
+
+.laneTitle {
+  flex: 1;
+  min-width: 0;
+  font-size: t.$font-size-xs;
+  color: var(--mcx-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.laneButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  background: var(--mcx-surface);
+  border: 1px solid var(--mcx-border-strong);
+  border-radius: t.$radius-sm;
+  color: var(--mcx-text-tertiary);
+  cursor: pointer;
+  font-size: t.$font-size-xs;
+  line-height: 1;
+  @include m.transition-base(color, border-color, background-color);
+  @include m.android-tap-target;
+
+  @include m.hover-capable {
+    &:hover:not(:disabled) {
+      color: var(--mcx-text);
+      background: var(--mcx-surface-hover);
+    }
+  }
+
+  &:active:not(:disabled) {
+    color: var(--mcx-text);
+    background: var(--mcx-surface-hover);
+  }
+
+  &:focus-visible {
+    @include m.focus-ring;
+  }
+
+  &:disabled {
+    color: var(--mcx-text-disabled);
+    border-color: var(--mcx-border-subtle);
+    cursor: default;
+  }
+
+  // 割当先として選択中。色だけでなく ✓ の記号と aria-pressed でも示す
+  &[aria-pressed="true"] {
+    border-color: var(--mcx-accent);
+    background: var(--mcx-accent-bg-strong);
+    color: var(--mcx-accent);
+  }
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0 t.$space-1;
+  background: var(--mcx-surface);
+  border: 1px solid var(--mcx-accent-border);
+  border-radius: t.$radius-sm;
+  color: var(--mcx-text);
+  cursor: pointer;
+  font-size: t.$font-size-xs;
+  line-height: 1.25;
+  text-align: left;
+  @include m.transition-base(border-color, background-color);
+  @include m.android-tap-target;
+
+  @include m.hover-capable {
+    &:hover {
+      border-color: var(--mcx-accent);
+      background: var(--mcx-accent-bg);
+    }
+  }
+
+  &:active {
+    background: var(--mcx-accent-bg-strong);
+  }
+
+  &:focus-visible {
+    @include m.focus-ring;
+  }
+
+  &:disabled {
+    cursor: default;
+  }
+}
+
+.cardRow {
+  display: flex;
+  align-items: flex-end;
+  gap: t.$space-1;
+  width: 100%;
+}
+
+.cardText {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.cardLine {
+  max-width: 100%;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.cardName {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+
+.cardHeight {
+  flex-shrink: 0;
+  color: var(--mcx-text-muted);
+}
+
+.backdrop {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 1;
+}
+
+// 位置は CardPopover が開いたカードに合わせて設定する
+.popover {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 2;
+  box-sizing: border-box;
+  width: 16rem;
+  max-width: calc(100% - 1rem);
+  max-height: calc(100% - 1rem);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: t.$space-2;
+  padding: t.$space-2;
+  background: var(--mcx-surface);
+  border: 1px solid var(--mcx-border-strong);
+  border-radius: t.$radius-md;
+  box-shadow: 0 0.25rem 1rem var(--mcx-shadow);
+}
+
+.popoverTitle {
+  font-size: t.$font-size-xs;
+  color: var(--mcx-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.visuallyHidden {
+  @include m.visually-hidden;
+}
+
+.textButton {
+  flex-shrink: 0;
+  min-height: 1.5rem;
+  padding: 0 t.$space-2;
+  background: var(--mcx-surface-muted);
+  border: 1px solid var(--mcx-border-strong);
+  border-radius: t.$radius-sm;
+  color: var(--mcx-text-tertiary);
+  cursor: pointer;
+  font-size: t.$font-size-xs;
+  @include m.transition-base(color, background-color);
+  @include m.android-tap-target;
+
+  @include m.hover-capable {
+    &:hover {
+      color: var(--mcx-text);
+      background: var(--mcx-surface-hover);
+    }
+  }
+
+  &:active {
+    color: var(--mcx-text);
+    background: var(--mcx-surface-hover);
+  }
+
+  &:focus-visible {
+    @include m.focus-ring;
+  }
+}
+
+.error {
+  font-size: t.$font-size-xs;
+  color: var(--mcx-danger);
+}
+
+.numberInput {
+  width: 5rem;
+  background: var(--mcx-surface-sunken);
+  border: 1px solid var(--mcx-border-strong);
+  border-radius: t.$radius-sm;
+  color: var(--mcx-text);
+  font-size: t.$font-size-sm;
+  padding: t.$space-2;
+  text-align: center;
+  @include m.transition-base(border-color);
+  @include m.android-tap-target;
+
+  &::-webkit-inner-spin-button {
+    margin-left: t.$space-1;
+  }
+
+  @include m.hover-capable {
+    &:hover {
+      border-color: var(--mcx-text-muted);
+    }
+  }
+
+  &:focus-visible {
+    border-color: var(--mcx-accent);
+    @include m.focus-ring;
+  }
+}
+
+.heightRow {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+// ラジオボタンの input 自体は拡大せず、行全体（label）を押せる範囲として Android で 44px 以上にする
+.radioLabel {
+  display: flex;
+  align-items: center;
+  gap: t.$space-1;
+  font-size: t.$font-size-sm;
+  color: var(--mcx-text-secondary);
+  cursor: pointer;
+  border-radius: t.$radius-sm;
+  @include m.transition-base(color);
+  @include m.android-tap-target;
+
+  input[type="radio"] {
+    accent-color: var(--mcx-accent);
+  }
+
+  // フォーカスリングは input ではなく行全体に出す（二重にならないよう input 側は消す）
+  input[type="radio"]:focus-visible {
+    outline: none;
+  }
+
+  @include m.hover-capable {
+    &:hover {
+      color: var(--mcx-text);
+    }
+  }
+
+  &:active {
+    color: var(--mcx-text);
+  }
+
+  &:has(input:focus-visible) {
+    @include m.focus-ring;
+  }
+}
+
+.fixedInputGroup {
+  display: flex;
+  align-items: center;
+  gap: t.$space-1;
+
+  @include m.android-button-gap;
+}
+
+.unitSelect {
+  -webkit-appearance: none;
+  appearance: none;
+  background: var(--mcx-surface-sunken);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%23888'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right t.$space-2 center;
+  border: 1px solid var(--mcx-border-strong);
+  border-radius: t.$radius-sm;
+  color: var(--mcx-text);
+  font-size: t.$font-size-sm;
+  padding: t.$space-2 t.$space-4 t.$space-2 t.$space-2;
+  @include m.transition-base(border-color);
+  @include m.android-tap-target;
+
+  @include m.hover-capable {
+    &:hover {
+      border-color: var(--mcx-text-muted);
+    }
+  }
+
+  &:focus-visible {
+    border-color: var(--mcx-accent);
+    @include m.focus-ring;
+  }
+
+  option {
+    background: var(--mcx-surface-sunken);
+    color: var(--mcx-text);
+  }
+}

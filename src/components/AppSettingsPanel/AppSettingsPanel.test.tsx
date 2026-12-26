@@ -781,7 +781,7 @@ describe("AppSettingsPanel モバイルのカラム並び替え", () => {
     expect(screen.getByText("表示順序")).toBeInTheDocument();
   });
 
-  it("isMobile=true のカラム配置カテゴリではグリッドエディタが非表示", () => {
+  it("isMobile=true のカラム配置カテゴリでは列の編集画面が非表示", () => {
     render(
       <AppSettingsPanel
         {...defaultProps}
@@ -790,8 +790,9 @@ describe("AppSettingsPanel モバイルのカラム並び替え", () => {
       />,
     );
     openCategory("カラム配置");
-    // 列数入力（グリッドエディタ）が表示されない
-    expect(screen.queryByText("列数:")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "列を追加" }),
+    ).not.toBeInTheDocument();
   });
 });
 
@@ -3224,9 +3225,7 @@ describe("AppSettingsPanel 適用範囲", () => {
       />,
     );
     openCategory("カラム配置");
-    fireEvent.change(screen.getByRole("spinbutton"), {
-      target: { value: "2" },
-    });
+    fireEvent.click(screen.getByRole("button", { name: "列を追加" }));
 
     fireEvent.click(
       within(screen.getByRole("region")).getByRole("button", { name: "適用" }),
@@ -3827,22 +3826,27 @@ describe("AppSettingsPanel 英語表示", () => {
     openCategory("Column layout");
     expectNoJapaneseOutsideLanguagePicker();
 
-    // 空きセルを選ぶと配置待ちの案内が出る
-    fireEvent.change(screen.getByRole("spinbutton"), {
-      target: { value: "2" },
-    });
-    await user.click(screen.getAllByRole("button", { name: "+ Add row" })[0]);
-    expect(screen.getByText("← Place here")).toBeInTheDocument();
+    // 列の「＋」を押すと割当先選択の案内が出る
+    await user.click(
+      screen.getByRole("button", { name: "Assign to column 1" }),
+    );
     expect(
-      screen.getByText("Click to place at column 1, row 2"),
+      screen.getByText("Choose a card to assign to column 1"),
     ).toBeInTheDocument();
     expectNoJapaneseOutsideLanguagePicker();
 
-    // 割り当て済みセルを選ぶと高さ設定が出る
-    await user.click(
-      screen.getByRole("button", { name: "Cell at column 1, row 1" }),
-    );
-    expect(screen.getByText(/Height settings/)).toBeInTheDocument();
+    // カードを押すと高さ設定の吹き出しが出る
+    await user.click(screen.getByRole("button", { name: "Main - Home" }));
+    expect(
+      screen.getByRole("dialog", { name: "Settings for Main - Home" }),
+    ).toBeInTheDocument();
+    expectNoJapaneseOutsideLanguagePicker();
+
+    // 不正な値を入力すると理由が出る
+    fireEvent.change(screen.getByRole("spinbutton"), {
+      target: { value: "0" },
+    });
+    expect(screen.getByText(/Enter a whole number/)).toBeInTheDocument();
     expectNoJapaneseOutsideLanguagePicker();
   });
 

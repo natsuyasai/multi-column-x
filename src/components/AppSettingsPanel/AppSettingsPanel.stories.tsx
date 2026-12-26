@@ -248,9 +248,11 @@ export const Default: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByText("アプリ設定")).toBeInTheDocument();
-    // カラム配置カテゴリに切り替えると表示順序セクションが表示される
+    // カラム配置カテゴリに切り替えると列の編集画面が表示される
     await openCategory(canvas, "カラム配置");
-    await expect(canvas.getByText("表示順序")).toBeInTheDocument();
+    await expect(
+      canvas.getByRole("button", { name: "列を追加" }),
+    ).toBeInTheDocument();
     // プリセットカテゴリに切り替えると保存セクションが表示される
     await openCategory(canvas, "プリセット");
     await expect(

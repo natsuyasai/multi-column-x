@@ -50,7 +50,7 @@
       },
       "layout": {
         "label": "Column layout",
-        "desc": "Columns, order and height"
+        "desc": "Column positions, order and height"
       },
       "presets": {
         "label": "Presets",
@@ -239,25 +239,24 @@
     }
   },
   "layout": {
-    "gridCols": "Columns:",
     "colHeader": "Column {{col}}",
-    "cellLabel": "Cell at column {{col}}, row {{row}}",
-    "heightEven": "Even",
     "unassign": "Unassign",
-    "placeHere": "← Place here",
-    "addRow": "+ Add row",
     "unassigned": "Unassigned",
     "none": "None",
-    "pendingHint": "Click to place at column {{col}}, row {{row}}",
-    "heightTitle": "Height settings — {{label}}",
+    "pendingHint": "Choose a card to assign to column {{col}}",
     "heightAuto": "Even (auto)",
-    "heightFixed": "Fixed:",
+    "heightFixed": "Fixed",
     "heightValue": "Height value",
     "heightUnit": "Height unit",
     "dragReorder": "Drag to reorder",
     "moveUp": "Move up",
     "moveDown": "Move down",
-    "orderLabel": "Display order"
+    "orderLabel": "Display order",
+    "addLane": "Add empty column",
+    "removeLane": "Remove column {{col}}",
+    "addToLane": "Assign to column {{col}}",
+    "popoverLabel": "Settings for {{label}}",
+    "heightInvalid": "Enter a whole number of 1 or more (up to 100 for %)"
   },
   "presets": {
     "saveTitle": "Save current layout",

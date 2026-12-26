@@ -127,10 +127,35 @@ export const Default: Story = {
   name: "デフォルト",
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const grid = canvas.getByTestId("grid-preview");
-    // 割当済みセルをクリックすると高さ設定が表示される
-    await userEvent.click(within(grid).getByText("テストアカウント - ホーム"));
-    await expect(canvas.getByText(/高さ設定/)).toBeInTheDocument();
+    await expect(canvas.getByTestId("lane-1")).toBeVisible();
+    await expect(canvas.getByTestId("lane-2")).toBeVisible();
+    await expect(canvas.getByTestId("unassigned-area")).toHaveTextContent(
+      "なし",
+    );
+  },
+};
+
+const openPopover = async (canvasElement: HTMLElement) => {
+  const canvas = within(canvasElement);
+  await userEvent.click(
+    canvas.getByRole("button", { name: "テストアカウント - ホーム" }),
+  );
+  return canvas.getByRole("dialog");
+};
+
+export const Popover: Story = {
+  name: "吹き出しで高さを固定にする",
+  play: async ({ canvasElement }) => {
+    const dialog = await openPopover(canvasElement);
+    await userEvent.click(within(dialog).getByRole("radio", { name: "固定" }));
+    await expect(
+      within(dialog).getByRole("spinbutton", { name: "高さの値" }),
+    ).toHaveValue(400);
+    // 吹き出しは画面内に収まる
+    const rect = dialog.getBoundingClientRect();
+    await expect(rect.left).toBeGreaterThanOrEqual(0);
+    await expect(rect.right).toBeLessThanOrEqual(window.innerWidth);
+    await expect(rect.bottom).toBeLessThanOrEqual(window.innerHeight);
   },
 };
 
@@ -200,18 +225,14 @@ export const StackedColumns: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const orderList = canvas.getByTestId("order-list");
-    const items = within(orderList).getAllByRole("listitem");
-    // 列グループ単位なので、縦積み2カラム+単独1カラムで2件になる
-    await expect(items).toHaveLength(2);
-
-    const upButtons = within(orderList).getAllByLabelText("上へ");
-    const downButtons = within(orderList).getAllByLabelText("下へ");
-    await expect(upButtons[0]).toBeDisabled();
-    await expect(downButtons[downButtons.length - 1]).toBeDisabled();
-
-    const handles = within(orderList).getAllByLabelText("ドラッグして並び替え");
-    await expect(handles).toHaveLength(2);
+    const cards = within(canvas.getByTestId("lane-1")).getAllByRole("button", {
+      name: /テストアカウント/,
+    });
+    await expect(cards).toHaveLength(2);
+    // 上の行から順に積まれる
+    await expect(cards[0].getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      cards[1].getBoundingClientRect().top,
+    );
   },
 };
 
@@ -222,9 +243,6 @@ export const Mobile: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const grid = canvas.getByTestId("grid-preview");
-    await expect(grid).not.toBeVisible();
-
     await expect(canvas.getByText("表示順序")).toBeVisible();
 
     const orderList = canvas.getByTestId("order-list");
@@ -235,6 +253,7 @@ export const Mobile: Story = {
 
 export const ReorderByButton: Story = {
   name: "ボタンで並び替え",
+  args: { isMobile: true, columns: stackedColumns },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const orderList = canvas.getByTestId("order-list");
@@ -244,14 +263,19 @@ export const ReorderByButton: Story = {
         .getAllByRole("listitem")
         .map((item) => item.textContent ?? "");
 
+    // 列グループ単位なので、縦積み2カラム+単独1カラムで2件になる
     const before = getItemTexts();
+    await expect(before).toHaveLength(2);
     await expect(before[0]).toContain("ホーム");
 
+    const upButtons = within(orderList).getAllByLabelText("上へ");
     const downButtons = within(orderList).getAllByLabelText("下へ");
+    await expect(upButtons[0]).toBeDisabled();
+    await expect(downButtons[downButtons.length - 1]).toBeDisabled();
     await userEvent.click(downButtons[0]);
 
     const after = getItemTexts();
-    await expect(after[0]).toContain("通知");
+    await expect(after[0]).toContain("検索");
     await expect(after[1]).toContain("ホーム");
   },
 };
@@ -311,18 +335,12 @@ export const LongColumnNames: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const orderList = canvas.getByTestId("order-list");
-
-    const nameEl1 = within(orderList).getByText(longGroup1Label);
-    const nameEl2 = within(orderList).getByText(longGroup2Label);
-    await expect(nameEl1).toBeInTheDocument();
-    await expect(nameEl2).toBeInTheDocument();
-
-    // 1行 nowrap + ellipsis のままだと scrollWidth が clientWidth を超える。
-    // 2行折り返し（-webkit-line-clamp）に変わっていれば、要素幅の中で折り返されるため
-    // 横方向の溢れ（scrollWidth > clientWidth）は発生しない。
-    await expect(nameEl1.scrollWidth).toBeLessThanOrEqual(nameEl1.clientWidth);
-    await expect(nameEl2.scrollWidth).toBeLessThanOrEqual(nameEl2.clientWidth);
+    for (const { label } of longNameColumns) {
+      const card = canvas.getByRole("button", { name: label });
+      // 収まらない文字は省略し、カードの外へはみ出さない
+      await expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth);
+      await expect(card).toHaveAttribute("title", label);
+    }
   },
 };
 
@@ -361,64 +379,45 @@ export const AndroidTapTargets: Story = {
   },
 };
 
-// Android では isMobile でグリッド編集は表示されないが、表示された場合（広い画面）でも操作要素が小さくならないことを確かめる
-export const AndroidGridTapTargets: Story = {
-  name: "Android・グリッド編集を表示した場合もセルと高さ設定の操作要素が44px以上になる",
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const restorePlatform = setPlatform("android");
-    try {
-      const grid = canvas.getByTestId("grid-preview");
-      await userEvent.click(
-        within(grid).getByText("テストアカウント - ホーム"),
-      );
-      await userEvent.click(canvas.getByRole("radio", { name: "固定:" }));
-      await expectTapTargets(canvasElement, 44);
-      await expectAdjacentGap(canvasElement, 8);
-    } finally {
-      restorePlatform();
-    }
+export const PendingLaneShownBeyondColor: Story = {
+  name: "割当先に選んだ列は押下状態と記号でも示される",
+  args: {
+    columns: [
+      ...columns,
+      { ...columns[0], id: "col-3", label: "検索", gridRow: 0, gridCol: 0 },
+    ],
   },
-};
-
-export const CellSelectionShownBeyondColor: Story = {
-  name: "選択中のセルは押下状態と記号でも示される",
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const cell = canvas.getByLabelText("列1行1のセル");
-    await userEvent.click(cell);
-    await expect(cell).toHaveAttribute("aria-pressed", "true");
-    await expect(cell.querySelector('[data-kind="selected"]')).not.toBeNull();
+    const plus = canvas.getByRole("button", { name: "列1に割り当て" });
+    await userEvent.click(plus);
+    await expect(plus).toHaveAttribute("aria-pressed", "true");
+    await expect(plus.querySelector('[data-kind="selected"]')).not.toBeNull();
   },
 };
 
 export const KeyboardFocusShowsRing: Story = {
-  name: "キーボードでフォーカスしたセルにはフォーカスリングが出る",
+  name: "キーボードでフォーカスしたカードにはフォーカスリングが出る",
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const cell = canvas.getByLabelText("列1行1のセル");
+    const card = canvas.getByRole("button", {
+      name: "テストアカウント - ホーム",
+    });
     // キーボードの Tab 送りで到達させる（プログラムからの focus() では focus-visible にならないことがある）
-    for (let i = 0; i < 20 && document.activeElement !== cell; i++) {
+    for (let i = 0; i < 20 && document.activeElement !== card; i++) {
       await userEvent.tab();
     }
-    await expect(document.activeElement).toBe(cell);
-    await expect(getComputedStyle(cell).outlineStyle).not.toBe("none");
+    await expect(document.activeElement).toBe(card);
+    await expect(getComputedStyle(card).outlineStyle).not.toBe("none");
   },
 };
 
 export const KeyboardFocusRingOnRadioRow: Story = {
   name: "キーボードでラジオボタンにフォーカスすると行全体にフォーカスリングが出る",
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(
-      within(canvas.getByTestId("grid-preview")).getByText(
-        "テストアカウント - ホーム",
-      ),
-    );
-    const radio = canvas.getByRole("radio", { name: "均等（自動）" });
-    for (let i = 0; i < 40 && document.activeElement !== radio; i++) {
-      await userEvent.tab();
-    }
+    const dialog = await openPopover(canvasElement);
+    const radio = within(dialog).getByRole("radio", { name: "固定" });
+    await userEvent.keyboard("{ArrowRight}");
     await expect(document.activeElement).toBe(radio);
     const label = radio.closest("label") as HTMLElement;
     await expect(getComputedStyle(label).outlineStyle).not.toBe("none");
