@@ -87,6 +87,9 @@ export function useDesktopColumns({
 
     setColumnBounds(bounds);
 
+    // 退避中のカラムを通常位置へ戻すとダイアログの前面に出る。閉じたときに再配置される。
+    // 契機（スクロール・ウィンドウの移動・タイマー・保留分）によらず、送る直前に見る。
+    if (dialogOpenRef.current) return;
     const restoring = restoringRef.current;
     await Promise.all(
       Object.entries(bounds)
@@ -97,7 +100,7 @@ export function useDesktopColumns({
           ),
         ),
     );
-  }, [containerRef, scrollbarRef]);
+  }, [containerRef, scrollbarRef, dialogOpenRef]);
 
   // 再配置は直列化する（同時実行 1 件まで。実行中の要求は完了後に最新状態で 1 回だけ実行）。
   // 前回の resize_column_webview の完了前に次を投げると、Linux で古い位置指定が新しい位置指定を
