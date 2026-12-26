@@ -248,6 +248,21 @@ fn on_main_window_close_requested(window: &tauri::Window) {
     }
 }
 
+/// 起動中にもう一度起動されたとき、既存のメインウィンドウを前面に出す（2 つ目のプロセスは自分で終わる）。
+#[cfg(desktop)]
+fn focus_main_window(app: &tauri::AppHandle) {
+    // メインは子 WebView を載せる `Window` のため、`get_webview_window` では取れない
+    let Some(window) = app.get_window(crate::ipc_constants::labels::MAIN) else {
+        return;
+    };
+    if window.is_minimized().unwrap_or(false) {
+        let _ = window.unminimize();
+    }
+    if let Err(e) = window.set_focus() {
+        log::warn!("failed to focus the main window for a second launch: {e}");
+    }
+}
+
 /// 全ウィンドウ共通のウィンドウイベントハンドラ（メインウィンドウとポップアップの終了処理を振り分ける）。
 #[cfg(desktop)]
 fn handle_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
@@ -343,7 +358,16 @@ pub fn run() {
     #[cfg(all(desktop, target_os = "linux"))]
     linux_codec_env::configure_gstreamer_env();
 
-    let builder = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+
+    // 2 つのプロセスが settings.json を互いに上書きしないよう、二重起動を防ぐ。
+    // 2 つ目のプロセスはこのプラグインの初期化で終わるため、必ず最初に登録する。
+    #[cfg(desktop)]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        focus_main_window(app);
+    }));
+
+    let builder = builder
         .plugin(
             tauri_plugin_opener::Builder::new()
                 .open_js_links_on_click(opener_js_links_on_click())
@@ -881,6 +905,22 @@ mod tests {
             .filter(|line| !line.trim_start().starts_with("//"))
             .collect::<Vec<_>>()
             .join("\n")
+    }
+
+    #[test]
+    fn 二重起動の検出は最初のプラグインとして登録されている() {
+        // プラグインは登録順に初期化され、2 つ目のプロセスはその場で終わる。
+        // 後ろに置くと、終わる前に他のプラグインの初期化が走る。
+        let code = production_code();
+        let first = code
+            .find(".plugin(")
+            .expect("プラグインの登録が見つからない");
+        assert!(
+            code[first + ".plugin(".len()..]
+                .trim_start()
+                .starts_with("tauri_plugin_single_instance::"),
+            "最初に登録されるプラグインが二重起動の検出ではない"
+        );
     }
 
     #[test]

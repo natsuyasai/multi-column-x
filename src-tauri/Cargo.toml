@@ -87,6 +87,8 @@ windows = { version = "0.62", features = ["Win32_Foundation", "Win32_UI_WindowsA
 tauri-plugin-updater = "2"
 # 動画ダウンロードの保存先ダイアログはデスクトップのみ。Android は Kotlin 側 SAF で別実装する。
 tauri-plugin-dialog = "2.9"
+# 二重起動の防止（2 つのプロセスが settings.json を互いに上書きするのを防ぐ）。
+tauri-plugin-single-instance = "2"
 
 # クリーンコード系の clippy lint（pedantic / nursery から選別）。`npm run lint:rust` は
 # `-D warnings` のため、ここで warn にしたものは CI では実質エラーになる。

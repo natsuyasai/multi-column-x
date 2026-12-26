@@ -315,6 +315,9 @@ pub fn spawn_pending_relaunch(app: &tauri::AppHandle) {
     let Some(prepared) = take_pending(&app.state::<PendingRelaunch>()) else {
         return;
     };
+    // tauri が二重起動の検出を解除するのはこのコールバックの後。先に解除しないと、
+    // 新プロセスが 2 つ目の起動と見なされてすぐ終わる。
+    tauri_plugin_single_instance::destroy(app);
     match spawn_detached(&prepared.launch, &prepared.passthrough) {
         Ok(child) => log::info!("relaunched AppImage (pid {})", child.id()),
         Err(e) => log::error!("failed to relaunch AppImage: {e}"),
@@ -631,6 +634,40 @@ mod shell_tests {
     fn 継承させたくないfdは3以上かつcloexecなしのものだけが昇順で選ばれる() {
         let entries = [(0, false), (2, false), (3, true), (5, false), (4, false)];
         assert_eq!(select_leaked_fds(&entries), vec![4, 5]);
+    }
+
+    /// 本番コードから、`signature` で始まる関数の本体（コメント行を除く）を返す。
+    fn body_of(signature: &str) -> String {
+        let code = include_str!("relaunch.rs")
+            .split("#[cfg(test)]")
+            .next()
+            .expect("split は必ず1要素以上を返す")
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("//"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let start = code
+            .find(signature)
+            .unwrap_or_else(|| panic!("{signature} が見つからない"));
+        let end = code[start..]
+            .find("\n}\n")
+            .expect("関数の終端が見つからない");
+        code[start..start + end].to_string()
+    }
+
+    fn position(body: &str, needle: &str) -> usize {
+        body.find(needle)
+            .unwrap_or_else(|| panic!("{needle} が見つからない"))
+    }
+
+    #[test]
+    fn appimageの再起動では二重起動の検出を解除してから新しいプロセスを起動する() {
+        // RunEvent::Exit の時点では旧プロセスがまだ起動中と見なされ、解除しないと新プロセスがすぐ終わる
+        let body = body_of("pub fn spawn_pending_relaunch(app:");
+        assert!(
+            position(&body, "tauri_plugin_single_instance::destroy(")
+                < position(&body, "spawn_detached(")
+        );
     }
 
     fn sample_prepared() -> PreparedRelaunch {

@@ -21,6 +21,12 @@ Android でアプリ起動直後〜ページ読み込み中に kill すると、
 - `save_settings` と desktop の `save_window_bounds`、拡張機能の保存などが並行しても一時ファイルが衝突しないよう、`save_store_atomically` が `SAVE_LOCK` を取る。`Store::save` を直接呼ぶ箇所を作らないこと。
 - **ストアの写し（`store.entries()`）は `SAVE_LOCK` の内側で取る**。外で取ると「A が写しを取る → B が値を入れて写しを取り、書き込む → A があとからロックして古い写しで上書きする」という順序が起こり、B の変更（拡張機能の設定・ウィンドウ位置など、別キーの値）がディスクから消える。TLA+ モデル（`.claude/skills/verify-settings-persistence`）の `finding-stale-ext` / `finding-stale-bounds` で見つかった。ロック内で取れば、後からロックした側は先に書いた側の変更を含む最新の写しを書く。写しの取得はメモリ上の複製だけなのでロック保持時間はほぼ変わらない。`settings_file.rs` の契約テスト（`保存の写しは排他の内側で取る`）がソース順を検査する。
   - 別スレッドからの `store.set` とロックの関係: 値を入れる操作自体はロックの外でよい（入れた後に必ず `save_store_atomically` を呼ぶので、その保存かそれより後の保存が最新を書く）。
+- **二重起動を防ぐ**（デスクトップ。`tauri-plugin-single-instance`）。`SAVE_LOCK` はプロセス内の排他なので、2つ起動すると、後から保存した方が古い設定全体で上書きし、追加したアカウントやカラムが消える。2つ目のプロセスは既存のメインウィンドウを前面に出して終わる。
+  - **最初のプラグインとして登録する**。2つ目のプロセスはプラグインの初期化で終わるため、`setup`（復旧・ストア生成）には到達しない。
+  - 判定は identifier 単位。開発ビルドや試験ビルドもインストール版と同じ identifier とデータを使うので、**同時には起動できない**（後から起動した方は、起動中のウィンドウを前面に出して終わる）。
+  - メインを閉じた後にほかのウィンドウが残ると、プロセスが残って起動し直せなくなる。独立ウィンドウを新設したら `windows_to_close_on_main_exit`（`lib.rs`）の対象に加える。
+  - 再起動: tauri の再起動は、検出を解除してから新プロセスを起動する。AppImage の再起動だけは自前で解除する（[linux-webview-notes.md](linux-webview-notes.md) の「AppImage の再起動」）。
+  - Linux で D-Bus のセッションバスに接続できない環境では検出できず、従来どおり起動する。
 - 復旧結果は `load_settings` が1回だけ `take()` する。`Unrecoverable` のときだけ既定値＋`loadFailed: true`＋`backupPath` を返し、フロントの既存通知（`useAppStore` の `settingsLoadNotice`。文言は `messages:settings.loadFailed.*`）を流用する。退避ファイル名は既存の `backup_file_name` を再利用する。
 
 ### 復旧ロジック
