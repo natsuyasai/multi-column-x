@@ -4666,6 +4666,126 @@ describe("inject/auto_reload 新しい X の検索ページの更新", () => {
   });
 });
 
+describe("inject/auto_reload デスクトップの通知ページの更新", () => {
+  let keyCount: number;
+  const countPeriodKey = (e: Event): void => {
+    if ((e as KeyboardEvent).key === ".") keyCount++;
+  };
+
+  beforeEach(async () => {
+    vi.resetModules();
+    await import("./auto_reload");
+    document.body.innerHTML = "";
+    invokeMock.mockClear();
+    setScrolling(0);
+    window.__TAURI_INTERNALS__ = {
+      metadata: { currentWebview: { label: "column-1" } },
+    };
+    window.__TAURI__ = { core: { invoke: invokeMock } };
+    vi.useFakeTimers();
+    setDocumentVisibility("visible");
+    keyCount = 0;
+    document.addEventListener("keydown", countPeriodKey);
+  });
+
+  afterEach(() => {
+    window.__multiColumnX?.disposeAutoReloadWatchers?.();
+    document.removeEventListener("keydown", countPeriodKey);
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    history.replaceState({}, "", "/");
+  });
+
+  function mountNotifications(
+    path = "/notifications",
+    posts = [buildPost({ id: "1900000000000000001" })],
+  ): HTMLElement {
+    history.replaceState({}, "", path);
+    const main = document.createElement("main");
+    main.appendChild(
+      buildTabList(["すべて", "@ポスト"], { selectedIndex: 0, tag: "a" }),
+    );
+    main.appendChild(buildTimelineSection(posts));
+    document.body.appendChild(main);
+    return main;
+  }
+
+  for (const path of ["/notifications", "/notifications/mentions"]) {
+    it(`手動更新は「.」キーで取得を促し、表示状態は偽装しない（${path}）`, async () => {
+      mountNotifications(path);
+      const states = recordVisibilityChanges();
+
+      window.__multiColumnX.triggerReload(true);
+      await vi.advanceTimersByTimeAsync(2000);
+
+      expect(keyCount).toBe(1);
+      expect(states).toEqual([]);
+    });
+
+    it(`自動更新は従来どおり表示状態の偽装で促し、「.」キーは送らない（${path}）`, async () => {
+      mountNotifications(path);
+      const states = recordVisibilityChanges();
+
+      window.__multiColumnX.triggerReload();
+      await vi.advanceTimersByTimeAsync(2000);
+
+      expect(keyCount).toBe(0);
+      expect(states).toEqual(["hidden", "visible"]);
+    });
+  }
+
+  it("入力中の手動更新は「.」キーを送らず、表示状態の偽装で促す", async () => {
+    const input = document.createElement("textarea");
+    mountNotifications().appendChild(input);
+    input.focus();
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    const states = recordVisibilityChanges();
+
+    window.__multiColumnX.triggerReload(true);
+    await vi.advanceTimersByTimeAsync(2000);
+
+    expect(keyCount).toBe(0);
+    expect(states).toEqual(["hidden", "visible"]);
+  });
+
+  it("旧画面の手動更新は「.」キーを送らず、表示状態の偽装で促す", async () => {
+    const cell = document.createElement("div");
+    cell.dataset.testid = "cellInnerDiv";
+    mountNotifications("/notifications", []).appendChild(cell);
+    const states = recordVisibilityChanges();
+
+    window.__multiColumnX.triggerReload(true);
+    await vi.advanceTimersByTimeAsync(2000);
+
+    expect(keyCount).toBe(0);
+    expect(states).toEqual(["hidden", "visible"]);
+  });
+
+  it("一覧が0件で新旧の画面を見分けられない手動更新は、「.」キーと偽装の両方で促す", async () => {
+    mountNotifications("/notifications", []);
+    const states = recordVisibilityChanges();
+
+    window.__multiColumnX.triggerReload(true);
+    await vi.advanceTimersByTimeAsync(2000);
+
+    expect(keyCount).toBe(1);
+    expect(states).toEqual(["hidden", "visible"]);
+  });
+
+  it("手動更新で届いた新着が X の挿入でずれても先頭へ戻す", async () => {
+    const main = mountNotifications();
+    window.__multiColumnX.triggerReload(true);
+
+    scrollingElementStub.scrollTop = 136;
+    (main.querySelector("ul") as HTMLElement).appendChild(
+      buildCell(1, buildPost({ id: "1900000000000000002" })),
+    );
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(scrollingElementStub.scrollTop).toBe(0);
+  });
+});
+
 describe("inject/auto_reload Android の新しい X の更新（プルして更新）", () => {
   class FakeTouch {
     identifier: number;
@@ -4829,6 +4949,7 @@ describe("inject/auto_reload Android の新しい X の更新（プルして更�
 
         expectPullGesture();
         expect(states).toEqual([]);
+        expect(keyLog).toEqual([]);
       });
 
       it(`自動更新は従来どおり表示状態の偽装で促し、プルは送らない（${path}）`, async () => {

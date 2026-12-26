@@ -834,10 +834,10 @@ export function createNotificationNewnessTracker(
    * X の「新しいポストを読み込む」ショートカット（「.」）を送る。
    * デスクトップの新しい X のタイムライン（フォロー中・リスト・検索）は focus・visibilitychange・
    * スクロール往復では取得を起こさず、このキーだけが取得（HomeLatestTimelineQuery /
-   * ListTimeline / SearchByRawQuery）を起こす（実測、Windows）。入力中のときは何も送らない。
+   * ListTimeline / SearchByRawQuery）を起こす（実測、Windows）。入力中のときは何も送らず、偽を返す。
    */
-  function dispatchRefreshShortcut(): void {
-    if (isTyping()) return;
+  function dispatchRefreshShortcut(): boolean {
+    if (isTyping()) return false;
     const focused = document.activeElement;
     withoutActiveElement(() => {
       for (const type of ["keydown", "keyup"]) {
@@ -850,6 +850,7 @@ export function createNotificationNewnessTracker(
     if (focused instanceof HTMLElement && xdom().isEditableTarget(focused)) {
       keepFocusAfterRefresh(focused);
     }
+    return true;
   }
 
   /**
@@ -1190,19 +1191,28 @@ export function createNotificationNewnessTracker(
   /**
    * 通知ページの更新。スクロールせず、X に「非表示から表示へ戻った」と認識させて取得を促す。
    * 実測（Windows）: スクロール往復では取得されず、この方式では約 7ms 後に取得される。
-   * Android の手動更新だけは、ほかのカラムと同じくプルで取得させる。偽装で直接起きるのは件数の取得で、
-   * 直前の取得から数秒以内だと一覧は取得されない（実測、Android）。利用者は続けて操作するので、
-   * 毎回一覧の取得が起きるプルを使い、始められないときだけ偽装で補う。
+   * 手動更新だけは、ほかのカラムと同じくプル（Android）か「.」キー（デスクトップ）で取得させる。
+   * 偽装で直接起きるのは件数の取得で、直前の取得から数秒以内だと一覧は取得されない（実測）。
+   * 利用者は続けて操作するので、毎回一覧の取得が起きる方法を使い、使えないときだけ偽装で補う。
    */
   function triggerNotificationsRefresh(isManual: boolean): void {
     // 手動のプルが取得を起こすので、重なった自動更新は見送る
     if (pullRunning) return;
-    const usesPull = isManual && isAndroidApp() && !hasLegacyCells();
     refreshNotifications(
-      usesPull
-        ? () => dispatchPullToRefresh(sendVisibilitySignal)
+      isManual && !hasLegacyCells()
+        ? sendManualNotificationsSignal
         : sendVisibilitySignal,
     );
+  }
+
+  function sendManualNotificationsSignal(): void {
+    if (isAndroidApp()) {
+      dispatchPullToRefresh(sendVisibilitySignal);
+      return;
+    }
+    const isSent = dispatchRefreshShortcut();
+    // 0 件だと新旧の画面を見分けられないので、両方送る
+    if (!isSent || !isNewTimelineDom()) sendVisibilitySignal();
   }
 
   /** 旧 X の画面か（一覧のセルが cellInnerDiv）。 */
