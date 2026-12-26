@@ -3,7 +3,6 @@ import { useTranslation } from "react-i18next";
 import styles from "./AppSettingsPanel.module.scss";
 import {
   groupCategories,
-  type DraftCategoryId,
   type SettingsCategoryDef,
   type SettingsCategoryId,
 } from "./settingsCategories";
@@ -11,7 +10,7 @@ import { CategoryStatusMark } from "./SettingsCategoryNav";
 
 interface SettingsCategoryListProps {
   categories: readonly SettingsCategoryDef[];
-  dirty: ReadonlySet<DraftCategoryId>;
+  dirty: ReadonlySet<SettingsCategoryId>;
   errorCategory: SettingsCategoryId | null;
   onOpen: (id: SettingsCategoryId) => void;
   /** カテゴリの行のラベルの横に出す注記（例: 通知オフ）。一覧は注記の意味を知らない */
@@ -50,7 +49,7 @@ export const SettingsCategoryList: React.FC<SettingsCategoryListProps> = ({
                       {t(`settings:panel.categories.${c.id}.label`)}
                       <CategoryStatusMark
                         error={errorCategory === c.id}
-                        unapplied={dirty.has(c.id as DraftCategoryId)}
+                        unapplied={dirty.has(c.id)}
                       />
                       {notices?.[c.id] && (
                         <span className={styles.categoryRowNotice}>

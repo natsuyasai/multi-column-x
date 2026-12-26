@@ -7,7 +7,7 @@ import { AppSettingsPanel } from "@/components/AppSettingsPanel/AppSettingsPanel
 import { IPC_COMMANDS } from "@/constants/ipc";
 import i18n from "@/i18n";
 import { useAppStore } from "@/store/useAppStore";
-import { installThemeTokens } from "@/test-utils/storyTheme";
+import { installAppReset, installThemeTokens } from "@/test-utils/storyTheme";
 import {
   expectAdjacentGap,
   expectTapTargets,
@@ -248,9 +248,11 @@ export const Default: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByText("アプリ設定")).toBeInTheDocument();
-    // カラム配置カテゴリに切り替えると表示順序セクションが表示される
+    // カラム配置カテゴリに切り替えると列の編集画面が表示される
     await openCategory(canvas, "カラム配置");
-    await expect(canvas.getByText("表示順序")).toBeInTheDocument();
+    await expect(
+      canvas.getByRole("button", { name: "列を追加" }),
+    ).toBeInTheDocument();
     // プリセットカテゴリに切り替えると保存セクションが表示される
     await openCategory(canvas, "プリセット");
     await expect(
@@ -1087,29 +1089,6 @@ export const AndroidFullscreen: Story = {
   },
 };
 
-export const DesktopPanelUnchanged: Story = {
-  name: "デスクトップではアプリ設定の見た目は従来どおり画面全体にならない",
-  decorators: [
-    (Story) => (
-      <ThemeRoot theme="dark">
-        <Story />
-      </ThemeRoot>
-    ),
-  ],
-  play: async ({ canvasElement }) => {
-    const panel = queryPanel(canvasElement);
-    const rect = panel.getBoundingClientRect();
-    await expect(rect.width).toBeLessThan(window.innerWidth);
-    await expect(rect.height).toBeLessThan(window.innerHeight);
-    await expect(
-      parseFloat(getComputedStyle(panel).borderTopLeftRadius),
-    ).toBeGreaterThan(0);
-    await expect(
-      parseFloat(getComputedStyle(panel).borderTopWidth),
-    ).toBeGreaterThan(0);
-  },
-};
-
 // 狭い画面（スマホ幅）を再現するため、vitest の browser 実行時だけ viewport を絞る。戻す関数を返す。
 // Storybook の画面上で開いた場合は viewport を変えられないので何もしない
 async function narrowViewport(width: number, height: number) {
@@ -1137,6 +1116,72 @@ function findScroller(panel: HTMLElement): HTMLElement {
   if (!scroller) throw new Error("スクロールする本文が見つかりません");
   return scroller;
 }
+
+/** 画面上で縦にスクロールできる状態になっている要素 */
+function verticalScrollers(panel: HTMLElement): HTMLElement[] {
+  return Array.from(panel.querySelectorAll<HTMLElement>("*")).filter((el) => {
+    const overflowY = getComputedStyle(el).overflowY;
+    return (
+      (overflowY === "auto" || overflowY === "scroll") &&
+      el.scrollHeight > el.clientHeight &&
+      el.tagName !== "TEXTAREA"
+    );
+  });
+}
+
+export const DesktopFullscreen: Story = {
+  name: "デスクトップは全面表示で、カラム配置以外の本文は48rem以下になる",
+  decorators: [
+    (Story) => (
+      <ThemeRoot theme="dark">
+        <Story />
+      </ThemeRoot>
+    ),
+  ],
+  play: async ({ canvasElement }) => {
+    const restoreViewport = await narrowViewport(1280, 720);
+    const restoreReset = installAppReset();
+    try {
+      const canvas = within(canvasElement);
+      const panel = queryPanel(canvasElement);
+      await expectFullscreenPanel(panel).toEqual(fullscreenExpected());
+
+      const region = canvas.getByRole("region");
+      const maxWidth =
+        48 * parseFloat(getComputedStyle(document.documentElement).fontSize);
+      const pageWidth = () =>
+        (region.firstElementChild as HTMLElement).getBoundingClientRect().width;
+
+      for (const label of [
+        "表示",
+        "閲覧・フィルタ",
+        "メディア",
+        "自動更新",
+        "カラム既定値",
+        "プリセット",
+        "バックアップ",
+        "メンテナンス",
+        "このアプリについて",
+      ]) {
+        await openCategory(canvas, label);
+        await expect(pageWidth()).toBeLessThanOrEqual(maxWidth);
+        // ヘッダーと下部の欄は固定し、スクロールするのはその間の本文だけ
+        for (const scroller of verticalScrollers(panel)) {
+          await expect(scroller).toBe(region);
+        }
+      }
+
+      await openCategory(canvas, "カラム配置");
+      await expect(pageWidth()).toBeGreaterThan(maxWidth);
+      await expect(
+        canvas.queryByRole("heading", { level: 3, name: "カラム配置" }),
+      ).not.toBeInTheDocument();
+    } finally {
+      restoreReset();
+      await restoreViewport();
+    }
+  },
+};
 
 export const AndroidHeaderFixedBodyScrolls: Story = {
   name: "Android全画面ではヘッダーが固定されカテゴリ一覧の本文だけがスクロールする",
@@ -1612,3 +1657,188 @@ export const NotificationsOffDetailDark: Story = notificationsOffStory(
   "dark",
   true,
 );
+
+// 1段6列の2段になる11列（各2枚以下・未割当なし・長い名前を含む）
+const elevenLaneColumns: Column[] = Array.from({ length: 11 }, (_, i) => i + 1)
+  .flatMap((gridCol) =>
+    [1, 2].map((gridRow) => ({
+      ...columns[0],
+      id: `lane${gridCol}-${gridRow}`,
+      gridCol,
+      gridRow,
+      order: (gridCol - 1) * 2 + gridRow - 1,
+    })),
+  )
+  .map((column): Column => {
+    // 上の段は表示名なし（2行表示）、下の段は長い表示名や固定高さを混ぜる
+    if (column.gridRow === 1) return column;
+    return column.gridCol % 2 === 0
+      ? {
+          ...column,
+          label: "とても長い表示名を付けたカラムの確認用ラベル",
+          heightMode: "fixed",
+          heightValue: 30,
+          heightUnit: "%",
+        }
+      : { ...column, heightMode: "fixed", heightValue: 500, heightUnit: "px" };
+  });
+
+export const NarrowElevenLanes: Story = {
+  name: "600×400 で11列がスクロールせず1段6列の2段で表示される",
+  args: { columns: elevenLaneColumns },
+  decorators: [
+    (Story) => (
+      <ThemeRoot theme="dark">
+        <Story />
+      </ThemeRoot>
+    ),
+  ],
+  play: async ({ canvasElement }) => {
+    const restoreViewport = await narrowViewport(600, 400);
+    const restoreReset = installAppReset();
+    try {
+      const canvas = within(canvasElement);
+      await userEvent.click(
+        await canvas.findByRole("button", { name: "表示", expanded: false }),
+      );
+      await userEvent.click(
+        within(
+          canvas.getByRole("dialog", { name: "設定のカテゴリ" }),
+        ).getByRole("button", { name: /^カラム配置/ }),
+      );
+
+      const region = canvas.getByRole("region", { name: "カラム配置" });
+      await expect(region.scrollHeight).toBeLessThanOrEqual(
+        region.clientHeight,
+      );
+      await expect(region.scrollWidth).toBeLessThanOrEqual(region.clientWidth);
+      const tops = Array.from({ length: 11 }, (_, i) => {
+        return canvas.getByTestId(`lane-${i + 1}`).offsetTop;
+      });
+      await expect(new Set(tops).size).toBe(2);
+      await expect(tops.filter((top) => top === tops[0])).toHaveLength(6);
+      // 列番号が省略されず読める
+      for (let col = 1; col <= 11; col++) {
+        const title = canvas.getByRole("button", { name: `列 ${col}` });
+        await expect(title.scrollWidth).toBeLessThanOrEqual(title.clientWidth);
+      }
+    } finally {
+      restoreReset();
+      await restoreViewport();
+    }
+  },
+};
+
+/**
+ * 600×400 でカテゴリの一覧を開き、横にはみ出さないことと、スクロールバーの配色がテーマに従うことを確かめる。
+ * ヘッドレスのテストはスクロールバーを描かず、実機の横バー（縦バーが出た分だけ一時的に幅が足りなくなって残る）は
+ * 再現しないため、横方向は overflow-x の指定で確かめる
+ */
+async function expectCategoryMenuScrollbar(
+  canvasElement: HTMLElement,
+  theme: "light" | "dark",
+) {
+  const restoreViewport = await narrowViewport(600, 400);
+  const restoreReset = installAppReset();
+  try {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "表示", expanded: false }),
+    );
+    const list = canvas.getByRole("dialog", { name: "設定のカテゴリ" });
+    // 一覧が縦にスクロールする高さであること（前提）
+    await expect(list.scrollHeight).toBeGreaterThan(list.clientHeight);
+    await expect(list.scrollWidth).toBeLessThanOrEqual(list.clientWidth);
+    const style = getComputedStyle(list);
+    const borderY =
+      parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth);
+    await expect(list.offsetHeight - list.clientHeight).toBe(borderY);
+    await expect(style.overflowX).toBe("hidden");
+    await expect(style.colorScheme).toBe(theme);
+  } finally {
+    restoreReset();
+    await restoreViewport();
+  }
+}
+
+function categoryMenuScrollbarStory(
+  name: string,
+  theme: "light" | "dark",
+): Story {
+  return {
+    name,
+    decorators: [
+      (Story) => (
+        <ThemeRoot theme={theme}>
+          <Story />
+        </ThemeRoot>
+      ),
+    ],
+    play: async ({ canvasElement }) => {
+      await expectCategoryMenuScrollbar(canvasElement, theme);
+    },
+  };
+}
+
+export const CategoryMenuScrollbarDark = categoryMenuScrollbarStory(
+  "ダークテーマのカテゴリ一覧は横スクロールせず、スクロールバーも暗い配色になる",
+  "dark",
+);
+
+export const CategoryMenuScrollbarLight = categoryMenuScrollbarStory(
+  "ライトテーマのカテゴリ一覧は横スクロールせず、スクロールバーも明るい配色になる",
+  "light",
+);
+
+/** 11列が最小幅で1段に並ぶ幅で、どの列の見出しも省略されないことを確かめる */
+async function expectLaneTitlesNotTruncated(
+  canvasElement: HTMLElement,
+  categoryName: RegExp,
+) {
+  const restoreViewport = await narrowViewport(1240, 600);
+  const restoreReset = installAppReset();
+  try {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      await canvas.findByRole("button", { name: categoryName }),
+    );
+    const lanes = Array.from({ length: 11 }, (_, i) =>
+      canvas.getByTestId(`lane-${i + 1}`),
+    );
+    await expect(new Set(lanes.map((lane) => lane.offsetTop)).size).toBe(1);
+    const truncated = lanes
+      .map((lane) => lane.querySelector("button") as HTMLElement)
+      .filter((title) => title.scrollWidth > title.clientWidth)
+      .map(
+        (title) =>
+          `${title.textContent}: ${title.scrollWidth} > ${title.clientWidth}`,
+      );
+    await expect(truncated).toEqual([]);
+  } finally {
+    restoreReset();
+    await restoreViewport();
+  }
+}
+
+export const OneRowElevenLanes: Story = {
+  name: "11列が1段に並ぶ幅でも列の見出しが省略されない",
+  args: { columns: elevenLaneColumns },
+  play: async ({ canvasElement }) => {
+    await expectLaneTitlesNotTruncated(canvasElement, /^カラム配置/);
+  },
+};
+
+export const OneRowElevenLanesEnglish: Story = {
+  name: "英語表示でも11列の列の見出しが省略されない",
+  args: { columns: elevenLaneColumns },
+  decorators: [
+    (Story) => {
+      // グローバル decorator が適用する locale より後に評価されるため、ここで英語を強制する
+      void i18n.changeLanguage("en");
+      return <Story />;
+    },
+  ],
+  play: async ({ canvasElement }) => {
+    await expectLaneTitlesNotTruncated(canvasElement, /^Column layout/i);
+  },
+};

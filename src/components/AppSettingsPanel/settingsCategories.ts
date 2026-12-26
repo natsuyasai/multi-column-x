@@ -11,8 +11,8 @@ export type SettingsCategoryId =
   | "maintenance"
   | "about";
 type SettingsNavGroupId = "general" | "columns" | "dataExtensions" | "app";
-/** draft=共有下書き＋フッターの適用 / own=ページ内で適用（カラム配置）/ instant=即時反映 */
-type CategoryApplyMode = "draft" | "own" | "instant";
+/** draft=共有下書き＋フッターの適用 / layout=下部欄で適用（カラム配置）/ instant=即時反映 */
+type CategoryApplyMode = "draft" | "layout" | "instant";
 
 export interface SettingsCategoryDef {
   id: SettingsCategoryId;
@@ -27,7 +27,7 @@ const SETTINGS_CATEGORIES: readonly SettingsCategoryDef[] = [
   { id: "autoReload", group: "general", mode: "draft" },
   { id: "columnDefaults", group: "general", mode: "draft" },
   { id: "android", group: "general", mode: "draft" },
-  { id: "layout", group: "columns", mode: "own" },
+  { id: "layout", group: "columns", mode: "layout" },
   { id: "presets", group: "columns", mode: "instant" },
   { id: "extensions", group: "dataExtensions", mode: "instant" },
   { id: "backup", group: "dataExtensions", mode: "instant" },

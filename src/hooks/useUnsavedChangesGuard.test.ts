@@ -44,4 +44,32 @@ describe("useUnsavedChangesGuard", () => {
     expect(onClose).not.toHaveBeenCalled();
     expect(result.current.confirmOpen).toBe(false);
   });
+
+  it("requestLeave の確認で破棄を選ぶと onClose ではなく指定した離脱先を呼ぶ", () => {
+    const onClose = vi.fn();
+    const leave = vi.fn();
+    const { result } = renderHook(() => useUnsavedChangesGuard(true, onClose));
+
+    act(() => result.current.requestLeave(leave));
+    expect(result.current.confirmOpen).toBe(true);
+    expect(leave).not.toHaveBeenCalled();
+    act(() => result.current.confirmDiscard());
+
+    expect(leave).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("requestLeave の確認で戻るを選ぶと離脱先を呼ばず、次の閉じる操作は onClose を呼ぶ", () => {
+    const onClose = vi.fn();
+    const leave = vi.fn();
+    const { result } = renderHook(() => useUnsavedChangesGuard(true, onClose));
+
+    act(() => result.current.requestLeave(leave));
+    act(() => result.current.cancelConfirm());
+    act(() => result.current.requestClose());
+    act(() => result.current.confirmDiscard());
+
+    expect(leave).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 });

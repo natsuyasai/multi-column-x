@@ -21,6 +21,15 @@ interface UseAppSettingsDraftOptions {
   t: AppTFunction;
   /** 入力エラーで適用できなかったとき（エラーのあるカテゴリへ切り替える） */
   onValidationError: () => void;
+  layout: LayoutApply;
+}
+
+/** 別の下書きを持つカラム配置の、共有下書きと一緒に適用するための情報 */
+interface LayoutApply {
+  dirty: boolean;
+  /** true の間は何も適用しない（未割当のカラムがある） */
+  blocked: boolean;
+  apply: () => void;
 }
 
 /**
@@ -32,6 +41,7 @@ export function useAppSettingsDraft({
   onClose,
   t,
   onValidationError,
+  layout,
 }: UseAppSettingsDraftOptions) {
   const [initialDraft, setInitialDraft] = useState<SettingsDraft>(() =>
     createSettingsDraft(settings),
@@ -52,7 +62,7 @@ export function useAppSettingsDraft({
     () => dirtyCategories(initialDraft, draft),
     [initialDraft, draft],
   );
-  const guard = useUnsavedChangesGuard(dirty.size > 0, onClose);
+  const guard = useUnsavedChangesGuard(dirty.size > 0 || layout.dirty, onClose);
   // 確認メッセージ自身が Esc を処理するため、表示中はパネル側の Esc を無効にする
   const noop = useCallback(() => {}, []);
   const [ngWordsError, setNgWordsError] = useState<string | null>(null);
@@ -76,6 +86,8 @@ export function useAppSettingsDraft({
   const errorCategory = hasValidationError ? VALIDATION_ERROR_CATEGORY : null;
 
   const handleApply = () => {
+    // ボタンは押せないが、入力欄の Enter からも呼ばれる
+    if (layout.blocked) return;
     const validation = validateDraftLists(
       draft.globalNgWordsText,
       draft.globalRepostHiddenUserIdsText,
@@ -93,12 +105,16 @@ export function useAppSettingsDraft({
     }
     setNgWordsError(null);
     setRepostHiddenUserIdsError(null);
-    onApply(
-      toGlobalSettingsPatch(draft, {
-        ngWords: validation.ngWords,
-        repostHiddenUserIds: validation.repostHiddenUserIds,
-      }),
-    );
+    // 全体設定の適用は WebView の作り直しを判定するので、配置を先に反映する
+    if (layout.dirty) layout.apply();
+    if (!layout.dirty || dirty.size > 0) {
+      onApply(
+        toGlobalSettingsPatch(draft, {
+          ngWords: validation.ngWords,
+          repostHiddenUserIds: validation.repostHiddenUserIds,
+        }),
+      );
+    }
     onClose();
   };
 

@@ -1,4 +1,4 @@
-import React, { useId } from "react";
+import React, { useId, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { ModalDialog } from "@/components/ModalDialog/ModalDialog";
 import type { AppTFunction } from "@/i18n/types";
@@ -51,6 +51,8 @@ import {
   LinuxVideoPlaybackSection,
   type H264SettingsInfo,
 } from "./LinuxVideoPlaybackSection";
+import { PanelFooter } from "./PanelFooter";
+import { PanelHeader } from "./PanelHeader";
 import { PresetsTab } from "./PresetsTab";
 import {
   visibleCategories,
@@ -65,7 +67,12 @@ import {
   type SettingsDraft,
 } from "./settingsDraft";
 import { useAppSettingsDraft } from "./useAppSettingsDraft";
+import {
+  useColumnLayoutDraft,
+  type ColumnLayoutDraft,
+} from "./useColumnLayoutDraft";
 import { useDataDirectoryDeletionRetry } from "./useDataDirectoryDeletionRetry";
+import { useNavCollapsed } from "./useNavCollapsed";
 import { useSettingsCategoryNavigation } from "./useSettingsCategoryNavigation";
 import {
   useVideoNotificationGuide,
@@ -127,6 +134,8 @@ interface CategoryRenderContext extends AppSettingsPanelProps {
   backup: ReturnType<typeof useBackupFlow>;
   notificationGuide: VideoNotificationGuide;
   dataDirectoryDeletionRetry: ReturnType<typeof useDataDirectoryDeletionRetry>;
+  layout: ColumnLayoutDraft;
+  onDraggingChange: (dragging: boolean) => void;
 }
 
 function renderDisplayCategory(ctx: CategoryRenderContext): React.ReactNode {
@@ -187,12 +196,9 @@ function renderLayoutCategory(ctx: CategoryRenderContext): React.ReactNode {
     <ColumnLayoutTab
       columns={ctx.columns}
       accounts={ctx.accounts}
-      onApply={(updatedColumns) => {
-        ctx.onApplyLayout(updatedColumns);
-        ctx.onClose();
-      }}
-      onCancel={ctx.onClose}
+      layout={ctx.layout}
       isMobile={ctx.isMobile}
+      onDraggingChange={ctx.onDraggingChange}
     />
   );
 }
@@ -334,6 +340,15 @@ function renderCategory(
   }
 }
 
+/** この環境で表示するカテゴリ */
+function categoriesFor(isMobile: boolean): SettingsCategoryDef[] {
+  const platform = currentPlatformName();
+  return visibleCategories({
+    isMobile,
+    extensionsSupported: isExtensionsSupported(platform, isMobile),
+  });
+}
+
 /** 一覧の行に出す注記。通知を表示できないときは「Android専用」に「通知オフ」を出す */
 function categoryNotices(
   notificationsBlocked: boolean,
@@ -367,89 +382,83 @@ function renderCategoryPage(
   );
 }
 
-interface PanelHeaderProps {
-  titleId: string;
-  title: string;
-  /** Android の詳細画面表示中なら戻るボタンを出す */
-  showBack: boolean;
-  onBack: () => void;
-  onRequestClose: () => void;
+interface PanelBodyProps {
+  isMobile: boolean;
+  shownDef: SettingsCategoryDef | undefined;
+  page: React.ReactNode;
+  /** Android の一覧と、デスクトップのサイドナビに渡す内容 */
+  list: React.ComponentProps<typeof SettingsCategoryList>;
+  current: SettingsCategoryId;
+  onSelect: (id: SettingsCategoryId) => void;
+  navId: string;
+  /** 左ナビを出さない（ヘッダーのカテゴリボタンに替わる） */
+  navCollapsed: boolean;
 }
 
-const PanelHeader: React.FC<PanelHeaderProps> = ({
-  titleId,
-  title,
-  showBack,
-  onBack,
-  onRequestClose,
+/** ヘッダーと下部の欄の間。Android は一覧か詳細、デスクトップはサイドナビと本文 */
+const PanelBody: React.FC<PanelBodyProps> = ({
+  isMobile,
+  shownDef,
+  page,
+  list,
+  current,
+  onSelect,
+  navId,
+  navCollapsed,
 }) => {
   const { t } = useTranslation();
-  return (
-    <div className={styles.header}>
-      <div className={styles.headerMain}>
-        {showBack && (
-          <button
-            type="button"
-            className={styles.backBtn}
-            onClick={onBack}
-            aria-label={t("settings:panel.actions.back")}
-          >
-            ‹
-          </button>
-        )}
-        <h2 id={titleId} className={styles.title}>
-          {title}
-        </h2>
+  const navItemId = (id: SettingsCategoryId) => `${navId}-nav-${id}`;
+  const currentLabel = t(`settings:panel.categories.${current}.label`);
+  // カラム配置は全幅を使い、高さを確保するため見出しも出さない（region の名前はナビ項目が持つ）
+  const isFullPage = shownDef?.id === "layout";
+
+  if (isMobile) {
+    return (
+      <div className={styles.content}>
+        {shownDef ? page : <SettingsCategoryList {...list} />}
       </div>
-      <button
-        type="button"
-        className={styles.closeBtn}
-        onClick={onRequestClose}
-        aria-label={t("settings:panel.close")}
-      >
-        ✕
-      </button>
-    </div>
-  );
-};
-
-interface PanelFooterProps {
-  showApplyFooter: boolean;
-  onCancel: () => void;
-  onApply: () => void;
-  onRequestClose: () => void;
-}
-
-const PanelFooter: React.FC<PanelFooterProps> = ({
-  showApplyFooter,
-  onCancel,
-  onApply,
-  onRequestClose,
-}) => {
-  const { t } = useTranslation();
+    );
+  }
   return (
-    <div className={styles.actions}>
-      {showApplyFooter ? (
-        <>
-          <button type="button" className={styles.cancelBtn} onClick={onCancel}>
-            {t("settings:panel.actions.cancel")}
-          </button>
-          <button type="button" className={styles.applyBtn} onClick={onApply}>
-            {t("settings:panel.actions.apply")}
-          </button>
-        </>
-      ) : (
-        <button
-          type="button"
-          className={styles.cancelBtn}
-          onClick={onRequestClose}
-        >
-          {t("settings:panel.actions.close")}
-        </button>
+    <div className={styles.body}>
+      {!navCollapsed && (
+        <SettingsCategoryNav
+          categories={list.categories}
+          current={current}
+          dirty={list.dirty}
+          errorCategory={list.errorCategory}
+          itemId={navItemId}
+          onSelect={onSelect}
+        />
       )}
+      <div
+        className={styles.content}
+        id={`${navId}-panel`}
+        role="region"
+        aria-labelledby={navCollapsed ? undefined : navItemId(current)}
+        aria-label={navCollapsed ? currentLabel : undefined}
+      >
+        <div className={isFullPage ? styles.pageFull : styles.pageLimited}>
+          {shownDef && !isFullPage && !navCollapsed && (
+            <h3 className={styles.pageTitle}>{currentLabel}</h3>
+          )}
+          {page}
+        </div>
+      </div>
     </div>
   );
 };
+
+/** カラム配置のドラッグ中は、Esc でダイアログを閉じずドラッグの取り消しに使う */
+function useDraggingFlag() {
+  const draggingRef = useRef(false);
+  return {
+    isDragging: () => draggingRef.current,
+    onDraggingChange: (dragging: boolean) => {
+      draggingRef.current = dragging;
+    },
+  };
+}
 
 export const AppSettingsPanel: React.FC<AppSettingsPanelProps> = (props) => {
   const {
@@ -458,7 +467,6 @@ export const AppSettingsPanel: React.FC<AppSettingsPanelProps> = (props) => {
     onApplyColumnDefaults,
     onReplaceColumnsAndRecreate,
     onClose,
-    onRetryDataDirectoryDeletion,
     isLinux = false,
   } = props;
   const { t } = useTranslation();
@@ -466,15 +474,12 @@ export const AppSettingsPanel: React.FC<AppSettingsPanelProps> = (props) => {
   const { savePreset, deletePreset } = useAppStore();
   const titleId = useId();
   const navId = useId();
-  const extensionsSupported = isExtensionsSupported(
-    currentPlatformName(),
-    isMobile,
-  );
+  const { panelRef, navCollapsed } = useNavCollapsed(isMobile);
   const backup = useBackupFlow(onReplaceColumnsAndRecreate, onClose);
   // 一覧と詳細で共有するため、パネルで 1 回だけ確認する（デスクトップでは問い合わせない）
   const notificationGuide = useVideoNotificationGuide(isMobile);
 
-  const categories = visibleCategories({ isMobile, extensionsSupported });
+  const categories = categoriesFor(isMobile);
   const {
     activeCategory,
     setActiveCategory,
@@ -482,6 +487,10 @@ export const AppSettingsPanel: React.FC<AppSettingsPanelProps> = (props) => {
     setMobileDetail,
     showValidationErrorCategory,
   } = useSettingsCategoryNavigation(isMobile);
+  const layout = useColumnLayoutDraft(props.columns);
+  const dragging = useDraggingFlag();
+  // Android は並び順だけを変えるので、未割当があっても適用できる
+  const blockingUnassignedCount = isMobile ? 0 : layout.unassignedCount;
   const {
     draft,
     set,
@@ -499,18 +508,19 @@ export const AppSettingsPanel: React.FC<AppSettingsPanelProps> = (props) => {
     onClose,
     t,
     onValidationError: showValidationErrorCategory,
+    layout: {
+      dirty: layout.dirty,
+      blocked: blockingUnassignedCount > 0,
+      apply: () => props.onApplyLayout(layout.merge(props.columns)),
+    },
   });
+  const unapplied: ReadonlySet<SettingsCategoryId> = layout.dirty
+    ? new Set<SettingsCategoryId>([...dirty, "layout"])
+    : dirty;
 
   const dataDirectoryDeletionRetry = useDataDirectoryDeletionRetry(
-    onRetryDataDirectoryDeletion,
+    props.onRetryDataDirectoryDeletion,
   );
-
-  const handleApplyColumnDefaults = () => {
-    onApplyColumnDefaults(toColumnDefaults(draft));
-  };
-
-  const navItemId = (id: SettingsCategoryId) => `${navId}-nav-${id}`;
-  const panelId = `${navId}-panel`;
 
   /** 一覧（Android）なら null。それ以外は表示中のカテゴリ */
   const shownCategory = isMobile ? mobileDetail : activeCategory;
@@ -524,84 +534,80 @@ export const AppSettingsPanel: React.FC<AppSettingsPanelProps> = (props) => {
     set,
     ngWordsError,
     repostHiddenUserIdsError,
-    onApplyDefaultsToAllColumns: handleApplyColumnDefaults,
+    onApplyDefaultsToAllColumns: () =>
+      onApplyColumnDefaults(toColumnDefaults(draft)),
     savePreset,
     deletePreset,
     backup,
     notificationGuide,
     dataDirectoryDeletionRetry,
+    layout,
+    onDraggingChange: dragging.onDraggingChange,
+    onOpenOfficialSettings: () => {
+      if (layout.dirty) guard.requestLeave(props.onOpenOfficialSettings);
+      else props.onOpenOfficialSettings();
+    },
   };
 
-  const renderPage = () =>
-    renderCategoryPage(shownDef, renderContext, handleApply);
-
-  // 下書き対象のカテゴリ、または Android の一覧（未適用の変更・エラーがあるとき）だけ「キャンセル / 適用」を出す
-  const showApplyFooter = shownDef
-    ? shownDef.mode === "draft"
-    : isMobile && (dirty.size > 0 || hasValidationError);
-
-  const mobileDetailDef = isMobile ? shownDef : undefined;
-  const headerTitle = mobileDetailDef
-    ? t(`settings:panel.categories.${mobileDetailDef.id}.label`)
-    : t("settings:panel.title");
+  // 下書きを持つカテゴリを表示中か、未適用の変更・エラーがあれば「キャンセル / 適用」を出す
+  const showApplyFooter =
+    shownDef?.mode === "draft" ||
+    shownDef?.mode === "layout" ||
+    unapplied.size > 0 ||
+    hasValidationError;
 
   return (
     <ModalDialog
       className={styles.overlay}
       aria-labelledby={titleId}
       onEscape={guard.confirmOpen ? noop : guard.requestClose}
+      passEscape={dragging.isDragging}
     >
-      <div className={styles.panel}>
+      <div className={styles.panel} ref={panelRef}>
         <PanelHeader
           titleId={titleId}
-          title={headerTitle}
-          showBack={mobileDetailDef !== undefined}
+          detailCategory={isMobile ? shownDef?.id : undefined}
           onBack={() => setMobileDetail(null)}
           onRequestClose={guard.requestClose}
+          categoryMenu={
+            navCollapsed
+              ? {
+                  categories,
+                  current: activeCategory,
+                  dirty: unapplied,
+                  errorCategory,
+                  onSelect: setActiveCategory,
+                }
+              : undefined
+          }
         />
 
-        {isMobile ? (
-          <div className={styles.content}>
-            {shownDef ? (
-              renderPage()
-            ) : (
-              <SettingsCategoryList
-                categories={categories}
-                dirty={dirty}
-                errorCategory={errorCategory}
-                onOpen={setMobileDetail}
-                notices={categoryNotices(notificationGuide.blocked, t)}
-              />
-            )}
-          </div>
-        ) : (
-          <div className={styles.body}>
-            <SettingsCategoryNav
-              categories={categories}
-              current={activeCategory}
-              dirty={dirty}
-              errorCategory={errorCategory}
-              itemId={navItemId}
-              onSelect={setActiveCategory}
-            />
-            <div
-              className={styles.content}
-              id={panelId}
-              role="region"
-              aria-labelledby={navItemId(activeCategory)}
-            >
-              {shownDef && (
-                <h3 className={styles.pageTitle}>
-                  {t(`settings:panel.categories.${shownDef.id}.label`)}
-                </h3>
-              )}
-              {renderPage()}
-            </div>
-          </div>
-        )}
+        <PanelBody
+          isMobile={isMobile}
+          shownDef={shownDef}
+          page={renderCategoryPage(shownDef, renderContext, handleApply)}
+          list={{
+            categories,
+            dirty: unapplied,
+            errorCategory,
+            onOpen: setMobileDetail,
+            notices: categoryNotices(notificationGuide.blocked, t),
+          }}
+          current={activeCategory}
+          onSelect={setActiveCategory}
+          navId={navId}
+          navCollapsed={navCollapsed}
+        />
 
         <PanelFooter
           showApplyFooter={showApplyFooter}
+          changedCount={layout.changedCount}
+          blockingUnassignedCount={blockingUnassignedCount}
+          revert={
+            shownCategory === "layout"
+              ? { disabled: !layout.dirty, onRevert: layout.reset }
+              : undefined
+          }
           onCancel={onClose}
           onApply={handleApply}
           onRequestClose={guard.requestClose}
