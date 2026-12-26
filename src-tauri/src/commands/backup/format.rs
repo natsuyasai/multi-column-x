@@ -9,9 +9,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::commands::settings::{
-    deserialize_auto_reload_account_max_starts, migrate_auto_reload_settings, AccountData,
-    AppSettingsData, AutoReloadTiming, ColumnData, ColumnPresetData, ColumnSettings,
-    GlobalSettingsData, MediaPreviewMaxSize, PopupWindowBoundsMode,
+    deserialize_auto_reload_account_max_starts, deserialize_default_auto_reload_interval,
+    deserialize_mobile_column_count, deserialize_swipe_area_height, deserialize_swipe_area_opacity,
+    migrate_auto_reload_settings, AccountData, AppSettingsData, AutoReloadTiming, ColumnData,
+    ColumnPresetData, ColumnSettings, GlobalSettingsData, MediaPreviewMaxSize,
+    PopupWindowBoundsMode,
 };
 
 /// ファイル先頭の形式識別子。
@@ -240,7 +242,10 @@ pub struct BackupGlobalSettings {
     pub default_account_id: Option<String>,
     #[serde(rename = "defaultAutoReloadEnabled")]
     pub default_auto_reload_enabled: bool,
-    #[serde(rename = "defaultAutoReloadInterval")]
+    #[serde(
+        rename = "defaultAutoReloadInterval",
+        deserialize_with = "deserialize_default_auto_reload_interval"
+    )]
     pub default_auto_reload_interval: u32,
     #[serde(rename = "popupEscCloseEnabled")]
     pub popup_esc_close_enabled: bool,
@@ -311,13 +316,22 @@ pub struct BackupGlobalSettings {
     pub use_x_app_for_compose: bool,
     #[serde(rename = "mobileSwipeAreaEnabled")]
     pub mobile_swipe_area_enabled: bool,
-    #[serde(rename = "mobileSwipeAreaHeight")]
+    #[serde(
+        rename = "mobileSwipeAreaHeight",
+        deserialize_with = "deserialize_swipe_area_height"
+    )]
     pub mobile_swipe_area_height: u32,
-    #[serde(rename = "mobileSwipeAreaOpacity")]
+    #[serde(
+        rename = "mobileSwipeAreaOpacity",
+        deserialize_with = "deserialize_swipe_area_opacity"
+    )]
     pub mobile_swipe_area_opacity: u8,
     #[serde(rename = "mobileTwoColumnEnabled")]
     pub mobile_two_column_enabled: bool,
-    #[serde(rename = "mobileColumnCount")]
+    #[serde(
+        rename = "mobileColumnCount",
+        deserialize_with = "deserialize_mobile_column_count"
+    )]
     pub mobile_column_count: u8,
     pub presets: Vec<BackupPreset>,
     #[serde(rename = "ngWords")]

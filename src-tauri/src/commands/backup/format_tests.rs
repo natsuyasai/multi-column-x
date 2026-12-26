@@ -932,3 +932,24 @@ fn ピンの値はバックアップに含まれて復元される() {
         .apply_onto(&GlobalSettingsData::default());
     assert!(!restored.compose_keep_open);
 }
+
+#[test]
+fn 数値が小数や範囲外のバックアップは補正して読み込める() {
+    let mut value = envelope(vec![column_json("c1", "A")]);
+    value["columns"][0]["settings"] = json!({ "autoReloadInterval": 60.5 });
+    value["globalSettings"] = json!({
+        "defaultAutoReloadInterval": -5,
+        "mobileSwipeAreaHeight": 20.5,
+        "mobileSwipeAreaOpacity": 150,
+        "mobileColumnCount": 9,
+    });
+
+    let parsed = parse_value(&value).expect("補正して読み込める");
+
+    assert_eq!(parsed["columns"][0]["settings"]["autoReloadInterval"], 61);
+    let global = &parsed["globalSettings"];
+    assert_eq!(global["defaultAutoReloadInterval"], 10);
+    assert_eq!(global["mobileSwipeAreaHeight"], 21);
+    assert_eq!(global["mobileSwipeAreaOpacity"], 100);
+    assert_eq!(global["mobileColumnCount"], 6);
+}
