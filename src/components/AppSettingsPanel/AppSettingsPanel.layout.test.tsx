@@ -43,6 +43,7 @@ const baseGlobalSettings: GlobalSettings = {
   defaultScrollPosRestoreEnabled: false,
   defaultColumnCustomCSS: "",
   popupEscCloseEnabled: true,
+  composeKeepOpen: true,
   videoAutoPlayStopEnabled: true,
   imagePopupEnabled: true,
   videoPopupEnabled: true,
