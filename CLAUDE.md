@@ -2,7 +2,7 @@
 
 ## プロジェクト概要
 
-Multi Column X — TweetDeck スタイルの Twitter/X クライアント（Tauri v2 製）。React 19 + TypeScript フロントエンドと Rust バックエンドで構成し、デスクトップ（Windows/Mac/Linux）と Android に対応する。
+Multi Column X — TweetDeck スタイルの Twitter/X クライアント（Tauri v2 製）。React 19 + TypeScript フロントエンドと Rust バックエンドで構成し、デスクトップ（Windows/Linux。macOS は配布対象外で、コードに条件分岐が残るのみ）と Android に対応する。
 
 - 概要は `README.md`、コードだけでは判断できない設計判断・落とし穴は `docs/development/`（索引は `docs/development/README.md`）を参照。コードから分かることはコードを正とし、docs には書かない
 - **着手前（計画時）に索引から変更領域のノートを選んで読む。** 領域ごとの必須ルールは `.claude/rules/*.md` にあり、対象ファイルを Read / Edit / Write したときに読み込まれる。CodeGraph やシェル経由で見ただけでは読み込まれないことがあるため、計画時は該当するルールも直接読む
