@@ -34,6 +34,7 @@ const CONCAT_TARGETS = [
   "video_long_press_menu",
   "media_preview",
   "api_rate_limit_monitor",
+  "emoji_font_fix",
 ];
 
 // mod.rs の build_popup_init_script / popup_media_preview_script / compose_window_script が連結する対象
@@ -57,6 +58,29 @@ const built = import.meta.glob("../*.js", {
 }) as Record<string, string>;
 
 const hasBuilt = Object.keys(built).length > 0;
+
+const modRs = Object.values(
+  import.meta.glob("../mod.rs", {
+    query: "?raw",
+    import: "default",
+    eager: true,
+  }) as Record<string, string>,
+)[0];
+
+// ソースだけを読むのでビルド前でも検証する
+describe("連結の検証対象の一覧", () => {
+  it("mod.rsがinclude_strで取り込むスクリプトはすべて連結の検証対象にある", () => {
+    const production = modRs.split("#[cfg(test)]")[0];
+    const included = Array.from(
+      production.matchAll(/include_str!\(\s*"([^"]+)\.js"/g),
+      (match) => match[1],
+    );
+
+    expect(included.length).toBeGreaterThan(0);
+    const targets = new Set([...CONCAT_TARGETS, ...POPUP_CONCAT_TARGETS]);
+    expect(included.filter((name) => !targets.has(name))).toEqual([]);
+  });
+});
 
 describe.skipIf(!hasBuilt)("注入スクリプトの連結", () => {
   it("注入スクリプトを連結してもトップレベル宣言が衝突しない", () => {
