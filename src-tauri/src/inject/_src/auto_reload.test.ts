@@ -3818,6 +3818,43 @@ describe("inject/auto_reload 新しい X の画面の更新", () => {
       },
     );
 
+    it("更新で一覧が入れ替わっても、新しい先頭の投稿で X の挿入と見分けて押す", async () => {
+      const { showPill, clicks } = mountAndWatch();
+      placeFirstPost(100);
+      window.__multiColumnX.triggerReload();
+
+      const list = document.querySelector("section ul") as HTMLElement;
+      list.replaceChildren(
+        buildCell(0, buildPost({ id: "1900000000000000050" })),
+      );
+      placeFirstPost(100);
+      await vi.advanceTimersByTimeAsync(5000);
+      dispatchTap("touchstart", "touchend");
+      scrollTo(136);
+      showPill();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(clicks()).toBe(1);
+    });
+
+    it("利用者が離れた後に、前の先頭の投稿が同じ場所へ来ても押さない", async () => {
+      const { showPill, clicks } = mountAndWatch();
+      placeFirstPost(100);
+      window.__multiColumnX.triggerReload();
+      showPill();
+      dispatchWheel({ deltaY: 100 });
+      scrollTo(400);
+      placeFirstPost(-300);
+      window.dispatchEvent(new Event("scroll"));
+      await vi.advanceTimersByTimeAsync(0);
+
+      placeFirstPost(100);
+      scrollTo(300);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(clicks()).toBe(0);
+    });
+
     it("押す直前にピルが描き直されても、描き直されたピルを押す", async () => {
       const { showPill, clicks } = mountAndWatch();
       window.__multiColumnX.triggerReload();

@@ -466,15 +466,33 @@ export function createNotificationNewnessTracker(
     if (isPointerHeld() || pullRunning) return;
     const anchor = readTopAnchor();
     if (!anchor) return;
-    const now = Date.now();
     const page = currentPageKey();
     if (page !== topAnchorPage) topAnchors = [];
     topAnchorPage = page;
-    const previous = topAnchors
+    topAnchors = addTopAnchor(topAnchors, anchor);
+  }
+
+  /** 先頭の項目の記録を加える。入れ替わった前の項目も少しの間だけ残す。 */
+  function addTopAnchor(anchors: TopAnchor[], anchor: TopAnchor): TopAnchor[] {
+    const now = Date.now();
+    const previous = anchors
       .filter(({ key }) => key !== anchor.key)
       .map((old) => ({ ...old, replacedAt: old.replacedAt ?? now }))
       .filter((old) => now - old.replacedAt < REPLACED_ANCHOR_MS);
-    topAnchors = [...previous, anchor];
+    return [...previous, anchor];
+  }
+
+  /**
+   * 見分けに使ってよい記録。入れ替わった前の項目は、その後に利用者の入力があれば使わない
+   * （たまたま同じ場所へ来ることがある）。
+   */
+  function usableTopAnchors(anchors: TopAnchor[]): TopAnchor[] {
+    const now = Date.now();
+    return anchors.filter(
+      ({ replacedAt }) =>
+        replacedAt === null ||
+        (now - replacedAt < REPLACED_ANCHOR_MS && lastUserInputAt < replacedAt),
+    );
   }
 
   /**
@@ -483,14 +501,7 @@ export function createNotificationNewnessTracker(
    */
   function isShiftedByInsertion(top: number): boolean {
     if (currentPageKey() !== topAnchorPage) return false;
-    const now = Date.now();
-    // 入れ替わった前の項目は、その後に利用者の入力があれば使わない（たまたま同じ場所へ来ることがある）
-    const candidates = topAnchors.filter(
-      ({ replacedAt }) =>
-        replacedAt === null ||
-        (now - replacedAt < REPLACED_ANCHOR_MS && lastUserInputAt < replacedAt),
-    );
-    return isAnyAnchorInPlace(top, candidates);
+    return isAnyAnchorInPlace(top, usableTopAnchors(topAnchors));
   }
 
   /** top だけずれたのに、覚えた項目のどれかが画面上の同じ場所に残っているか。 */
@@ -722,24 +733,33 @@ export function createNotificationNewnessTracker(
     const pageKey = currentPageKey();
     const startedAt = Date.now();
     const navigationsAtStart = navigationCount;
-    const anchor = readTopAnchor();
+    // 先頭の投稿は、更新で一覧が入れ替わることがあるので、先頭を表示している間は覚え直す。
+    // 利用者が離れたら捨てる（後で同じ場所へ来ても X の挿入と取り違えないため）。
+    let anchors: TopAnchor[] = [];
     // 押すと先頭へ移動するため、利用者が先頭から離れている間は押さず、先頭へ戻るのを待つ。
     // 先頭だった投稿が画面上の同じ場所に残っていれば、X が上に挿入してずれただけなので押して先頭へ戻す
     // （ずれたままだと以後の自動更新が止まる）。確かめられないときは、始めてから（直前を含む）利用者の
     // 操作や戻る操作があれば利用者によるものとみなす（ボタンや戻る操作でも、スクリプトが位置を動かす）。
     const isAwayByUser = (): boolean => {
       const top = document.scrollingElement?.scrollTop ?? 0;
-      if (top <= 0 || (anchor && isAnyAnchorInPlace(top, [anchor])))
+      if (top <= 0) {
+        const current = readTopAnchor();
+        if (current && !isPointerHeld())
+          anchors = addTopAnchor(anchors, current);
         return false;
-      return (
+      }
+      if (isAnyAnchorInPlace(top, usableTopAnchors(anchors))) return false;
+      const isAway =
         lastUserInputAt >= startedAt - USER_INPUT_GRACE_MS ||
-        navigationCount !== navigationsAtStart
-      );
+        navigationCount !== navigationsAtStart;
+      if (isAway) anchors = [];
+      return isAway;
     };
+    isAwayByUser();
     let clickTimerId: ReturnType<typeof setTimeout> | null = null;
     const check = (): void => {
       if (clickTimerId !== null) return;
-      if (!findNewPostsButton() || isAwayByUser()) return;
+      if (isAwayByUser() || !findNewPostsButton()) return;
       // 旧 X では、取得の失敗が分かる（loadend）より先に再試行のボタンが描かれることがある。
       // 次のタスクまで待ってから判断する。
       clickTimerId = setTimeout(() => {
