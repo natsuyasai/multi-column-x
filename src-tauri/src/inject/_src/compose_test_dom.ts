@@ -95,3 +95,22 @@ export function composerOf(screen: Screen): Element {
     ? q("main form")
     : q('[data-testid="tweetTextarea_0"]');
 }
+
+/**
+ * 以後に作る MutationObserver を記録し、まとめて解除する関数を返す。
+ * 下部バーを付け直す監視が残ると、後のテストに古い下部バーが現れるため使う。
+ */
+export function trackObservers(): () => void {
+  const created = new Set<MutationObserver>();
+  class TrackingMutationObserver extends MutationObserver {
+    constructor(callback: MutationCallback) {
+      super(callback);
+      created.add(this);
+    }
+  }
+  vi.stubGlobal("MutationObserver", TrackingMutationObserver);
+  return () => {
+    created.forEach((observer) => observer.disconnect());
+    vi.unstubAllGlobals();
+  };
+}

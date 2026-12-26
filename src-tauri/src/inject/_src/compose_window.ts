@@ -6,6 +6,7 @@
 // コマンド名定数の一覧は constants.ts、イベント名は src/constants/ipc.ts を参照
 import { createComposeAutoClose } from "./compose_autoclose_logic";
 import { installComposeSendWatch } from "./compose_send_watch";
+import { keepToolbarAttached } from "./compose_toolbar_keeper";
 
 (function () {
   if (window.__mcxComposeMode !== "window") return;
@@ -139,19 +140,8 @@ import { installComposeSendWatch } from "./compose_send_watch";
     loadKeepOpen(button);
   }
 
-  // X は読み込み直さずにページを移るため、DOM の変化のたびに確かめる
-  function watchDom(callback: () => void): void {
-    if (window.__mcxDomObserver) {
-      window.__mcxDomObserver.subscribe(callback);
-      return;
-    }
-    new MutationObserver(callback).observe(document.body, {
-      childList: true,
-      subtree: true,
-    });
-  }
-
-  function addBackButton(toolbar: HTMLElement): void {
+  // 戻り値は、表示をいまのページに合わせ直す関数
+  function addBackButton(toolbar: HTMLElement): () => void {
     const button = createBackButton();
     toolbar.appendChild(button);
     const update = () => {
@@ -159,7 +149,7 @@ import { installComposeSendWatch } from "./compose_send_watch";
       button.style.display = onComposer ? "none" : "";
     };
     update();
-    watchDom(update);
+    return update;
   }
 
   function watchSend(): void {
@@ -206,7 +196,9 @@ import { installComposeSendWatch } from "./compose_send_watch";
     const toolbar = document.getElementById("tv-popup-toolbar");
     if (!toolbar) return;
     addPinButton(toolbar);
-    addBackButton(toolbar);
+    const updateBackButton = addBackButton(toolbar);
+    // X は読み込み直さずにページを移るため、DOM の変化のたびに確かめる
+    keepToolbarAttached(toolbar, updateBackButton);
   }
 
   if (document.body) {

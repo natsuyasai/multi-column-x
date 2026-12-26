@@ -3,7 +3,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import "./i18n";
 import "./dom_observer";
 import "./compose_dom";
-import { q } from "./compose_test_dom";
+import { q, trackObservers } from "./compose_test_dom";
 
 const PIN = "#tv-compose-pin-button";
 const OWN_LABEL = "compose-test";
@@ -42,7 +42,10 @@ function setCalls(): unknown[] {
     .map(([, args]) => args);
 }
 
+let disconnectObservers: () => void;
+
 beforeEach(() => {
+  disconnectObservers = trackObservers();
   document.body.innerHTML = '<div id="tv-popup-toolbar"></div>';
   getResult = () => Promise.resolve(true);
   setResult = () => Promise.resolve();
@@ -62,6 +65,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  disconnectObservers();
   window.__TAURI__ = undefined;
   window.__TAURI_INTERNALS__ = undefined;
 });

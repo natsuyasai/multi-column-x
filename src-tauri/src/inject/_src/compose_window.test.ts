@@ -3,7 +3,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import "./i18n";
 import "./dom_observer";
 import "./compose_dom";
-import { element, q } from "./compose_test_dom";
+import { element, q, trackObservers } from "./compose_test_dom";
 
 const BUTTON = "#tv-compose-back-button";
 
@@ -23,11 +23,15 @@ function isButtonShown(): boolean {
   return getComputedStyle(q(BUTTON)).display !== "none";
 }
 
+let disconnectObservers: () => void;
+
 beforeEach(() => {
+  disconnectObservers = trackObservers();
   document.body.innerHTML = '<div id="tv-popup-toolbar"></div>';
 });
 
 afterEach(() => {
+  disconnectObservers();
   history.pushState(null, "", "/home");
 });
 

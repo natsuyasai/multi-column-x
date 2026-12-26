@@ -10,6 +10,7 @@ import {
   q,
   SCREENS,
   stubShown,
+  trackObservers,
   type Screen,
 } from "./compose_test_dom";
 
@@ -126,7 +127,10 @@ async function send(name = "CreateTweet"): Promise<void> {
 const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 const CLOSED_ONCE = [{ label: OWN_LABEL }];
 
+let disconnectObservers: () => void;
+
 beforeEach(() => {
+  disconnectObservers = trackObservers();
   vi.useFakeTimers();
   stubShown();
   pendings = [];
@@ -162,6 +166,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  disconnectObservers();
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();

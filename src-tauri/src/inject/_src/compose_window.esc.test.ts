@@ -2,7 +2,13 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import "./i18n";
 import "./compose_dom";
-import { element, newComposerForm, q, stubShown } from "./compose_test_dom";
+import {
+  element,
+  newComposerForm,
+  q,
+  stubShown,
+  trackObservers,
+} from "./compose_test_dom";
 
 const invoke = vi.fn((_cmd: string, _args?: Record<string, unknown>) =>
   Promise.resolve<unknown>(undefined),
@@ -48,7 +54,10 @@ const LAYERS: [string, string][] = [
   ],
 ];
 
+let disconnectObservers: () => void;
+
 beforeEach(() => {
+  disconnectObservers = trackObservers();
   stubShown();
   trackListeners(document);
   trackListeners(window);
@@ -62,6 +71,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  disconnectObservers();
   added.splice(0).forEach(([target, [type, listener, options]]) => {
     target.removeEventListener(type, listener, options);
   });
