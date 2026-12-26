@@ -222,6 +222,22 @@ pub fn stored_account_ids() -> Result<Vec<String>, String> {
     })
 }
 
+/// MainActivity.runPendingProfileDeletions(registeredAccountIds) を呼び出し、削除を予約したプロファイルを消してもらう。
+/// `registered_ids` にあるものは消さない。
+pub fn run_pending_profile_deletions(registered_ids: &[String]) -> Result<(), String> {
+    call_activity_method(|env, activity| {
+        let j_ids = new_jstring(env, &registered_ids.join("\n"))?;
+        env.call_method(
+            activity,
+            "runPendingProfileDeletions",
+            "(Ljava/lang/String;)V",
+            &[JValue::Object(&*j_ids)],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    })
+}
+
 /// MainActivity.removeAccountSessions(accountIds) を呼び出し、アカウントのログイン状態をまとめて消してもらう。
 pub fn remove_account_sessions(account_ids: &[String]) -> Result<(), String> {
     call_activity_method(|env, activity| {

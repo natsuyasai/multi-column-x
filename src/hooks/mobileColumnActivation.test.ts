@@ -132,6 +132,95 @@ describe("createMobileColumnCreator", () => {
     await running;
   }
 
+  describe("作成に失敗したとき（UI スレッドの詰まりなど）", () => {
+    /** 最初の `failures` 回だけ失敗する作成 */
+    function failFirst(failures: number) {
+      const attempts: { id: string; x: number; at: number }[] = [];
+      vi.mocked(createColumnWebview).mockImplementation(
+        async (col, _dir, b) => {
+          attempts.push({ id: col.id, x: b.x, at: Date.now() });
+          if (attempts.length <= failures) throw new Error("timeout");
+        },
+      );
+      return attempts;
+    }
+
+    it("1秒後に1回だけ作り直し、続けて残りのカラムを作る", async () => {
+      const attempts = failFirst(1);
+      const layout = layoutShowing("c1");
+      await runAll(
+        createMobileColumnCreator({
+          sortedByOrder: columns,
+          accounts,
+          orderLayout: layout,
+          getLayout: () => layout,
+        }),
+      );
+
+      expect(attempts.map((a) => a.id)).toEqual([
+        "c1",
+        "c1",
+        "c2",
+        "c3",
+        "c4",
+        "c5",
+      ]);
+      expect(attempts[1].at - attempts[0].at).toBe(1000);
+    });
+
+    it("作り直しにも失敗したら諦めて次のカラムへ進む", async () => {
+      const attempts = failFirst(2);
+      const layout = layoutShowing("c1");
+      await runAll(
+        createMobileColumnCreator({
+          sortedByOrder: columns,
+          accounts,
+          orderLayout: layout,
+          getLayout: () => layout,
+        }),
+      );
+
+      expect(attempts.filter((a) => a.id === "c1")).toHaveLength(2);
+      expect(attempts[attempts.length - 1].id).toBe("c5");
+    });
+
+    it("待つ間に選択が変わったら、作り直す時点の配置で作る", async () => {
+      const attempts = failFirst(1);
+      let layout = layoutShowing("c1");
+      const creator = createMobileColumnCreator({
+        sortedByOrder: columns,
+        accounts,
+        orderLayout: layout,
+        getLayout: () => layout,
+      });
+      const creating = creator.ensureCreated("c1", layout.c1);
+      await vi.advanceTimersByTimeAsync(500);
+      layout = layoutShowing("c2");
+      await vi.advanceTimersByTimeAsync(500);
+      await creating;
+
+      expect(attempts.map((a) => a.x)).toEqual([10, OFFSCREEN_X]);
+    });
+
+    it("待つ間に削除されたカラムは作り直さない", async () => {
+      const attempts = failFirst(1);
+      const layout = layoutShowing("c1");
+      const creator = createMobileColumnCreator({
+        sortedByOrder: columns,
+        accounts,
+        orderLayout: layout,
+        getLayout: () => layout,
+      });
+      const creating = creator.ensureCreated("c1");
+      await vi.advanceTimersByTimeAsync(500);
+      useAppStore.setState({ columns: columns.slice(1) });
+      await vi.advanceTimersByTimeAsync(500);
+      await creating;
+
+      expect(attempts).toHaveLength(1);
+    });
+  });
+
   it("表示されるカラムを先に作成し残りはタブの並び順で1秒間隔になる", async () => {
     const layout = layoutShowing("c3");
     const creator = createMobileColumnCreator({

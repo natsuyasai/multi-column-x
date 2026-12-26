@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.util.Log
+import androidx.annotation.VisibleForTesting
 import androidx.core.content.FileProvider
 import com.natsuyasai.multicolumnx.util.UiThread
 import java.io.File
@@ -29,7 +30,6 @@ class ApkInstaller(
   private val download: (String, File) -> Unit = ::downloadToFile,
   // インストーラの起動。失敗したら例外を投げる。テストで差し替える。
   private val launchInstaller: (File) -> Unit = { context.startActivity(apkInstallIntent(context, it)) },
-  private val isInForeground: () -> Boolean,
 ) {
   // 提供元不明アプリのインストール許可が無ければ設定画面へ誘導して [RESULT_INSTALL_PERMISSION_REQUIRED] を返す。
   // 許可済みなら APK をダウンロードしてハッシュを検証し、インストーラを起動してから [RESULT_STARTED] を返す
@@ -65,7 +65,8 @@ class ApkInstaller(
       uiThread.runOnUiThreadSync {
         try {
           // 背面からの画面の起動は、Android 10 以降では例外なしに抑止される。前面に戻るまで待つ
-          if (isInForeground()) launchInstaller(apk) else waitingApk = apk
+          // （ダウンロード中に画面が作り直されていれば、この画面ではなく、いま前面の画面から起動する）
+          foreground?.launchInstaller?.invoke(apk) ?: run { waitingApk = apk }
           launched = true
         } catch (e: Exception) {
           Log.e(TAG, "downloadAndInstallApk: cannot start installer: ${e.message}")
@@ -101,6 +102,7 @@ class ApkInstaller(
    * 画面が前面に戻ったときに UI スレッドで呼ぶ。背面にいる間に準備できた APK があれば、インストーラを起動する。
    */
   fun onForeground() {
+    foreground = this
     val apk = waitingApk ?: return
     waitingApk = null
     try {
@@ -111,7 +113,22 @@ class ApkInstaller(
     }
   }
 
+  /** 画面が背面に回ったときに UI スレッドで呼ぶ。すでに別の画面が前面なら何もしない。 */
+  fun onBackground() {
+    if (foreground === this) foreground = null
+  }
+
   companion object {
+    // 前面の画面の ApkInstaller。ダウンロードを始めた画面が作り直されても、前面かどうかを正しく判定するため
+    // プロセスで持つ。UI スレッド専用。
+    private var foreground: ApkInstaller? = null
+
+    @VisibleForTesting
+    fun resetForTest() {
+      foreground = null
+      waitingApk = null
+    }
+
     // 検証済みで、前面に戻ったら起動する APK。画面が作り直されても引き継ぐためプロセスで持つ。UI スレッド専用。
     private var waitingApk: File? = null
 

@@ -7,9 +7,6 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.annotation.RequiresApi
-import com.natsuyasai.multicolumnx.util.isInternalUrl
-import com.natsuyasai.multicolumnx.util.isLoginUrl
-import com.natsuyasai.multicolumnx.util.isWebUrl
 
 /**
  * カラム / ポップアップ WebView 共通の WebViewClient。
@@ -27,7 +24,7 @@ class ExternalLinkWebViewClient(
   private val onRendererGone: (WebView, Boolean) -> Unit,
 ) : WebViewClient() {
   // 最初に開く URL が X 以外なら、X 用のリンクの振り分けをせず、普通のブラウザのように中で遷移させる
-  private val isExternalSite = isWebUrl(recoveryUrl) && !isInternalUrl(recoveryUrl)
+  private val isExternalSite = isExternalSite(recoveryUrl)
   private var loginRetried = false
 
   // ログイン復帰の遅延リロード。描画プロセスの死亡後に破棄済みの WebView へ届かないよう保持する。
@@ -56,7 +53,7 @@ class ExternalLinkWebViewClient(
     url: String,
   ) {
     super.onPageFinished(view, url)
-    if (!loginRetried && isLoginUrl(url) && !isLoginUrl(recoveryUrl)) {
+    if (!loginRetried && shouldRecoverFromLogin(url, recoveryUrl)) {
       loginRetried = true
       Log.w(TAG, "ExternalLinkWebViewClient: login page detected, recovering to $recoveryUrl")
       val recovery = Runnable { view.loadUrl(recoveryUrl) }

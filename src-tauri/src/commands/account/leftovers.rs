@@ -53,6 +53,13 @@ impl StartupMaterials {
         }
     }
 
+    /// いまの設定に登録されているアカウント（カラムが使うものを含む）。確定できなければ None。
+    /// 削除を予約したプロファイルのうち、登録に戻ったものを守るのに使う。直前の世代は含めない
+    /// （削除した直後のアカウントが必ず残っていて、予約を実行できなくなるため）。
+    pub(crate) fn registered_ids(&self) -> Option<Vec<String>> {
+        Some(self.known.as_ref()?.registered.clone())
+    }
+
     /// `device_ids` は、この起動の最初に端末にあったアカウント（Kotlin が控えたもの）。
     pub(crate) fn plan(&self, device_ids: &[String]) -> Plan {
         let Some(known) = &self.known else {
@@ -102,11 +109,14 @@ pub(crate) fn collect_at_startup(app: &tauri::AppHandle) -> Option<StartupMateri
     ))
 }
 
-/// 登録の無いアカウントのログイン状態と保存先を消す。失敗したら記録を残し、次の起動でやり直す。
+/// 予約したプロファイルの削除を行い、登録の無いアカウントのログイン状態と保存先を消す。失敗したら記録を残し、次の起動でやり直す。
 #[cfg(target_os = "android")]
 pub(crate) fn discard(app: &tauri::AppHandle, materials: &StartupMaterials) -> Result<(), String> {
     use tauri::Manager;
 
+    if let Some(registered) = materials.registered_ids() {
+        crate::android_bridge::run_pending_profile_deletions(&registered)?;
+    }
     let device_ids = crate::android_bridge::stored_account_ids()?;
     let plan = materials.plan(&device_ids);
     if plan == Plan::default() {
@@ -136,7 +146,10 @@ fn remove_data_dirs(app_data: &Path, account_ids: &[String]) -> Result<(), Strin
 /// 設定に現れるアカウント。現在の設定だけでなく、直前の世代と壊れた設定の退避も含む
 /// （利用者が手で戻せるものを消さないため）。
 struct KnownAccounts {
+    /// いまの設定の登録アカウントの数。
     registered_count: usize,
+    /// いまの設定の登録アカウントと、カラムが使うアカウント。
+    registered: Vec<String>,
     accounts: HashSet<String>,
     /// アカウント以外で、そのアカウントのログイン状態を使うもの（カラムなど）の参照。
     used: HashSet<String>,
@@ -154,14 +167,19 @@ impl KnownAccounts {
             return None;
         }
         let files = settings_files(app_data).ok()?;
-        let registered_count = match parse_stored_settings(stored) {
-            ParsedSettings::Loaded(settings) => settings.accounts.len(),
+        let (registered_count, registered) = match parse_stored_settings(stored) {
+            ParsedSettings::Loaded(settings) => {
+                let accounts = settings.accounts.iter().map(|a| a.id.clone());
+                let used = settings.columns.iter().map(|c| c.account_id.clone());
+                (settings.accounts.len(), accounts.chain(used).collect())
+            }
             // まだ一度も保存していない端末。ファイルがあるのに中身が無いのは、失われたのかもしれない
-            ParsedSettings::Missing if files.is_empty() => 0,
+            ParsedSettings::Missing if files.is_empty() => (0, Vec::new()),
             ParsedSettings::Missing | ParsedSettings::Invalid { .. } => return None,
         };
         let mut known = Self {
             registered_count,
+            registered,
             accounts: HashSet::new(),
             used: HashSet::new(),
             broken_files: Vec::new(),
@@ -514,6 +532,45 @@ mod tests {
         assert_eq!(device.discarded(&[]), vec![B.to_string()]);
         forget_additions(device.dir.path(), &[B.to_string()]).unwrap();
         assert!(device.discarded(&[]).is_empty());
+    }
+
+    fn registered(device: &Device) -> Option<Vec<String>> {
+        StartupMaterials::collect(
+            device.dir.path(),
+            Some(&device.recovery),
+            device.stored.clone(),
+        )
+        .registered_ids()
+    }
+
+    #[test]
+    fn 削除の予約から守るのは現在の設定のアカウントとカラムだけ() {
+        let device = Device::with(settings(&[A], vec![column(B, "home")], vec![]));
+        // 削除した直後のアカウントは、必ず直前の世代に残っている
+        device.write(
+            "settings.json.prev",
+            &json!({ "appSettings": settings(&[A, C], vec![], vec![]) }).to_string(),
+        );
+        assert_eq!(
+            registered(&device),
+            Some(vec![A.to_string(), B.to_string()])
+        );
+    }
+
+    #[test]
+    fn 最後のアカウントを削除した後も予約を実行できる() {
+        let device = Device::with(settings(&[], vec![], vec![]));
+        assert_eq!(registered(&device), Some(vec![]));
+    }
+
+    #[test]
+    fn 設定を確定できないときは削除の予約を実行しない() {
+        let mut device = Device::with(settings(&[A], vec![], vec![]));
+        device.recovery = SettingsRecovery::Restored;
+        assert_eq!(registered(&device), None);
+
+        let invalid = Device::with(json!({ "accounts": "壊れた値", "columns": [] }));
+        assert_eq!(registered(&invalid), None);
     }
 
     #[test]
