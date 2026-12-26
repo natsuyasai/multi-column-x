@@ -12,6 +12,7 @@ jobs:
   create-release:
     permissions:
       contents: write
+      actions: read
     runs-on: ubuntu-latest
     outputs:
       release_id: ${{ steps.create.outputs.result }}
@@ -21,6 +22,25 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+      # CI が失敗したコミットから署名付きの成果物を作らない。desktop / android はこのジョブを待つので、
+      # タグと下書きを作る前にここで1回だけ確認する。main へのマージ直後に始めても、CI の完了を待つ。
+      - name: Wait for CI to succeed on this commit
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const path = require("node:path");
+            const { pathToFileURL } = require("node:url");
+            const { waitForCiSuccess } = await import(
+              pathToFileURL(
+                path.join(process.env.GITHUB_WORKSPACE, "scripts", "ciGate.mjs"),
+              ).href,
+            );
+            await waitForCiSuccess({
+              github,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              sha: context.sha,
+            });
       - name: Read version from tauri.conf.json
         id: version
         run: echo "version=$(jq -r .version src-tauri/tauri.conf.json)" >> "$GITHUB_OUTPUT"

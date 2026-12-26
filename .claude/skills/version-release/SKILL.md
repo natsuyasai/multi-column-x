@@ -102,6 +102,7 @@ gh workflow run release.yml --ref main
 ```
 
 - `release.yml` は `workflow_dispatch` に対応しており、`tauri.conf.json` のバージョンからタグ (`v<version>`) を自動作成してリリースを開始する
+- 最初のジョブ（`create-release`）が、対象コミットの CI（`ci.yml`）の成功を待ってからタグと下書きを作る（マージ直後に起動してよい。CI が失敗していればそこで止まる）
 - 実行後、`gh run list --workflow=release.yml --limit 1` で起動を確認する
 - ビルド完了まで待つ必要はない（デスクトップ/Android のビルドには時間がかかる）。起動確認ができたら完了報告してよい
 - 完了報告には「下書きリリースは全ジョブが成功するまで公開しない（最後に動く `publish-release` の成功が目印）」を必ず含める。理由は次のとおり

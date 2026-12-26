@@ -48,6 +48,20 @@ describe("リリースワークフローは latest.json の url を書き換え�
   });
 });
 
+describe("リリースワークフローは CI が成功したコミットだけをビルドする", () => {
+  it("タグと下書きを作る前に CI の成功を確認し、ビルドはそのジョブを待つ", () => {
+    const job = releaseJob("create-release");
+    const gate = job.indexOf("await waitForCiSuccess(");
+
+    expect(gate).toBeGreaterThanOrEqual(0);
+    expect(gate).toBeLessThan(job.indexOf("createRef("));
+    expect(gate).toBeLessThan(job.indexOf("createRelease("));
+    expect(job).toMatch(/^      actions: read$/m);
+    expect(needsOf("desktop")).toContain("create-release");
+    expect(needsOf("android")).toContain("create-release");
+  });
+});
+
 describe("リリースワークフローはデスクトップを1回だけビルドし、出荷物を検査する", () => {
   /** コメント行を除いた desktop ジョブ */
   const desktopSteps = (): string =>
