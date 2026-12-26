@@ -21,6 +21,11 @@ export function recordLeftoverDataDirectories(
   );
 }
 
+/** 前回までの起動から残っていて、まだ処理していないフォルダか */
+export function isLeftoverDataDirectory(dataDirectory: string): boolean {
+  return leftovers.has(dataDirectory);
+}
+
 /**
  * 前回までの起動から残っているフォルダかを返し、その印を消す。削除か使用中の判定が済んだときに呼ぶ。
  * 外部サイトのカラムはプリセットの読み込みで同じフォルダのまま復活しうるので、
