@@ -3,7 +3,7 @@
 //! 動画とバックアップの保存で使う。
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Write};
+use std::io;
 use std::path::{Path, PathBuf};
 
 /// 保存先と同じフォルダに作る一時ファイル。[`StagedFile::commit`] せずに破棄すると削除する。
@@ -46,9 +46,24 @@ impl Drop for StagedFile {
     }
 }
 
-/// 実際に置き換えるファイルを返す。シンボリックリンクはリンクを残し、リンク先を置き換える。
+/// 既存のファイルを置き換えられるかを、開いて確かめる。
+fn open_for_replace(path: &Path) -> io::Result<File> {
+    let mut options = OpenOptions::new();
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const GENERIC_WRITE: u32 = 0x4000_0000;
+        const DELETE: u32 = 0x0001_0000;
+        // 他のアプリが削除の共有なしで開いていると rename だけが失敗するため、削除の権限も要求する
+        options.access_mode(GENERIC_WRITE | DELETE);
+    }
+    options.write(true).open(path)
+}
+
+/// 実際に置き換えるファイルを返す。シンボリックリンクはリンクを残し、リンク先を置き換える
+/// （リンク先が無いリンクは、リンク自体を置き換える）。
 fn resolve_target(path: &Path) -> io::Result<PathBuf> {
-    match OpenOptions::new().write(true).open(path) {
+    match open_for_replace(path) {
         Ok(_) if path.is_symlink() => fs::canonicalize(path),
         Ok(_) => Ok(path.to_path_buf()),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(path.to_path_buf()),
@@ -57,6 +72,7 @@ fn resolve_target(path: &Path) -> io::Result<PathBuf> {
 }
 
 /// `write` が書いた内容で `path` を置き換える。失敗したら `path` は変更しない。
+#[cfg(any(desktop, test))]
 pub(crate) fn write_replacing(
     path: &Path,
     write: impl FnOnce(&mut File) -> io::Result<()>,
@@ -68,12 +84,15 @@ pub(crate) fn write_replacing(
 }
 
 /// `bytes` で `path` を置き換える。失敗したら `path` は変更しない。
+#[cfg(any(desktop, test))]
 pub(crate) fn replace_with(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    write_replacing(path, |file| file.write_all(bytes))
+    write_replacing(path, |file| io::Write::write_all(file, bytes))
 }
 
 #[cfg(all(test, not(target_os = "android")))]
 mod tests {
+    use std::io::Write;
+
     use super::*;
 
     fn file_names(dir: &Path) -> Vec<String> {
@@ -148,6 +167,33 @@ mod tests {
             assert!(!started);
             assert_eq!(fs::read(&path).unwrap(), b"original");
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn 他のアプリが開いていて置き換えられないファイルは書き始める前に失敗する() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ_WRITE: u32 = 0x1 | 0x2;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.mp4");
+        fs::write(&path, b"original").unwrap();
+        let _in_use = OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ_WRITE)
+            .open(&path)
+            .unwrap();
+
+        let mut started = false;
+        let result = write_replacing(&path, |_| {
+            started = true;
+            Ok(())
+        });
+
+        assert!(result.is_err());
+        assert!(!started);
+        assert_eq!(fs::read(&path).unwrap(), b"original");
+        assert_eq!(file_names(dir.path()), ["a.mp4"]);
     }
 
     #[cfg(unix)]
