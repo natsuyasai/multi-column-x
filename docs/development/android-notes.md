@@ -27,13 +27,23 @@ app モジュールの variant は universal フレーバー付きのため、`t
 
 ## Kotlin の版
 
-Kotlin（`build.gradle.kts` の `kotlin-gradle-plugin`）は 2.3.21。AGP 8.13.2 のまま 2.5.0 にしない理由は次のとおり。
+Kotlin（`build.gradle.kts` の `kotlin-gradle-plugin`）は 2.4.21（2.3.21 は CVE-2026-53914 の影響を受けるため上げた）。AGP 8.13.2 のまま 2.5.0 にしない理由は次のとおり。
 
 - 同梱の lint が 2.5.0 のメタデータを読めず、release ビルドの lintVital で `Module was compiled with an incompatible version of Kotlin` が出る（ビルドは止まらない）。
 - 同梱の R8 8.13.19 は、[Android の対応表](https://developer.android.com/build/kotlin-support)（2026-12 確認）で 2.5.0 への対応を確認できない。
 - 2.5.0 では `org.jetbrains.kotlin.android` の非推奨警告が出る。lint のエラーを `android.experimental.lint.version` で解消すると experimental の警告も増える。
 
 Kotlin の版を上げるときは、release ビルドのログに上記の lint エラーが無いことと、対応表を確認する。
+
+### ビルドツールが引く脆弱な依存は上書きしない
+
+AGP 8.13.2 が引く netty / guava / bouncycastle / commons-compress / jose4j / jdom2 と、ktlint 1.5.0 が引く logback には既知の脆弱性がある。修正版へ上書きするコミットを一度入れて取り消した（[PR 395](https://github.com/natsuyasai/multi-column-x/pull/395)）。ビルドや動作の不具合が理由ではなく、次の判断による。
+
+- 推移的な依存は上書きせず、各ツール（AGP・ktlint・Tauri）が指定する版に合わせる。
+- どちらもビルドと lint のときだけ使われ、APK には入らない。
+- ツールを上げても解消しきれない（2026-12 の確認で、AGP 9.5.3 にも guava・bouncycastle・jose4j・jdom2 の、ktlint 1.8.0 にも logback の影響する版が残る）。
+
+脆弱性の検査で再び挙がったら、上書きではなくツール側の更新で解消するかを確かめる。直接指定している依存（Gradle 本体・Kotlin Gradle Plugin など）は修正版へ上げる。
 
 ## Android ProGuard keep ルールの同期
 
