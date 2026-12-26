@@ -4,10 +4,6 @@ declare global {
   interface MultiColumnXAPI {
     applyCustomCSS: (css: string) => void;
     triggerReload: (scrollToTop?: boolean) => void;
-    applyAreaVisibility: (
-      hideHeaderEnabled: boolean,
-      hideTweetInputEnabled: boolean,
-    ) => void;
     recheckNgWords: () => void;
     /**
      * 通知・検索ページの常時監視（auto_reload.ts）を解除する。多重注入時に前回の監視を外すために使う。
@@ -25,16 +21,6 @@ declare global {
     applyComposeSpotlight?: () => void;
     /** 投稿ウィンドウのページ遷移。compose_window.ts が公開し、テストで差し替える */
     navigateComposeWindow?: (url: string) => void;
-    /**
-     * #layers配下の投稿ボタン/ヘッダー要素の個別表示切替の再適用。
-     * mobile_area_hide.ts が公開し、設定変更時の即時反映に用いる。
-     */
-    applyLayersHide?: () => void;
-    /**
-     * ホームタイムライン「前回の境目へ戻る」ボタンの有効/無効を即時切り替える。
-     * return_to_last_read.ts が公開する。
-     */
-    setReturnToLastReadEnabled?: (enabled: boolean) => void;
   }
 
   interface MultiColumnXConfig {

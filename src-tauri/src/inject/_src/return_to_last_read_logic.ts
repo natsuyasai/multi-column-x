@@ -189,8 +189,7 @@ export type ReturnEvent =
   | { type: "tabChanged"; tabName: string | null }
   | { type: "targetSeenByUser" }
   | { type: "returnFinished" }
-  | { type: "dismissed" }
-  | { type: "disabled" };
+  | { type: "dismissed" };
 
 /**
  * 戻り先が消費済み（ユーザーが目視した／戻り操作が完了した／閉じられた）
@@ -236,9 +235,6 @@ export function reduceReturnState(
     case "returnFinished":
     case "dismissed":
       return markConsumed(state);
-
-    case "disabled":
-      return INITIAL_RETURN_STATE;
 
     default:
       return state;

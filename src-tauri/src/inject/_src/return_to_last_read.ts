@@ -50,7 +50,7 @@ function tr(key: string, params?: Record<string, string | number>): string {
   ]);
 
   let state: ReturnState = INITIAL_RETURN_STATE;
-  let enabled = window.__multiColumnXConfig?.returnToLastReadEnabled ?? false;
+  const enabled = window.__multiColumnXConfig?.returnToLastReadEnabled ?? false;
   let topSnapshot: string[] = [];
   let searching = false;
   // 写真閲覧後の位置復元中（待機＋探索）。render() の可視判定には混ぜない
@@ -552,7 +552,7 @@ function tr(key: string, params?: Record<string, string | number>): string {
     };
   }
 
-  // --- 公開 API / triggerReload のラップ ---
+  // --- 更新の記録 / triggerReload のラップ ---
 
   function recordReload(): void {
     if (!enabled || !isHomePath() || isAnySearching()) return;
@@ -569,19 +569,6 @@ function tr(key: string, params?: Record<string, string | number>): string {
 
   window.__multiColumnX =
     window.__multiColumnX || ({} as Window["__multiColumnX"]);
-
-  window.__multiColumnX.setReturnToLastReadEnabled = (value: boolean): void => {
-    enabled = value;
-    if (!value) {
-      dispatch({ type: "disabled" });
-      render();
-      return;
-    }
-    // 有効化した直後、DOM変化を待たずに先頭スナップショットを即時取得する。
-    // これを呼ばないと、有効化後に一度もDOM変化/スクロールが起きないまま
-    // 更新された場合に基準が記録されない（onDomOrScroll は render() も行う）。
-    onDomOrScroll("dom");
-  };
 
   const originalTriggerReload = window.__multiColumnX.triggerReload;
   if (originalTriggerReload) {

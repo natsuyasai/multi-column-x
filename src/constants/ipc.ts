@@ -170,19 +170,6 @@ export const WEBVIEW_SCRIPTS = {
   SCROLL_TOP_AND_RELOAD:
     "window.__multiColumnX && window.__multiColumnX.triggerReload(true);",
 
-  /** ヘッダー非表示・投稿欄非表示の有効/無効をそれぞれ切り替える（設定を__multiColumnXConfigにも反映し即時適用する） */
-  applyAreaVisibility: (
-    hideHeaderEnabled: boolean,
-    hideTweetInputEnabled: boolean,
-  ) =>
-    `if(window.__multiColumnXConfig){window.__multiColumnXConfig.hideHeaderEnabled=${hideHeaderEnabled};window.__multiColumnXConfig.hideTweetInputEnabled=${hideTweetInputEnabled};}window.__multiColumnX&&window.__multiColumnX.applyAreaVisibility&&window.__multiColumnX.applyAreaVisibility(${hideHeaderEnabled}, ${hideTweetInputEnabled});window.__multiColumnX&&window.__multiColumnX.applyLayersHide&&window.__multiColumnX.applyLayersHide();`,
-
-  /** カスタム CSS を適用する */
-  applyCustomCSS: (css: string) => {
-    const escaped = css.replace(/`/g, "\\`");
-    return `(function(){var el=document.getElementById('__custom_css__');if(!el){el=document.createElement('style');el.id='__custom_css__';document.head.appendChild(el);}el.textContent=\`${escaped}\`;})();`;
-  },
-
   /**
    * x.com の localforage (IndexedDB "localforage" / store "keyvaluepairs") の
    * "device:rweb.settings" エントリの local.scale を更新し、値が変化した場合のみリロードする。
@@ -226,16 +213,6 @@ export const WEBVIEW_SCRIPTS = {
     const globalRepost = JSON.stringify(globalRepostHiddenUserIds);
     return `if(window.__multiColumnXConfig){window.__multiColumnXConfig.ngWords=${ng};window.__multiColumnXConfig.globalNgWords=${global};window.__multiColumnXConfig.repostHiddenUserIds=${repost};window.__multiColumnXConfig.globalRepostHiddenUserIds=${globalRepost};}window.__multiColumnX&&window.__multiColumnX.recheckNgWords&&window.__multiColumnX.recheckNgWords();`;
   },
-
-  /** ホワイトリストを動的に更新し、表示中のツイートにも即時適用する */
-  applyWhitelist: (whitelistEnabled: boolean, whitelistWords: string[]) => {
-    const words = JSON.stringify(whitelistWords);
-    return `if(window.__multiColumnXConfig){window.__multiColumnXConfig.whitelistEnabled=${whitelistEnabled};window.__multiColumnXConfig.whitelistWords=${words};}window.__multiColumnX&&window.__multiColumnX.recheckNgWords&&window.__multiColumnX.recheckNgWords();`;
-  },
-
-  /** ホームタイムライン「前回の境目へ戻る」ボタンの有効/無効を動的に更新し、即時反映する（非ホームカラムでは関数が無いためno-op） */
-  applyReturnToLastRead: (enabled: boolean) =>
-    `if(window.__multiColumnXConfig){window.__multiColumnXConfig.returnToLastReadEnabled=${enabled};}window.__multiColumnX&&window.__multiColumnX.setReturnToLastReadEnabled&&window.__multiColumnX.setReturnToLastReadEnabled(${enabled});`,
 
   /**
    * 注入UI（window.__mcxI18n）の表示言語を切り替え、表示中の文言を即時に再適用する。

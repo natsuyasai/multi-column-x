@@ -254,60 +254,7 @@ describe("inject/return_to_last_read", () => {
     vi.restoreAllMocks();
   });
 
-  describe("設定の即時反映", () => {
-    it("設定を切り替えて適用するとカラムを読み込み直さずに反映される", async () => {
-      const tablist = addTablist();
-      addTab(tablist, "おすすめ", true);
-      const section = addSection();
-      setTimeline(section, ["1", "2", "3", "4", "5", "6", "7"]);
-
-      // 初期 OFF で読み込み
-      await importReturnToLastRead({ enabled: false });
-      expect(isButtonVisible()).toBe(false);
-
-      // 有効化して適用（WebView を作り直さない = setReturnToLastReadEnabled を呼ぶだけ。
-      // 有効化と同時に先頭スナップショットが即時取り込まれる）
-      window.__multiColumnX.setReturnToLastReadEnabled?.(true);
-      // 更新して基準を記録
-      window.__multiColumnX.triggerReload?.();
-      // 新着が入る
-      setTimeline(section, ["100", "1", "2", "3", "4"]);
-      window.dispatchEvent(new Event("scroll"));
-
-      expect(isButtonVisible()).toBe(true);
-
-      // 無効化すると消え、基準も破棄される
-      window.__multiColumnX.setReturnToLastReadEnabled?.(false);
-      expect(isButtonVisible()).toBe(false);
-
-      // 再度有効化しても、破棄された旧基準（1〜5）に基づく新着表示は起きない
-      window.__multiColumnX.setReturnToLastReadEnabled?.(true);
-      setTimeline(section, ["200", "1", "2", "3", "4"]);
-      window.dispatchEvent(new Event("scroll"));
-
-      expect(isButtonVisible()).toBe(false);
-    });
-
-    it("有効化した直後に更新しても先頭の投稿が基準として記録される", async () => {
-      const tablist = addTablist();
-      addTab(tablist, "おすすめ", true);
-      const section = addSection();
-      setTimeline(section, ["11", "12", "13", "14", "15"]);
-
-      // 初期 OFF で読み込み（初期状態では先頭スナップショットは取り込まれない）
-      await importReturnToLastRead({ enabled: false });
-
-      // 有効化直後、DOM変化が一度も起きないまま更新する
-      window.__multiColumnX.setReturnToLastReadEnabled?.(true);
-      window.__multiColumnX.triggerReload?.();
-
-      // 新着が入る
-      setTimeline(section, ["100", "11", "12", "13", "14"]);
-      window.dispatchEvent(new Event("scroll"));
-
-      expect(isButtonVisible()).toBe(true);
-    });
-
+  describe("読み込み", () => {
     it("triggerReloadが存在しない状態で読み込んでも例外にならない", async () => {
       addTablist();
       addSection();
@@ -315,9 +262,6 @@ describe("inject/return_to_last_read", () => {
       await expect(
         importReturnToLastRead({ enabled: true, triggerReload: null }),
       ).resolves.not.toThrow();
-      expect(() =>
-        window.__multiColumnX.setReturnToLastReadEnabled?.(true),
-      ).not.toThrow();
     });
   });
 
@@ -1016,9 +960,8 @@ describe("inject/return_to_last_read", () => {
       setElementRect(articles[1], { top: 100 }); // 11: 画面内
       setElementRect(articles[2], { top: 300 }); // 12: 画面内
 
-      // scroll イベントではなく、DOM 変化契機の呼び出し（source="dom"）を
-      // setReturnToLastReadEnabled の再適用で模す
-      window.__multiColumnX.setReturnToLastReadEnabled?.(true);
+      // scroll イベントは発火させず、差し替えた DOM の変化の通知（source="dom"）を待つ
+      await new Promise((resolve) => setTimeout(resolve, 0));
 
       // DOM変化による呼び出しでは目視済みにしないため、ボタンは表示されたまま
       expect(isButtonVisible()).toBe(true);
@@ -1785,17 +1728,6 @@ describe("inject/return_to_last_read", () => {
 
       postButton.click();
       plain.click();
-      showNewPosts(section, 1000);
-
-      expect(isButtonVisible()).toBe(false);
-    });
-
-    it("設定OFFの間に直接更新した後で設定をONにしても古い基準は残らない", async () => {
-      const { tab, section } = await setupHome();
-      window.__multiColumnX.setReturnToLastReadEnabled?.(false);
-
-      tab.click();
-      window.__multiColumnX.setReturnToLastReadEnabled?.(true);
       showNewPosts(section, 1000);
 
       expect(isButtonVisible()).toBe(false);

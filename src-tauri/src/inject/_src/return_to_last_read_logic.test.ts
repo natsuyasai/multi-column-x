@@ -607,19 +607,6 @@ describe("inject/return_to_last_read_logic", () => {
       expect(next).toEqual(INITIAL_RETURN_STATE);
     });
 
-    it("disabledイベントで初期状態に戻る", () => {
-      const withAnchor: ReturnState = {
-        anchorIds: ["A", "B", "C", "D", "E"],
-        tabName: "おすすめ",
-        consumed: false,
-        buttonVisible: true,
-      };
-
-      const next = reduceReturnState(withAnchor, { type: "disabled" });
-
-      expect(next).toEqual(INITIAL_RETURN_STATE);
-    });
-
     describe("状態が変わらないイベントでは同じ参照を返す", () => {
       const CONSUMING_EVENT_TYPES = [
         "targetSeenByUser",
