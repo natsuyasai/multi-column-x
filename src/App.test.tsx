@@ -288,6 +288,19 @@ describe("App (desktop)", () => {
       expectColumnKept("col-1");
     });
 
+    it("確認ダイアログの表示中はショートカットが効かず閉じると再び効く", async () => {
+      render(<App />);
+      fireEvent.click(screen.getByTitle("カラムを閉じる"));
+      await findRemoveColumnDialog();
+
+      fireEvent.keyDown(window, { key: "b", ctrlKey: true });
+      expect(useAppStore.getState().topBarExpanded).toBe(false);
+
+      fireEvent.click(screen.getByRole("button", { name: "キャンセル" }));
+      fireEvent.keyDown(window, { key: "b", ctrlKey: true });
+      expect(useAppStore.getState().topBarExpanded).toBe(true);
+    });
+
     it("外部サイトカラムの確認ダイアログにはログイン情報などデータも削除される旨が表示される", async () => {
       useAppStore.setState({ columns: [removableExternalColumn] });
       render(<App />);

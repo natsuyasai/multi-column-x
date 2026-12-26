@@ -78,7 +78,7 @@ const App: React.FC = () => {
   });
 
   // ダイアログ表示中のカラム WebView 退避/復元とモバイルスワイプバーの同期（呼び出し位置を動かさないこと）
-  useAppColumnEvacuation({
+  const anyDialogOpen = useAppColumnEvacuation({
     store,
     columnsApi,
     accountsApi,
@@ -119,7 +119,7 @@ const App: React.FC = () => {
     dialogHandlers,
     actions,
     navigation,
-    disabled: dialogs.dialogOpen,
+    disabled: anyDialogOpen,
   });
 
   if (!store.isLoaded) {
