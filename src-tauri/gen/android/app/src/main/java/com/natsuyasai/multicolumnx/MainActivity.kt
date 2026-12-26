@@ -23,6 +23,8 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.natsuyasai.multicolumnx.account.AccountSessionRemover
 import com.natsuyasai.multicolumnx.account.AddAccount
+import com.natsuyasai.multicolumnx.account.PendingProfileDeletions
+import com.natsuyasai.multicolumnx.account.StoredAccounts
 import com.natsuyasai.multicolumnx.account.WebViewProfiles
 import com.natsuyasai.multicolumnx.account.XUserIdDetector
 import com.natsuyasai.multicolumnx.backup.BackupLaunchers
@@ -118,7 +120,9 @@ class MainActivity : TauriActivity() {
     AccountSessionRemover(
       filesDir = { filesDir },
       profilesSupported = { WebViewProfiles.isSupported },
-      clearSession = { name -> uiThread.runOnUiThread { WebViewProfiles.clearSessionByName(name) } },
+      deleteOrClear = { name ->
+        uiThread.runOnUiThread { WebViewProfiles.deleteOrClearSession(name, PendingProfileDeletions(filesDir)) }
+      },
     )
 
   private val columnWebViewManager: ColumnWebViewManager =
@@ -146,9 +150,11 @@ class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
-    AppBridge.initContext(this)
     // 読み込んだプロファイルは削除できないため、カラムを作る前に行う（カラムはメイン UI の読み込み後に作られる）
     WebViewProfiles.deleteLeftovers(filesDir)
+    // initContext で、Rust が登録の無いアカウントの片付けを始める。その前に、端末に残っているものを控える
+    StoredAccounts.capture(WebViewProfiles.allNames(), filesDir)
+    AppBridge.initContext(this)
 
     ViewCompat.setOnApplyWindowInsetsListener(window.decorView) { v, insets ->
       val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
@@ -382,6 +388,15 @@ class MainActivity : TauriActivity() {
   // 予約できなければ例外になり、Rust 側でエラーになる。JNI スレッドから呼ばれる。
   fun scheduleProfileDeletion(accountId: String) {
     accountSessionRemover.remove(accountId)
+  }
+
+  // 起動時に、ログイン状態が端末に残っていたアカウントの ID（改行区切り。本体は StoredAccounts）。
+  fun storedAccountIds(): String = StoredAccounts.ids.joinToString("\n")
+
+  // 登録の無いアカウント（改行区切り）のログイン状態をまとめて消す。どれを消すかは Rust が決める。
+  // 1 つでも失敗したら例外になり、Rust 側でエラーになる。JNI スレッドから呼ばれる。
+  fun removeAccountSessions(accountIds: String) {
+    accountSessionRemover.removeAll(accountIds.split("\n").filter { it.isNotEmpty() })
   }
 
   // GitHub Releases からダウンロードした APK でアプリを自己更新する（本体は ApkInstaller）。
