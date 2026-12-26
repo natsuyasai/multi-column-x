@@ -10,6 +10,7 @@ import { removeColumnWebview } from "@/services/columnWebview";
 import { useAppStore } from "@/store/useAppStore";
 import type { Account, Column } from "@/types";
 import type { AccountNotice, PendingAccountRemoval } from "./useAccounts";
+import { notifyColumnsRemoving } from "./useColumnRemoval";
 
 interface AccountRemovalDeps {
   accounts: Account[];
@@ -67,9 +68,10 @@ export function useAccountRemoval({
 
     // 1. 対象アカウントのカラムのWebViewをすべて破棄する（保存先削除の前に行う必要がある。
     //    Windows の WebView2 はカラムWebViewが使用中のフォルダをロックするため）。
-    await removeColumnWebviewsOf(
-      columns.filter((c) => c.accountId === pending.id),
-    );
+    const removing = columns.filter((c) => c.accountId === pending.id);
+    // 破棄の途中でアカウント管理を閉じても削除するカラムを基準に配置しないよう、先に選択を移す
+    notifyColumnsRemoving(removing.map((c) => c.id));
+    await removeColumnWebviewsOf(removing);
     // 2. store からもカラムを削除する（状態変更のみ。WebView破棄は上で完了済み）。
     removeColumnsByAccount(pending.id);
 
