@@ -7,7 +7,11 @@ import {
   recordColumnBuild,
 } from "@/lib/columnBuildRegistry";
 import { columnBuildSignature } from "@/lib/columnBuildSignature";
-import { clearColumnLost, markColumnLost } from "@/lib/lostColumnRegistry";
+import {
+  clearColumnLost,
+  isColumnLost,
+  markColumnLost,
+} from "@/lib/lostColumnRegistry";
 import { serializeByKey } from "@/lib/serializeByKey";
 import { isColumnInStore, useAppStore } from "@/store/useAppStore";
 import {
@@ -33,6 +37,7 @@ const runInTurn = serializeByKey();
  * カラム WebView を作成する（同じカラムの作成・破棄が実行中なら、その完了後に始める）。
  * 作成を待つ間に削除されたカラムは作らず、作成中に削除されたカラムは作成後に破棄する。
  * 全体設定は Rust が永続化済みの settings.json から読むため、作成前に保存完了を待つ。
+ * カラムの設定は、要求時ではなく自分の番が来た時点のストアの値を埋め込む。
  * 作成に成功したら、埋め込んだ設定の署名を記録する（失敗時は記録しない）。
  * 作成を要求する時点で失われた記録を消し、モバイルで失敗したら付け直す。
  * 成功時には消さない（応答待ちの間に届いたクラッシュの記録を守るため）。
@@ -46,12 +51,21 @@ export function createColumnWebview(
 }
 
 async function createNow(
-  column: Column,
+  requested: Column,
   dataDirectory: string,
   bounds: ColumnBounds,
 ): Promise<void> {
-  await useAppStore.getState().flushPendingSaves();
-  if (!isColumnInStore(column.id)) return;
+  // 待つ間に変わった全体設定は、Rust が読む時点で保存されているとは限らない。
+  // 署名には待つ前の値を使い、ずれたら「古い」側に倒す（作り直しで直る）。
+  const { globalSettings, flushPendingSaves } = useAppStore.getState();
+  await flushPendingSaves();
+  const { columns, isMobile } = useAppStore.getState();
+  const column = columns.find((c) => c.id === requested.id);
+  // アカウントが変わったカラムは保存先が合わない。差し替えた側が作り直す
+  if (!column || column.accountId !== requested.accountId) return;
+  // Android は既にある WebView への作成を何もせずに成功とするため、記録を書き換えないよう送らない
+  if (isMobile && isColumnBuilt(column.id) && !isColumnLost(column.id)) return;
+  const signature = columnBuildSignature(column, globalSettings);
   clearColumnLost(column.id);
   try {
     await invoke(IPC_COMMANDS.CREATE_COLUMN_WEBVIEW, {
@@ -60,9 +74,8 @@ async function createNow(
   } catch (error) {
     // メイン UI だけが読み直されると、作成済みの記録は消えるが WebView は残る。
     // 既にある WebView は作成済みとして記録し直す（記録が無いと自動更新が延期され続ける）
-    const mobile = useAppStore.getState().isMobile;
-    if (mobile || !isWebviewAlreadyExists(error)) {
-      if (mobile && isColumnInStore(column.id)) markColumnLost(column.id);
+    if (isMobile || !isWebviewAlreadyExists(error)) {
+      if (isMobile && isColumnInStore(column.id)) markColumnLost(column.id);
       throw error;
     }
     // 記録があるなら、今ある WebView を作ったときの署名が正しい。今回の設定では作っていない
@@ -72,10 +85,7 @@ async function createNow(
     await removeNow(column.id);
     return;
   }
-  recordColumnBuild(
-    column.id,
-    columnBuildSignature(column, useAppStore.getState().globalSettings),
-  );
+  recordColumnBuild(column.id, signature);
 }
 
 /** カラム WebView の位置・サイズを更新する */

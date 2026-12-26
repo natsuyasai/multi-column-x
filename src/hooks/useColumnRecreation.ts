@@ -1,6 +1,10 @@
 // src/hooks/useColumnRecreation.ts
 // 単一カラムの WebView の作り直し。useColumns の内部フック
-import { useCallback, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
+import {
+  isColumnBuildStale,
+  subscribeColumnBuild,
+} from "@/lib/columnBuildRegistry";
 import { getTopBarHeight } from "@/lib/gridLayout";
 import { logError } from "@/lib/log";
 import { isColumnLost } from "@/lib/lostColumnRegistry";
@@ -51,6 +55,13 @@ async function recreateMobileColumnWebview(
       await setActiveColumn(latestActiveColumnId, { keepWindow: true });
     }
   }
+}
+
+/** 構築後に埋め込み設定が変わったままか（ストアに無ければ false） */
+function isStaleNow(columnId: string): boolean {
+  const { columns, globalSettings } = useAppStore.getState();
+  const column = columns.find((c) => c.id === columnId);
+  return column !== undefined && isColumnBuildStale(column, globalSettings);
 }
 
 interface ColumnRecreationDeps extends MobileSelection {
@@ -155,7 +166,7 @@ export function useColumnRecreation({
   const creatingRef = useRef(new Map<string, Promise<void>>());
   // 作成が終わる前に来た要求は、実行中のものにまとめる（⟳ の連打で何度も読み込み直さない）。
   // 作成の後（配置の途中など）に来た要求は、新しい WebView の異常終了かもしれないため作り直す。
-  return useCallback(
+  const recreate = useCallback(
     async (columnId: string) => {
       const creating = creatingRef.current;
       const current = creating.get(columnId);
@@ -176,4 +187,26 @@ export function useColumnRecreation({
     },
     [recreateNow],
   );
+
+  // 作成中に設定が変わると、設定の適用側の「古いカラムの作り直し」は未作成のこのカラムを
+  // 対象にできない。作成し終えた時点で古ければ、ここで作り直す。
+  const recreateRef = useRef(recreate);
+  useEffect(() => {
+    recreateRef.current = recreate;
+  }, [recreate]);
+  useEffect(
+    () =>
+      subscribeColumnBuild(({ type, columnId }) => {
+        if (type !== "built" || !isStaleNow(columnId)) return;
+        const current = creatingRef.current.get(columnId) ?? Promise.resolve();
+        void current
+          .then(() => {
+            if (isStaleNow(columnId)) return recreateRef.current(columnId);
+          })
+          .catch(logError("recreateColumnWebview:staleAfterCreation"));
+      }),
+    [],
+  );
+
+  return recreate;
 }

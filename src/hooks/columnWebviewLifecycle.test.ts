@@ -212,7 +212,9 @@ describe("作成中のカラムの作り直しと削除", () => {
     await release(IPC_COMMANDS.REMOVE_COLUMN_WEBVIEW);
     await act(() => replacing);
 
-    const last = calls(IPC_COMMANDS.CREATE_COLUMN_WEBVIEW, "col-1").at(-1)!;
+    const last = calls(IPC_COMMANDS.CREATE_COLUMN_WEBVIEW, "col-1").slice(
+      -1,
+    )[0];
     expect((last[1] as { args: { column: Column } }).args.column).toEqual(
       replaced,
     );
@@ -306,4 +308,34 @@ describe("追加したカラムの配置", () => {
 
     expect(resizesOf("col-1")).toEqual([]);
   });
+});
+
+describe("作成中の設定変更", () => {
+  const lastCreated = (columnId: string) =>
+    (
+      calls(IPC_COMMANDS.CREATE_COLUMN_WEBVIEW, columnId).slice(-1)[0][1] as {
+        args: { column: Column };
+      }
+    ).args.column;
+
+  it.each(["追加", "作り直し"])(
+    "%s の作成中にカラムの設定を変えると、完了後に新しい設定で 1 回だけ作り直される",
+    async (operation) => {
+      held.add(IPC_COMMANDS.CREATE_COLUMN_WEBVIEW);
+      const result = setup();
+      const id = operation === "追加" ? "col-3" : "col-1";
+      void (operation === "追加"
+        ? result.current.handleAddColumn(makeColumn(id, 3))
+        : result.current.recreateColumnWebview(id));
+      await settle();
+      const settings = { ...DEFAULT_COLUMN_SETTINGS, blurImageEnabled: true };
+      act(() => useAppStore.getState().updateColumn(id, { settings }));
+
+      await release(IPC_COMMANDS.CREATE_COLUMN_WEBVIEW);
+      await settle();
+
+      expect(calls(IPC_COMMANDS.CREATE_COLUMN_WEBVIEW, id)).toHaveLength(2);
+      expect(lastCreated(id).settings).toEqual(settings);
+    },
+  );
 });

@@ -1288,6 +1288,7 @@ describe("useColumns handleAddColumn mobile", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    resetColumnBuildRegistry();
     mockInvoke.mockResolvedValue(undefined);
     mockResolveColumnDataDirectory.mockImplementation(
       async (column, accounts) =>

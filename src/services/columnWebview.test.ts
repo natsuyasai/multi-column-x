@@ -544,4 +544,69 @@ describe("columnWebview service（作成と破棄の直列化）", () => {
     expect(invoke).not.toHaveBeenCalled();
     expect(isColumnBuilt("col-x")).toBe(false);
   });
+
+  it("作成中に全体設定を変えると、作成した WebView は古いものとして記録される", async () => {
+    const creating = createColumnWebview(column("col-1"), "/data", bounds);
+    await flush();
+    const changed = { ...DEFAULT_GLOBAL_SETTINGS, ngWords: ["追加"] };
+    useAppStore.setState({ globalSettings: changed });
+    finishCreate();
+    await creating;
+    expect(isColumnBuildStale(column("col-1"), changed)).toBe(true);
+  });
+
+  it("保存の完了を待つ間に全体設定を変えても、最新とは記録されない", async () => {
+    // Rust は待った分までしか保存されていない settings.json を読みうる
+    let saved: () => void = () => {};
+    const original = useAppStore.getState().flushPendingSaves;
+    useAppStore.setState({
+      flushPendingSaves: () => new Promise<void>((r) => (saved = r)),
+    });
+    const creating = createColumnWebview(column("col-1"), "/data", bounds);
+    const changed = { ...DEFAULT_GLOBAL_SETTINGS, ngWords: ["追加"] };
+    useAppStore.setState({ globalSettings: changed });
+    saved();
+    await flush();
+    finishCreate();
+    await creating;
+    useAppStore.setState({ flushPendingSaves: original });
+    expect(isColumnBuildStale(column("col-1"), changed)).toBe(true);
+  });
+
+  it("要求の後に変わったカラムの設定で作成する", async () => {
+    const latest = { ...column("col-1"), searchQuery: "変更後" };
+    useAppStore.setState({ columns: [latest] });
+    const creating = createColumnWebview(column("col-1"), "/data", bounds);
+    await flush();
+    finishCreate();
+    await creating;
+    expect(vi.mocked(invoke).mock.calls[0][1]).toMatchObject({
+      args: { column: latest },
+    });
+    expect(isColumnBuildStale(latest, DEFAULT_GLOBAL_SETTINGS)).toBe(false);
+  });
+
+  it("要求の後にアカウントが変わったカラムは、前のアカウントの保存先では作成しない", async () => {
+    useAppStore.setState({
+      columns: [{ ...column("col-1"), accountId: "acc-2" }],
+    });
+    await createColumnWebview(column("col-1"), "/data/acc-1", bounds);
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it("モバイルで既にある WebView への作成の要求では、記録を書き換えない", async () => {
+    // Android は同じ id の作成を何もせずに成功として返す
+    useAppStore.setState({ isMobile: true });
+    const first = createColumnWebview(column("col-1"), "/data", bounds);
+    await flush();
+    finishCreate();
+    await first;
+    const latest = { ...column("col-1"), searchQuery: "変更後" };
+    useAppStore.setState({ columns: [latest] });
+
+    await createColumnWebview(latest, "/data", bounds);
+
+    expect(commands()).toEqual(["create_column_webview"]);
+    expect(isColumnBuildStale(latest, DEFAULT_GLOBAL_SETTINGS)).toBe(true);
+  });
 });
