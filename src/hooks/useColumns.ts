@@ -1,9 +1,11 @@
 // src/hooks/useColumns.ts
 // モバイル/デスクトップ実装（useMobileColumns / useDesktopColumns）を組み合わせるファサード
 import { useCallback, useEffect, useRef } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { moveGroup } from "../lib/columnOrder";
 import { useAppStore } from "../store/useAppStore";
 import type { Column } from "../types";
+import type { AppStoreState } from "./appControllerTypes";
 import { evacuateColumnWebviews } from "./columnWebviewPlacement";
 import { useColumnAddition } from "./useColumnAddition";
 import { useColumnRecreation } from "./useColumnRecreation";
@@ -13,9 +15,18 @@ import { useColumnWebviewRebuild } from "./useColumnWebviewRebuild";
 import { useDesktopColumns } from "./useDesktopColumns";
 import { useMobileColumns } from "./useMobileColumns";
 
+/** 未読数など、カラムの操作に使わない状態の変化で再描画しないよう、使う項目だけを選ぶ */
+const selectColumnsState = (s: AppStoreState) => ({
+  columns: s.columns,
+  accounts: s.accounts,
+  addColumn: s.addColumn,
+  removeColumn: s.removeColumn,
+  updateColumn: s.updateColumn,
+});
+
 export function useColumns() {
   const { columns, accounts, addColumn, removeColumn, updateColumn } =
-    useAppStore();
+    useAppStore(useShallow(selectColumnsState));
   const containerRef = useRef<HTMLDivElement>(null);
   const scrollbarRef = useRef<HTMLDivElement>(null); // 下部スクロールバーコンテナ
   // ダイアログが開いている間はリサイズによる WebView 再配置を抑制するためのフラグ

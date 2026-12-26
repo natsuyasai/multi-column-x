@@ -1,10 +1,12 @@
 // src/App.tsx
 import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useShallow } from "zustand/react/shallow";
 import { AppColumnArea } from "@/components/AppColumnArea/AppColumnArea";
 import { AppNavigationBar } from "@/components/AppNavigationBar/AppNavigationBar";
 import { AppPrimaryDialogs } from "@/components/AppPrimaryDialogs/AppPrimaryDialogs";
 import { AppSettingsDialogs } from "@/components/AppSettingsDialogs/AppSettingsDialogs";
+import type { AppStoreState } from "@/hooks/appControllerTypes";
 import { useAppColumnActions } from "@/hooks/useAppColumnActions";
 import { useAppColumnEvacuation } from "@/hooks/useAppColumnEvacuation";
 import { useAppDialogHandlers } from "@/hooks/useAppDialogHandlers";
@@ -28,9 +30,38 @@ import { useTheme } from "./hooks/useTheme";
 import { getTopBarHeight } from "./lib/gridLayout";
 import { useAppStore } from "./store/useAppStore";
 
+// API レート制限と未読数は頻繁に変わる。App で購読すると更新のたびに画面全体が再描画されるため、
+// 表示する部品だけが購読する。
+const NavigationBarWithRateLimits: React.FC<
+  Omit<React.ComponentProps<typeof AppNavigationBar>, "store"> & {
+    store: AppStoreState;
+  }
+> = ({ store, ...props }) => {
+  const apiRateLimits = useAppStore((s) => s.apiRateLimits);
+  return <AppNavigationBar store={{ ...store, apiRateLimits }} {...props} />;
+};
+
+const ColumnAreaWithUnreadCounts: React.FC<
+  Omit<React.ComponentProps<typeof AppColumnArea>, "unreadCounts">
+> = (props) => {
+  const unreadCounts = useAppStore((s) => s.unreadCounts);
+  return <AppColumnArea unreadCounts={unreadCounts} {...props} />;
+};
+
+/**
+ * App 用のストアの状態。apiRateLimits と unreadCounts の変化では再描画しないので、
+ * この戻り値からその 2 つを読んで表示しないこと（古いまま残る）。
+ */
+function useAppStoreState(): AppStoreState {
+  useAppStore(
+    useShallow(({ apiRateLimits: _a, unreadCounts: _u, ...rest }) => rest),
+  );
+  return useAppStore.getState();
+}
+
 // フック（effect）の呼び出し順は意味を持つ（effect は宣言順に実行される）。並べ替えないこと。
 const App: React.FC = () => {
-  const store = useAppStore();
+  const store = useAppStoreState();
   const { isMobile, accounts, globalSettings, topBarExpanded } = store;
   const columnsApi = useColumns();
   const { columns, columnBounds, scrollbarRef, recreateColumnWebview } =
@@ -132,7 +163,7 @@ const App: React.FC = () => {
 
   return (
     <div className={styles.app}>
-      <AppNavigationBar
+      <NavigationBarWithRateLimits
         store={store}
         columnsApi={columnsApi}
         dialogHandlers={dialogHandlers}
@@ -143,7 +174,7 @@ const App: React.FC = () => {
         onApiRateLimitPopoverOpenChange={setApiRateLimitPopoverOpen}
         onAutoReloadPausePopoverOpenChange={setAutoReloadPausePopoverOpen}
       />
-      <AppColumnArea
+      <ColumnAreaWithUnreadCounts
         isMobile={isMobile}
         containerRef={columnsApi.containerRef}
         scrollbarRef={scrollbarRef}
@@ -152,7 +183,6 @@ const App: React.FC = () => {
         accounts={accounts}
         columnBounds={columnBounds}
         topBarHeight={topBarHeight}
-        unreadCounts={store.unreadCounts}
         onReload={navigation.handleReload}
         onReloadPage={actions.handleReloadPage}
         onScrollTop={navigation.handleDoubleTapColumn}
