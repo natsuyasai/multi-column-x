@@ -10,6 +10,11 @@ use m3u8_rs::{MediaPlaylist, Playlist};
 
 use crate::video::http;
 
+/// プレイリスト 1 件の大きさの上限。
+const MAX_PLAYLIST_BYTES: usize = 4 * 1024 * 1024;
+/// 1 トラックのセグメント数の上限（X の 1 件 3 秒で約 16 時間分）。
+const MAX_SEGMENTS: usize = 20_000;
+
 /// HLSトラックダウンロードの進捗コールバック。(完了セグメント数, 全セグメント数) を渡す。
 /// init segmentのダウンロードはセグメント数にカウントしない（0/N の状態から始まり、
 /// 最初のmedia segment完了時点で1/Nになる）。
@@ -121,6 +126,9 @@ fn ensure_downloadable(media: &MediaPlaylist) -> Result<(), String> {
     if media.segments.is_empty() {
         return Err("media playlist has no segments".to_string());
     }
+    if media.segments.len() > MAX_SEGMENTS {
+        return Err("media playlist has too many segments".to_string());
+    }
     if !media.end_list {
         return Err("media playlist is not finished (live stream)".to_string());
     }
@@ -169,6 +177,40 @@ async fn fetch_track_resource<W: Write>(
     }
 }
 
+/// 上限を超える書き込みを拒否するバッファ。取得先が大きな内容を返し続けても、
+/// 上限を超えた時点で受信を打ち切る。
+#[derive(Default)]
+struct PlaylistBuffer(Vec<u8>);
+
+impl Write for PlaylistBuffer {
+    fn write(&mut self, chunk: &[u8]) -> std::io::Result<usize> {
+        if self.0.len() + chunk.len() > MAX_PLAYLIST_BYTES {
+            return Err(std::io::Error::other("playlist is too large"));
+        }
+        self.0.extend_from_slice(chunk);
+        Ok(chunk.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+async fn fetch_playlist_text(
+    client: &reqwest::Client,
+    url: &str,
+    validate: bool,
+) -> Result<String, String> {
+    let mut buffer = PlaylistBuffer::default();
+    fetch_track_resource(client, url, &mut buffer, validate).await?;
+    String::from_utf8(buffer.0).map_err(|e| format!("playlist is not valid utf-8: {e}"))
+}
+
+/// プレイリスト（master / media）を取得して文字列にする。URL は検証し、大きさには上限がある。
+pub async fn download_playlist_text(client: &reqwest::Client, url: &str) -> Result<String, String> {
+    fetch_playlist_text(client, url, true).await
+}
+
 /// `download_track_to_writer` の実処理本体。`validate` で
 /// SSRF検証（`crate::video::validate_variant_url`）を経由するかどうかを切り替える。
 /// `validate: false` はテスト専用（wiremockのモックサーバは `video.twimg.com` 以外のホストを
@@ -180,11 +222,7 @@ async fn download_track_to_writer_impl<W: Write>(
     validate: bool,
     on_segment_progress: &mut SegmentProgressCallback<'_>,
 ) -> Result<(), String> {
-    let mut playlist_bytes: Vec<u8> = Vec::new();
-    fetch_track_resource(client, media_playlist_url, &mut playlist_bytes, validate).await?;
-    let playlist_text = String::from_utf8(playlist_bytes)
-        .map_err(|e| format!("media playlist is not valid utf-8: {e}"))?;
-
+    let playlist_text = fetch_playlist_text(client, media_playlist_url, validate).await?;
     let segments = parse_media_segments(&playlist_text, media_playlist_url)?;
     let total_segments = segments.segment_urls.len() as u32;
 
@@ -391,6 +429,20 @@ seg1.ts
         }
 
         #[test]
+        fn セグメント数は上限ちょうどまで受け付け超えるとエラーになる() {
+            let parse = |count: usize| {
+                let segments = "#EXTINF:3.000,\ns.m4s\n".repeat(count);
+                let playlist = playlist_of(&format!("{segments}#EXT-X-ENDLIST\n"));
+                parse_media_segments(&playlist, BASE_URL)
+            };
+            assert_eq!(
+                parse(MAX_SEGMENTS).unwrap().segment_urls.len(),
+                MAX_SEGMENTS
+            );
+            assert!(parse(MAX_SEGMENTS + 1).is_err());
+        }
+
+        #[test]
         fn master_playlistを渡すとエラーになる() {
             let result = parse_media_segments(MASTER_PLAYLIST, MASTER_PLAYLIST_BASE_URL);
             assert!(result.is_err());
@@ -584,6 +636,46 @@ seg1.ts
 
             assert!(result.is_ok());
             assert_eq!(buf, b"SEG1");
+        }
+
+        #[tokio::test]
+        async fn プレイリストは上限の大きさまで受け付け超えるとエラーになる() {
+            let server = MockServer::start().await;
+            let base = server.uri();
+            let playlist = format!(
+                "#EXTM3U\n#EXT-X-TARGETDURATION:5\n#EXTINF:3.000,\n{base}/seg.ts\n#EXT-X-ENDLIST\n"
+            );
+            for (name, size) in [
+                ("max.m3u8", MAX_PLAYLIST_BYTES),
+                ("over.m3u8", MAX_PLAYLIST_BYTES + 1),
+            ] {
+                let padding = "\n".repeat(size - playlist.len());
+                Mock::given(method("GET"))
+                    .and(path(format!("/{name}")))
+                    .respond_with(
+                        ResponseTemplate::new(200).set_body_string(format!("{playlist}{padding}")),
+                    )
+                    .mount(&server)
+                    .await;
+            }
+            Mock::given(method("GET"))
+                .and(path("/seg.ts"))
+                .respond_with(ResponseTemplate::new(200).set_body_bytes(b"SEG".to_vec()))
+                .mount(&server)
+                .await;
+
+            let client = http::build_client().unwrap();
+            let mut results = Vec::new();
+            for name in ["max.m3u8", "over.m3u8"] {
+                let mut buf: Vec<u8> = Vec::new();
+                let url = format!("{base}/{name}");
+                let result =
+                    download_track_to_writer_impl(&client, &url, &mut buf, false, &mut |_, _| {})
+                        .await;
+                results.push((result.is_ok(), buf));
+            }
+
+            assert_eq!(results, [(true, b"SEG".to_vec()), (false, Vec::new())]);
         }
 
         #[tokio::test]

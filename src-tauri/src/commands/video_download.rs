@@ -271,15 +271,7 @@ async fn fetch_master_playlist(
     client: &reqwest::Client,
     master_playlist_url: &str,
 ) -> Result<String, String> {
-    let mut master_bytes: Vec<u8> = Vec::new();
-    http::download_to_writer(
-        client,
-        master_playlist_url,
-        &mut master_bytes,
-        &mut |_, _| {},
-    )
-    .await?;
-    String::from_utf8(master_bytes).map_err(|e| format!("master playlist is not valid utf-8: {e}"))
+    hls::download_playlist_text(client, master_playlist_url).await
 }
 
 /// HLS の保存ファイル数（映像のみなら 1、音声トラックもあれば 2）。
