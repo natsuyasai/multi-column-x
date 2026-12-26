@@ -20,7 +20,7 @@ interface BackupTabProps {
   content: BackupContent | null;
   mapping: RestoreMapping;
   busy: boolean;
-  /** 設定の読み込み失敗で保存が止まっている（読み込みと復元を無効にする） */
+  /** 設定の読み込み失敗で保存が止まっている（書き出し・読み込み・復元を無効にする） */
   saveBlocked: boolean;
   message: BackupMessage | null;
   onExport: () => void;
@@ -120,6 +120,12 @@ export const BackupTab: React.FC<BackupTabProps> = ({
 
   return (
     <div className={styles.container}>
+      {saveBlocked && (
+        <p role="alert" className={`${styles.message} ${styles.error}`}>
+          <StatusMark kind="warning" />
+          {t("settings:backup.saveBlocked")}
+        </p>
+      )}
       <section className={styles.section}>
         <h3 className={styles.sectionTitle}>
           {t("settings:backup.export.title")}
@@ -135,7 +141,7 @@ export const BackupTab: React.FC<BackupTabProps> = ({
             type="button"
             className={styles.primaryBtn}
             onClick={onExport}
-            disabled={busy}
+            disabled={busy || saveBlocked}
           >
             {t("settings:backup.export.button")}
           </button>
@@ -147,12 +153,6 @@ export const BackupTab: React.FC<BackupTabProps> = ({
           {t("settings:backup.restore.title")}
         </h3>
         <p className={styles.note}>{t("settings:backup.noCredentials")}</p>
-        {saveBlocked && (
-          <p role="alert" className={`${styles.message} ${styles.error}`}>
-            <StatusMark kind="warning" />
-            {t("settings:backup.saveBlocked")}
-          </p>
-        )}
         <div className={styles.buttonRow}>
           <button
             type="button"

@@ -157,6 +157,22 @@ describe("exportBackup / readBackup", () => {
     expect(mockInvoke).not.toHaveBeenCalledWith(IPC_COMMANDS.EXPORT_BACKUP);
   });
 
+  it("起動時に設定を読めず保存を止めているときは、書き出さずにエラーにする", async () => {
+    // ストアは空のまま。書き出すと、空のバックアップで既存のファイルを上書きしうる
+    mockInvoke.mockResolvedValue(true);
+    useAppStore.setState({
+      settingsSaveBlocked: true,
+      settingsSaveFailed: false,
+    });
+
+    await expect(exportBackup()).rejects.toEqual({
+      kind: "io",
+      code: "settingsNotSaved",
+    });
+    expect(mockInvoke).not.toHaveBeenCalled();
+    useAppStore.setState({ settingsSaveBlocked: false });
+  });
+
   it("保存に失敗していても、保存し直して成功すれば書き出す", async () => {
     let failures = 1;
     mockInvoke.mockImplementation(async (cmd) => {

@@ -377,7 +377,7 @@
     "noCredentials": "This backup does not include login information. Log in on the destination beforehand.",
     "exportPrivacy": "Backup files contain personal information such as account names, muted words, and users whose reposts are hidden. Be careful when sharing or storing them.",
     "reauthHint": "Accounts without a known X user ID can't be matched automatically. Re-authenticate those accounts to enable automatic suggestions.",
-    "saveBlocked": "Settings could not be loaded, so loading and restoring backups is unavailable. Please restart the app.",
+    "saveBlocked": "Settings could not be loaded, so exporting, loading, and restoring backups is unavailable. Please restart the app.",
     "replaceWarning": "All current columns and settings (except window position) will be replaced with the backup contents. Accounts are not replaced. Your settings just before restoring are backed up automatically.",
     "confirm": {
       "title": "Confirm restore",

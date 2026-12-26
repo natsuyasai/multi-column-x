@@ -112,7 +112,7 @@ describe("BackupTab 初期表示", () => {
     expect(props.onPickFile).toHaveBeenCalledTimes(1);
   });
 
-  it("設定の読み込み失敗で保存が止まっているときは読み込みを無効にして理由を表示する", () => {
+  it("設定の読み込み失敗で保存が止まっているときは書き出しと読み込みを無効にして理由を表示する", () => {
     renderTab({ saveBlocked: true });
 
     expect(
@@ -123,7 +123,7 @@ describe("BackupTab 初期表示", () => {
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "バックアップを書き出す" }),
-    ).toBeEnabled();
+    ).toBeDisabled();
   });
 
   it("処理結果のメッセージを表示する", () => {
@@ -304,7 +304,7 @@ describe("BackupTab 日本語表示の文言", () => {
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        "設定を読み込めていないため、バックアップの読み込みと復元はできません。アプリを再起動してください。",
+        "設定を読み込めていないため、バックアップの書き出し・読み込み・復元はできません。アプリを再起動してください。",
       ),
     ).toBeInTheDocument();
     expect(
