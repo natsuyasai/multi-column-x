@@ -34,6 +34,8 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm build
       - run: pnpm docs:build
+      - run: ./scripts/bump-version.test.sh
+      - run: ./scripts/strip-appimage-wayland-libs.test.sh
 
   frontend-unit:
     if: github.event_name != 'push'
