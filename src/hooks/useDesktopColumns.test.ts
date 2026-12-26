@@ -327,6 +327,35 @@ describe("useDesktopColumns", () => {
     });
   });
 
+  it("最小化でコンテナの大きさが 0 になっている間は配置を変えない", async () => {
+    const { result, containerRef } = renderDesktopColumns();
+    await act(() => result.current.recalculateAllBounds());
+    const before = result.current.columnBounds;
+    mockInvoke.mockClear();
+
+    for (const name of ["clientHeight", "clientWidth"]) {
+      Object.defineProperty(containerRef.current, name, {
+        value: 0,
+        configurable: true,
+      });
+      await act(() => result.current.recalculateAllBounds());
+      expect(result.current.columnBounds).toBe(before);
+      expect(mockInvoke).not.toHaveBeenCalled();
+    }
+  });
+
+  it("コンテナの高さが 0 の間に作るカラムは直前の高さで作る", () => {
+    const columns = useAppStore.getState().columns;
+    const viewport = { scrollLeft: 0, topBarHeight: 0 };
+    const usual = desktopGridBounds(columns, {
+      ...viewport,
+      containerHeight: 900,
+    });
+    expect(
+      desktopGridBounds(columns, { ...viewport, containerHeight: 0 }),
+    ).toEqual(usual);
+  });
+
   it("スクロールバー操作は1フレームに1回だけ再配置する", () => {
     // CLAUDE.md「Linux WebProcess クラッシュ対策」の予防層のデグレ検知が目的。
     // 横スクロールで resize_column_webview（Linux では WebviewWindow 再配置）が

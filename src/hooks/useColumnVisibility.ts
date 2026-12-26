@@ -2,6 +2,7 @@
 import { useEffect } from "react";
 import type { RefObject } from "react";
 import { computeDesktopVisibleColumnIds } from "@/lib/columnVisibility";
+import { isCollapsed } from "@/lib/elementSize";
 import type { ColumnBounds } from "@/lib/gridLayout";
 import { useAppStore } from "@/store/useAppStore";
 import { useAutoReloadStore } from "@/store/useAutoReloadStore";
@@ -26,7 +27,8 @@ export function useDesktopColumnVisibility({
     const { isMobile, columns } = useAppStore.getState();
     if (isMobile || dialogOpenRef.current) return;
     const container = containerRef.current;
-    if (!container) return;
+    // 最小化の間は幅 0 で全カラムが「表示中でない」になるため、直前の集合を保つ
+    if (!container || isCollapsed(container)) return;
     useAutoReloadStore.getState().setVisibleColumnIds(
       computeDesktopVisibleColumnIds(
         columns.map((c) => c.id),
