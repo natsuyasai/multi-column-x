@@ -538,12 +538,16 @@ export function createNotificationNewnessTracker(
     }
     const section = xdom().timelineSection();
     if (!section) return;
+    const startedAt = Date.now();
     stopNewPostsButtonWatch = watchSection(section, (stop) => {
       const found = findNewPostsButton();
       if (!found) return;
       stop();
-      // 押すと先頭へ移動するため、待つ間に下へスクロールしていたら押さない。
-      if (!isScrolling()) found.click();
+      // 押すと先頭へ移動するため、待つ間に利用者が下へスクロールしていたら押さない。
+      // X の挿入でずれただけなら押して先頭へ戻す（ずれたままだと以後の自動更新が止まる）。
+      const scrolledByUser =
+        isScrolling() && (pointerHeld || lastUserInputAt >= startedAt);
+      if (!scrolledByUser) found.click();
     });
   }
 

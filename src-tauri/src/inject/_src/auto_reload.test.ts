@@ -3717,6 +3717,7 @@ describe("inject/auto_reload 新しい X の画面の更新", () => {
       const { showPill, clicks } = mountAndWatch();
       window.__multiColumnX.triggerReload();
 
+      window.dispatchEvent(new WheelEvent("wheel", { deltaY: 100 }));
       setScrolling(400);
       showPill();
       await vi.advanceTimersByTimeAsync(0);
@@ -3747,12 +3748,39 @@ describe("inject/auto_reload 新しい X の画面の更新", () => {
       await vi.advanceTimersByTimeAsync(20_000);
       window.__multiColumnX.triggerReload();
       await vi.advanceTimersByTimeAsync(15_000);
-      window.__multiColumnX.triggerReload();
 
       showPill();
       await vi.advanceTimersByTimeAsync(0);
 
       expect(clicks()).toBe(1);
+    });
+
+    it("利用者の操作によらず位置がずれたときは、現れた新着ピルを押す", async () => {
+      const { showPill, clicks } = mountAndWatch();
+      window.__multiColumnX.triggerReload();
+
+      setScrolling(400);
+      showPill();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(clicks()).toBe(1);
+    });
+
+    it("前回の監視の期限が過ぎた後に更新し直しても、新しい投稿の報告は1回だけになる", async () => {
+      mountAndWatch();
+      invokeMock.mockClear();
+      window.__multiColumnX.triggerReload();
+      await vi.advanceTimersByTimeAsync(20_000);
+      window.__multiColumnX.triggerReload();
+      await vi.advanceTimersByTimeAsync(15_000);
+      window.__multiColumnX.triggerReload();
+
+      document
+        .querySelector("section ul > li")!
+        .appendChild(buildPost({ id: "1900000000000000009" }));
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(invokeMock).toHaveBeenCalledTimes(1);
     });
 
     it("監視を解除した後に現れた新着ピルは押さない", async () => {
