@@ -19,9 +19,11 @@ import type {
   GlobalSettings,
   UiScale,
 } from "../../types";
-
-const SWIPE_AREA_MIN_HEIGHT = 16;
-const SWIPE_AREA_MAX_HEIGHT = 56;
+import {
+  AUTO_RELOAD_INTERVAL_RANGE,
+  SWIPE_AREA_HEIGHT_RANGE,
+  toIntegerInRange,
+} from "./numericRanges";
 
 /**
  * AppSettingsPanel の「一般」タブが編集する設定項目のドラフト state。
@@ -156,10 +158,11 @@ export function createSettingsDraft(settings: GlobalSettings): SettingsDraft {
 
 // 入力中の自由編集を許すため、確定時（適用・blur）にのみ有効範囲へ補正する。
 export function clampSwipeAreaHeight(value: string): number {
-  return Math.min(
-    SWIPE_AREA_MAX_HEIGHT,
-    Math.max(SWIPE_AREA_MIN_HEIGHT, Number(value) || SWIPE_AREA_MIN_HEIGHT),
-  );
+  return toIntegerInRange(Number(value), SWIPE_AREA_HEIGHT_RANGE);
+}
+
+export function clampAutoReloadInterval(value: number): number {
+  return toIntegerInRange(value, AUTO_RELOAD_INTERVAL_RANGE);
 }
 
 /**
@@ -172,7 +175,9 @@ export function toGlobalSettingsPatch(
 ): Partial<GlobalSettings> {
   const patch: Partial<GlobalSettings> = {
     defaultAutoReloadEnabled: draft.defaultAutoReloadEnabled,
-    defaultAutoReloadInterval: draft.defaultAutoReloadInterval,
+    defaultAutoReloadInterval: clampAutoReloadInterval(
+      draft.defaultAutoReloadInterval,
+    ),
     defaultShowCountdown: draft.defaultShowCountdown,
     defaultHideHeaderEnabled: draft.defaultHideHeaderEnabled,
     defaultHideTweetInputEnabled: draft.defaultHideTweetInputEnabled,
@@ -244,7 +249,9 @@ export type ColumnDefaultsPatch = Omit<
 export function toColumnDefaults(draft: SettingsDraft): ColumnDefaultsPatch {
   return {
     autoReloadEnabled: draft.defaultAutoReloadEnabled,
-    autoReloadInterval: draft.defaultAutoReloadInterval,
+    autoReloadInterval: clampAutoReloadInterval(
+      draft.defaultAutoReloadInterval,
+    ),
     showCountdown: draft.defaultShowCountdown,
     hideHeaderEnabled: draft.defaultHideHeaderEnabled,
     hideTweetInputEnabled: draft.defaultHideTweetInputEnabled,

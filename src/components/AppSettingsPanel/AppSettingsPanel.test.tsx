@@ -715,6 +715,20 @@ describe("AppSettingsPanel スワイプ切替設定", () => {
     );
   });
 
+  it("スワイプ領域の高さに小数を入れて適用すると整数に補正される", () => {
+    const onApply = vi.fn();
+    render(<AppSettingsPanel {...defaultProps} onApply={onApply} />);
+    openCategory("Android専用");
+    fireEvent.change(
+      screen.getByRole("spinbutton", { name: "スワイプ領域の高さ(px)" }),
+      { target: { value: "20.5" } },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "適用" }));
+    expect(onApply).toHaveBeenCalledWith(
+      expect.objectContaining({ mobileSwipeAreaHeight: 21 }),
+    );
+  });
+
   it("高さ入力を空にしても即座に補正されず入力中の値を保持できる", () => {
     render(<AppSettingsPanel {...defaultProps} />);
     openCategory("Android専用");
@@ -2843,6 +2857,59 @@ describe("AppSettingsPanel カテゴリ構成", () => {
         name: "既存の全カラムに適用",
       }),
     ).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["60.5", 61],
+    ["-5", 10],
+    ["9999", 3600],
+    ["", 10],
+  ])(
+    "自動更新の間隔に「%s」を入れて適用すると %i に補正される",
+    (value, expected) => {
+      const onApply = vi.fn();
+      render(<AppSettingsPanel {...defaultProps} onApply={onApply} />);
+      openCategory("カラム既定値");
+      fireEvent.change(
+        screen.getByRole("spinbutton", { name: "更新間隔（秒）" }),
+        { target: { value } },
+      );
+      fireEvent.click(screen.getByRole("button", { name: "適用" }));
+      expect(onApply).toHaveBeenCalledWith(
+        expect.objectContaining({ defaultAutoReloadInterval: expected }),
+      );
+    },
+  );
+
+  it("自動更新の間隔に小数を入れて既存の全カラムに適用すると補正した値が渡される", () => {
+    const onApplyColumnDefaults = vi.fn();
+    render(
+      <AppSettingsPanel
+        {...defaultProps}
+        onApplyColumnDefaults={onApplyColumnDefaults}
+      />,
+    );
+    openCategory("カラム既定値");
+    fireEvent.change(
+      screen.getByRole("spinbutton", { name: "更新間隔（秒）" }),
+      { target: { value: "60.5" } },
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "既存の全カラムに適用" }),
+    );
+    expect(onApplyColumnDefaults).toHaveBeenCalledWith(
+      expect.objectContaining({ autoReloadInterval: 61 }),
+    );
+  });
+
+  it("自動更新の間隔からフォーカスが外れると補正した値が欄に表示される", () => {
+    render(<AppSettingsPanel {...defaultProps} />);
+    openCategory("カラム既定値");
+    const input = screen.getByRole("spinbutton", { name: "更新間隔（秒）" });
+    fireEvent.change(input, { target: { value: "5" } });
+    expect(input).toHaveValue(5);
+    fireEvent.blur(input);
+    expect(input).toHaveValue(10);
   });
 
   it("既存の全カラムに適用を押すと編集中の既定値がすべて既存カラムに適用される", () => {
