@@ -27,7 +27,7 @@ describe("CI は main と develop への push でキャッシュを作る", () =
     ]);
   });
 
-  it.each(["rust", "rust-windows"])(
+  it.each(["rust", "rust-windows", "rust-android"])(
     "%s ジョブは main と develop の実行でキャッシュを保存する",
     (jobName) => {
       const saveIf = ciJob(jobName).match(/^\s+save-if: (.*)$/m)?.[1];
@@ -51,13 +51,16 @@ describe("CI は main と develop への push でキャッシュを作る", () =
     },
   );
 
-  it.each(["frontend-story", "rust", "rust-windows", "android"])(
-    "キャッシュを作る %s ジョブは push でも動く",
-    (jobName) => {
-      expect(ciJob(jobName)).not.toBe("");
-      expect(jobCondition(jobName)).toBeUndefined();
-    },
-  );
+  it.each([
+    "frontend-story",
+    "rust",
+    "rust-windows",
+    "rust-android",
+    "android",
+  ])("キャッシュを作る %s ジョブは push でも動く", (jobName) => {
+    expect(ciJob(jobName)).not.toBe("");
+    expect(jobCondition(jobName)).toBeUndefined();
+  });
 });
 
 describe("CI は同じ PR の古い実行だけを中止する", () => {
@@ -108,6 +111,21 @@ describe("CI は Windows 限定の Rust コードを検証する", () => {
     "cargo test --manifest-path src-tauri/Cargo.toml",
   ])("rust-windows ジョブは %s を実行する", (command) => {
     expect(ciJob("rust-windows")).toContain(`run: ${command}\n`);
+  });
+});
+
+describe("CI は Android 向けの Rust コードを検証する", () => {
+  it("rust-android ジョブは Android ターゲットで clippy を実行する", () => {
+    expect(ciJob("rust-android")).toContain(
+      "run: cargo clippy --manifest-path src-tauri/Cargo.toml --target aarch64-linux-android\n",
+    );
+  });
+
+  it("rust-android ジョブは release.yml と同じ NDK を使う", () => {
+    const ndk = jobBlock("release.yml", "android").match(/ndk;([\d.]+)/)?.[1];
+
+    expect(ndk).toBeDefined();
+    expect(ciJob("rust-android")).toContain(`ndk;${ndk}`);
   });
 });
 

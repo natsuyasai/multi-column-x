@@ -66,4 +66,4 @@ Multi Column X — TweetDeck スタイルの Twitter/X クライアント（Taur
 - Rust テスト: `cargo test --manifest-path src-tauri/Cargo.toml`
 - Android 単体テスト: `cd src-tauri/gen/android && ./gradlew.bat :app:testUniversalDebugUnitTest`（`testDebugUnitTest` では app のテストが実行されない）。新しい worktree での準備は `android-dev-setup` スキル
 - `pnpm docs:build` はユーザーガイドのリンク切れ検出を兼ねる
-- CI の Rust ジョブは Ubuntu と Windows。macOS 限定コードはローカルでの確認が唯一の検証になる
+- CI の Rust ジョブは Ubuntu・Windows・Android ターゲット（本体の clippy のみ。テストは対象外で、警告では失敗しない）。macOS 限定コードはローカルでの確認が唯一の検証になる

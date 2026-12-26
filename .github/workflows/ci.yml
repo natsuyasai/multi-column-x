@@ -145,6 +145,55 @@ jobs:
         run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
       - run: cargo test --manifest-path src-tauri/Cargo.toml
 
+  # `cfg(mobile)` / `cfg(target_os = "android")` のコードはホスト向けのビルドではコンパイルされないため、
+  # Android ターゲットで検査する（リンクはしないので APK は作らない）。
+  # ジョブ名を android にしないのは、release.yml の android ジョブと Rust のキャッシュキーを分けるため。
+  rust-android:
+    runs-on: ubuntu-latest
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+      # NDK のバージョンは release.yml の android ジョブとそろえる。
+      - name: Install Android NDK
+        run: sdkmanager "ndk;26.1.10909125"
+      # ring / aws-lc-sys が C のコードをコンパイルするため、NDK のコンパイラーを指定する。
+      # API レベルは app の minSdk にそろえる。
+      - name: Set NDK toolchain
+        run: |
+          ndk="$ANDROID_SDK_ROOT/ndk/26.1.10909125"
+          bin="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          {
+            echo "NDK_HOME=$ndk"
+            echo "ANDROID_NDK_ROOT=$ndk"
+            echo "CC_aarch64_linux_android=$bin/aarch64-linux-android24-clang"
+            echo "CXX_aarch64_linux_android=$bin/aarch64-linux-android24-clang++"
+            echo "AR_aarch64_linux_android=$bin/llvm-ar"
+            echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$bin/aarch64-linux-android24-clang"
+          } >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+          components: clippy
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src-tauri
+          save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop' }}
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build:inject
+      # 既存コードに Android だけで出る警告があるため、今はコンパイルエラーでだけ失敗させる。
+      # テストは desktop 専用の項目を参照していてコンパイルできないため --all-targets を付けない。
+      # 解消したら `--all-targets -- -D warnings` に上げる。
+      - name: cargo clippy for Android
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --target aarch64-linux-android
+
   android:
     runs-on: ubuntu-latest
     steps:
