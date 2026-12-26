@@ -68,6 +68,8 @@ jni = { version = "0.21", default-features = false }
 [target.'cfg(target_os = "linux")'.dependencies]
 webkit2gtk = { version = "=3.1.0", features = ["v2_40"] }
 gtk = { version = "=0.19.0" }
+# 二重起動時にウィンドウを前面へ出すため、X サーバーの現在時刻を取得する（gtk と同じバージョンに揃える）
+gdkx11 = { version = "=0.19.0" }
 # AppImage向け Cisco OpenH264 ランタイムダウンロード機能（SHA256検証・bzip2展開）で使用
 sha2 = "0.11"
 bzip2 = "0.6"

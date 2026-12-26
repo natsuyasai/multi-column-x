@@ -7,8 +7,10 @@ import { removeColumnWebview } from "@/services/columnWebview";
 import {
   deleteExternalColumnData,
   isExternalColumn,
+  resolveColumnDataDirectory,
 } from "@/services/externalColumn";
 import { useAppStore } from "@/store/useAppStore";
+import type { Column } from "@/types";
 import { mobileLayoutForViewport } from "./useMobileColumns";
 
 interface ColumnRemovalDeps {
@@ -21,17 +23,35 @@ interface ColumnRemovalDeps {
 }
 
 /**
- * external カラム専用の保存先ディレクトリを削除する（WebView 破棄後に呼ぶこと。
- * WebView がフォルダを使用中のため）。失敗してもログのみ。
+ * external カラム専用の保存先ディレクトリを、WebView を破棄してから削除する
+ * （WebView がフォルダを使用中のため）。失敗してもログのみ。
+ * カラムは先にストアから外れているので、途中でアプリが終了しても次回起動時に削除できるよう、
+ * 削除予定に載せてから始め、消せたら外す。
  */
-async function deleteExternalColumnDataOf(columnId: string): Promise<void> {
-  const undeleted = await deleteExternalColumnData(columnId).catch((e) => {
-    logError("handleRemoveColumn:deleteExternalColumnData")(e);
-    return null;
+async function deleteExternalData(
+  column: Column,
+  webviewDestroyed: Promise<void>,
+): Promise<void> {
+  const { addPendingDataDirectoryDeletion, setPendingDataDirectoryDeletions } =
+    useAppStore.getState();
+  const directory = await resolveColumnDataDirectory(column, []).catch((e) => {
+    logError("handleRemoveColumn:resolveColumnDataDirectory")(e);
+    return undefined;
   });
-  if (undeleted) {
-    // 再試行しても消せなかったフォルダは次回起動時に削除する
-    useAppStore.getState().addPendingDataDirectoryDeletion(undeleted);
+  if (directory) addPendingDataDirectoryDeletion(directory);
+  await webviewDestroyed;
+  try {
+    const undeleted = await deleteExternalColumnData(column.id);
+    if (undeleted) {
+      // 再試行しても消せなかったフォルダは次回起動時に削除する
+      addPendingDataDirectoryDeletion(undeleted);
+    } else if (directory) {
+      setPendingDataDirectoryDeletions((dirs) =>
+        dirs.filter((d) => d !== directory),
+      );
+    }
+  } catch (e) {
+    logError("handleRemoveColumn:deleteExternalColumnData")(e);
   }
 }
 
@@ -64,15 +84,14 @@ export function useColumnRemoval({
           getWindowStartId(),
         )[columnId]?.x >= 0;
 
-      await removeColumnWebview(columnId).catch(
+      // 破棄（作成中なら作成の完了）を待たずにストアから外す。ストアに無いカラムは作成されないので、
+      // 待つ間に順次作成や作り直しがこのカラムを作り直すことも無い。
+      const webviewDestroyed = removeColumnWebview(columnId).catch(
         logError("handleRemoveColumn:removeColumnWebview"),
       );
-      if (removedColumn && isExternalColumn(removedColumn)) {
-        await deleteExternalColumnDataOf(columnId);
-      }
       removeColumn(columnId);
       const { columns: remainingColumns } = useAppStore.getState();
-      if (isMobile) {
+      const placeRemainingMobileColumns = async () => {
         if (activeColumnId === columnId) {
           const next = sortByOrder(remainingColumns)[0];
           if (next) {
@@ -85,9 +104,18 @@ export function useColumnRemoval({
           // アクティブ列はそのまま、新しい隣を表示させるため再配置する。
           await setActiveColumn(activeColumnId);
         }
-        return;
+      };
+      // フォルダの削除は再試行に時間がかかりうるため、残りのカラムの配置を待たせない。
+      const destroyed =
+        removedColumn && isExternalColumn(removedColumn)
+          ? deleteExternalData(removedColumn, webviewDestroyed)
+          : webviewDestroyed;
+      if (isMobile) {
+        await placeRemainingMobileColumns();
+      } else {
+        await recalculateAllBounds();
       }
-      await recalculateAllBounds();
+      await destroyed;
     },
     [
       removeColumn,

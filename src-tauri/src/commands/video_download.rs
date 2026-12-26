@@ -20,6 +20,7 @@ pub(crate) use replies::deliver_reply;
 const MIN_PROGRESS_EMIT_INTERVAL: std::time::Duration = std::time::Duration::from_millis(200);
 
 /// 動画ダウンロード進捗のイベントペイロード。JS側はcamelCaseで受け取る。
+#[cfg(desktop)]
 #[derive(serde::Serialize, Clone, Debug, PartialEq)]
 pub(crate) struct VideoDownloadProgress {
     /// 1-based。mp4なら常に1、HLS映像=1、HLS音声=2。
@@ -279,7 +280,7 @@ async fn fetch_master_playlist(
 }
 
 /// HLS の保存ファイル数（映像のみなら 1、音声トラックもあれば 2）。
-#[cfg(any(desktop, test))]
+#[cfg(desktop)]
 fn hls_file_count<T: From<u8>>(tracks: &hls::SelectedTracks) -> T {
     T::from(if tracks.audio_playlist_url.is_some() {
         2

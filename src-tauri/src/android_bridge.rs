@@ -135,7 +135,7 @@ pub fn get_system_bar_insets() -> (i32, i32) {
 /// MainActivity の GlobalRef を保存する。
 #[no_mangle]
 pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_initContext<'local>(
-    mut env: JNIEnv<'local>,
+    env: JNIEnv<'local>,
     _class: JClass<'local>,
     activity: JObject<'local>,
 ) {

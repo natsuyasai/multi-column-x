@@ -1,4 +1,4 @@
-import { getVersion } from "@tauri-apps/api/app";
+import { BundleType, getBundleType, getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
 import { check } from "@tauri-apps/plugin-updater";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,7 +8,11 @@ import { InstallError } from "../lib/installError";
 import { createUpdater } from "./updater";
 
 vi.mock("@tauri-apps/plugin-updater", () => ({ check: vi.fn() }));
-vi.mock("@tauri-apps/api/app", () => ({ getVersion: vi.fn() }));
+vi.mock("@tauri-apps/api/app", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tauri-apps/api/app")>()),
+  getBundleType: vi.fn(),
+  getVersion: vi.fn(),
+}));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("../lib/githubRelease", () => ({
   fetchLatestRelease: vi.fn(),
@@ -306,6 +310,55 @@ describe("mobile updater", () => {
     await u.check();
     await expect(u.install()).rejects.toThrow();
     expect(invoke).not.toHaveBeenCalled();
+  });
+});
+
+describe("配布形式ごとの更新方法", () => {
+  const downloadAndInstall = vi.fn();
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(check).mockResolvedValue({
+      version: "1.2.0",
+      body: "fixes",
+      downloadAndInstall,
+    } as never);
+  });
+
+  it("deb 版で更新があるときリリースページから入れる更新として返す", async () => {
+    vi.mocked(getBundleType).mockResolvedValue(BundleType.Deb);
+    expect(await createUpdater(false).check()).toEqual({
+      version: "1.2.0",
+      notes: "fixes",
+      viaReleasePage: true,
+    });
+  });
+
+  it("deb 版では適用を呼んでもダウンロードもインストールも再起動もしない", async () => {
+    vi.mocked(getBundleType).mockResolvedValue(BundleType.Deb);
+    const u = createUpdater(false);
+    await u.check();
+    await u.install();
+    expect(downloadAndInstall).not.toHaveBeenCalled();
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it.each([BundleType.AppImage, BundleType.Nsis])(
+    "%s 版では従来どおりアプリ内で更新する",
+    async (bundleType) => {
+      vi.mocked(getBundleType).mockResolvedValue(bundleType);
+      const u = createUpdater(false);
+      expect(await u.check()).toEqual({ version: "1.2.0", notes: "fixes" });
+      await u.install();
+      expect(downloadAndInstall).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("配布形式を調べられないとき確認の失敗になり適用もできない", async () => {
+    vi.mocked(getBundleType).mockRejectedValue(new Error("no bundle type"));
+    const u = createUpdater(false);
+    await expect(u.check()).rejects.toThrow("no bundle type");
+    await u.install();
+    expect(downloadAndInstall).not.toHaveBeenCalled();
   });
 });
 

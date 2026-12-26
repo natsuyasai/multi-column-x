@@ -3,9 +3,12 @@
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useRef } from "react";
 import { IPC_EVENTS } from "../constants/ipc";
+import { subscribeColumnBuild } from "../lib/columnBuildRegistry";
 import { logError } from "../lib/log";
 import { isColumnLost, markColumnLost } from "../lib/lostColumnRegistry";
 import { useAppStore } from "../store/useAppStore";
+import { useAutoReloadStore } from "../store/useAutoReloadStore";
+import { createCrashRecoveryQueue } from "./crashRecoveryQueue";
 
 /**
  * 同一カラムのクラッシュ再生成を抑制するクールダウン（ms）。
@@ -30,10 +33,23 @@ interface CrashRecoveryRecord {
   lastRecreatedAt: number;
 }
 
+/** 画面に表示されているカラムか（表示中の集合が不明なら全カラムを表示中とみなす） */
+function isColumnVisible(columnId: string): boolean {
+  return useAutoReloadStore.getState().visibleColumnIds?.has(columnId) ?? true;
+}
+
+/** Android で背面にいるか。裏で作り直すとメモリ不足で再び落ち、試行の上限を使い切る */
+function isMobileInBackground(): boolean {
+  return (
+    useAppStore.getState().isMobile && document.visibilityState === "hidden"
+  );
+}
+
 /**
- * カラム WebView の描画プロセスの異常終了（Linux の WebProcess クラッシュ、Android の
- * レンダラー死亡）を検知して当該カラムを再生成する。
+ * カラム WebView の描画プロセスの異常終了（Linux の WebProcess クラッシュ、Windows の
+ * WebView2 のプロセス終了、Android のレンダラー死亡）を検知して当該カラムを再生成する。
  * Rust が emit する column-webview-crashed を listen する。
+ * 作り直しはキューに入れ、表示中のカラムから 1 件ずつ間隔を空けて行う。
  *
  * 連続再生成には上限（MAX_CRASH_RECOVERY_ATTEMPTS）を設け、上限到達後は自動復旧を諦める。
  * 最後の再生成から CRASH_RECOVERY_STABILITY_RESET_MS 以上安定していた場合は、
@@ -41,8 +57,8 @@ interface CrashRecoveryRecord {
  *
  * Android では落ちた WebView をネイティブ側で破棄済みのため、クールダウン中の通知を捨てると
  * カラムが消えたままになる。通知時に「WebView を失った」記録を残し、クールダウンが明けた時点で
- * 1 回だけ作り直す（アプリがバックグラウンドなら前面に戻るまで待つ）。Linux はクールダウン中の
- * 通知を従来どおり無視する。
+ * 1 回だけ作り直す（アプリがバックグラウンドなら前面に戻るまで待つ）。デスクトップはクールダウン中の
+ * 通知を無視する。
  *
  * 試行回数・最新の再生成関数・予約は ref に持ち、listen は mount 時の 1 回だけにする
  * （依存で張り直すと回数が消え、その間の通知も失われる）。
@@ -53,7 +69,6 @@ export function useColumnCrashRecovery(
   const recreateRef = useRef(recreateColumnWebview);
   const recordsRef = useRef<Record<string, CrashRecoveryRecord>>({});
   const timersRef = useRef(new Map<string, ReturnType<typeof setTimeout>>());
-  const waitingVisibleRef = useRef(new Set<string>());
 
   useEffect(() => {
     recreateRef.current = recreateColumnWebview;
@@ -62,7 +77,6 @@ export function useColumnCrashRecovery(
   useEffect(() => {
     const records = recordsRef.current;
     const timers = timersRef.current;
-    const waitingVisible = waitingVisibleRef.current;
 
     /** 安定稼働後の試行回数リセットを行い、上限に達していれば true を返す */
     const reachedLimit = (
@@ -82,54 +96,44 @@ export function useColumnCrashRecovery(
       return true;
     };
 
-    const recreateNow = (columnId: string, now: number) => {
+    const recreateNow = async (columnId: string) => {
+      const now = Date.now();
       const next = records[columnId] ?? { attempts: 0, lastRecreatedAt: now };
       next.attempts += 1;
       next.lastRecreatedAt = now;
       records[columnId] = next;
-      void recreateRef.current(columnId);
+      try {
+        await recreateRef.current(columnId);
+      } catch (e) {
+        logError("useColumnCrashRecovery:recreate")(e);
+      }
     };
+
+    const queue = createCrashRecoveryQueue({
+      run: recreateNow,
+      // 手動の作り直し・削除で、失われた記録が消えていれば作り直さない
+      isNeeded: (columnId) =>
+        !useAppStore.getState().isMobile || isColumnLost(columnId),
+      isVisible: isColumnVisible,
+      isPaused: isMobileInBackground,
+    });
+    // デスクトップには失われた記録が無いため、作り直し・削除の通知で順番待ちから外す
+    const unsubscribeBuild = subscribeColumnBuild(({ columnId }) => {
+      if (!useAppStore.getState().isMobile) queue.remove(columnId);
+    });
+    document.addEventListener("visibilitychange", queue.resume);
 
     const cancelReservation = (columnId: string) => {
-      const timer = timers.get(columnId);
-      if (timer !== undefined) clearTimeout(timer);
+      clearTimeout(timers.get(columnId));
       timers.delete(columnId);
-      waitingVisible.delete(columnId);
     };
-
-    // 予約の実行。手動の作り直し・削除で失われた記録が消えていれば何もしない
-    const runReserved = (columnId: string) => {
-      waitingVisible.delete(columnId);
-      if (!isColumnLost(columnId)) return;
-      const now = Date.now();
-      const record = records[columnId];
-      if (record && reachedLimit(columnId, record, now)) return;
-      recreateNow(columnId, now);
-    };
-
-    const onTimer = (columnId: string) => {
-      timers.delete(columnId);
-      if (!isColumnLost(columnId)) return;
-      if (document.visibilityState === "hidden") {
-        waitingVisible.add(columnId);
-        return;
-      }
-      runReserved(columnId);
-    };
-
-    const onVisibilityChange = () => {
-      if (document.visibilityState === "hidden") return;
-      for (const columnId of [...waitingVisible]) {
-        runReserved(columnId);
-      }
-    };
-    document.addEventListener("visibilitychange", onVisibilityChange);
 
     const unlisten = listen<string>(IPC_EVENTS.COLUMN_WEBVIEW_CRASHED, (e) => {
       const columnId = e.payload;
       const now = Date.now();
       const isMobile = useAppStore.getState().isMobile;
       if (isMobile) markColumnLost(columnId);
+      if (queue.has(columnId)) return;
       const record = records[columnId];
 
       if (record !== undefined) {
@@ -142,13 +146,13 @@ export function useColumnCrashRecovery(
           return;
         }
         if (inCooldown) {
-          if (!timers.has(columnId) && !waitingVisible.has(columnId)) {
+          if (!timers.has(columnId)) {
             timers.set(
               columnId,
-              setTimeout(
-                () => onTimer(columnId),
-                CRASH_RECOVERY_COOLDOWN_MS - elapsed,
-              ),
+              setTimeout(() => {
+                timers.delete(columnId);
+                queue.enqueue(columnId);
+              }, CRASH_RECOVERY_COOLDOWN_MS - elapsed),
             );
           }
           return;
@@ -156,14 +160,15 @@ export function useColumnCrashRecovery(
       }
 
       cancelReservation(columnId);
-      recreateNow(columnId, now);
+      queue.enqueue(columnId);
     });
     return () => {
       unlisten.then((fn) => fn());
-      document.removeEventListener("visibilitychange", onVisibilityChange);
+      document.removeEventListener("visibilitychange", queue.resume);
+      unsubscribeBuild();
+      queue.dispose();
       for (const timer of timers.values()) clearTimeout(timer);
       timers.clear();
-      waitingVisible.clear();
     };
   }, []);
 }

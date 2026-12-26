@@ -2516,6 +2516,7 @@ name = "multicolumnx"
 version = "0.12.0"
 dependencies = [
  "bzip2",
+ "gdkx11",
  "gtk",
  "jni 0.21.1",
  "libc",

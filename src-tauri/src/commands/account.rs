@@ -1,6 +1,11 @@
-use crate::ipc_constants::{events, labels};
+#[cfg(desktop)]
+use crate::ipc_constants::events;
+#[cfg(any(test, desktop))]
+use crate::ipc_constants::labels;
 use std::path::{Path, PathBuf};
-use tauri::{AppHandle, Emitter, Manager, WebviewUrl};
+use tauri::{AppHandle, Manager};
+#[cfg(desktop)]
+use tauri::{Emitter, WebviewUrl};
 
 /// ログイン完了（/home 到達）の検出ポーリング間隔（ミリ秒）。desktop 用。
 #[cfg(desktop)]
@@ -164,7 +169,7 @@ pub async fn open_add_account_window(
     let app_data = app.path().app_data_dir().map_err(|e| e.to_string())?;
     let data_dir = app_data
         .join("accounts")
-        .join(format!("account-{}", &account_id));
+        .join(format!("account-{account_id}"));
     std::fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
 
     // 古いセンチネルファイルをクリア
@@ -228,6 +233,7 @@ pub async fn open_add_account_window(
 /// twid Cookie の値（`twid=` を剥がした後の部分）から数値ユーザーIDを抽出する。
 /// `u%3D<id>`（URLエンコード生値）/ `u=<id>`（デコード後）のどちらの形式にも対応する。
 /// `u=` 以降が1文字以上のASCII数字のみの場合に限り `Some` を返し、それ以外は `None`。
+#[cfg(any(test, desktop))]
 pub fn parse_twid_user_id(twid_value: &str) -> Option<String> {
     let normalized = twid_value.replace("%3D", "=").replace("%3d", "=");
     let id = normalized.strip_prefix("u=")?;
@@ -239,6 +245,7 @@ pub fn parse_twid_user_id(twid_value: &str) -> Option<String> {
 }
 
 /// cookie の (name, value) 列から twid を探して数値ユーザーIDを取り出す。
+#[cfg(any(test, desktop))]
 fn twid_user_id_from_cookies<'a>(
     cookies: impl IntoIterator<Item = (&'a str, &'a str)>,
 ) -> Option<String> {
@@ -378,6 +385,7 @@ pub async fn detect_account_user_ids(
 }
 
 /// 再認証完了イベント（ACCOUNT_REAUTH_COMPLETE）の payload。
+#[cfg(any(test, desktop))]
 #[derive(Clone, serde::Serialize)]
 struct ReauthCompletePayload {
     #[serde(rename = "accountId")]
@@ -388,7 +396,7 @@ struct ReauthCompletePayload {
 
 /// 再認証ウィンドウのラベルを作る。アカウントIDの先頭8バイトを識別部分に使う。
 /// 8バイト未満、または8バイト目が文字境界でない場合はエラーを返す（panic = "abort" のためスライスで落とさない）。
-#[cfg(desktop)]
+#[cfg(any(test, desktop))]
 fn reauth_window_label(account_id: &str) -> Result<String, String> {
     let head = account_id
         .get(..8)

@@ -52,6 +52,7 @@
     "settingsLoadFailedTitle": "Failed to load or save settings"
   },
   "update": {
+    "openReleasePageFailed": "Could not open the release page. Please try again.",
     "installFailed": "Failed to install the update. Please try again later.",
     "installPermissionRequired": "To update, allow \"Install unknown apps\" for this app in your device settings, then tap \"Update\" again.",
     "installDownloadFailed": "Failed to download the update. Check your connection, then tap \"Update\" again.",

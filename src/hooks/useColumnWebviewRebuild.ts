@@ -1,11 +1,14 @@
 // src/hooks/useColumnWebviewRebuild.ts
 // 複数カラムの WebView をまとめて破棄・作り直す操作。useColumns の内部フック
-import { useCallback } from "react";
-import { isColumnBuildStale } from "@/lib/columnBuildRegistry";
+import { useCallback, useEffect } from "react";
+import { isColumnBuildStale, isColumnBuilt } from "@/lib/columnBuildRegistry";
 import { getTopBarHeight } from "@/lib/gridLayout";
 import { logError } from "@/lib/log";
-import { removeColumnWebview } from "@/services/columnWebview";
-import { useAppStore } from "@/store/useAppStore";
+import {
+  discardOrphanedColumnWebview,
+  removeColumnWebview,
+} from "@/services/columnWebview";
+import { isColumnInStore, useAppStore } from "@/store/useAppStore";
 import type { Column } from "@/types";
 import {
   enqueueColumnRebuild,
@@ -50,6 +53,32 @@ export function useColumnWebviewRebuild({
       );
     }
   }, []);
+
+  // 破棄してからストアを外す経路（アカウント削除など）では、その間に順次作成や作り直しが
+  // 作ったカラムの WebView が残る。ストアから外れた時点で構築済みのものを破棄する。
+  useEffect(
+    () =>
+      useAppStore.subscribe((state, previous) => {
+        if (state.columns === previous.columns) return;
+        for (const { id } of previous.columns) {
+          if (!isColumnBuilt(id) || isColumnInStore(id)) continue;
+          void discardOrphanedColumnWebview(id).catch(
+            logError("useColumnWebviewRebuild:discardOrphanedColumnWebview"),
+          );
+        }
+      }),
+    [],
+  );
+
+  // ストアの置換で同じ id が残るカラムのうち、破棄してから置換までの間に古い定義で
+  // 作り直されたものを破棄する（残すと、次の作成が「既にある」で空振りする）。
+  const removeRebuiltWebviews = useCallback(
+    () =>
+      removeWebviewsOf(
+        useAppStore.getState().columns.filter((c) => isColumnBuilt(c.id)),
+      ),
+    [removeWebviewsOf],
+  );
 
   // store の現在の columns から WebView を作り直す（作成後の退避判定を含む）。
   // 次の作り直しが待っているなら作らない（破棄とストアの置換は呼び出し側で済ませてある）。
@@ -106,10 +135,11 @@ export function useColumnWebviewRebuild({
         // 待っている間に消えたプリセットは適用できない。打ち切った作り直しの分は作り直す
         await removeWebviewsOf(useAppStore.getState().columns);
         if (hasPreset()) useAppStore.getState().loadPreset(presetId);
+        await removeRebuiltWebviews();
         await rebuildWebviews();
       });
     },
-    [removeWebviewsOf, rebuildWebviews],
+    [removeWebviewsOf, removeRebuiltWebviews, rebuildWebviews],
   );
 
   // バックアップ復元: 現在の全カラムの WebView を破棄し、apply でストアを置換（保存はしない）してから
@@ -120,9 +150,10 @@ export function useColumnWebviewRebuild({
         const { columns: before } = useAppStore.getState();
         await removeWebviewsOf(before);
         apply();
+        await removeRebuiltWebviews();
         await rebuildWebviews();
       }),
-    [removeWebviewsOf, rebuildWebviews],
+    [removeWebviewsOf, removeRebuiltWebviews, rebuildWebviews],
   );
 
   return {

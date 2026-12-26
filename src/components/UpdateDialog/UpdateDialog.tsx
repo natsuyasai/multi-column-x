@@ -50,6 +50,17 @@ function describeProgress(
   }
 }
 
+function describeInstallButton(
+  update: AppUpdate,
+  progress: UpdateProgress | null | undefined,
+  t: AppTFunction,
+): string {
+  if (update.viaReleasePage) return t("dialogs:update.openReleasePage");
+  return progress?.phase === "awaitingInstall"
+    ? t("dialogs:update.reinstall")
+    : t("dialogs:update.install");
+}
+
 export const UpdateDialog: React.FC<Props> = ({
   update,
   installing,
@@ -73,10 +84,7 @@ export const UpdateDialog: React.FC<Props> = ({
     if (installing) dialogRef.current?.focus();
   }, [installing]);
   const status = progress ? describeProgress(progress, t) : null;
-  const installLabel =
-    progress?.phase === "awaitingInstall"
-      ? t("dialogs:update.reinstall")
-      : t("dialogs:update.install");
+  const installLabel = describeInstallButton(update, progress, t);
   return (
     <ModalDialog
       ref={dialogRef}
@@ -92,6 +100,11 @@ export const UpdateDialog: React.FC<Props> = ({
           {t("dialogs:update.version", { version: update.version })}
         </p>
         {update.notes && <pre className={styles.notes}>{update.notes}</pre>}
+        {update.viaReleasePage && (
+          <p className={styles.manualNote}>
+            {t("dialogs:update.viaReleasePage")}
+          </p>
+        )}
         {status && (
           <div className={styles.progress}>
             <p className={styles.progressLabel}>{status.label}</p>

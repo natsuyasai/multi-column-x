@@ -1,6 +1,6 @@
 // src-tauri/src/state.rs
 use std::collections::HashMap;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 pub struct WebviewRegistry {
     pub entries: HashMap<String, WebviewEntry>,
@@ -46,6 +46,31 @@ impl PopupAccounts {
     }
 }
 
+/// カラム WebView の作成・削除をラベルごとに 1 件ずつにする排他。
+/// Tauri は WebView を作成の完了後に表へ登録するため、作成中に同じラベルを操作すると、
+/// 削除は何も閉じずに成功し、作成は重複検査を通って 2 枚目ができる。
+#[derive(Default)]
+pub struct ColumnOperationLocks {
+    locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+}
+
+impl ColumnOperationLocks {
+    /// 先に取った処理の完了を待って排他を取る。返り値を破棄すると解放する。
+    /// 表のロックは排他を待つ前に放す（await をまたいで持たない）。
+    pub async fn acquire(&self, label: &str) -> tokio::sync::OwnedMutexGuard<()> {
+        let lock = {
+            let mut locks = self
+                .locks
+                .lock()
+                .expect("column operation locks mutex poisoned");
+            // 使われていない分（表だけが持つもの）を捨て、削除済みカラムの分を溜めない
+            locks.retain(|_, lock| Arc::strong_count(lock) > 1);
+            Arc::clone(locks.entry(label.to_string()).or_default())
+        };
+        lock.lock_owned().await
+    }
+}
+
 /// 常駐コンポーズ WebView の状態（デスクトップ / Android 共通）。
 pub struct ComposeSession {
     pub label: String,
@@ -88,6 +113,7 @@ pub fn is_persistent_compose_label(compose: Option<&ComposeSession>, label: &str
 pub struct AppState {
     pub registry: Mutex<WebviewRegistry>,
     pub popup_accounts: Mutex<PopupAccounts>,
+    pub column_operations: ColumnOperationLocks,
     pub compose: Mutex<Option<ComposeSession>>,
     /// 投稿ウィンドウの作り直しを直列にするロック。`lock_compose_creation` で取る。
     compose_creation: Mutex<()>,
@@ -112,6 +138,7 @@ impl AppState {
                 entries: HashMap::new(),
             }),
             popup_accounts: Mutex::new(PopupAccounts::default()),
+            column_operations: ColumnOperationLocks::default(),
             compose: Mutex::new(None),
             compose_creation: Mutex::new(()),
             #[cfg(desktop)]
@@ -163,6 +190,8 @@ impl WebviewRegistry {
         self.entries.get(label).map(|e| e.account_id.as_str())
     }
 
+    /// Android はアカウント ID でセッションを分けるため使わない。
+    #[cfg(any(test, not(target_os = "android")))]
     pub fn get_data_directory(&self, label: &str) -> Option<&str> {
         self.entries.get(label).map(|e| e.data_directory.as_str())
     }
@@ -202,6 +231,36 @@ mod tests {
         WebviewRegistry {
             entries: HashMap::new(),
         }
+    }
+
+    #[tokio::test]
+    async fn 同じlabelの操作は先の操作が終わるまで待つ() {
+        let locks = ColumnOperationLocks::default();
+        let first = locks.acquire("column-1").await;
+        let mut second = Box::pin(locks.acquire("column-1"));
+        let wait = std::time::Duration::from_millis(20);
+        assert!(tokio::time::timeout(wait, second.as_mut()).await.is_err());
+        drop(first);
+        assert!(tokio::time::timeout(wait, second).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn 別のlabelの操作は待たない() {
+        let locks = ColumnOperationLocks::default();
+        let _first = locks.acquire("column-1").await;
+        let wait = std::time::Duration::from_millis(20);
+        assert!(tokio::time::timeout(wait, locks.acquire("column-2"))
+            .await
+            .is_ok());
+    }
+
+    #[tokio::test]
+    async fn 終わった操作のlabelは次の操作のときに表から消える() {
+        let locks = ColumnOperationLocks::default();
+        drop(locks.acquire("column-1").await);
+        let _second = locks.acquire("column-2").await;
+        let labels: Vec<String> = locks.locks.lock().unwrap().keys().cloned().collect();
+        assert_eq!(labels, vec!["column-2".to_string()]);
     }
 
     #[test]

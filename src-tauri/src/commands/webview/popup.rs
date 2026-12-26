@@ -1,6 +1,7 @@
 //! メディア／リンクポップアップウィンドウの作成・セッション切替・クローズ。
 #[cfg(not(target_os = "android"))]
 use super::builder::account_webview_window;
+#[cfg(not(target_os = "android"))]
 use super::parse_url;
 use crate::commands::is_all_ascii_digits;
 #[cfg(not(target_os = "android"))]
@@ -696,7 +697,7 @@ pub async fn switch_popup_session(
 
     #[cfg(target_os = "android")]
     {
-        return switch_popup_session_android(&app, &popup_label, &accountId, &url);
+        switch_popup_session_android(&app, &popup_label, &accountId, &url)
     }
 
     #[cfg(not(target_os = "android"))]
@@ -900,7 +901,6 @@ pub async fn close_popup_window(
         } else if let Err(e) = crate::android_bridge::remove_popup_webview(&label) {
             log::warn!("failed to remove the native popup webview: {e}");
         }
-        return Ok(());
     }
 
     // 常駐コンポーズは破棄せず非表示にする（Esc キー経路の対応）。
@@ -919,6 +919,8 @@ pub async fn close_popup_window(
         }
     }
 
+    // Android のポップアップはネイティブの WebView で、上で処理済み
+    #[cfg(not(target_os = "android"))]
     if let Some(window) = app.get_webview_window(&label) {
         window.close().map_err(|e| e.to_string())?;
         return Ok(());
