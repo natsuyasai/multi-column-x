@@ -98,7 +98,29 @@ describe("useExtensionsReload", () => {
     expect(mockEval).toHaveBeenCalledWith("b", WEBVIEW_SCRIPTS.RELOAD_PAGE);
   });
 
-  it("送信中に重ねて呼んでも二重には送らない", async () => {
+  it("再読込の途中で続けて変更しても、終わった後に1周だけ1秒間隔でやり直す", async () => {
+    const sentAt: [string, number][] = [];
+    const start = Date.now();
+    mockEval.mockImplementation((async (id: string) => {
+      sentAt.push([id, Date.now() - start]);
+    }) as never);
+    const { result } = renderHook(() => useExtensionsReload());
+    await act(async () => {
+      result.current();
+      await vi.advanceTimersByTimeAsync(500);
+      result.current();
+      result.current();
+      await vi.advanceTimersByTimeAsync(20_000);
+    });
+    expect(sentAt).toEqual([
+      ["a", 0],
+      ["b", 1000],
+      ["a", 2000],
+      ["b", 3000],
+    ]);
+  });
+
+  it("送信中に重ねて呼んでも同時には送らない", async () => {
     let release: () => void = () => {};
     mockEval.mockImplementation(
       () =>
@@ -113,9 +135,12 @@ describe("useExtensionsReload", () => {
       await vi.advanceTimersByTimeAsync(0);
     });
     expect(mockEval).toHaveBeenCalledTimes(1);
+    // 応答が返るまでは、時間が経っても次を送らない
     await act(async () => {
-      release();
-      await vi.advanceTimersByTimeAsync(2000);
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(mockEval).toHaveBeenCalledTimes(1);
+    await act(async () => {
       release();
       await vi.advanceTimersByTimeAsync(0);
     });
