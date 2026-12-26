@@ -149,4 +149,3 @@ TopBar のカラム並び替え（dnd-kit によるドラッグ）の詳細は [
 - 記憶は `CloseRequested`（`close()` 経由のセッション切替・Esc を含む）で、閉じる時点のモードを読んで行う。最小化・最大化・全画面では記憶しない。アプリ終了時は最後にフォーカスしたポップアップ 1 つだけを先に記憶し、終了中フラグで個々の閉鎖での上書きを止める。
 - 復元は `visible(false)` で作成 → `set_position(Physical)` → `set_size(Physical)` → `show()`（builder の論理値だと混在 DPI でずれるため）。画面外判定は `window_geometry::is_on_any_monitor`（メインウィンドウの復元と共通）、下限 400x300 論理 px は記憶位置のモニターの倍率で換算する。
 - 保存の書き手が増えるため、`save_store_atomically` は写しの取得を `SAVE_LOCK` の内側で行う（`settings-file-crash-safety-notes.md`）。
-- 既存の `get_popup_bounds` は物理値を論理値として渡しており、倍率 100% 以外で 50px 内側にならない。本機能では直していない（「従来どおり」の挙動を変えないため）。

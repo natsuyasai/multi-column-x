@@ -21,7 +21,7 @@ use std::time::Duration;
 use tauri::WebviewUrl;
 use tauri::{AppHandle, Emitter, Manager};
 #[cfg(desktop)]
-use tauri::{LogicalPosition, LogicalSize};
+use tauri::{LogicalPosition, LogicalSize, PhysicalPosition, PhysicalSize};
 
 /// hostname が x.com / twitter.com またはそのサブドメインかどうかを判定する（純粋関数）。
 fn is_x_hostname(host: &str) -> bool {
@@ -100,20 +100,21 @@ const POPUP_FALLBACK_BOUNDS: (LogicalPosition<f64>, LogicalSize<f64>) = (
 #[cfg(desktop)]
 const POPUP_PADDING: f64 = 50.0;
 
-/// メインウィンドウの位置・サイズから POPUP_PADDING ぶん内側に寄せた
-/// ポップアップの位置とサイズを計算する（純粋関数）。
+/// メインウィンドウの位置・サイズ（物理 px）と表示倍率から、POPUP_PADDING ぶん内側に寄せた
+/// ポップアップの位置とサイズ（論理 px）を計算する（純粋関数）。
 #[cfg(desktop)]
 fn padded_popup_bounds(
-    main_x: f64,
-    main_y: f64,
-    main_width: f64,
-    main_height: f64,
+    main_position: PhysicalPosition<i32>,
+    main_size: PhysicalSize<u32>,
+    scale: f64,
 ) -> (LogicalPosition<f64>, LogicalSize<f64>) {
+    let position = main_position.to_logical::<f64>(scale);
+    let size = main_size.to_logical::<f64>(scale);
     (
-        LogicalPosition::new(main_x + POPUP_PADDING, main_y + POPUP_PADDING),
+        LogicalPosition::new(position.x + POPUP_PADDING, position.y + POPUP_PADDING),
         LogicalSize::new(
-            main_width - POPUP_PADDING * 2.0,
-            main_height - POPUP_PADDING * 2.0,
+            size.width - POPUP_PADDING * 2.0,
+            size.height - POPUP_PADDING * 2.0,
         ),
     )
 }
@@ -128,12 +129,7 @@ fn get_popup_bounds(app: &AppHandle) -> (LogicalPosition<f64>, LogicalSize<f64>)
     let (Ok(pos), Ok(size)) = (window.outer_position(), window.outer_size()) else {
         return POPUP_FALLBACK_BOUNDS;
     };
-    padded_popup_bounds(
-        pos.x as f64,
-        pos.y as f64,
-        size.width as f64,
-        size.height as f64,
-    )
+    padded_popup_bounds(pos, size, window.scale_factor().unwrap_or(1.0))
 }
 
 /// デスクトップ専用: ポップアップを作る。復元する位置とサイズがあれば非表示で作って物理 px で適用してから表示し、
@@ -1013,16 +1009,39 @@ mod tests {
 
     #[test]
     fn padded_popup_bounds_はメイン位置から50px内側に配置する() {
-        let (pos, size) = padded_popup_bounds(100.0, 200.0, 1400.0, 900.0);
+        let (pos, size) = padded_popup_bounds(
+            PhysicalPosition::new(100, 200),
+            PhysicalSize::new(1400, 900),
+            1.0,
+        );
         assert_eq!((pos.x, pos.y), (150.0, 250.0));
         assert_eq!((size.width, size.height), (1300.0, 800.0));
     }
 
     #[test]
     fn padded_popup_bounds_は原点ウィンドウでもパディングを適用する() {
-        let (pos, size) = padded_popup_bounds(0.0, 0.0, 800.0, 600.0);
+        let (pos, size) = padded_popup_bounds(
+            PhysicalPosition::new(0, 0),
+            PhysicalSize::new(800, 600),
+            1.0,
+        );
         assert_eq!((pos.x, pos.y), (50.0, 50.0));
         assert_eq!((size.width, size.height), (700.0, 500.0));
+    }
+
+    #[test]
+    fn 表示倍率が100パーセント以外でもメインウィンドウの50px内側に開く() {
+        // 論理 px では位置 (100, 200)・大きさ 1400x900 のメインウィンドウ
+        for scale in [1.25, 1.5, 2.0] {
+            let physical = |logical: f64| logical * scale;
+            let (pos, size) = padded_popup_bounds(
+                PhysicalPosition::new(physical(100.0) as i32, physical(200.0) as i32),
+                PhysicalSize::new(physical(1400.0) as u32, physical(900.0) as u32),
+                scale,
+            );
+            assert_eq!((pos.x, pos.y), (150.0, 250.0), "scale={scale}");
+            assert_eq!((size.width, size.height), (1300.0, 800.0), "scale={scale}");
+        }
     }
 
     #[test]
