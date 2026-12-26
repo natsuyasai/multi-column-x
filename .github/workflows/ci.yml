@@ -32,6 +32,7 @@ jobs:
       - run: pnpm lint
       - run: pnpm lint:unused
       - run: pnpm typecheck
+      - run: pnpm build
       - run: pnpm docs:build
 
   frontend-unit:

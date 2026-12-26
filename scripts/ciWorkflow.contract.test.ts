@@ -77,6 +77,7 @@ describe("frontend のジョブ分割で検査が抜けない", () => {
     ["frontend-static", "pnpm lint"],
     ["frontend-static", "pnpm lint:unused"],
     ["frontend-static", "pnpm typecheck"],
+    ["frontend-static", "pnpm build"],
     ["frontend-static", "pnpm docs:build"],
     ["frontend-unit", "pnpm build:inject"],
     ["frontend-unit", "pnpm test"],
