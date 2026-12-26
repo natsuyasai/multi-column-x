@@ -67,14 +67,15 @@ export function useAccountRemoval({
     if (!pending) return;
     setPendingRemoval(null);
 
-    // 1. 対象アカウントのカラムのWebViewをすべて破棄する（保存先削除の前に行う必要がある。
-    //    Windows の WebView2 はカラムWebViewが使用中のフォルダをロックするため）。
+    // 1. 対象アカウントのカラムを store から外す。ストアに無いカラムは作成されないので、
+    //    破棄を待つ間に順次作成や作り直しがこのアカウントのカラムを作ることは無い。
     const removing = columns.filter((c) => c.accountId === pending.id);
     // 破棄の途中でアカウント管理を閉じても削除するカラムを基準に配置しないよう、先に選択を移す
     notifyColumnsRemoving(removing.map((c) => c.id));
-    await removeColumnWebviewsOf(removing);
-    // 2. store からもカラムを削除する（状態変更のみ。WebView破棄は上で完了済み）。
     removeColumnsByAccount(pending.id);
+    // 2. WebView をすべて破棄する（作成中ならその完了を待つ）。保存先の削除より先に終える必要がある
+    //    （Windows の WebView2 はカラムWebViewが使用中のフォルダをロックするため）。
+    await removeColumnWebviewsOf(removing);
 
     // 3. 保存先データフォルダを削除する。失敗しても致命的にはせず、
     //    再実行対象として記録した上でアカウント自体は削除する。

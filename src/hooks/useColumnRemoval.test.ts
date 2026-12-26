@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import { renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { removeColumnWebview } from "@/services/columnWebview";
@@ -30,7 +31,12 @@ function makeColumn(id: string, accountId: string, order: number): Column {
   };
 }
 
-function setup(columns: Column[], activeColumnId: string, isMobile = true) {
+function setup(
+  columns: Column[],
+  activeColumnId: string,
+  isMobile = true,
+  removeColumnsByAccount: (accountId: string) => void = () => {},
+) {
   useAppStore.setState({ columns, accounts: [], isMobile });
   const setActiveColumnIdState = vi.fn();
   const setActiveColumn = vi.fn(async () => {});
@@ -56,7 +62,7 @@ function setup(columns: Column[], activeColumnId: string, isMobile = true) {
       setPendingRemoval: () => {},
       setAccountNotice: () => {},
       removeAccount: () => {},
-      removeColumnsByAccount: () => {},
+      removeColumnsByAccount,
       addPendingDataDirectoryDeletion: () => {},
       setPendingDataDirectoryDeletions: () => {},
     }),
@@ -66,6 +72,7 @@ function setup(columns: Column[], activeColumnId: string, isMobile = true) {
 
 describe("アカウント削除時の選択中カラムの付け替え", () => {
   beforeEach(() => {
+    vi.mocked(invoke).mockReset();
     mockRemoveWebview.mockReset();
     mockRemoveWebview.mockResolvedValue(undefined);
   });
@@ -109,6 +116,18 @@ describe("アカウント削除時の選択中カラムの付け替え", () => {
     await t.result.current.confirmRemoval();
 
     expect(t.setActiveColumnIdState).toHaveBeenCalledWith(null);
+  });
+
+  it("WebViewの破棄を待つ前にカラムを一覧から外し、破棄が終わるまで保存先は消さない", async () => {
+    mockRemoveWebview.mockReturnValue(new Promise(() => {}));
+    const removeColumnsByAccount = vi.fn();
+    const t = setup(columns, "a1", true, removeColumnsByAccount);
+
+    void t.result.current.confirmRemoval();
+    await Promise.resolve();
+
+    expect(removeColumnsByAccount).toHaveBeenCalledWith("acc-a");
+    expect(invoke).not.toHaveBeenCalled();
   });
 
   it("デスクトップでは選択を変えない", async () => {
