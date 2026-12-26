@@ -15,6 +15,7 @@ import com.natsuyasai.multicolumnx.account.WebViewProfiles
 import com.natsuyasai.multicolumnx.account.getCookieProfileName
 import com.natsuyasai.multicolumnx.account.needsCookieFallback
 import com.natsuyasai.multicolumnx.account.parseCookieString
+import com.natsuyasai.multicolumnx.account.writeXCookies
 import com.natsuyasai.multicolumnx.popup.PopupHelperSlot
 import com.natsuyasai.multicolumnx.util.isBrowsableUrl
 import java.io.File
@@ -136,10 +137,7 @@ class WebViewFactory(
 
     val cookieManager = CookieManager.getInstance()
     cookieManager.removeAllCookies {
-      for (cookie in cookies) {
-        cookieManager.setCookie("https://x.com", cookie)
-        cookieManager.setCookie("https://twitter.com", cookie)
-      }
+      writeXCookies(cookieManager, cookies)
       cookieManager.flush()
       Log.d(TAG, "setCookieForAccount: set cookies for $accountId")
       onComplete()

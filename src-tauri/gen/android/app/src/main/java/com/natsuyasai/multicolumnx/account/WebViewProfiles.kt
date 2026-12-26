@@ -146,10 +146,7 @@ object WebViewProfiles {
       if (cookies.isEmpty()) return
 
       val cookieManager = profile.cookieManager
-      for (cookie in cookies) {
-        cookieManager.setCookie("https://x.com", cookie)
-        cookieManager.setCookie("https://twitter.com", cookie)
-      }
+      writeXCookies(cookieManager, cookies)
       cookieManager.flush()
       Log.i(TAG, "migrateLegacyCookies: migrated ${cookies.size} cookies for $accountId")
     } catch (e: Exception) {

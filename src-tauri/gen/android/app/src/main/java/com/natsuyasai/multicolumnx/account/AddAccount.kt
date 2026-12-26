@@ -251,7 +251,7 @@ class AddAccount : AppCompatActivity() {
     when (reauthSentinelName(xUserId, expectedUserId)) {
       "reauth_complete" -> {
         Log.d(TAG, "finishReauth: xUserId=$xUserId matches (or no expectedUserId), committing cookies")
-        commitReauthCookies(cookieString)
+        commitReauthCookies(readXCookies(cm), cookieString)
         finishReauthWithSentinel("reauth_complete", xUserId ?: "")
       }
       else -> {
@@ -263,10 +263,12 @@ class AddAccount : AppCompatActivity() {
 
   // 一時プロファイルから読んだ Cookie を対象アカウントのライブプロファイルへ転記する。
   // 併せて非対応端末フォールバック用のスナップショット（x_cookies.txt）も更新する。
-  private fun commitReauthCookies(cookieString: String) {
-    if (cookieString.isEmpty()) return
+  private fun commitReauthCookies(
+    cookies: List<String>,
+    cookieString: String,
+  ) {
+    if (cookies.isEmpty() || cookieString.isEmpty()) return
     try {
-      val cookies = parseCookieString(cookieString)
       val targetName = getCookieProfileName(accountId)
       val cm =
         if (WebViewProfiles.isSupported) {
@@ -278,10 +280,7 @@ class AddAccount : AppCompatActivity() {
       // 古い Cookie をクリアしてから新しい Cookie を注入する（removeAllCookies は非同期のため
       // 完了コールバック内で設定する）。
       cm.removeAllCookies {
-        for (cookie in cookies) {
-          cm.setCookie("https://x.com", cookie)
-          cm.setCookie("https://twitter.com", cookie)
-        }
+        writeXCookies(cm, cookies)
         cm.flush()
       }
     } catch (e: Exception) {
