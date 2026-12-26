@@ -9,6 +9,11 @@ import {
   type ColumnSettings,
 } from "@/types";
 import {
+  COLUMN_WIDTH_RANGE,
+  toAutoReloadInterval,
+  toIntegerInRange,
+} from "../AppSettingsPanel/numericRanges";
+import {
   hasColumnSettingsChanges,
   type ColumnSettingsFormState,
 } from "./columnSettingsChanges";
@@ -105,7 +110,15 @@ export function useColumnSettingsForm({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const apply = (next: ColumnSettings) =>
-      onApply(column.id, next, width, normalizeColumnLabel(labelText));
+      onApply(
+        column.id,
+        {
+          ...next,
+          autoReloadInterval: toAutoReloadInterval(next.autoReloadInterval),
+        },
+        toIntegerInRange(width, COLUMN_WIDTH_RANGE),
+        normalizeColumnLabel(labelText),
+      );
     // 行リスト欄を表示しないカラムは、保存値を検証せずそのまま残す
     if (columnSettingsTabs(column) === null) {
       apply(settings);

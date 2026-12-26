@@ -73,6 +73,7 @@ import {
 } from "./useColumnLayoutDraft";
 import { useDataDirectoryDeletionRetry } from "./useDataDirectoryDeletionRetry";
 import { useNavCollapsed } from "./useNavCollapsed";
+import { usePresetActions } from "./usePresetActions";
 import { useSettingsCategoryNavigation } from "./useSettingsCategoryNavigation";
 import {
   useVideoNotificationGuide,
@@ -131,6 +132,8 @@ interface CategoryRenderContext extends AppSettingsPanelProps {
   onApplyDefaultsToAllColumns: () => void;
   savePreset: (name: string) => void;
   deletePreset: (id: string) => void;
+  loadPreset: (id: string) => Promise<void>;
+  presetLoading: boolean;
   backup: ReturnType<typeof useBackupFlow>;
   notificationGuide: VideoNotificationGuide;
   dataDirectoryDeletionRetry: ReturnType<typeof useDataDirectoryDeletionRetry>;
@@ -207,14 +210,11 @@ function renderPresetsCategory(ctx: CategoryRenderContext): React.ReactNode {
   return (
     <PresetsTab
       presets={ctx.settings.presets ?? []}
+      accounts={ctx.accounts}
       onSave={(name) => ctx.savePreset(name)}
-      onLoad={(presetId) => {
-        // WebView の作り直し完了を待ってから閉じる。dialogOpenRef が
-        // 開いている間に作り直させることで、退避状態を維持したまま
-        // プリセットのカラムを構築し、ダイアログを閉じた瞬間に
-        // App 側の anyDialogOpen effect が通常座標へ再表示する。
-        void ctx.onLoadPreset(presetId).then(() => ctx.onClose());
-      }}
+      columns={ctx.columns}
+      loading={ctx.presetLoading}
+      onLoad={(presetId) => void ctx.loadPreset(presetId)}
       onDelete={(presetId) => ctx.deletePreset(presetId)}
     />
   );
@@ -471,7 +471,7 @@ export const AppSettingsPanel: React.FC<AppSettingsPanelProps> = (props) => {
   } = props;
   const { t } = useTranslation();
   const isMobile = useAppStore((s) => s.isMobile);
-  const { savePreset, deletePreset } = useAppStore();
+  const presetActions = usePresetActions(props.onLoadPreset, onClose);
   const titleId = useId();
   const navId = useId();
   const { panelRef, navCollapsed } = useNavCollapsed(isMobile);
@@ -536,8 +536,7 @@ export const AppSettingsPanel: React.FC<AppSettingsPanelProps> = (props) => {
     repostHiddenUserIdsError,
     onApplyDefaultsToAllColumns: () =>
       onApplyColumnDefaults(toColumnDefaults(draft)),
-    savePreset,
-    deletePreset,
+    ...presetActions,
     backup,
     notificationGuide,
     dataDirectoryDeletionRetry,

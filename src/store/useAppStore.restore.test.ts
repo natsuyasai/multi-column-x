@@ -90,6 +90,31 @@ describe("useAppStore のリストア保護", () => {
     expect(saveCalls()).toHaveLength(0);
   });
 
+  it("復元中に登録された削除予定と端末ごとの設定は、復元結果の反映後も残る", () => {
+    const device = {
+      uiScale: "large",
+      hardwareVideoDecodeEnabled: false,
+      h264DownloadPromptDismissed: true,
+    } as const;
+    useAppStore.setState({
+      globalSettings: { ...DEFAULT_GLOBAL_SETTINGS, ...device },
+    });
+    useAppStore.getState().beginRestore();
+    useAppStore.getState().addPendingDataDirectoryDeletion("/data/reauth-old");
+
+    useAppStore.getState().applyRestoredSettings({
+      accounts: [account],
+      columns: [makeColumn("new-1")],
+      globalSettings: { ...DEFAULT_GLOBAL_SETTINGS, theme: "dark" },
+    });
+
+    const { globalSettings } = useAppStore.getState();
+    expect(globalSettings).toMatchObject({ ...device, theme: "dark" });
+    expect(globalSettings.pendingDataDirectoryDeletions).toEqual([
+      "/data/reauth-old",
+    ]);
+  });
+
   it("リストア完了後は同じストアで復元後の内容が保存される", async () => {
     const store = useAppStore.getState();
     store.beginRestore();

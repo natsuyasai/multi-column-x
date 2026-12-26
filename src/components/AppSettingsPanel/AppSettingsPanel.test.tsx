@@ -715,6 +715,20 @@ describe("AppSettingsPanel スワイプ切替設定", () => {
     );
   });
 
+  it("スワイプ領域の高さに小数を入れて適用すると整数に補正される", () => {
+    const onApply = vi.fn();
+    render(<AppSettingsPanel {...defaultProps} onApply={onApply} />);
+    openCategory("Android専用");
+    fireEvent.change(
+      screen.getByRole("spinbutton", { name: "スワイプ領域の高さ(px)" }),
+      { target: { value: "20.5" } },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "適用" }));
+    expect(onApply).toHaveBeenCalledWith(
+      expect.objectContaining({ mobileSwipeAreaHeight: 21 }),
+    );
+  });
+
   it("高さ入力を空にしても即座に補正されず入力中の値を保持できる", () => {
     render(<AppSettingsPanel {...defaultProps} />);
     openCategory("Android専用");
@@ -2007,10 +2021,81 @@ describe("AppSettingsPanel プリセット", () => {
     );
     openCategory("プリセット");
     fireEvent.click(screen.getByRole("button", { name: "読み込む" }));
+    expect(onLoadPreset).not.toHaveBeenCalled();
+    fireEvent.click(
+      within(
+        screen.getByRole("dialog", { name: "プリセットの読み込み" }),
+      ).getByRole("button", { name: "読み込む" }),
+    );
     expect(onLoadPreset).toHaveBeenCalledWith("preset-1");
     // ストアの loadPreset を直接呼ばず、onLoadPreset 経由のみで読み込むこと
     expect(mockStoreState.loadPreset).not.toHaveBeenCalled();
     await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
+
+  const startLoading = () => {
+    let finish = () => {};
+    let fail = (_: Error) => {};
+    const onLoadPreset = vi.fn(
+      () =>
+        new Promise<void>((resolve, reject) => {
+          finish = resolve;
+          fail = reject;
+        }),
+    );
+    const onClose = vi.fn();
+    const settings = {
+      ...baseGlobalSettings,
+      presets: [{ id: "preset-1", name: "プリセット1", columns: [] }],
+    };
+    const view = render(
+      <AppSettingsPanel
+        {...defaultProps}
+        settings={settings}
+        onLoadPreset={onLoadPreset}
+        onClose={onClose}
+      />,
+    );
+    openCategory("プリセット");
+    fireEvent.click(screen.getByRole("button", { name: "読み込む" }));
+    fireEvent.click(
+      within(
+        screen.getByRole("dialog", { name: "プリセットの読み込み" }),
+      ).getByRole("button", { name: "読み込む" }),
+    );
+    return {
+      view,
+      onClose,
+      finish: () => finish(),
+      fail: () => fail(new Error("x")),
+    };
+  };
+
+  it("プリセットの読み込み中は進行中と表示され、ほかの読み込みや削除を始められない", () => {
+    startLoading();
+    expect(
+      screen.getByText("プリセットを読み込んでいます…"),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "読み込む" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "削除" })).toBeDisabled();
+    // ほかのカテゴリへ移って戻っても、読み込み中のまま
+    openCategory("表示");
+    openCategory("プリセット");
+    expect(screen.getByRole("button", { name: "読み込む" })).toBeDisabled();
+  });
+
+  it("読み込みの完了前に閉じた設定画面は、完了しても閉じる処理を呼ばない", async () => {
+    const { view, onClose, finish } = startLoading();
+    view.unmount();
+    await act(async () => finish());
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("プリセットの読み込みに失敗すると、画面を閉じずに再び操作できる", async () => {
+    const { onClose, fail } = startLoading();
+    await act(async () => fail());
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "読み込む" })).toBeEnabled();
   });
 });
 
@@ -2843,6 +2928,61 @@ describe("AppSettingsPanel カテゴリ構成", () => {
         name: "既存の全カラムに適用",
       }),
     ).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["60.5", 61],
+    ["5", 10],
+    ["9999", 3600],
+    ["-5", 600],
+    ["0", 600],
+    ["", 600],
+  ])(
+    "自動更新の間隔に「%s」を入れて適用すると %i に補正される",
+    (value, expected) => {
+      const onApply = vi.fn();
+      render(<AppSettingsPanel {...defaultProps} onApply={onApply} />);
+      openCategory("カラム既定値");
+      fireEvent.change(
+        screen.getByRole("spinbutton", { name: "更新間隔（秒）" }),
+        { target: { value } },
+      );
+      fireEvent.click(screen.getByRole("button", { name: "適用" }));
+      expect(onApply).toHaveBeenCalledWith(
+        expect.objectContaining({ defaultAutoReloadInterval: expected }),
+      );
+    },
+  );
+
+  it("自動更新の間隔に小数を入れて既存の全カラムに適用すると補正した値が渡される", () => {
+    const onApplyColumnDefaults = vi.fn();
+    render(
+      <AppSettingsPanel
+        {...defaultProps}
+        onApplyColumnDefaults={onApplyColumnDefaults}
+      />,
+    );
+    openCategory("カラム既定値");
+    fireEvent.change(
+      screen.getByRole("spinbutton", { name: "更新間隔（秒）" }),
+      { target: { value: "60.5" } },
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "既存の全カラムに適用" }),
+    );
+    expect(onApplyColumnDefaults).toHaveBeenCalledWith(
+      expect.objectContaining({ autoReloadInterval: 61 }),
+    );
+  });
+
+  it("自動更新の間隔からフォーカスが外れると補正した値が欄に表示される", () => {
+    render(<AppSettingsPanel {...defaultProps} />);
+    openCategory("カラム既定値");
+    const input = screen.getByRole("spinbutton", { name: "更新間隔（秒）" });
+    fireEvent.change(input, { target: { value: "5" } });
+    expect(input).toHaveValue(5);
+    fireEvent.blur(input);
+    expect(input).toHaveValue(10);
   });
 
   it("既存の全カラムに適用を押すと編集中の既定値がすべて既存カラムに適用される", () => {

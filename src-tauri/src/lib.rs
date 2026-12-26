@@ -191,14 +191,17 @@ fn save_window_bounds(window: &tauri::Window) {
     let Ok(store) = window.app_handle().store(SETTINGS_FILE) else {
         return;
     };
-    let settings = store
-        .get(APP_SETTINGS_KEY)
-        .unwrap_or_else(|| serde_json::json!({}));
-    let value = merge_window_bounds(settings, bounds);
-    store.set(APP_SETTINGS_KEY, value);
-    if let Err(e) =
-        crate::commands::settings_file::save_store_atomically(window.app_handle(), &store)
-    {
+    let merge = || {
+        let settings = store
+            .get(APP_SETTINGS_KEY)
+            .unwrap_or_else(|| serde_json::json!({}));
+        store.set(APP_SETTINGS_KEY, merge_window_bounds(settings, bounds));
+        Ok(())
+    };
+    let app = window.app_handle();
+    let saved: Result<(), String> =
+        crate::commands::settings_file::change_and_save_store(app, &store, merge, |()| {}, |e| e);
+    if let Err(e) = saved {
         log::error!("failed to save window bounds: {e}");
     }
 }

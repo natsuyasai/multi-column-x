@@ -143,6 +143,34 @@ describe("exportBackup / readBackup", () => {
     ]);
   });
 
+  it("保存に失敗し、保存し直しても失敗するなら書き出さずにエラーにする", async () => {
+    mockInvoke.mockImplementation(async (cmd) => {
+      if (cmd === IPC_COMMANDS.SAVE_SETTINGS) throw "disk full";
+      return true;
+    });
+    useAppStore.getState().updateColumn("old-1", { width: 500 });
+
+    await expect(exportBackup()).rejects.toEqual({
+      kind: "io",
+      code: "settingsNotSaved",
+    });
+    expect(mockInvoke).not.toHaveBeenCalledWith(IPC_COMMANDS.EXPORT_BACKUP);
+  });
+
+  it("保存に失敗していても、保存し直して成功すれば書き出す", async () => {
+    let failures = 1;
+    mockInvoke.mockImplementation(async (cmd) => {
+      if (cmd === IPC_COMMANDS.SAVE_SETTINGS && failures-- > 0) {
+        throw "disk full";
+      }
+      return true;
+    });
+    useAppStore.getState().updateColumn("old-1", { width: 500 });
+
+    await expect(exportBackup()).resolves.toBe(true);
+    expect(saveCalls()).toHaveLength(2);
+  });
+
   it("読み込みで選択をキャンセルしたら null を返す", async () => {
     mockInvoke.mockResolvedValue(null);
 

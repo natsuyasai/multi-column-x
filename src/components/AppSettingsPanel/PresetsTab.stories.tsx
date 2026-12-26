@@ -9,7 +9,7 @@ import {
   expectTapTargets,
   setPlatform,
 } from "@/test-utils/tapTargets";
-import type { ColumnPreset } from "@/types";
+import { DEFAULT_COLUMN_SETTINGS, type ColumnPreset } from "@/types";
 
 const presets: ColumnPreset[] = [
   {
@@ -71,6 +71,8 @@ const meta: Meta<typeof PresetsTab> = {
   ],
   args: {
     presets,
+    accounts: [],
+    columns: [],
     onSave: fn(),
     onLoad: fn(),
     onDelete: fn(),
@@ -119,6 +121,18 @@ export const DarkTheme: Story = {
   ],
 };
 
+export const LoadingLight: Story = {
+  name: "読み込み中（ライト）",
+  args: { loading: true },
+  decorators: LightTheme.decorators,
+};
+
+export const LoadingDark: Story = {
+  name: "読み込み中（ダーク）",
+  args: { loading: true },
+  decorators: DarkTheme.decorators,
+};
+
 export const AndroidTapTargets: Story = {
   name: "Android・すべての操作要素が44px以上で隣り合うボタンに間隔があり横にはみ出さない",
   play: async ({ canvasElement }) => {
@@ -148,4 +162,76 @@ export const KeyboardFocusShowsRing: Story = {
     );
     await expect(getComputedStyle(focused).outlineStyle).not.toBe("none");
   },
+};
+
+// 削除済みアカウントのカラムを含むプリセットの確認。確定するまで読み込まれない
+async function openLoadConfirm(
+  canvasElement: HTMLElement,
+  onLoad: (id: string) => void,
+) {
+  const canvas = within(canvasElement);
+  await userEvent.click(canvas.getByRole("button", { name: "読み込む" }));
+  const dialog = within(canvas.getByRole("dialog"));
+  await expect(dialog.getByText(/1件は読み込まれません/)).toBeVisible();
+  await expect(
+    dialog.getByRole("button", { name: "キャンセル" }),
+  ).toHaveFocus();
+  await expect(onLoad).not.toHaveBeenCalled();
+}
+
+const confirmArgs = {
+  accounts: [
+    {
+      id: "acc-1",
+      label: "アカウントA",
+      dataDirectory: "/data/a",
+      color: "#1d9bf0",
+      createdAt: "2026-01-01T00:00:00Z",
+    },
+  ],
+  presets: [
+    {
+      id: "preset-1",
+      name: "仕事用",
+      columns: ["acc-1", "removed"].map((accountId) => ({
+        id: `col-${accountId}`,
+        accountId,
+        pageType: "home" as const,
+        width: 350,
+        order: 0,
+        gridRow: 1,
+        gridCol: 1,
+        heightMode: "auto" as const,
+        settings: DEFAULT_COLUMN_SETTINGS,
+      })),
+    },
+  ],
+};
+
+export const LoadConfirmLight: Story = {
+  name: "読み込みの確認（ライト）",
+  args: confirmArgs,
+  decorators: [
+    (Story) => (
+      <ThemeRoot theme="light">
+        <Story />
+      </ThemeRoot>
+    ),
+  ],
+  play: ({ canvasElement, args }) =>
+    openLoadConfirm(canvasElement, args.onLoad),
+};
+
+export const LoadConfirmDark: Story = {
+  name: "読み込みの確認（ダーク）",
+  args: confirmArgs,
+  decorators: [
+    (Story) => (
+      <ThemeRoot theme="dark">
+        <Story />
+      </ThemeRoot>
+    ),
+  ],
+  play: ({ canvasElement, args }) =>
+    openLoadConfirm(canvasElement, args.onLoad),
 };

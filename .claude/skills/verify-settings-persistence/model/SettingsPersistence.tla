@@ -12,7 +12,7 @@ CONSTANTS
   MaxKills,             \* 強制終了の回数
   MaxExits,             \* 通常の終了（RunEvent::Exit）の回数
   MaxCorrupt,           \* settings.json が外的要因で壊れる回数
-  FixBoundsAtomic,      \* 仮の修正: appSettings の読み取りと書き戻しを不可分にする
+  MutUnlockedChange,    \* 壊し: appSettings の読み取りと変更を SAVE_LOCK の外で行う
   MutSkipValidCheck,    \* 壊し: main の正常性を確かめずに prev へコピー
   MutDirectWrite,       \* 壊し: tmp + rename をやめて main へ直接書く
   MutNoPrevRestore,     \* 壊し: 復旧で prev を使わない
@@ -81,15 +81,27 @@ Step(w, to) == pc' = [pc EXCEPT ![w] = to]
 
 (* ------------------------------ 書き手 ----------------------------------- *)
 
-\* settings.rs save_settings: store.set("appSettings", ...)
+\* appSettings を変える書き手（user と bounds）は、読み取りと変更を SAVE_LOCK の内側で行う
+\* （settings_file.rs change_and_save_store の change）
+AppSettingsWriters == {"user", "bounds"}
+FirstChange(w) == IF w = "user" THEN "set" ELSE "get"
+AfterChange == IF MutUnlockedChange THEN "lock" ELSE "entries"
+
+AppSettingsStart(w) ==
+  /\ w \in AppSettingsWriters /\ CanStart(w)
+  /\ count' = [count EXCEPT ![w] = @ + 1]
+  /\ Step(w, IF MutUnlockedChange THEN FirstChange(w) ELSE "lock")
+  /\ UNCHANGED <<phase, mem, main, prev, lock, snap, got, rpc, kills, corrupted,
+                 hurt, userAccepted, lastDisk, oldDisk, bootOk>>
+
+\* settings.rs save_settings: change の中の store.set("appSettings", ...)
 UserStoreSet ==
-  /\ CanStart("user")
-  /\ mem' = [mem EXCEPT !.user = count["user"] + 1]
-  /\ userAccepted' = count["user"] + 1
-  /\ count' = [count EXCEPT !["user"] = @ + 1]
-  /\ Step("user", "lock")
-  /\ UNCHANGED <<phase, main, prev, lock, snap, got, rpc, kills, corrupted,
-                 hurt, lastDisk, oldDisk, bootOk>>
+  /\ phase = "running" /\ pc["user"] = "set"
+  /\ mem' = [mem EXCEPT !.user = count["user"]]
+  /\ userAccepted' = count["user"]
+  /\ Step("user", AfterChange)
+  /\ UNCHANGED <<phase, main, prev, lock, snap, got, rpc, count, kills,
+                 corrupted, hurt, lastDisk, oldDisk, bootOk>>
 
 \* extensions/store.rs save: store.set("browserExtensions", ...)
 ExtStoreSet ==
@@ -110,36 +122,34 @@ PopupStoreSet ==
   /\ UNCHANGED <<phase, main, prev, lock, snap, got, rpc, kills, corrupted,
                  hurt, userAccepted, lastDisk, oldDisk, bootOk>>
 
-\* lib.rs save_window_bounds: store.get("appSettings")
+\* lib.rs save_window_bounds: change の中の store.get("appSettings")
 BoundsStoreGet ==
-  /\ CanStart("bounds")
+  /\ phase = "running" /\ pc["bounds"] = "get"
   /\ got' = mem
-  /\ count' = [count EXCEPT !["bounds"] = @ + 1]
   /\ Step("bounds", "set")
-  /\ UNCHANGED <<phase, mem, main, prev, lock, snap, rpc, kills, corrupted,
-                 hurt, userAccepted, lastDisk, oldDisk, bootOk>>
+  /\ UNCHANGED <<phase, mem, main, prev, lock, snap, rpc, count, kills,
+                 corrupted, hurt, userAccepted, lastDisk, oldDisk, bootOk>>
 
-\* lib.rs save_window_bounds: merge_window_bounds + store.set("appSettings")
+\* lib.rs save_window_bounds: change の中の merge_window_bounds + store.set("appSettings")
 \* appSettings キーを丸ごと置き換える（browserExtensions は別キー）
 BoundsStoreSet ==
   /\ phase = "running" /\ pc["bounds"] = "set"
-  /\ mem' = IF FixBoundsAtomic
-            THEN [mem EXCEPT !.bounds = count["bounds"]]
-            ELSE [mem EXCEPT !.user = got.user, !.bounds = count["bounds"]]
+  /\ mem' = [mem EXCEPT !.user = got.user, !.bounds = count["bounds"]]
   /\ got' = Defaults
-  /\ Step("bounds", "lock")
+  /\ Step("bounds", AfterChange)
   /\ UNCHANGED <<phase, main, prev, lock, snap, rpc, count, kills, corrupted,
                  hurt, userAccepted, lastDisk, oldDisk, bootOk>>
 
-\* settings_file.rs save_store_atomically: SAVE_LOCK.lock()
+\* settings_file.rs change_then_save: SAVE_LOCK.lock()
 Lock(w) ==
   /\ phase = "running" /\ pc[w] = "lock" /\ lock = "free"
   /\ lock' = w
-  /\ Step(w, "entries")
+  /\ Step(w, IF w \in AppSettingsWriters /\ ~MutUnlockedChange
+             THEN FirstChange(w) ELSE "entries")
   /\ UNCHANGED <<phase, mem, main, prev, snap, got, rpc, count, kills,
                  corrupted, hurt, userAccepted, lastDisk, oldDisk, bootOk>>
 
-\* settings_file.rs save_store_atomically: store.entries() + to_vec_pretty
+\* settings_file.rs write_store: store.entries() + to_vec_pretty
 \* SAVE_LOCK を保持したまま写しを取る
 Entries(w) ==
   /\ phase = "running" /\ pc[w] = "entries"
@@ -319,6 +329,7 @@ BuildStore ==
   /\ UNCHANGED <<main, prev, lock, pc, snap, got, count, kills, corrupted>>
 
 Next ==
+  \/ \E w \in AppSettingsWriters : AppSettingsStart(w)
   \/ UserStoreSet
   \/ ExtStoreSet
   \/ PopupStoreSet

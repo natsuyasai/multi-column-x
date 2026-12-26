@@ -8,6 +8,10 @@ import {
 } from "@/lib/autoReloadScheduler";
 import type { Column } from "@/types";
 import styles from "./AppSettingsPanel.module.scss";
+import {
+  AUTO_RELOAD_INTERVAL_RANGE,
+  toAutoReloadInterval,
+} from "./numericRanges";
 import type { SettingsDraft, SetSettingsDraft } from "./settingsDraft";
 
 interface ColumnDefaultsSectionsProps {
@@ -74,11 +78,17 @@ const AutoReloadSection: React.FC<
             <input
               type="number"
               className={styles.numberInput}
-              min={10}
-              max={3600}
+              min={AUTO_RELOAD_INTERVAL_RANGE.min}
+              max={AUTO_RELOAD_INTERVAL_RANGE.max}
               value={draft.defaultAutoReloadInterval}
               onChange={(e) =>
                 set("defaultAutoReloadInterval", Number(e.target.value))
+              }
+              onBlur={() =>
+                set(
+                  "defaultAutoReloadInterval",
+                  toAutoReloadInterval(draft.defaultAutoReloadInterval),
+                )
               }
             />
           </label>
