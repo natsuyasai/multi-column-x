@@ -1,10 +1,63 @@
 import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { ColumnPreset } from "../../types";
+import { NAME_MAX_LENGTH } from "@/store/backupLimits";
+import { loadablePresetColumns } from "@/store/presetColumns";
+import type { Account, ColumnPreset } from "../../types";
+import { ConfirmDialog } from "../ConfirmDialog/ConfirmDialog";
 import styles from "./PresetsTab.module.scss";
+
+interface LoadPresetDialogProps {
+  preset: ColumnPreset;
+  accounts: readonly Account[];
+  onConfirm: () => void;
+  onCancel: () => void;
+}
+
+/** 現在の配置を置き換える前の確認。読み込めるカラムが無ければ、その旨だけを知らせる */
+const LoadPresetDialog: React.FC<LoadPresetDialogProps> = ({
+  preset,
+  accounts,
+  onConfirm,
+  onCancel,
+}) => {
+  const { t } = useTranslation();
+  const { name, columns } = preset;
+  const loadableCount = loadablePresetColumns(preset, accounts).length;
+  const skippedCount = columns.length - loadableCount;
+
+  if (skippedCount > 0 && loadableCount === 0) {
+    return (
+      <ConfirmDialog
+        singleButton
+        title={t("settings:presets.confirmLoad.title")}
+        message={t("settings:presets.confirmLoad.nothingToLoad", { name })}
+        onConfirm={onCancel}
+        onCancel={onCancel}
+      />
+    );
+  }
+  return (
+    <ConfirmDialog
+      variant="danger"
+      title={t("settings:presets.confirmLoad.title")}
+      message={
+        skippedCount > 0
+          ? t("settings:presets.confirmLoad.messageWithSkipped", {
+              name,
+              count: skippedCount,
+            })
+          : t("settings:presets.confirmLoad.message", { name })
+      }
+      confirmLabel={t("settings:presets.load")}
+      onConfirm={onConfirm}
+      onCancel={onCancel}
+    />
+  );
+};
 
 interface PresetsTabProps {
   presets: ColumnPreset[];
+  accounts: readonly Account[];
   onSave: (name: string) => void;
   onLoad: (id: string) => void;
   onDelete: (id: string) => void;
@@ -12,12 +65,14 @@ interface PresetsTabProps {
 
 export const PresetsTab: React.FC<PresetsTabProps> = ({
   presets,
+  accounts,
   onSave,
   onLoad,
   onDelete,
 }) => {
   const { t } = useTranslation();
   const [presetName, setPresetName] = useState("");
+  const [presetToLoad, setPresetToLoad] = useState<ColumnPreset | null>(null);
 
   const handleSave = () => {
     const trimmed = presetName.trim();
@@ -40,6 +95,7 @@ export const PresetsTab: React.FC<PresetsTabProps> = ({
             placeholder={t("settings:presets.namePlaceholder")}
             value={presetName}
             onChange={(e) => setPresetName(e.target.value)}
+            maxLength={NAME_MAX_LENGTH}
           />
           <button
             type="button"
@@ -67,7 +123,7 @@ export const PresetsTab: React.FC<PresetsTabProps> = ({
                   <button
                     type="button"
                     className={styles.loadBtn}
-                    onClick={() => onLoad(preset.id)}
+                    onClick={() => setPresetToLoad(preset)}
                   >
                     {t("settings:presets.load")}
                   </button>
@@ -84,6 +140,17 @@ export const PresetsTab: React.FC<PresetsTabProps> = ({
           </ul>
         )}
       </section>
+      {presetToLoad && (
+        <LoadPresetDialog
+          preset={presetToLoad}
+          accounts={accounts}
+          onConfirm={() => {
+            setPresetToLoad(null);
+            onLoad(presetToLoad.id);
+          }}
+          onCancel={() => setPresetToLoad(null)}
+        />
+      )}
     </div>
   );
 };

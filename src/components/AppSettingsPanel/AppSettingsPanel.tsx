@@ -207,6 +207,7 @@ function renderPresetsCategory(ctx: CategoryRenderContext): React.ReactNode {
   return (
     <PresetsTab
       presets={ctx.settings.presets ?? []}
+      accounts={ctx.accounts}
       onSave={(name) => ctx.savePreset(name)}
       onLoad={(presetId) => {
         // WebView の作り直し完了を待ってから閉じる。dialogOpenRef が

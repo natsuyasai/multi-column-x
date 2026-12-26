@@ -2021,6 +2021,12 @@ describe("AppSettingsPanel プリセット", () => {
     );
     openCategory("プリセット");
     fireEvent.click(screen.getByRole("button", { name: "読み込む" }));
+    expect(onLoadPreset).not.toHaveBeenCalled();
+    fireEvent.click(
+      within(
+        screen.getByRole("dialog", { name: "プリセットの読み込み" }),
+      ).getByRole("button", { name: "読み込む" }),
+    );
     expect(onLoadPreset).toHaveBeenCalledWith("preset-1");
     // ストアの loadPreset を直接呼ばず、onLoadPreset 経由のみで読み込むこと
     expect(mockStoreState.loadPreset).not.toHaveBeenCalled();
