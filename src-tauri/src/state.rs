@@ -1,6 +1,6 @@
 // src-tauri/src/state.rs
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 pub struct WebviewRegistry {
     pub entries: HashMap<String, WebviewEntry>,
@@ -56,6 +56,8 @@ pub fn is_persistent_compose_label(compose: Option<&ComposeSession>, label: &str
 pub struct AppState {
     pub registry: Mutex<WebviewRegistry>,
     pub compose: Mutex<Option<ComposeSession>>,
+    /// 投稿ウィンドウの作り直しを直列にするロック。`lock_compose_creation` で取る。
+    compose_creation: Mutex<()>,
     /// 投稿ウィンドウのピンの値の写し。保存元はメインウィンドウの設定で、未受信なら None。
     #[cfg(desktop)]
     pub compose_keep_open: Mutex<Option<bool>>,
@@ -77,6 +79,7 @@ impl AppState {
                 entries: HashMap::new(),
             }),
             compose: Mutex::new(None),
+            compose_creation: Mutex::new(()),
             #[cfg(desktop)]
             compose_keep_open: Mutex::new(None),
             official_settings_popup_label: Mutex::new(None),
@@ -85,6 +88,18 @@ impl AppState {
             #[cfg(desktop)]
             popup_bounds_exiting: std::sync::atomic::AtomicBool::new(false),
         }
+    }
+}
+
+impl AppState {
+    /// 常駐の投稿ウィンドウの「使い回すか作り直すかの判定」から「登録」までの間、持ち続けるロックを取る。
+    /// 生成中は `compose` のロックを放すため、これが無いと重なった操作が 2 つ目の常駐ウィンドウを作る。
+    /// 生成はメインスレッドの処理を待つので、メインスレッド（ウィンドウイベント・同期コマンド）では取らないこと。
+    pub fn lock_compose_creation(&self) -> MutexGuard<'_, ()> {
+        // 守る値を持たないため、生成中にパニックしても次の操作を続けられる
+        self.compose_creation
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 }
 

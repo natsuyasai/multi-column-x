@@ -596,6 +596,9 @@ pub fn switch_popup_session_android(
     if is_compose_popup_label(popup_label) {
         // compose は常に新規作成ページへ遷移する（渡された url は使わない）。
         const COMPOSE_URL: &str = super::compose::COMPOSE_URL;
+        let state = app.state::<AppState>();
+        let _creating = state.lock_compose_creation();
+        ensure_still_persistent_compose(&state, popup_label)?;
         let PopupInit {
             label: new_label,
             init_script: popup_init,
@@ -610,7 +613,6 @@ pub fn switch_popup_session_android(
         retarget_official_settings_popup_tracking(app, popup_label, &new_label, COMPOSE_URL);
         // 退避中（hide）の旧常駐でも破棄する（Kotlin 側 removePopupWebView の退避分対応）。
         crate::android_bridge::remove_popup_webview(popup_label)?;
-        let state = app.state::<AppState>();
         *state.compose.lock().expect("compose mutex poisoned") = Some(ComposeSession {
             label: new_label,
             account_id: account_id.to_string(),
@@ -708,6 +710,18 @@ fn apply_popup_bounds<'a>(
         .position(p.x as f64 / scale, p.y as f64 / scale)
 }
 
+/// アカウントを切り替えようとしている投稿ウィンドウが、まだ常駐のものかを確かめる。
+/// 投稿ウィンドウを開く操作と重なって先に置き換えられていたら、2 つ目を作らずに断る。
+#[cfg(any(desktop, target_os = "android"))]
+fn ensure_still_persistent_compose(state: &AppState, label: &str) -> Result<(), String> {
+    let compose = state.compose.lock().expect("compose mutex poisoned");
+    if crate::state::is_persistent_compose_label(compose.as_ref(), label) {
+        Ok(())
+    } else {
+        Err("the compose window has already been replaced".to_string())
+    }
+}
+
 /// デスクトップ / iOS: Tauri ウィンドウとしてのポップアップを閉じて再作成する。
 #[cfg(not(target_os = "android"))]
 async fn switch_popup_session_window(
@@ -726,6 +740,9 @@ async fn switch_popup_session_window(
     // iOS（#[cfg(mobile)] かつ非 android）は本対応の対象外のため従来どおり。
     #[cfg(desktop)]
     if is_compose_popup_label(&popup_label) {
+        let state = app.state::<AppState>();
+        let _creating = state.lock_compose_creation();
+        ensure_still_persistent_compose(&state, &popup_label)?;
         if let Some(window) = app.get_webview_window(&popup_label) {
             // close() は常駐用の CloseRequested ハンドラに拾われて非表示化されてしまう
             // ため、置換時は destroy() で確実に破棄する。
@@ -1046,6 +1063,19 @@ mod tests {
             assert_eq!((pos.x, pos.y), (150.0, 250.0), "scale={scale}");
             assert_eq!((size.width, size.height), (1300.0, 800.0), "scale={scale}");
         }
+    }
+
+    #[test]
+    fn 置き換え済みの投稿ウィンドウからのアカウント切替は断る() {
+        let state = AppState::new();
+        assert!(ensure_still_persistent_compose(&state, "compose-old").is_err());
+
+        *state.compose.lock().unwrap() = Some(crate::state::ComposeSession {
+            label: "compose-new".to_string(),
+            account_id: "account-1".to_string(),
+        });
+        assert!(ensure_still_persistent_compose(&state, "compose-old").is_err());
+        assert!(ensure_still_persistent_compose(&state, "compose-new").is_ok());
     }
 
     #[test]

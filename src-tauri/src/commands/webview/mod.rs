@@ -804,6 +804,29 @@ mod tests {
     }
 
     #[test]
+    fn 投稿ウィンドウは既存の常駐の判定から登録まで同じロックを持って作る() {
+        const LOCK: &str = "let _creating = state.lock_compose_creation();";
+        let compose = production_code(include_str!("compose.rs"));
+        // デスクトップ版と Android 版。どちらも判定より先に取る
+        let sections: Vec<&str> = compose.split("decide_compose_action(").collect();
+        assert_eq!(sections.len(), 3);
+        for before in &sections[..2] {
+            assert!(before.contains(LOCK), "判定の前にロックを取っていない");
+        }
+        assert_eq!(compose.matches(LOCK).count(), 2);
+
+        // アカウント切替も、常駐の確認より先に取る
+        let popup = production_code(include_str!("popup.rs"));
+        let checks: Vec<&str> = popup
+            .split("ensure_still_persistent_compose(&state")
+            .collect();
+        assert_eq!(checks.len(), 3);
+        for before in &checks[..2] {
+            assert!(before.trim_end().ends_with(LOCK));
+        }
+    }
+
+    #[test]
     fn アカウント用ヘルパーは全webviewに必要な設定を付ける() {
         let code = production_code(include_str!("builder.rs"));
         let helpers = ["account_webview_window", "account_child_webview"];
