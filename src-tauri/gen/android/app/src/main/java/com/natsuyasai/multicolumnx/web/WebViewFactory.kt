@@ -81,7 +81,8 @@ class WebViewFactory(
       // http/https サイトを開き、その上にも popup_toolbar（閉じる・アカウント切替 UI）が
       // この init script で描画されるため、X 系オリジンに絞るとツールバーが消えて閉じられなくなる。
       // ネイティブブリッジは別途 addWebMessageListener で X 系オリジンに限定している（BridgeOrigins.kt）。
-      WebViewCompat.addDocumentStartJavaScript(wv, initScript, setOf("*"))
+      // iframe でも動く API のため、トップフレーム以外では何もしないように包む。
+      WebViewCompat.addDocumentStartJavaScript(wv, topFrameOnly(initScript), setOf("*"))
     }
     return ConfiguredWebView(wv, profileApplied)
   }
