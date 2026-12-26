@@ -110,7 +110,7 @@ describe("retryPendingDataDirectoryDeletions 実行中に追加された削除�
       .addPendingDataDirectoryDeletion("/data/accounts/acc-x");
     del.current.reject(new Error("失敗"));
     const { remaining } = await retry;
-    expect(pendingNow()).toEqual(["/data/accounts/acc-x", "/data/old"]);
+    expect(pendingNow()).toEqual(["/data/old", "/data/accounts/acc-x"]);
     expect(remaining).toBe(1);
   });
 

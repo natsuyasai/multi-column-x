@@ -9,7 +9,7 @@ import {
   isExternalColumn,
   resolveColumnDataDirectory,
 } from "@/services/externalColumn";
-import { useAppStore } from "@/store/useAppStore";
+import { isColumnInStore, useAppStore } from "@/store/useAppStore";
 import type { Column } from "@/types";
 import { mobileLayoutForViewport } from "./useMobileColumns";
 
@@ -74,6 +74,8 @@ async function deleteExternalData(
   });
   if (directory) addPendingDataDirectoryDeletion(directory);
   await webviewDestroyed;
+  // 待つ間にプリセットの読み込みで戻ったカラムのデータは消さない
+  if (isColumnInStore(column.id)) return;
   try {
     const undeleted = await deleteExternalColumnData(column.id);
     if (undeleted) {

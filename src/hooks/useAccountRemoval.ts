@@ -147,12 +147,15 @@ export function useAccountRemoval({
         remaining.push(dir);
       }
     }
-    setPendingDataDirectoryDeletions((current) => [
-      ...current.filter(
-        (dir) => !attempted.includes(dir) || kept.includes(dir),
+    // 待つ間に予定から外れたもの（プリセットで戻った外部カラムなど）は、失敗していても入れ直さない
+    setPendingDataDirectoryDeletions((current) =>
+      current.filter(
+        (dir) =>
+          !attempted.includes(dir) ||
+          kept.includes(dir) ||
+          remaining.includes(dir),
       ),
-      ...remaining,
-    ]);
+    );
     return { remaining: remaining.length };
   }, [setPendingDataDirectoryDeletions]);
 
