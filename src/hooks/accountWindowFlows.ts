@@ -7,6 +7,7 @@ import { IPC_COMMANDS, IPC_EVENTS } from "@/constants/ipc";
 import i18n from "@/i18n";
 import { logError } from "@/lib/log";
 import { evaluateReauthIdentity } from "@/lib/reauthIdentity";
+import { useAppStore } from "@/store/useAppStore";
 import type { Account } from "@/types";
 
 interface AccountWindowResult {
@@ -79,7 +80,26 @@ export function buildAccount(
   };
 }
 
-/** ウィンドウの破棄（tauri://destroyed）を一度だけ購読する。購読できなければ何もしない */
+/**
+ * 追加を取りやめたアカウントの保存先（ログイン済み Cookie を含みうる）を削除する。
+ * 消せなければ削除予定に登録する。
+ */
+export async function deleteUnusedDataDirectory(
+  dataDirectory: string,
+  logTag: string,
+): Promise<void> {
+  try {
+    await invoke(IPC_COMMANDS.DELETE_ACCOUNT_DATA, { dataDirectory });
+  } catch (e) {
+    logError(logTag)(e);
+    useAppStore.getState().addPendingDataDirectoryDeletion(dataDirectory);
+  }
+}
+
+/**
+ * ウィンドウの破棄（tauri://destroyed）を一度だけ購読する。
+ * ウィンドウが既に無ければ破棄済みとして扱う。購読に失敗した場合は何もしない
+ */
 function onceWindowDestroyed(
   windowLabel: string,
   onDestroyed: () => void,
@@ -89,7 +109,10 @@ function onceWindowDestroyed(
     .then(({ WebviewWindow }) => {
       WebviewWindow.getByLabel(windowLabel)
         .then((win) => {
-          if (!win) return;
+          if (!win) {
+            onDestroyed();
+            return;
+          }
           win
             .once("tauri://destroyed", onDestroyed)
             .then(onSubscribed)
@@ -112,8 +135,10 @@ export function waitForDesktopLogin(
   return new Promise<void>((resolve, reject) => {
     let unlistenLogin: (() => void) | null = null;
     let unlistenDestroyed: (() => void) | null = null;
+    let settled = false;
 
     const cleanup = () => {
+      settled = true;
       unlistenLogin?.();
       unlistenLogin = null;
       unlistenDestroyed?.();
@@ -123,13 +148,15 @@ export function waitForDesktopLogin(
     listen<AccountLoginCompletePayload>(
       IPC_EVENTS.ACCOUNT_LOGIN_COMPLETE,
       (event) => {
+        if (settled) return;
         cleanup();
         onLoginComplete(event.payload.xUserId);
         resolve();
       },
     )
       .then((fn) => {
-        unlistenLogin = fn;
+        if (settled) fn();
+        else unlistenLogin = fn;
       })
       .catch(reject);
 
@@ -137,18 +164,21 @@ export function waitForDesktopLogin(
     onceWindowDestroyed(
       windowLabel,
       () => {
+        if (settled) return;
         cleanup();
         // ログイン完了前にウィンドウを閉じた（キャンセル）場合、
         // 作成済みの保存先ディレクトリを削除する。ログイン完了後は
         // cleanup() 済みでこのリスナー自体が発火しないため、
         // 確定したアカウントのディレクトリを誤って消すことはない。
-        invoke(IPC_COMMANDS.DELETE_ACCOUNT_DATA, {
+        void deleteUnusedDataDirectory(
           dataDirectory,
-        }).catch(logError("startAddAccount:deleteAccountData"));
+          "startAddAccount:deleteAccountData",
+        );
         reject(new Error("Login window closed"));
       },
       (fn) => {
-        unlistenDestroyed = fn;
+        if (settled) fn();
+        else unlistenDestroyed = fn;
       },
     );
   });

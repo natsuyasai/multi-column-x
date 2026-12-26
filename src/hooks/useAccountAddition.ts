@@ -4,11 +4,11 @@ import { invoke } from "@tauri-apps/api/core";
 import { useCallback } from "react";
 import { IPC_COMMANDS } from "@/constants/ipc";
 import i18n from "@/i18n";
-import { logError } from "@/lib/log";
 import { useAppStore } from "@/store/useAppStore";
 import type { Account } from "@/types";
 import {
   buildAccount,
+  deleteUnusedDataDirectory,
   parseAccountWindowResult,
   waitForDesktopLogin,
 } from "./accountWindowFlows";
@@ -82,11 +82,11 @@ export function useAccountAddition({
       invoke(IPC_COMMANDS.CLOSE_WINDOW, { label: pending.windowLabel })
         .catch(() => {})
         .then(() =>
-          invoke(IPC_COMMANDS.DELETE_ACCOUNT_DATA, {
-            dataDirectory: pending.dataDirectory,
-          }),
-        )
-        .catch(logError("cancelAccountName:deleteAccountData"));
+          deleteUnusedDataDirectory(
+            pending.dataDirectory,
+            "cancelAccountName:deleteAccountData",
+          ),
+        );
     }
   }, [pendingAccountName, setPendingAccountName]);
 
