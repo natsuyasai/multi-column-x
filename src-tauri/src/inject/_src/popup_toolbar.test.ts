@@ -135,7 +135,6 @@ describe("inject/popup_toolbar のアカウント切替", () => {
 
     expect(tauriInvokeMock).toHaveBeenCalledWith("switch_popup_session", {
       accountId: "acc2",
-      url: window.location.href,
     });
   });
 

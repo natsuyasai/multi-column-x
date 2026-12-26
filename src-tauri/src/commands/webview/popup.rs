@@ -31,7 +31,7 @@ fn is_x_hostname(host: &str) -> bool {
         || host.ends_with(".twitter.com")
 }
 
-/// 画像・動画ポップアップで開ける URL か検証する（純粋関数）。
+/// 画像・動画ポップアップとアカウント切替の移動先として開ける URL か検証する（純粋関数）。
 /// https かつホストが x.com / twitter.com またはそのサブドメインのみ許可する。
 pub(super) fn validate_media_popup_url(url: &str) -> Result<(), String> {
     let parsed = url::Url::parse(url).map_err(|e| format!("invalid popup url: {e}"))?;
@@ -76,7 +76,7 @@ pub(crate) fn validate_media_page_url(url: &str) -> Result<(), String> {
     }
 }
 
-/// リンクポップアップ・セッション切替の移動先として開ける URL か検証する（純粋関数）。
+/// リンクポップアップで開ける URL か検証する（純粋関数）。
 /// スキームが http / https のみ許可する（file: / javascript: / data: / 独自スキーム等を拒否）。
 pub(super) fn validate_link_popup_url(url: &str) -> Result<(), String> {
     let parsed = url::Url::parse(url).map_err(|e| format!("invalid popup url: {e}"))?;
@@ -628,7 +628,8 @@ pub fn switch_popup_session_android(
 ) -> Result<(), String> {
     // popup_toolbar → PopupSessionBridge → AppBridge.onPopupSwitchSession（JNI）経由の
     // 呼び出しは switch_popup_session（Tauri コマンド）を経由しないため、ここでも検証する。
-    validate_link_popup_url(url)?;
+    // url はページの申告なので、別アカウントのセッションで開けるのは X のページに限る。
+    validate_media_popup_url(url)?;
     // デスクトップの switch_popup_session（resolve_account_data_directory）と同様に、
     // 登録済みアカウントだけを受け付ける（任意の accountId でプロファイルを作らせない）。
     // 旧ポップアップを閉じる前に検証し、失敗時は既存のポップアップを維持する。
@@ -677,18 +678,21 @@ pub fn switch_popup_session_android(
     crate::android_bridge::remove_popup_webview(popup_label)
 }
 
+/// ポップアップ・投稿ウィンドウのアカウントを切り替え、同じページを開き直す。
+/// 開くページは引数で受けず、呼び出し元が表示中の URL を Rust が読む（ページのスクリプトに、
+/// 別アカウントのセッションで任意の URL を開かせないため）。
 #[tauri::command]
 pub async fn switch_popup_session(
     caller: tauri::Webview,
     app: AppHandle,
     #[allow(non_snake_case)] accountId: String,
-    url: String,
 ) -> Result<(), String> {
     let popup_label = caller.label().to_string();
     if !is_switchable_popup_caller_label(&popup_label) {
         return Err("forbidden: caller must be a popup or compose webview".to_string());
     }
-    validate_link_popup_url(&url)?;
+    let url = caller.url().map_err(|e| e.to_string())?.to_string();
+    validate_media_popup_url(&url)?;
 
     #[cfg(target_os = "android")]
     {

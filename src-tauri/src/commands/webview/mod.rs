@@ -871,6 +871,26 @@ mod tests {
     }
 
     #[test]
+    fn アカウント切替で開くページはページの申告ではなく表示中のurlから決まる() {
+        let popup = production_code(include_str!("popup.rs"));
+        let (_, rest) = popup
+            .split_once("pub async fn switch_popup_session(")
+            .expect("switch_popup_session が見つからない");
+        let (arguments, body) = rest.split_once("{").expect("本体が見つからない");
+        assert!(!arguments.contains("url"), "url を引数で受けている");
+        let read = body
+            .find("caller.url()")
+            .expect("表示中の URL を読んでいない");
+        let check = body
+            .find("validate_media_popup_url(&url)?")
+            .expect("X のページに限っていない");
+        let switch = body
+            .find("switch_popup_session_window(")
+            .expect("切替の処理が無い");
+        assert!(read < check && check < switch);
+    }
+
+    #[test]
     fn 投稿ウィンドウは既存の常駐の判定から登録まで同じロックを持って作る() {
         const LOCK: &str = "let _creating = state.lock_compose_creation();";
         let compose = production_code(include_str!("compose.rs"));

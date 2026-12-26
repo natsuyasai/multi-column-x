@@ -306,12 +306,9 @@ export function readNightModeCookie(cookieString: string): string | null {
         });
         return;
       }
-      // popupLabel は渡さない。実際の送信元 WebView（呼び出し元）は Rust 側が
-      // caller.label() で判定するため、JS が自己申告する必要も権限も無い。
-      tauriInvoke(SWITCH_POPUP_SESSION, {
-        accountId: selectedAccount.id,
-        url: window.location.href,
-      });
+      // popupLabel と url は渡さない。送信元の WebView と表示中のページは Rust 側が
+      // 自分で調べるため、JS が自己申告する必要も権限も無い。
+      tauriInvoke(SWITCH_POPUP_SESSION, { accountId: selectedAccount.id });
     });
 
     accountSwitcher = label;
