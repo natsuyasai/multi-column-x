@@ -60,12 +60,16 @@ class LinkNavigationTest {
 
   @Test
   fun `Xのカラムでログイン画面が出たら元のページへ戻す`() {
-    assertTrue(shouldRecoverFromLogin("https://x.com/i/flow/login", recoveryUrl = "https://x.com/home"))
+    for (url in listOf("https://x.com/home", "https://twitter.com/home", "https://mobile.twitter.com/user/status/1", "https://pro.x.com/")) {
+      assertTrue(url, shouldRecoverFromLogin("https://x.com/i/flow/login", recoveryUrl = url))
+    }
   }
 
   @Test
   fun `外部サイトの中で開いたXのログイン画面からは戻さない`() {
-    assertFalse(shouldRecoverFromLogin("https://x.com/i/flow/login", recoveryUrl = "https://example.com/"))
+    for (url in listOf("https://example.com/", "https://x.com.evil.example/", "about:blank")) {
+      assertFalse(url, shouldRecoverFromLogin("https://x.com/i/flow/login", recoveryUrl = url))
+    }
   }
 
   @Test

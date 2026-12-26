@@ -112,7 +112,11 @@ class PendingProfileDeletionsTest {
   @Test
   fun `再認証で転記したアカウントの削除の記録を外す`() {
     val source = SourceText.mask(File("src/main/java/com/natsuyasai/multicolumnx/account/AddAccount.kt").readText())
-    val commit = source.substringAfter("private fun commitReauthCookies(").substringBefore("private fun finishReauthWithSentinel(")
-    assertTrue(commit.contains("PendingProfileDeletions(filesDir).remove(targetName)"))
+    val commit = source.substringAfter("private fun commitReauthCookies(").substringBefore("private fun keepProfile(")
+    assertTrue(commit.contains("keepProfile(targetName)"))
+    // 記録を外せなくても、Cookie の転記は続ける
+    val keep = source.substringAfter("private fun keepProfile(").substringBefore("private fun finishReauthWithSentinel(")
+    assertTrue(keep.indexOf("try") in 0 until keep.indexOf("PendingProfileDeletions(filesDir).remove(profileName)"))
+    assertTrue(keep.contains("catch"))
   }
 }

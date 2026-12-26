@@ -4,6 +4,7 @@ import com.natsuyasai.multicolumnx.util.isInternalUrl
 import com.natsuyasai.multicolumnx.util.isLoginUrl
 import com.natsuyasai.multicolumnx.util.isOpenableExternally
 import com.natsuyasai.multicolumnx.util.isWebUrl
+import com.natsuyasai.multicolumnx.util.isXSiteUrl
 
 /** WebView 内で要求された遷移の扱い。 */
 enum class LinkNavigation {
@@ -42,9 +43,9 @@ fun isExternalSite(recoveryUrl: String): Boolean = isWebUrl(recoveryUrl) && !isI
 /**
  * ログイン画面が出たときに、最初に開いた URL を読み直すか。
  * Cookie の反映が遅れて X のカラムにログイン画面が出たときの復帰なので、外部サイトの中で
- * 利用者が「X でログイン」を選んだときは戻さない。
+ * 利用者が「X でログイン」を選んだときは戻さない。ポップアップは X のサブドメインも開くため、それも含める。
  */
 fun shouldRecoverFromLogin(
   url: String,
   recoveryUrl: String,
-): Boolean = isLoginUrl(url) && !isLoginUrl(recoveryUrl) && !isExternalSite(recoveryUrl)
+): Boolean = isLoginUrl(url) && !isLoginUrl(recoveryUrl) && isXSiteUrl(recoveryUrl)

@@ -287,8 +287,7 @@ class AddAccount : AppCompatActivity() {
     if (cookies.isEmpty() || cookieString.isEmpty()) return
     try {
       val targetName = getCookieProfileName(accountId)
-      // 削除したつもりのアカウントが登録に戻っていた場合に、新しいログインを次の起動で消さない
-      PendingProfileDeletions(filesDir).remove(targetName)
+      keepProfile(targetName)
       val cm =
         if (WebViewProfiles.isSupported) {
           WebViewProfiles.getProfileByName(targetName)?.cookieManager
@@ -313,6 +312,16 @@ class AddAccount : AppCompatActivity() {
       File(accountDataDir, "x_cookies.txt").writeText(cookieString)
     } catch (e: Exception) {
       Log.w(TAG, "commitReauthCookies: failed to write snapshot: ${e.message}")
+    }
+  }
+
+  // 削除したつもりのアカウントが登録に戻っていた場合に、新しいログインを次の起動で消さない。
+  // 外せなくても、起動時に登録を確かめて守られるため、Cookie の転記は続ける。
+  private fun keepProfile(profileName: String) {
+    try {
+      PendingProfileDeletions(filesDir).remove(profileName)
+    } catch (e: Exception) {
+      Log.w(TAG, "keepProfile: failed to cancel the deletion: ${e.message}")
     }
   }
 

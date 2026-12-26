@@ -84,3 +84,9 @@ private val WEB_URL_PATTERN = Regex("^https?://", RegexOption.IGNORE_CASE)
 
 /** http / https の URL か。 */
 fun isWebUrl(url: String): Boolean = WEB_URL_PATTERN.containsMatchIn(url)
+
+/** https の x.com / twitter.com（サブドメインを含む）の URL か。 */
+fun isXSiteUrl(url: String): Boolean {
+  val parsed = parseUrl(url) ?: return false
+  return parsed.scheme == "https" && isXOrTwitterHost(parsed.host)
+}
