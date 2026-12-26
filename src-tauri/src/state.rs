@@ -114,6 +114,8 @@ impl WebviewRegistry {
         self.entries.get(label).map(|e| e.account_id.as_str())
     }
 
+    /// Android はアカウント ID でセッションを分けるため使わない。
+    #[cfg(any(test, not(target_os = "android")))]
     pub fn get_data_directory(&self, label: &str) -> Option<&str> {
         self.entries.get(label).map(|e| e.data_directory.as_str())
     }

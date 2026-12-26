@@ -49,6 +49,7 @@ pub fn current_ui_lang(app: &AppHandle) -> UiLang {
 }
 
 /// 現在の表示言語で `key` の文言を返す（ウィンドウ生成時に呼ぶ。生成済みのウィンドウには影響しない）。
+#[cfg(desktop)]
 pub fn current_ui_text(app: &AppHandle, key: UiText) -> &'static str {
     ui_text(key, current_ui_lang(app))
 }
