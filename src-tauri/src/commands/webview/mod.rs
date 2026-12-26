@@ -719,8 +719,8 @@ mod tests {
             )
     }
 
-    /// webview の builder を直接生成するファイル（ヘルパー本体・カラム・メディアプレビュー）。
-    fn builder_sources() -> [(&'static str, &'static str); 3] {
+    /// webview の builder を直接生成するファイル（ヘルパー本体・カラム・メディアプレビュー・拡張機能ページ）。
+    fn builder_sources() -> [(&'static str, &'static str); 4] {
         [
             ("builder.rs", include_str!("builder.rs")),
             ("column.rs", include_str!("column.rs")),
@@ -728,6 +728,7 @@ mod tests {
                 "media_preview/window.rs",
                 include_str!("../media_preview/window.rs"),
             ),
+            ("extensions/mod.rs", include_str!("../extensions/mod.rs")),
         ]
     }
 

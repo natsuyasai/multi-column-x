@@ -294,6 +294,7 @@ fn open_page_window(
         .data_directory(std::path::PathBuf::from(data_directory))
         .browser_extensions_enabled(true)
         .on_new_window(external_link::new_window_handler(app.clone()))
+        .disable_drag_drop_handler()
         .build()
         .map_err(AppError::internal)?;
     Ok(())
