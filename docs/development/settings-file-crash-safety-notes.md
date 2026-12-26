@@ -16,7 +16,7 @@ Android でアプリ起動直後〜ページ読み込み中に kill すると、
 - `setup` 冒頭で `recover_settings_file` → `SettingsRecoveryState` を manage → `settings_store_builder(...).build()` の順に実行する。**順序が重要**: ストア生成前に直さないと、壊れたファイルをプラグインが握りつぶして読む。
 - **プラグインからの書き込みは2経路とも止める**（`lib.rs` の `settings_store_builder`）。止めないとアトミック化と `SAVE_LOCK` をすり抜ける。
   - 自動保存: `disable_auto_save()`。
-  - 終了時の保存: プラグインは `RunEvent::Exit` で登録済みの全ストアに `save()`（`fs::write`）を呼び、`disable_auto_save()` では止まらない。必ず `Err` を返す `serialize` を渡し、書き込みの手前で失敗させる。読み込み（`deserialize`）と自前の保存（`entries()`）は `serialize` を使わないので影響しない。このため終了のたびにプラグインが `failed to save store ... skipped on purpose` を記録するが、異常ではない。
+  - 終了時の保存: プラグインは `RunEvent::Exit` で登録済みの全ストアに `save()`（`fs::write`）を呼び、`disable_auto_save()` では止まらない。必ず `Err` を返す `serialize` を渡し、書き込みの手前で失敗させる。読み込み（`deserialize`）と自前の保存（`entries()`）は `serialize` を使わないので影響しない。プラグインは終了のたびに保存の失敗を `tracing` へ出すが、異常ではない（Windows のデバッグビルドで確かめた範囲では、アプリのログには出ない）。
 - 保存は `write_settings_atomically`: 現在の main が正常な JSON オブジェクトなら `settings.json.prev` へコピー（直前世代）→ `settings.json.tmp` へ書き込み → `sync_all` → `rename`。
 - `save_settings` と desktop の `save_window_bounds`、拡張機能の保存などが並行しても一時ファイルが衝突しないよう、`save_store_atomically` が `SAVE_LOCK` を取る。`Store::save` を直接呼ぶ箇所を作らないこと。
 - **ストアの写し（`store.entries()`）は `SAVE_LOCK` の内側で取る**。外で取ると「A が写しを取る → B が値を入れて写しを取り、書き込む → A があとからロックして古い写しで上書きする」という順序が起こり、B の変更（拡張機能の設定・ウィンドウ位置など、別キーの値）がディスクから消える。TLA+ モデル（`.claude/skills/verify-settings-persistence`）の `finding-stale-ext` / `finding-stale-bounds` で見つかった。ロック内で取れば、後からロックした側は先に書いた側の変更を含む最新の写しを書く。写しの取得はメモリ上の複製だけなのでロック保持時間はほぼ変わらない。`settings_file.rs` の契約テスト（`保存の写しは排他の内側で取る`）がソース順を検査する。
