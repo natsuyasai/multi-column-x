@@ -126,8 +126,9 @@ class VideoDownloadController(
     Thread {
       try {
         val destination = Uri.parse(uri)
+        // "wt" で切り詰める（省略時の "w" は、上書きした元のファイルの末尾が残ることがある）
         val output =
-          context.contentResolver.openOutputStream(destination)
+          context.contentResolver.openOutputStream(destination, "wt")
             ?: throw IOException("failed to open output stream")
         output.use { out -> File(tempPath).inputStream().use { input -> input.copyTo(out) } }
         val name = displayName(destination)
