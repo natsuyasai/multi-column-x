@@ -7,6 +7,8 @@ mod inject;
 mod ipc_constants;
 #[cfg(all(desktop, target_os = "linux"))]
 mod linux_codec_env;
+#[cfg(all(desktop, target_os = "linux"))]
+mod linux_window_focus;
 #[cfg(test)]
 mod log_language_contract;
 mod state;
@@ -262,10 +264,16 @@ fn focus_main_window(app: &tauri::AppHandle) {
     let Some(window) = app.get_window(crate::ipc_constants::labels::MAIN) else {
         return;
     };
-    if window.is_minimized().unwrap_or(false) {
-        let _ = window.unminimize();
-    }
-    if let Err(e) = window.set_focus() {
+    #[cfg(target_os = "linux")]
+    let result = linux_window_focus::present_for_user_launch(&window);
+    #[cfg(not(target_os = "linux"))]
+    let result = {
+        if window.is_minimized().unwrap_or(false) {
+            let _ = window.unminimize();
+        }
+        window.set_focus()
+    };
+    if let Err(e) = result {
         log::warn!("failed to focus the main window for a second launch: {e}");
     }
 }
@@ -934,6 +942,29 @@ mod tests {
                 .starts_with("tauri_plugin_single_instance::"),
             "最初に登録されるプラグインが二重起動の検出ではない"
         );
+    }
+
+    /// tao の `set_focus` は、Linux では最小化中に無視され、GNOME では古い時刻の要求として
+    /// 拒否されるため、二重起動の通知では使わない。
+    #[test]
+    fn 二重起動で前面に出す処理はlinuxだけ専用の関数を使う() {
+        let code = production_code();
+        let start = code
+            .find("fn focus_main_window(")
+            .expect("前面に出す関数が見つからない");
+        let rest = &code[start..];
+        let body = &rest[..rest.find("\n}\n").expect("関数の終端が見つからない")];
+
+        let (_, after_linux) = body
+            .split_once("#[cfg(target_os = \"linux\")]")
+            .expect("Linux の分岐が無い");
+        let (linux, others) = after_linux
+            .split_once("#[cfg(not(target_os = \"linux\"))]")
+            .expect("Linux 以外の分岐が無い");
+        assert!(linux.contains("linux_window_focus::present_for_user_launch("));
+        assert!(!linux.contains("set_focus("));
+        assert!(others.contains("unminimize("));
+        assert!(others.contains("set_focus("));
     }
 
     #[test]
