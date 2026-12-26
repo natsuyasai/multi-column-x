@@ -245,7 +245,13 @@ const LATEST_JSON_ASSET_ID = 824672343;
 type Call = { method: string; args: Record<string, unknown> };
 
 /** 呼び出しを順に記録する偽の github オブジェクト（actions/github-script の github） */
-const fakeGithub = (downloaded: unknown, assets = ASSETS) => {
+const fakeGithub = (
+  downloaded: unknown,
+  {
+    assets = ASSETS,
+    releaseBody = "",
+  }: { assets?: typeof ASSETS; releaseBody?: string | null } = {},
+) => {
   const calls: Call[] = [];
   const record =
     (method: string, data: unknown = {}) =>
@@ -256,6 +262,7 @@ const fakeGithub = (downloaded: unknown, assets = ASSETS) => {
   const github = {
     rest: {
       repos: {
+        getRelease: record("getRelease", { body: releaseBody }),
         listReleaseAssets: record("listReleaseAssets", assets),
         deleteReleaseAsset: record("deleteReleaseAsset"),
         uploadReleaseAsset: record("uploadReleaseAsset"),
@@ -272,6 +279,8 @@ const fakeGithub = (downloaded: unknown, assets = ASSETS) => {
       calls.find((call) => call.method === method)?.args,
   };
 };
+
+const RELEASE_BODY = "### 新機能\n- 更新内容を表示する";
 
 const DOWNLOAD_ROUTE = "GET /repos/{owner}/{repo}/releases/assets/{asset_id}";
 
@@ -292,6 +301,7 @@ describe("rewriteReleaseUpdaterJson", () => {
     expect(fake.methods()).toEqual([
       "listReleaseAssets",
       DOWNLOAD_ROUTE,
+      "getRelease",
       "deleteReleaseAsset",
       "uploadReleaseAsset",
     ]);
@@ -317,7 +327,7 @@ describe("rewriteReleaseUpdaterJson", () => {
   });
 
   it("content-type を application/octet-stream にしてバイト数を指定して上げ直す", async () => {
-    const fake = fakeGithub({ ...v1Json(), notes: "日本語のノート" });
+    const fake = fakeGithub(v1Json(), { releaseBody: RELEASE_BODY });
 
     await run(fake.github);
 
@@ -358,10 +368,9 @@ describe("rewriteReleaseUpdaterJson", () => {
   });
 
   it("リリースに latest.json が無ければエラーにして何も変更しない", async () => {
-    const fake = fakeGithub(
-      v1Json(),
-      ASSETS.filter((a) => a.name !== "latest.json"),
-    );
+    const fake = fakeGithub(v1Json(), {
+      assets: ASSETS.filter((a) => a.name !== "latest.json"),
+    });
 
     await expect(run(fake.github)).rejects.toThrow(
       "release has no latest.json asset",
@@ -380,12 +389,60 @@ describe("rewriteReleaseUpdaterJson", () => {
     expect(fake.methods()).toEqual(["listReleaseAssets", DOWNLOAD_ROUTE]);
   });
 
-  it("書き換え済み（再実行）なら何も変更せず内容を返す", async () => {
-    const fake = fakeGithub(publishedJson());
+  it("リリース本文を notes に入れて上げ直す", async () => {
+    const fake = fakeGithub(v1Json(), { releaseBody: RELEASE_BODY });
 
     const result = await run(fake.github);
 
-    expect(result).toEqual(publishedJson());
+    expect(result).toEqual({ ...publishedJson(), notes: RELEASE_BODY });
+    expect(JSON.parse(uploadedBody(fake))).toEqual(result);
+    expect(fake.argsOf("getRelease")).toEqual({
+      ...REPO,
+      release_id: RELEASE_ID,
+    });
+  });
+
+  it("リリース本文が無ければ notes は空になる", async () => {
+    const fake = fakeGithub(v1Json(), { releaseBody: null });
+
+    expect((await run(fake.github)).notes).toBe("");
+  });
+
+  it("url が書き換え済みでも本文が変わっていれば notes を入れ直す", async () => {
+    const fake = fakeGithub(
+      { ...publishedJson(), notes: "手直し前" },
+      { releaseBody: RELEASE_BODY },
+    );
+
+    await run(fake.github);
+
+    expect(JSON.parse(uploadedBody(fake))).toEqual({
+      ...publishedJson(),
+      notes: RELEASE_BODY,
+    });
+  });
+
+  it("リリース本文を取得できなければ削除もアップロードもしない", async () => {
+    const fake = fakeGithub(v1Json());
+    fake.github.rest.repos.getRelease = async () => {
+      throw new Error("getRelease failed");
+    };
+
+    await expect(run(fake.github)).rejects.toThrow("getRelease failed");
     expect(fake.methods()).toEqual(["listReleaseAssets", DOWNLOAD_ROUTE]);
+  });
+
+  it("url も notes も反映済み（再実行）なら何も変更せず内容を返す", async () => {
+    const published = { ...publishedJson(), notes: RELEASE_BODY };
+    const fake = fakeGithub(published, { releaseBody: RELEASE_BODY });
+
+    const result = await run(fake.github);
+
+    expect(result).toEqual(published);
+    expect(fake.methods()).toEqual([
+      "listReleaseAssets",
+      DOWNLOAD_ROUTE,
+      "getRelease",
+    ]);
   });
 });
