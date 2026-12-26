@@ -23,7 +23,8 @@ use tauri::{AppHandle, Manager};
 use tauri::{LogicalPosition, LogicalSize};
 #[cfg(windows)]
 use webview2_com::Microsoft::Web::WebView2::Win32::{
-    COREWEBVIEW2_PROCESS_FAILED_KIND, COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED,
+    ICoreWebView2Controller, COREWEBVIEW2_PROCESS_FAILED_KIND,
+    COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED,
     COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
 };
 
@@ -331,6 +332,62 @@ fn is_column_process_gone(kind: COREWEBVIEW2_PROCESS_FAILED_KIND) -> bool {
         || kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED
 }
 
+/// カラム WebView のフォーカスとプロセスの異常終了を TS 側へ知らせる。
+/// フォーカスは column-webview-focused で、当たったカラムの未読バッジを消すために使う。
+/// 異常終了は Linux と同じ column-webview-crashed で、カラムを作り直すために使う。
+#[cfg(windows)]
+fn watch_column_events(webview: &tauri::Webview, app: &AppHandle, label: &str, column_id: &str) {
+    let focus_app = app.clone();
+    let focus_column_id = column_id.to_string();
+    let crash_app = app.clone();
+    let crash_label = label.to_string();
+    let crash_column_id = column_id.to_string();
+    let _ = webview.with_webview(move |platform_webview| {
+        let controller = platform_webview.controller();
+        let mut token: i64 = 0;
+        let handler =
+            webview2_com::FocusChangedEventHandler::create(Box::new(move |_sender, _args| {
+                let _ = focus_app.emit(events::COLUMN_WEBVIEW_FOCUSED, &focus_column_id);
+                Ok(())
+            }));
+        unsafe {
+            let _ = controller.add_GotFocus(&handler, &mut token);
+        }
+        watch_column_process(&controller, crash_app, crash_label, crash_column_id);
+    });
+}
+
+/// カラムのプロセスの異常終了を column-webview-crashed で TS 側へ知らせる。
+#[cfg(windows)]
+fn watch_column_process(
+    controller: &ICoreWebView2Controller,
+    app: AppHandle,
+    label: String,
+    column_id: String,
+) {
+    let handler =
+        webview2_com::ProcessFailedEventHandler::create(Box::new(move |_sender, args| {
+            let Some(args) = args else { return Ok(()) };
+            let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
+            unsafe { args.ProcessFailedKind(&mut kind)? };
+            if is_column_process_gone(kind) {
+                log::warn!("[column] WebView2 process failed: kind={}", kind.0);
+                media_preview::source_gone(&app, &label);
+                let _ = app.emit(events::COLUMN_WEBVIEW_CRASHED, &column_id);
+            }
+            Ok(())
+        }));
+    let mut token: i64 = 0;
+    let subscribed = unsafe {
+        controller
+            .CoreWebView2()
+            .and_then(|core| core.add_ProcessFailed(&handler, &mut token))
+    };
+    if let Err(e) = subscribed {
+        log::warn!("[column] failed to watch the WebView2 process: {e}");
+    }
+}
+
 #[cfg(desktop)]
 #[tauri::command]
 pub async fn create_column_webview(
@@ -433,52 +490,8 @@ pub async fn create_column_webview(
             .map_err(|e| e.to_string())?
     };
 
-    // Windows: カラム WebView が OS フォーカスを得たら column-webview-focused を emit する。
-    // TS 側はこれを listen して、フォーカスが当たったカラムの未読バッジを自動的に消す。
-    // 描画プロセスの異常終了は、Linux と同じく通知して TS 側に作り直させる。
     #[cfg(windows)]
-    {
-        let focus_app = app.clone();
-        let focus_column_id = args.column.id.clone();
-        let crash_app = app.clone();
-        let crash_column_id = args.column.id.clone();
-        let crash_label = label.clone();
-        let _ = child_webview.with_webview(move |platform_webview| {
-            let controller = platform_webview.controller();
-            let mut token: i64 = 0;
-            let handler =
-                webview2_com::FocusChangedEventHandler::create(Box::new(move |_sender, _args| {
-                    let _ = focus_app.emit(events::COLUMN_WEBVIEW_FOCUSED, &focus_column_id);
-                    Ok(())
-                }));
-            unsafe {
-                let _ = controller.add_GotFocus(&handler, &mut token);
-            }
-
-            let on_failed =
-                webview2_com::ProcessFailedEventHandler::create(Box::new(move |_sender, args| {
-                    let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
-                    if let Some(args) = args {
-                        unsafe { args.ProcessFailedKind(&mut kind)? };
-                    }
-                    if is_column_process_gone(kind) {
-                        log::warn!("[column] WebView2 process failed: kind={}", kind.0);
-                        media_preview::source_gone(&crash_app, &crash_label);
-                        let _ = crash_app.emit(events::COLUMN_WEBVIEW_CRASHED, &crash_column_id);
-                    }
-                    Ok(())
-                }));
-            let mut failed_token: i64 = 0;
-            let subscribed = unsafe {
-                controller
-                    .CoreWebView2()
-                    .and_then(|core| core.add_ProcessFailed(&on_failed, &mut failed_token))
-            };
-            if let Err(e) = subscribed {
-                log::warn!("[column] failed to watch the WebView2 process: {e}");
-            }
-        });
-    }
+    watch_column_events(&child_webview, &app, &label, &args.column.id);
 
     let mut registry = state.registry.lock().expect("registry mutex poisoned");
     registry.register(
