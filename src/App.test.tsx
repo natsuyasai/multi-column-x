@@ -174,9 +174,6 @@ async function expectColumnRemoved(columnId: string) {
 beforeEach(() => {
   resetColumnRebuildQueue();
   resetColumnBuildRegistry();
-  // jsdom は要素の大きさを測らない。0 のままだと最小化中とみなされ、カラムが配置されない
-  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1200);
-  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(800);
 });
 
 describe("App (desktop)", () => {

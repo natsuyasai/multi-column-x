@@ -577,10 +577,6 @@ describe("useColumns desktop recreateAllWebviews", () => {
       value: clientHeight,
       configurable: true,
     });
-    Object.defineProperty(div, "clientWidth", {
-      value: 1200,
-      configurable: true,
-    });
     ref.current = div;
   }
 
@@ -684,10 +680,6 @@ describe("useColumns desktop loadPresetAndRecreateWebviews", () => {
     const div = document.createElement("div");
     Object.defineProperty(div, "clientHeight", {
       value: clientHeight,
-      configurable: true,
-    });
-    Object.defineProperty(div, "clientWidth", {
-      value: 1200,
       configurable: true,
     });
     ref.current = div;
@@ -852,10 +844,6 @@ describe("useColumns desktop replaceColumnsAndRecreateWebviews（バックアッ
       value: 900,
       configurable: true,
     });
-    Object.defineProperty(div, "clientWidth", {
-      value: 1200,
-      configurable: true,
-    });
     ref.current = div;
   }
 
@@ -978,10 +966,6 @@ describe("useColumns desktop hideColumnWebviews", () => {
       value: clientHeight,
       configurable: true,
     });
-    Object.defineProperty(div, "clientWidth", {
-      value: 1200,
-      configurable: true,
-    });
     ref.current = div;
   }
 
@@ -1089,10 +1073,6 @@ describe("useColumns handleAddColumn", () => {
     const div = document.createElement("div");
     Object.defineProperty(div, "clientHeight", {
       value: clientHeight,
-      configurable: true,
-    });
-    Object.defineProperty(div, "clientWidth", {
-      value: 1200,
       configurable: true,
     });
     ref.current = div;
@@ -1264,10 +1244,6 @@ describe("useColumns handleAddColumn mobile", () => {
       value: clientHeight,
       configurable: true,
     });
-    Object.defineProperty(div, "clientWidth", {
-      value: 1200,
-      configurable: true,
-    });
     ref.current = div;
   }
 
@@ -1409,10 +1385,6 @@ describe("useColumns desktop recreateColumnWebview", () => {
     const div = document.createElement("div");
     Object.defineProperty(div, "clientHeight", {
       value: clientHeight,
-      configurable: true,
-    });
-    Object.defineProperty(div, "clientWidth", {
-      value: 1200,
       configurable: true,
     });
     ref.current = div;
@@ -1619,10 +1591,6 @@ describe("useColumns desktop handleMoveColumnGroup", () => {
       value: 900,
       configurable: true,
     });
-    Object.defineProperty(div, "clientWidth", {
-      value: 1200,
-      configurable: true,
-    });
     ref.current = div;
   }
 
@@ -1825,10 +1793,6 @@ describe("useColumns desktop recreateStaleColumns", () => {
       value: clientHeight,
       configurable: true,
     });
-    Object.defineProperty(div, "clientWidth", {
-      value: 1200,
-      configurable: true,
-    });
     ref.current = div;
   }
 
@@ -1871,6 +1835,7 @@ describe("useColumns desktop recreateStaleColumns", () => {
   }
 
   async function setup() {
+    // 構築の通知でカラムを配置し直すため、描画の前に記録する
     recordAllBuilt();
     const rendered = renderHook(() => useColumns());
     attachContainer(rendered.result.current.containerRef);
@@ -2131,10 +2096,6 @@ describe("useColumns desktop 一斉読み込み（再認証・全 WebView 再読
     const div = document.createElement("div");
     Object.defineProperty(div, "clientHeight", {
       value: 900,
-      configurable: true,
-    });
-    Object.defineProperty(div, "clientWidth", {
-      value: 1200,
       configurable: true,
     });
     ref.current = div;

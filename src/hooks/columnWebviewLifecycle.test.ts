@@ -85,7 +85,6 @@ function setup() {
   const { result } = renderHook(() => useColumns());
   const div = document.createElement("div");
   Object.defineProperty(div, "clientHeight", { value: 900 });
-  Object.defineProperty(div, "clientWidth", { value: 1200 });
   result.current.containerRef.current = div;
   return result;
 }

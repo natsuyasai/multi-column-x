@@ -17,18 +17,6 @@ describe("useDesktopColumnVisibility", () => {
     });
   });
 
-  it("最小化でコンテナの大きさが 0 の間は直前の集合を保つ", () => {
-    useAutoReloadStore.getState().setVisibleColumnIds(new Set(["a"]));
-    renderHook(() =>
-      useDesktopColumnVisibility({
-        columnBounds: { a: { x: 0, width: 300 } },
-        containerRef: container(0),
-        dialogOpenRef: { current: false },
-      }),
-    );
-    expect([...useAutoReloadStore.getState().visibleColumnIds!]).toEqual(["a"]);
-  });
-
   it("ダイアログ表示中は表示カラム集合を更新せず直前の状態を保つ", () => {
     const dialogOpenRef = { current: false };
     const containerRef = container(1000);

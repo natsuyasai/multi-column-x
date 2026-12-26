@@ -4,7 +4,6 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { platform } from "@tauri-apps/plugin-os";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { subscribeColumnBuild } from "../lib/columnBuildRegistry";
-import { isCollapsed } from "../lib/elementSize";
 import {
   getHeaderHeight,
   getScrollbarHeight,
@@ -40,23 +39,16 @@ interface DesktopViewport {
   topBarHeight: number;
 }
 
-// 直前に測れたコンテナの高さ。最小化の間は 0 になり、その値で作ると高さの無いカラムになる
-let lastContainerHeight = 0;
-
 /**
  * デスクトップの全カラム WebView 配置を計算する。
  * getHeaderHeight / getScrollbarHeight の取得元を一本化するためのラッパー。
- * コンテナの高さが 0 なら、直前に測れた高さで計算する。
  */
 export function desktopGridBounds(
   columns: Column[],
   viewport: DesktopViewport,
 ): Record<string, ColumnBounds> {
-  if (viewport.containerHeight > 0) {
-    lastContainerHeight = viewport.containerHeight;
-  }
   return calculateGridBounds(columns, {
-    containerHeight: viewport.containerHeight || lastContainerHeight,
+    containerHeight: viewport.containerHeight,
     scrollLeft: viewport.scrollLeft,
     headerHeight: getHeaderHeight(),
     scrollbarHeight: getScrollbarHeight(),
@@ -125,8 +117,6 @@ export function useDesktopColumns({
   // デスクトップの全カラム再配置（1 回分）。状態は実行開始時に読む。
   const recalculateDesktopBounds = useCallback(async () => {
     if (!containerRef.current) return;
-    // Windows では最小化でコンテナの大きさが 0 になる。戻したときのリサイズで配置し直す
-    if (isCollapsed(containerRef.current)) return;
     const containerHeight = containerRef.current.clientHeight;
     const scrollLeft = scrollbarRef.current?.scrollLeft ?? 0;
     const { columns: currentColumns, topBarExpanded } = useAppStore.getState();
