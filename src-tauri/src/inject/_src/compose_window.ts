@@ -2,7 +2,7 @@
 //
 // PC の投稿ウィンドウだけの操作。下部バー（popup_toolbar.ts が作る）に足す。
 // 投稿欄のページ判定は compose_dom.ts のハブを使う。
-// 投稿の送信が終わった後に閉じる操作と、Esc で閉じてよいかの判定もここで受け持つ。
+// 投稿の送信が終わった後に閉じる操作と、Esc で閉じる操作もここで受け持つ。
 // コマンド名定数の一覧は constants.ts、イベント名は src/constants/ipc.ts を参照
 import { createComposeAutoClose } from "./compose_autoclose_logic";
 import { installComposeSendWatch } from "./compose_send_watch";
@@ -156,11 +156,7 @@ import { keepToolbarAttached } from "./compose_toolbar_keeper";
     const autoClose = createComposeAutoClose({
       keepOpen: () => keepOpen,
       composerState: () => window.__mcxComposeDom?.composerState() ?? "unknown",
-      close: () => {
-        invokeCommand(CLOSE_POPUP_WINDOW, { label: ownLabel() }).catch(
-          logFailure,
-        );
-      },
+      close: closeWindow,
       schedule: (callback, delayMs) => {
         const timer = setTimeout(callback, delayMs);
         return () => clearTimeout(timer);
@@ -170,22 +166,48 @@ import { keepToolbarAttached } from "./compose_toolbar_keeper";
     installComposeSendWatch(autoClose);
   }
 
-  // X は Esc を受けて付属の画面を閉じるため、閉じる前（キャプチャ段階）の状態を覚える
+  function closeWindow(): void {
+    invokeCommand(CLOSE_POPUP_WINDOW, { label: ownLabel() }).catch(logFailure);
+  }
+
+  function shouldCloseByEscape(event: KeyboardEvent): boolean {
+    return (
+      (window.__mcxEscCloseEnabled ?? true) &&
+      window.__mcxComposeDom?.hasOpenLayer() !== true &&
+      !event.isComposing &&
+      // 変換の確定直後は isComposing が偽でも 229 が届くことがある
+      event.keyCode !== 229
+    );
+  }
+
+  function hideFromX(event: Event): void {
+    event.stopImmediatePropagation();
+    event.preventDefault();
+  }
+
+  // X は本文があるときの Esc で破棄の確認を開くため、ウィンドウを閉じる Esc は渡さない。
+  // 起動スクリプトは X より先に動くので、キャプチャ段階で止めれば X には届かない。
+  // 閉じないときは、X が付属の画面を閉じられるようにそのまま渡す
   function watchEscape(): void {
-    let blocked = false;
+    let consumed = false;
     window.addEventListener(
       "keydown",
       (event) => {
         if (event.key !== "Escape") return;
-        blocked =
-          window.__mcxComposeDom?.hasOpenLayer() === true ||
-          event.isComposing ||
-          // 変換の確定直後は isComposing が偽でも 229 が届くことがある
-          event.keyCode === 229;
+        consumed = shouldCloseByEscape(event);
+        if (!consumed) return;
+        hideFromX(event);
+        closeWindow();
       },
       true,
     );
-    window.__mcxComposeEscBlocked = () => blocked;
+    window.addEventListener(
+      "keyup",
+      (event) => {
+        if (event.key === "Escape" && consumed) hideFromX(event);
+      },
+      true,
+    );
   }
 
   // X が通信の関数を控える前に差し替えるため、DOM を待たずに始める

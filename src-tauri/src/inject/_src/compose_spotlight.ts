@@ -271,6 +271,9 @@
       } else if (hidesComposer()) {
         applyHidden(new Set());
         applyComposeSpotlight();
+      } else if (window.__mcxComposeDom?.isAttachedPage()) {
+        // GIF の検索や予約の日時には投稿欄が無い。隠したままだと操作できない
+        showWholePage();
       }
       return;
     }

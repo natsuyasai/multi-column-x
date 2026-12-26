@@ -24,14 +24,17 @@ pub(super) const COMPOSE_URL: &str = "https://x.com/compose/post";
 #[cfg(desktop)]
 const COMPOSE_HOME_URL: &str = "https://x.com/home";
 
-/// X の投稿欄のあるページ（/home と /compose 配下）を表示中かどうかを判定する。
-/// 真のときは再表示で読み込み直さない（連投や予約の途中の書きかけを守るため）。
+/// X の投稿欄のあるページ（/home、/compose 配下、/i/foundmedia 配下）を表示中かどうかを判定する。
+/// 真のときは再表示で読み込み直さない（連投・予約・GIF の選択の途中の書きかけを守るため）。
 #[cfg(desktop)]
 fn is_composer_page_url(url: &tauri::Url) -> bool {
     let path = url.path();
-    url.scheme() == "https"
-        && url.host_str() == Some("x.com")
-        && (path == "/home" || path == "/compose" || path.starts_with("/compose/"))
+    // 狭い幅では付属の画面（連投・予約・GIF）がページとして開く
+    let is_attached = ["/compose", "/i/foundmedia"].iter().any(|base| {
+        path.strip_prefix(base)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+    });
+    url.scheme() == "https" && url.host_str() == Some("x.com") && (path == "/home" || is_attached)
 }
 
 /// 常駐の投稿ウィンドウを非表示にする。×と閉じる操作はどちらもここを通す。
@@ -262,6 +265,8 @@ mod tests {
             "https://x.com/compose/post/schedule",
             "https://x.com/compose/post?foo=1",
             "https://x.com/home#bar",
+            "https://x.com/i/foundmedia",
+            "https://x.com/i/foundmedia/search",
         ] {
             assert!(is_composer_page_url(&parse(url)), "{url}");
         }
@@ -276,6 +281,7 @@ mod tests {
             "https://twitter.com/home",
             "https://x.com/composer",
             "https://x.com/homes",
+            "https://x.com/i/foundmediax",
         ] {
             assert!(!is_composer_page_url(&parse(url)), "{url}");
         }
@@ -288,7 +294,11 @@ mod tests {
         use proptest::prelude::*;
 
         fn is_composer_path(path: &str) -> bool {
-            path == "/home" || path == "/compose" || path.starts_with("/compose/")
+            path == "/home"
+                || path == "/compose"
+                || path.starts_with("/compose/")
+                || path == "/i/foundmedia"
+                || path.starts_with("/i/foundmedia/")
         }
 
         proptest! {

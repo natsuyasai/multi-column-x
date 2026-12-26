@@ -262,16 +262,18 @@ declare global {
 
   // X の投稿欄と付属の画面を新旧 DOM の両方で特定する共有ハブ。compose_dom.ts が公開する。
   interface McxComposeDom {
-    /** 投稿欄のあるページ（/home と /compose 配下）か */
+    /** 投稿欄のあるページ（/home、/compose 配下、/i/foundmedia 配下）か */
     isComposerPath: (pathname: string) => boolean;
     /** 表示中のページが X の投稿欄のあるページか */
     isComposerPage: () => boolean;
+    /** 表示中のページが、付属の画面をページとして開いたもの（/home 以外の投稿欄のページ）か */
+    isAttachedPage: () => boolean;
     /** ダイアログの外で表示中の投稿欄 */
     inlineTextarea: () => HTMLElement | null;
     /** 投稿欄を含む表示中のダイアログ */
     dialogComposer: () => HTMLElement | null;
     composerState: () => McxComposerState;
-    /** 付属の画面（ダイアログ・候補・メニュー）が開いているか */
+    /** 付属の画面（ダイアログ・候補・メニュー・ページとして開く画面）が開いているか */
     hasOpenLayer: () => boolean;
   }
 
@@ -339,8 +341,6 @@ declare global {
     __mcxComposeSendPatched?: boolean;
     /** Rust が投稿ウィンドウを隠す直前に呼ぶ。compose_window.ts が定義する */
     __mcxComposeOnHidden?: () => void;
-    /** 直前の Esc を投稿ウィンドウを閉じる操作にしないか。compose_window.ts が定義する */
-    __mcxComposeEscBlocked?: () => boolean;
     /**
      * ツールバーの高さ分だけページ下端の領域を空ける。popup_toolbar_space.ts が公開し、
      * 戻り値は解除関数。addEndSpace は、ページの末尾にも同じ高さの余白を足すかどうか。

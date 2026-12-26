@@ -32,17 +32,26 @@
     return el.getClientRects().length > 0;
   }
 
-  function isComposerPath(pathname: string): boolean {
-    return (
-      pathname === "/home" ||
-      pathname === "/compose" ||
-      pathname.startsWith("/compose/")
+  // 付属の画面がページとして開く場合のパス。狭い幅では連投・予約・GIF がダイアログではなくページになる
+  const ATTACHED_PATHS = ["/compose", "/i/foundmedia"];
+
+  function isAttachedPath(pathname: string): boolean {
+    return ATTACHED_PATHS.some(
+      (path) => pathname === path || pathname.startsWith(`${path}/`),
     );
+  }
+
+  function isComposerPath(pathname: string): boolean {
+    return pathname === "/home" || isAttachedPath(pathname);
   }
 
   // 同じパスを持つ別のサイトは投稿欄のページではない
   function isComposerPage(): boolean {
     return location.hostname === "x.com" && isComposerPath(location.pathname);
+  }
+
+  function isAttachedPage(): boolean {
+    return isComposerPage() && isAttachedPath(location.pathname);
   }
 
   function fieldsIn(root: ParentNode): HTMLElement[] {
@@ -106,11 +115,16 @@
     );
   }
 
+  // ページとして開いた連続投稿は欄が複数あるため、main の中の表示中の欄をすべて見る
+  function fieldsInMain(): HTMLElement[] {
+    return Array.from(document.querySelectorAll("main"))
+      .flatMap(fieldsIn)
+      .filter((el) => isShown(el) && !el.closest(DIALOG_SELECTOR));
+  }
+
   // ダイアログを開くと裏の投稿欄は空になるため、ダイアログを優先する
   function currentFields(dialog: HTMLElement | null): HTMLElement[] {
-    if (dialog) return fieldsIn(dialog);
-    const inline = inlineTextarea();
-    return inline ? [inline] : [];
+    return dialog ? fieldsIn(dialog) : fieldsInMain();
   }
 
   function composerState(): McxComposerState {
@@ -125,6 +139,7 @@
   }
 
   function hasOpenLayer(): boolean {
+    if (isAttachedPage()) return true;
     return Array.from(document.querySelectorAll(LAYER_SELECTOR)).some(
       (layer) =>
         isShown(layer) &&
@@ -139,6 +154,7 @@
   window.__mcxComposeDom = {
     isComposerPath,
     isComposerPage,
+    isAttachedPage,
     inlineTextarea,
     dialogComposer,
     composerState,

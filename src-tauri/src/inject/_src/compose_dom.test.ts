@@ -51,6 +51,16 @@ function mountDialog(screen: Screen, fields: FieldState[]): void {
   );
 }
 
+// main の中のページとして開いた連続投稿。投稿ボタンは最後の欄にだけ付く
+function mountThreadPage(screen: Screen, first: string, second: string): void {
+  const fields =
+    screen === "新しい画面"
+      ? `<form><textarea>${first}</textarea></form>${newComposerForm({ text: second })}`
+      : `<div data-testid="tweetTextarea_0" role="textbox">${first}</div>
+        ${legacyComposer({ text: second, submit: "tweetButton" }).replaceAll("tweetTextarea_0", "tweetTextarea_1")}`;
+  document.body.innerHTML = `<main>${fields}</main>`;
+}
+
 beforeEach(() => {
   document.body.innerHTML = "";
   stubShown();
@@ -67,6 +77,9 @@ describe("compose_dom の投稿欄のページ判定", () => {
     ["/compose", true],
     ["/compose/post", true],
     ["/compose/post/schedule", true],
+    ["/i/foundmedia", true],
+    ["/i/foundmedia/search", true],
+    ["/i/foundmediax", false],
     ["/homes", false],
     ["/composer", false],
     ["/user/status/1", false],
@@ -138,6 +151,26 @@ describe.each(SCREENS)("compose_dom（%s）", (screen) => {
     expect(hub().composerState()).toBe("filled");
   });
 
+  it.each([
+    ["1 件目だけ", "1 件目", ""],
+    ["2 件目だけ", "", "2 件目"],
+  ])(
+    "ページとして開いた連続投稿で%sに本文があると filled になる",
+    (_, first, second) => {
+      history.pushState(null, "", "/compose/post");
+      mountThreadPage(screen, first, second);
+
+      expect(hub().composerState()).toBe("filled");
+    },
+  );
+
+  it("ページとして開いた連続投稿の欄がすべて空なら empty になる", () => {
+    history.pushState(null, "", "/compose/post");
+    mountThreadPage(screen, "", "");
+
+    expect(hub().composerState()).toBe("empty");
+  });
+
   it("ホーム画面の投稿欄をインラインの投稿欄として特定する", () => {
     mountHome(screen);
 
@@ -196,6 +229,23 @@ describe("compose_dom の付属の画面の判定", () => {
     ['<div data-testid="GrokDrawer"><div role="menu"></div></div>'],
   ])("%s は開いていると判定しない", (markup) => {
     document.body.innerHTML = markup;
+
+    expect(hub().hasOpenLayer()).toBe(false);
+  });
+
+  it.each(["/compose/post", "/compose/post/schedule", "/i/foundmedia/search"])(
+    "ページとして開いた付属の画面は開いていると判定する（%s）",
+    (path) => {
+      history.pushState(null, "", path);
+      document.body.innerHTML = "<main></main>";
+
+      expect(hub().hasOpenLayer()).toBe(true);
+    },
+  );
+
+  it("投稿欄以外のページは付属の画面と判定しない", () => {
+    history.pushState(null, "", "/user/status/1");
+    document.body.innerHTML = "<main></main>";
 
     expect(hub().hasOpenLayer()).toBe(false);
   });

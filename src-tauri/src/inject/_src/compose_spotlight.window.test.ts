@@ -7,7 +7,9 @@ import "./compose_dom";
 import {
   composerOf,
   element,
+  legacyComposer,
   mountHome,
+  newComposerForm,
   q,
   SCREENS,
   stubShown,
@@ -274,5 +276,82 @@ describe.each(SCREENS)("投稿欄以外のページ（%s）", (screen) => {
 
     expect(isShownToUser(composerOf(screen))).toBe(true);
     expect(isShownToUser(timeline(screen))).toBe(false);
+  });
+});
+
+describe.each(SCREENS)("ページとして開く付属の画面（%s）", (screen) => {
+  // X は main の中身を描き直してページを移る
+  async function moveTo(path: string, markup: string): Promise<void> {
+    history.pushState(null, "", path);
+    q("main").replaceChildren(element(markup));
+    await vi.advanceTimersByTimeAsync(300);
+  }
+
+  async function openHome(): Promise<void> {
+    mountLoading();
+    await openWindow();
+    renderHome(screen);
+    await vi.advanceTimersByTimeAsync(300);
+  }
+
+  const menu = () => q('a[href="/home"]');
+
+  it.each([
+    ["GIF の検索", "/i/foundmedia/search"],
+    ["予約の日時", "/compose/post/schedule"],
+  ])("投稿欄の無い%sのページは全体が表示される", async (_, path) => {
+    await openHome();
+    expect(isShownToUser(menu())).toBe(false);
+
+    await moveTo(path, '<div><input class="search"></div>');
+
+    expect(document.querySelector(`[${HIDDEN_ATTR}]`)).toBeNull();
+    expect(isShownToUser(menu())).toBe(true);
+    expect(isShownToUser(q(".search"))).toBe(true);
+  });
+
+  it("付属の画面のページを直接開いたときは読み込み中の覆いが残らない", async () => {
+    history.pushState(null, "", "/i/foundmedia/search");
+    mountLoading();
+
+    await openWindow();
+
+    expect(isShownToUser(q("#react-root header"))).toBe(true);
+  });
+
+  it("ホームへ戻ると投稿欄だけの表示に戻る", async () => {
+    await openHome();
+    await moveTo("/i/foundmedia/search", "<div></div>");
+
+    history.pushState(null, "", "/home");
+    q("main").replaceChildren(
+      element(
+        `<div><div>${screen === "新しい画面" ? newComposerForm() : legacyComposer()}</div><section></section></div>`,
+      ),
+    );
+    await vi.advanceTimersByTimeAsync(300);
+
+    expect(isShownToUser(q("main section"))).toBe(false);
+    expect(isShownToUser(menu())).toBe(false);
+  });
+
+  it("投稿欄が裏にあるまま開いたときはタイムラインを隠したままにする", async () => {
+    await openHome();
+
+    history.pushState(null, "", "/compose/post");
+    document.body.appendChild(element('<div role="dialog"></div>'));
+    await vi.advanceTimersByTimeAsync(300);
+
+    expect(isShownToUser(timeline(screen))).toBe(false);
+  });
+
+  it("付属の画面のページではウィンドウに戻っても投稿欄へフォーカスを移さない", async () => {
+    await openHome();
+    history.pushState(null, "", "/compose/post");
+    (field() as HTMLElement).blur();
+
+    window.dispatchEvent(new FocusEvent("focus"));
+
+    expect(document.activeElement).toBe(document.body);
   });
 });

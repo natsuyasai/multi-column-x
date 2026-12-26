@@ -430,8 +430,12 @@ function extractVideoIdFromPlayer(startEl?: Element | null): string | null {
     // 到達しないが、テストのノイズ防止のためガードする。
     if (typeof document === "undefined") return;
     const hasVideo = extractVideoVariantsFromPlayer() !== null;
+    // 投稿ウィンドウの投稿欄のページは裏のタイムラインを隠しているだけなので、その動画には反応しない
+    const onHiddenTimeline =
+      window.__mcxComposeMode === "window" &&
+      window.__mcxComposeDom?.isComposerPage() === true;
     downloadButton.style.display =
-      hasVideo && canRequestVideoDownload() ? "" : "none";
+      hasVideo && !onHiddenTimeline && canRequestVideoDownload() ? "" : "none";
   }
 
   /** downloadStatus を一定時間後に空にする（メッセージ自体は呼び出し側で設定済みの前提）。 */
@@ -632,7 +636,8 @@ function extractVideoIdFromPlayer(startEl?: Element | null): string | null {
 
   if (escCloseEnabled) {
     document.addEventListener("keydown", function (e: KeyboardEvent) {
-      if (e.key === "Escape" && !window.__mcxComposeEscBlocked?.()) {
+      // 投稿ウィンドウの Esc は、閉じるかどうかの判定ごと compose_window.ts が受け持つ
+      if (e.key === "Escape" && window.__mcxComposeMode !== "window") {
         tauriInvoke(CLOSE_POPUP_WINDOW, { label: ownWebviewLabel() });
       }
     });

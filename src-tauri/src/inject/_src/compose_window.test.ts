@@ -36,16 +36,18 @@ afterEach(() => {
 });
 
 describe("投稿欄に戻るボタン", () => {
-  it.each(["/home", "/compose/post", "/compose/post/schedule"])(
-    "投稿欄のページでは戻るボタンが表示されない（%s）",
-    async (path) => {
-      history.pushState(null, "", path);
+  it.each([
+    "/home",
+    "/compose/post",
+    "/compose/post/schedule",
+    "/i/foundmedia/search",
+  ])("投稿欄のページでは戻るボタンが表示されない（%s）", async (path) => {
+    history.pushState(null, "", path);
 
-      await openWindow();
+    await openWindow();
 
-      expect(isButtonShown()).toBe(false);
-    },
-  );
+    expect(isButtonShown()).toBe(false);
+  });
 
   it("投稿欄以外のページへ移るとそのまま表示され戻るボタンが出る", async () => {
     await openWindow();
