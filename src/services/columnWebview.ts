@@ -8,7 +8,8 @@ import {
 } from "@/lib/columnBuildRegistry";
 import { columnBuildSignature } from "@/lib/columnBuildSignature";
 import { clearColumnLost, markColumnLost } from "@/lib/lostColumnRegistry";
-import { useAppStore } from "@/store/useAppStore";
+import { serializeByKey } from "@/lib/serializeByKey";
+import { isColumnInStore, useAppStore } from "@/store/useAppStore";
 import {
   IPC_COMMANDS,
   WEBVIEW_LABELS,
@@ -24,19 +25,33 @@ function isWebviewAlreadyExists(error: unknown): boolean {
   return /webview with label .* already exists/.test(message);
 }
 
+// 作成中の WebView は Tauri に未登録で、その間の破棄は何も閉じずに成功し、次の作成は重複検査を通る。
+// 重ねると同じラベルの WebView が 2 枚できて片方を消せなくなるため、カラムごとに 1 件ずつ実行する。
+const runInTurn = serializeByKey();
+
 /**
- * カラム WebView を作成する。
+ * カラム WebView を作成する（同じカラムの作成・破棄が実行中なら、その完了後に始める）。
+ * 作成を待つ間に削除されたカラムは作らず、作成中に削除されたカラムは作成後に破棄する。
  * 全体設定は Rust が永続化済みの settings.json から読むため、作成前に保存完了を待つ。
  * 作成に成功したら、埋め込んだ設定の署名を記録する（失敗時は記録しない）。
  * 作成を要求する時点で失われた記録を消し、モバイルで失敗したら付け直す。
  * 成功時には消さない（応答待ちの間に届いたクラッシュの記録を守るため）。
  */
-export async function createColumnWebview(
+export function createColumnWebview(
+  column: Column,
+  dataDirectory: string,
+  bounds: ColumnBounds,
+): Promise<void> {
+  return runInTurn(column.id, () => createNow(column, dataDirectory, bounds));
+}
+
+async function createNow(
   column: Column,
   dataDirectory: string,
   bounds: ColumnBounds,
 ): Promise<void> {
   await useAppStore.getState().flushPendingSaves();
+  if (!isColumnInStore(column.id)) return;
   clearColumnLost(column.id);
   try {
     await invoke(IPC_COMMANDS.CREATE_COLUMN_WEBVIEW, {
@@ -47,11 +62,15 @@ export async function createColumnWebview(
     // 既にある WebView は作成済みとして記録し直す（記録が無いと自動更新が延期され続ける）
     const mobile = useAppStore.getState().isMobile;
     if (mobile || !isWebviewAlreadyExists(error)) {
-      if (mobile) markColumnLost(column.id);
+      if (mobile && isColumnInStore(column.id)) markColumnLost(column.id);
       throw error;
     }
     // 記録があるなら、今ある WebView を作ったときの署名が正しい。今回の設定では作っていない
     if (isColumnBuilt(column.id)) return;
+  }
+  if (!isColumnInStore(column.id)) {
+    await removeNow(column.id);
+    return;
   }
   recordColumnBuild(
     column.id,
@@ -69,8 +88,12 @@ export async function resizeColumnWebview(
   });
 }
 
-/** カラム WebView を削除する */
-export async function removeColumnWebview(columnId: string): Promise<void> {
+/** カラム WebView を削除する（同じカラムの作成が実行中なら、その完了後に始める） */
+export function removeColumnWebview(columnId: string): Promise<void> {
+  return runInTurn(columnId, () => removeNow(columnId));
+}
+
+async function removeNow(columnId: string): Promise<void> {
   // invoke の結果によらず、失われた状態は解消する（失敗しても消えた状態でよい）
   clearColumnLost(columnId);
   await invoke(IPC_COMMANDS.REMOVE_COLUMN_WEBVIEW, { columnId });
