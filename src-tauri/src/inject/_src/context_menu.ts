@@ -20,8 +20,14 @@ export function computeContextMenuPosition(
 }
 
 (function () {
-  function resolveAbsolute(href: string): string {
-    return href.startsWith("http") ? href : "https://x.com" + href;
+  /** ポップアップで開ける（http / https の）絶対 URL。開けないリンクは null。 */
+  function resolvePopupUrl(href: string): string | null {
+    try {
+      const url = new URL(href, "https://x.com");
+      return /^https?:$/.test(url.protocol) ? url.href : null;
+    } catch {
+      return null;
+    }
   }
 
   function tauriInvoke(cmd: string, args: Record<string, unknown>): void {
@@ -71,7 +77,7 @@ export function computeContextMenuPosition(
 
   closeMenuOnNavigation(() => contextMenu !== null, removeContextMenu);
 
-  function createContextMenu(x: number, y: number, href: string): void {
+  function createContextMenu(x: number, y: number, url: string): void {
     removeContextMenu();
 
     const menu = document.createElement("div");
@@ -116,7 +122,7 @@ export function computeContextMenuPosition(
       // Rust 側が caller.label() で判定するため、JS が自己申告する必要も権限も無い。
       tauriInvoke(OPEN_LINK_POPUP_WINDOW, {
         accountId: null,
-        url: resolveAbsolute(href),
+        url,
       });
     });
 
@@ -148,12 +154,13 @@ export function computeContextMenuPosition(
       if (link.hasAttribute("data-tv-navlink")) return;
 
       const href = link.getAttribute("href") ?? "";
-      if (!href || href.startsWith("#") || href.startsWith("javascript:"))
-        return;
+      if (!href || href.startsWith("#")) return;
+      const url = resolvePopupUrl(href);
+      if (!url) return;
 
       e.preventDefault();
       e.stopPropagation();
-      createContextMenu(e.clientX, e.clientY, href);
+      createContextMenu(e.clientX, e.clientY, url);
     },
     true,
   );
