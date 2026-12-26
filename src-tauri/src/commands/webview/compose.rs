@@ -50,6 +50,7 @@ pub(super) fn hide_compose_window(window: &tauri::WebviewWindow) -> tauri::Resul
 /// デスクトップ用: ツイート作成ウィンドウを新規作成し、常駐状態（`AppState.compose`）に登録する。
 /// ×ボタン（`CloseRequested`）では破棄せず非表示にする（常駐維持のため）。
 /// 破棄はアプリ終了時（lib.rs）と置換時（アカウント切替）のみ行う。
+/// 呼び出し元は `AppState::lock_compose_creation` を、既存の常駐の判定から持ち続けること。
 /// 戻り値は新しく作成したウィンドウのラベル。
 #[cfg(desktop)]
 pub(super) fn create_compose_window(
@@ -126,8 +127,9 @@ pub async fn open_compose_window(
     crate::commands::require_main_caller(&caller)?;
     let data_dir = PathBuf::from(&dataDirectory);
 
+    let state = app.state::<AppState>();
+    let _creating = state.lock_compose_creation();
     let action = {
-        let state = app.state::<AppState>();
         let guard = state.compose.lock().expect("compose mutex poisoned");
         decide_compose_action(guard.as_ref(), &accountId)
     };
@@ -192,8 +194,9 @@ pub async fn open_compose_window(
             return crate::android_bridge::launch_compose_tweet_intent();
         }
 
+        let state = app.state::<AppState>();
+        let _creating = state.lock_compose_creation();
         let action = {
-            let state = app.state::<AppState>();
             let guard = state.compose.lock().expect("compose mutex poisoned");
             decide_compose_action(guard.as_ref(), &accountId)
         };
@@ -208,12 +211,13 @@ pub async fn open_compose_window(
                 }
                 // 再表示に失敗（退避が見つからない／JNI エラー等）
                 // → 常駐状態をクリアして新規作成へフォールスルーする。
-                let state = app.state::<AppState>();
                 *state.compose.lock().expect("compose mutex poisoned") = None;
             }
             ComposeAction::Replace { old_label } => {
                 // 退避中（hide）の旧常駐でも破棄する（Kotlin 側 removePopupWebView の退避分対応）。
-                crate::android_bridge::remove_popup_webview(&old_label).ok();
+                if let Err(e) = crate::android_bridge::remove_popup_webview(&old_label) {
+                    log::warn!("failed to remove the previous native compose webview: {e}");
+                }
             }
             ComposeAction::CreateNew => {}
         }
@@ -225,7 +229,6 @@ pub async fn open_compose_window(
             &accountId,
         )?;
 
-        let state = app.state::<AppState>();
         *state.compose.lock().expect("compose mutex poisoned") = Some(ComposeSession {
             label: compose_label,
             account_id: accountId,

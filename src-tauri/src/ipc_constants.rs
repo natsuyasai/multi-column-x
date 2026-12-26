@@ -25,9 +25,6 @@ pub mod events {
     /// 再認証完了（desktop: Rust emit → TS listen）payload { accountId, xUserId }。
     /// account-login-complete とは別イベント。
     pub const ACCOUNT_REAUTH_COMPLETE: &str = "account-reauth-complete";
-    /// 動画ダウンロード進捗通知（desktop: Rust emit_to → TS listen）
-    /// payload { fileIndex, fileCount, current, total, phase }。
-    pub const VIDEO_DOWNLOAD_PROGRESS: &str = "video-download-progress";
     /// APIレート制限残量通知（inject script invoke → TS listen）{ label, bucketKey, limit, remaining, reset }
     pub const WEBVIEW_API_RATE_LIMIT: &str = "webview-api-rate-limit";
     /// タイムライン取得の応答通知（inject script invoke → TS listen）
@@ -49,8 +46,6 @@ pub mod events {
     pub const OFFICIAL_SETTINGS_POPUP_CLOSED: &str = "official-settings-popup-closed";
     /// 投稿ウィンドウのピンが押された通知（desktop: Rust emit_to main → TS listen）payload は bool。
     pub const COMPOSE_KEEP_OPEN_REQUESTED: &str = "compose-keep-open-requested";
-    /// ピンの値の配布（desktop: Rust emit_to 投稿ウィンドウ → inject listen）payload は bool。
-    pub const COMPOSE_KEEP_OPEN_CHANGED: &str = "compose-keep-open-changed";
 }
 
 /// WebView / ウィンドウラベルのプレフィックス
@@ -98,6 +93,11 @@ pub mod globals {
     pub const MCX_MEDIA_PREVIEW_ANDROID: &str = "__mcxMediaPreviewAndroid";
     /// PC の投稿カラム・投稿ウィンドウで投稿欄だけを表示するモード（"column" | "window"）
     pub const MCX_COMPOSE_MODE: &str = "__mcxComposeMode";
+    /// 動画ダウンロードの進捗の受け口（desktop: Rust が eval で呼ぶ）。
+    /// 引数は { fileIndex, fileCount, current, total, phase }。
+    pub const MCX_ON_VIDEO_DOWNLOAD_PROGRESS: &str = "__mcxOnVideoDownloadProgress";
+    /// 投稿ウィンドウのピンの値の受け口（desktop: Rust が eval で呼ぶ）。引数は bool。
+    pub const MCX_ON_COMPOSE_KEEP_OPEN_CHANGED: &str = "__mcxOnComposeKeepOpenChanged";
 }
 
 /// TS 側（src/constants/ipc.contract.test.ts）と同じ fixture を参照する契約テスト。
@@ -125,7 +125,6 @@ mod tests {
             ("COLUMN_WEBVIEW_CRASHED", events::COLUMN_WEBVIEW_CRASHED),
             ("COLUMN_WEBVIEW_FOCUSED", events::COLUMN_WEBVIEW_FOCUSED),
             ("ACCOUNT_REAUTH_COMPLETE", events::ACCOUNT_REAUTH_COMPLETE),
-            ("VIDEO_DOWNLOAD_PROGRESS", events::VIDEO_DOWNLOAD_PROGRESS),
             ("WEBVIEW_API_RATE_LIMIT", events::WEBVIEW_API_RATE_LIMIT),
             (
                 "WEBVIEW_TIMELINE_RESPONSE",
@@ -146,10 +145,6 @@ mod tests {
             (
                 "COMPOSE_KEEP_OPEN_REQUESTED",
                 events::COMPOSE_KEEP_OPEN_REQUESTED,
-            ),
-            (
-                "COMPOSE_KEEP_OPEN_CHANGED",
-                events::COMPOSE_KEEP_OPEN_CHANGED,
             ),
         ];
         assert_eq!(
@@ -205,6 +200,23 @@ mod tests {
             assert_eq!(
                 expected[key], value,
                 "グローバル変数名 {key} がドリフトしている"
+            );
+        }
+    }
+
+    /// Rust が eval で呼ぶページの受け口が、inject 側にも同じ名前で定義されていることを検証する。
+    #[test]
+    fn ページの受け口の名前がinjectの定義と一致する() {
+        let video = globals::MCX_ON_VIDEO_DOWNLOAD_PROGRESS;
+        let keep_open = globals::MCX_ON_COMPOSE_KEEP_OPEN_CHANGED;
+        for (name, source) in [
+            (video, include_str!("inject/_src/popup_toolbar.ts")),
+            (video, include_str!("inject/_src/video_long_press_menu.ts")),
+            (keep_open, include_str!("inject/_src/compose_window.ts")),
+        ] {
+            assert!(
+                source.contains(&format!("window.{name} = ")),
+                "inject に {name} の定義が無い"
             );
         }
     }

@@ -157,7 +157,6 @@ beforeEach(() => {
   });
   window.__TAURI__ = {
     core: { invoke },
-    event: { listen: () => Promise.resolve(() => {}) },
   };
   window.__TAURI_INTERNALS__ = {
     metadata: { currentWebview: { label: OWN_LABEL } },

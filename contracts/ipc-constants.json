@@ -25,7 +25,6 @@
     "close_window",
     "detect_account_user_ids",
     "report_webview_scroll",
-    "get_mobile_insets",
     "set_column_cookies",
     "is_webview_profile_supported",
     "report_new_posts_count",
@@ -66,7 +65,6 @@
     "COLUMN_WEBVIEW_CRASHED": "column-webview-crashed",
     "COLUMN_WEBVIEW_FOCUSED": "column-webview-focused",
     "ACCOUNT_REAUTH_COMPLETE": "account-reauth-complete",
-    "VIDEO_DOWNLOAD_PROGRESS": "video-download-progress",
     "WEBVIEW_API_RATE_LIMIT": "webview-api-rate-limit",
     "WEBVIEW_TIMELINE_RESPONSE": "webview-timeline-response",
     "MOBILE_SWIPE_NAVIGATE": "mobile-swipe-navigate",
@@ -75,8 +73,7 @@
     "MOBILE_COLUMN_TOUCHED": "mobile-column-touched",
     "WEBVIEW_OFFICIAL_SETTINGS_CAPTURED": "webview-official-settings-captured",
     "OFFICIAL_SETTINGS_POPUP_CLOSED": "official-settings-popup-closed",
-    "COMPOSE_KEEP_OPEN_REQUESTED": "compose-keep-open-requested",
-    "COMPOSE_KEEP_OPEN_CHANGED": "compose-keep-open-changed"
+    "COMPOSE_KEEP_OPEN_REQUESTED": "compose-keep-open-requested"
   },
   "labels": {
     "MAIN": "main",

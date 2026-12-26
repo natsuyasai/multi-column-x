@@ -623,7 +623,9 @@ pub async fn remove_column_webview(
 
     #[cfg(target_os = "android")]
     {
-        crate::android_bridge::remove_column_webview(&label).ok();
+        if let Err(e) = crate::android_bridge::remove_column_webview(&label) {
+            log::warn!("failed to remove the native column webview: {e}");
+        }
     }
 
     let mut registry = state.registry.lock().expect("registry mutex poisoned");
@@ -749,16 +751,17 @@ pub async fn resize_column_webview(
     #[cfg(target_os = "android")]
     {
         if bounds.x >= 0.0 {
-            crate::android_bridge::show_column_webview(
+            if let Err(e) = crate::android_bridge::show_column_webview(
                 &label,
                 bounds.x as i32,
                 bounds.y as i32,
                 bounds.width as i32,
                 bounds.height as i32,
-            )
-            .ok();
-        } else {
-            crate::android_bridge::hide_column_webview(&label).ok();
+            ) {
+                log::warn!("failed to show the native column webview: {e}");
+            }
+        } else if let Err(e) = crate::android_bridge::hide_column_webview(&label) {
+            log::warn!("failed to hide the native column webview: {e}");
         }
     }
 

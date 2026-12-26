@@ -142,7 +142,7 @@ AGP 8.13.2 が引く netty / guava / bouncycastle / commons-compress / jose4j / 
 - 進捗通知の JNI は `total` を「不明なら 0 以下」のセンチネルで表し、Kotlin 側がその場合 indeterminate 表示にする（Option 型を JNI 越しに渡す煩雑さを避けるため）。JNI のメソッドシグネチャ文字列は手書きなので、引数を変えたら合わせる。
 - 進捗の通知と Service は 1 つを共有する。終了を送るのは進行中と順番待ちがすべて無くなったときだけで、`ActiveGuard` の drop で減らすため、早期 return やパニックでも送り漏れない。Service の停止は必ず `stopSelf(startId)` で行う。引数なしの `stopSelf()` は直後に届いた次の開始ごと止め、`startForeground` が呼ばれずにクラッシュしうる。
 - Android 12 以降は Foreground Service の通知の表示が遅らされることがあり、短いダウンロードでは何も表示されないまま終わりうる。`FOREGROUND_SERVICE_IMMEDIATE` を指定している。
-- 進捗表示自体（desktop側、`popup_toolbar.ts` の `window.__TAURI__.event.listen` でRustの `app.emit_to(window_label, event, payload)` を受信する経路）は、このプロジェクトで初めて使う経路だった（既存のinjectスクリプトは全て `invoke` による一方向通知のみ）。`src-tauri/capabilities/column-webview.json` が popup ウィンドウに許可している `core:default` パーミッションセットには `core:event:default` が含まれており（Tauri v2の `gen/schemas/desktop-schema.json` で確認可能）、追加のcapabilities設定変更なしに動作した。同様にRust→WebViewへイベントを送りたくなった場合、この経路をそのまま使ってよい。なお現在の宛先は `app.emit_to(webview.label(), …)`（呼び出し元 WebView のラベル）で、受け手の JS は `listen` に `{ target: 自ラベル }` を指定する必要がある（既定 target は宛先に関係なく全 emit を受け取るため）。Android は `download_video` を使わないため無関係。
+- 進捗表示自体（desktop 側）は、Rust が要求元の WebView へ eval で知らせる（`inject-ipc-shortcuts-notes.md`「動画ダウンロード」）。Android は `download_video` を使わず、進捗は JNI で通知に出すため無関係。
 - 完了・失敗の通知: 進捗の通知を終える前に出し、何も表示されない時間を作らない。Service を経由せず `VideoDownloadController` から直接、動画ごとに別の ID と共通の tag で出す（常駐させない。`ongoing=false` / `autoCancel=true`）。進行中が無い状態で次のダウンロードが始まったときに、tag で絞って前回分をまとめて消す。チャンネルは `IMPORTANCE_LOW` のままなのでヘッドアップ表示はしない。完了は保存先への書き込みが終わってから出す。
 - 通知を表示できるかの判定は、`areNotificationsEnabled()`（Android 13 以降の未許可も含む）と、チャンネルの重要度が `IMPORTANCE_NONE` でないことの両方で行う。チャンネルは最初のダウンロードまで作られないため、未作成は「表示できる」とみなす。2 回拒否されると許可の画面が出なくなるので、復旧の入口としてアプリ設定に案内を置いている（`settings-panel-navigation-notes.md`「通知がオフのときの案内」）。
 - 通知チャンネルの作成は `VideoDownloadNotifications.kt` に共通化した。ダウンロードが開始前（payload 解析・計画の失敗など）に失敗すると Service が一度も起動せずチャンネルが作られておらず、チャンネルの無い通知は捨てられて何も出ないため、失敗の通知側でも作成を保証する必要がある。
@@ -195,7 +195,6 @@ Google の実クラウドバックアップ・実機間 D2D 転送を使わず�
 - 理由: 折りたたみ端末の左右分割で、メイン UI の倍率は 2.625 なのに 2.0 倍で配置されて小さく表示された画像が報告された（カラム幅 854px = 427×2.0。正しくは 1120px）。この端末がなぜ 2.0 を渡すのかは未確認。
 - 再現: Android 16 エミュレータの標準の画面分割では食い違いは起きず、アプリの resources の密度だけを 320dpi に上書きすると再現した。その状態でも `WebView.scale` は起動直後・分割直後とも 2.625 で、`devicePixelRatio` と一致した。
 - `SwipeBarOverlayView` / `MediaLayerView` / メイン UI 異常終了の案内の dp は、ネイティブ側だけで完結する寸法なので対象外。
-- `onInsets` の dp 換算は resources の密度のままだが、今は画面側で使われていない（`get_mobile_insets` の呼び出しが無い）。使い始めるときは見直す。
 - 換算の取得元は `CssPxScaleContractTest` が検査する。
 
 ## 複数カラム表示（列数設定）

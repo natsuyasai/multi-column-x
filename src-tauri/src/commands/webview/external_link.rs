@@ -1,11 +1,41 @@
 //! 新規ウィンドウ要求（`target=_blank` / `window.open`）の URL を外部ブラウザで開くハンドラ。
 //! 応答は常に Deny とし、アプリ内に新規ウィンドウを作らない。
+use std::collections::VecDeque;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 use tauri::webview::{NewWindowFeatures, NewWindowResponse};
 use tauri::{AppHandle, Runtime, Url};
 use tauri_plugin_opener::OpenerExt;
 
 /// 外部ブラウザで開いてよいスキーム。
 const OPENABLE_SCHEMES: [&str; 4] = ["http", "https", "mailto", "tel"];
+
+/// 1 つの WebView から `OPEN_LIMIT_WINDOW` の間に受け付ける新規ウィンドウ要求の上限。
+/// ページはクリック無しでも `window.open` を繰り返せるため、既定ブラウザを際限なく開かせない。
+const OPEN_LIMIT: usize = 5;
+const OPEN_LIMIT_WINDOW: Duration = Duration::from_secs(10);
+
+/// 直近の新規ウィンドウ要求の時刻（古い順。最大 `OPEN_LIMIT` 件）。
+#[derive(Default)]
+struct OpenLimiter {
+    recent: VecDeque<Instant>,
+}
+
+impl OpenLimiter {
+    /// この要求を開いてよいか。断った要求も数えるので、要求が途切れるまで開かない。
+    fn allow(&mut self, now: Instant) -> bool {
+        let within_limit = self.recent.len() < OPEN_LIMIT
+            || self
+                .recent
+                .front()
+                .is_some_and(|oldest| now.duration_since(*oldest) >= OPEN_LIMIT_WINDOW);
+        if self.recent.len() == OPEN_LIMIT {
+            self.recent.pop_front();
+        }
+        self.recent.push_back(now);
+        within_limit
+    }
+}
 
 /// 新規ウィンドウ要求の URL を外部ブラウザで開いてよいか（純粋関数）。
 pub(crate) fn is_openable_external_url(url: &Url) -> bool {
@@ -38,8 +68,17 @@ fn open_if_openable(url: &Url, open: impl FnOnce(&str)) -> bool {
 pub(crate) fn new_window_handler<R: Runtime>(
     app: AppHandle<R>,
 ) -> impl Fn(Url, NewWindowFeatures) -> NewWindowResponse<R> + Send + 'static {
+    let limiter = Mutex::new(OpenLimiter::default());
     move |url, _features| {
         handle_new_window::<R>(&url, |u| {
+            let allowed = limiter
+                .lock()
+                .expect("open limiter mutex poisoned")
+                .allow(Instant::now());
+            if !allowed {
+                log::warn!("too many new window requests; not launching the external browser");
+                return;
+            }
             if let Err(e) = app.opener().open_url(u, None::<&str>) {
                 log::warn!("failed to launch the external browser: {e}");
             }
@@ -96,6 +135,53 @@ mod tests {
             *opened.borrow(),
             vec!["https://www.youtube.com/watch?v=abc123".to_string()]
         );
+    }
+
+    fn allowed_at(limiter: &mut OpenLimiter, start: Instant, millis: &[u64]) -> Vec<bool> {
+        millis
+            .iter()
+            .map(|ms| limiter.allow(start + Duration::from_millis(*ms)))
+            .collect()
+    }
+
+    #[test]
+    fn 短い間に続く新規ウィンドウ要求は上限の回数までしか開かない() {
+        let mut limiter = OpenLimiter::default();
+        let results = allowed_at(&mut limiter, Instant::now(), &[0, 1, 2, 3, 4, 5, 6]);
+        assert_eq!(results, [true, true, true, true, true, false, false]);
+    }
+
+    #[test]
+    fn 要求が続いている間は時間が経っても開かない() {
+        let mut limiter = OpenLimiter::default();
+        let every_second: Vec<u64> = (0..60).map(|i| i * 1000).collect();
+        let results = allowed_at(&mut limiter, Instant::now(), &every_second);
+        assert_eq!(
+            results.iter().filter(|allowed| **allowed).count(),
+            OPEN_LIMIT
+        );
+    }
+
+    #[test]
+    fn 要求が途切れて一定時間が経てば再び開ける() {
+        let mut limiter = OpenLimiter::default();
+        let start = Instant::now();
+        assert_eq!(
+            allowed_at(&mut limiter, start, &[0, 0, 0, 0, 0, 0]),
+            [true, true, true, true, true, false]
+        );
+        assert_eq!(
+            allowed_at(&mut limiter, start, &[9_999, 20_000]),
+            [false, true]
+        );
+    }
+
+    #[test]
+    fn 普段の間隔で開くリンクは制限されない() {
+        let mut limiter = OpenLimiter::default();
+        let every_three_seconds: Vec<u64> = (0..20).map(|i| i * 3000).collect();
+        let results = allowed_at(&mut limiter, Instant::now(), &every_three_seconds);
+        assert!(results.iter().all(|allowed| *allowed));
     }
 
     #[test]

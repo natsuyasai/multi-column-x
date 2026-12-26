@@ -14,9 +14,6 @@ mod replies;
 #[cfg(target_os = "android")]
 pub(crate) use replies::deliver_reply;
 
-#[cfg(desktop)]
-use tauri::Emitter;
-
 /// 進捗イベントの発行間隔の下限。この間隔未満での連続発行は間引く
 /// （`video::should_emit_progress` を参照。ただし初回・最終は必ず発行する）。
 /// desktop版（`ProgressEmitter`）・Android版（`AndroidProgressNotifier`）で共通して使う。
@@ -61,11 +58,9 @@ fn build_progress_payload(
 }
 
 /// 進捗発行の間引き状態（前回emit時刻・初回フラグ・直近の進捗値）を保持し、
-/// `video::should_emit_progress` による間引き判定つきで `app.emit_to` する。
-/// mp4用・HLS用それぞれの進捗コールバックはこの構造体を介してイベントを発行する。
-///
-/// `emit_to` は AnyLabel 宛て（`target_label` は呼び出し元 WebView のラベル）。受け手の JS は
-/// `listen` に `target` を指定すること（既定 target は宛先に関係なく全 emit を受け取る）。
+/// `video::should_emit_progress` による間引き判定つきで、ダウンロードを要求したページへ知らせる。
+/// mp4用・HLS用それぞれの進捗コールバックはこの構造体を介して通知する。
+/// `target_label` は呼び出し元 WebView のラベル。
 #[cfg(desktop)]
 struct ProgressEmitter<'a> {
     app: &'a tauri::AppHandle,
@@ -138,10 +133,11 @@ impl<'a> ProgressEmitter<'a> {
     fn emit(&self, current: u64, total: Option<u64>, phase: &str) {
         let payload =
             build_progress_payload(self.file_index, self.file_count, current, total, phase);
-        let _ = self.app.emit_to(
+        let _ = crate::commands::webview::notify_page(
+            self.app,
             &self.target_label,
-            crate::ipc_constants::events::VIDEO_DOWNLOAD_PROGRESS,
-            payload,
+            crate::ipc_constants::globals::MCX_ON_VIDEO_DOWNLOAD_PROGRESS,
+            &payload,
         );
     }
 }

@@ -22,7 +22,7 @@ use std::time::Duration;
 use tauri::WebviewUrl;
 use tauri::{AppHandle, Emitter, Manager};
 #[cfg(desktop)]
-use tauri::{LogicalPosition, LogicalSize};
+use tauri::{LogicalPosition, LogicalSize, PhysicalPosition, PhysicalSize};
 
 /// hostname が x.com / twitter.com またはそのサブドメインかどうかを判定する（純粋関数）。
 fn is_x_hostname(host: &str) -> bool {
@@ -32,7 +32,7 @@ fn is_x_hostname(host: &str) -> bool {
         || host.ends_with(".twitter.com")
 }
 
-/// 画像・動画ポップアップで開ける URL か検証する（純粋関数）。
+/// 画像・動画ポップアップとアカウント切替の移動先として開ける URL か検証する（純粋関数）。
 /// https かつホストが x.com / twitter.com またはそのサブドメインのみ許可する。
 pub(super) fn validate_media_popup_url(url: &str) -> Result<(), String> {
     let parsed = url::Url::parse(url).map_err(|e| format!("invalid popup url: {e}"))?;
@@ -77,7 +77,7 @@ pub(crate) fn validate_media_page_url(url: &str) -> Result<(), String> {
     }
 }
 
-/// リンクポップアップ・セッション切替の移動先として開ける URL か検証する（純粋関数）。
+/// リンクポップアップで開ける URL か検証する（純粋関数）。
 /// スキームが http / https のみ許可する（file: / javascript: / data: / 独自スキーム等を拒否）。
 pub(super) fn validate_link_popup_url(url: &str) -> Result<(), String> {
     let parsed = url::Url::parse(url).map_err(|e| format!("invalid popup url: {e}"))?;
@@ -101,20 +101,21 @@ const POPUP_FALLBACK_BOUNDS: (LogicalPosition<f64>, LogicalSize<f64>) = (
 #[cfg(desktop)]
 const POPUP_PADDING: f64 = 50.0;
 
-/// メインウィンドウの位置・サイズから POPUP_PADDING ぶん内側に寄せた
-/// ポップアップの位置とサイズを計算する（純粋関数）。
+/// メインウィンドウの位置・サイズ（物理 px）と表示倍率から、POPUP_PADDING ぶん内側に寄せた
+/// ポップアップの位置とサイズ（論理 px）を計算する（純粋関数）。
 #[cfg(desktop)]
 fn padded_popup_bounds(
-    main_x: f64,
-    main_y: f64,
-    main_width: f64,
-    main_height: f64,
+    main_position: PhysicalPosition<i32>,
+    main_size: PhysicalSize<u32>,
+    scale: f64,
 ) -> (LogicalPosition<f64>, LogicalSize<f64>) {
+    let position = main_position.to_logical::<f64>(scale);
+    let size = main_size.to_logical::<f64>(scale);
     (
-        LogicalPosition::new(main_x + POPUP_PADDING, main_y + POPUP_PADDING),
+        LogicalPosition::new(position.x + POPUP_PADDING, position.y + POPUP_PADDING),
         LogicalSize::new(
-            main_width - POPUP_PADDING * 2.0,
-            main_height - POPUP_PADDING * 2.0,
+            size.width - POPUP_PADDING * 2.0,
+            size.height - POPUP_PADDING * 2.0,
         ),
     )
 }
@@ -129,12 +130,7 @@ fn get_popup_bounds(app: &AppHandle) -> (LogicalPosition<f64>, LogicalSize<f64>)
     let (Ok(pos), Ok(size)) = (window.outer_position(), window.outer_size()) else {
         return POPUP_FALLBACK_BOUNDS;
     };
-    padded_popup_bounds(
-        pos.x as f64,
-        pos.y as f64,
-        size.width as f64,
-        size.height as f64,
-    )
+    padded_popup_bounds(pos, size, window.scale_factor().unwrap_or(1.0))
 }
 
 /// デスクトップ専用: ポップアップを作る。復元する位置とサイズがあれば非表示で作って物理 px で適用してから表示し、
@@ -160,6 +156,28 @@ fn build_popup_with_bounds(
         }
     }
     Ok(())
+}
+
+/// ポップアップを `open` で作り、使うアカウントを記録する。作れなかったときは記録を残さない。
+/// ページのスクリプトは生成の途中から動くため、記録は生成より先に行う。
+fn open_recording_account(
+    state: &AppState,
+    label: &str,
+    account_id: &str,
+    open: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    let popups = || {
+        state
+            .popup_accounts
+            .lock()
+            .expect("popup_accounts mutex poisoned")
+    };
+    popups().register(label, account_id);
+    let result = open();
+    if result.is_err() {
+        popups().unregister(label);
+    }
+    result
 }
 
 /// ポップアップ系ウィンドウ共通の初期化情報。
@@ -328,11 +346,16 @@ pub fn retarget_official_settings_popup_tracking(
 }
 
 /// ポップアップ（ウィンドウ/ネイティブWebView）が実際に破棄されたときに呼ぶ。
-/// 追跡中の公式設定ポップアップと一致する場合のみ追跡を解除し OFFICIAL_SETTINGS_POPUP_CLOSED を emit する。
+/// 使っていたアカウントの記録を消す。追跡中の公式設定ポップアップと一致する場合のみ追跡を解除し OFFICIAL_SETTINGS_POPUP_CLOSED を emit する。
 /// desktop の WindowEvent::CloseRequested ハンドラ（lib.rs）と Android の
 /// AppBridge.onPopupClosed JNI ハンドラ（android_bridge.rs）の両方から共通で呼ばれる。
 pub fn handle_popup_closed(app: &AppHandle, label: &str) {
     let state = app.state::<AppState>();
+    state
+        .popup_accounts
+        .lock()
+        .expect("popup_accounts mutex poisoned")
+        .unregister(label);
     let mut guard = state
         .official_settings_popup_label
         .lock()
@@ -376,9 +399,9 @@ pub async fn open_popup_window(
         &app,
         crate::commands::ui_language::UiText::WindowTitleMedia,
     ));
-    build_popup_with_bounds(&app, builder, restored)?;
-
-    Ok(())
+    open_recording_account(&state, &popup_label, &current_account_id, || {
+        build_popup_with_bounds(&app, builder, restored)
+    })
 }
 
 /// mobile: caller_label のカラムのアカウントでメディアポップアップを開く。
@@ -417,12 +440,14 @@ pub(super) fn open_media_popup_mobile(
 
     #[cfg(target_os = "android")]
     {
-        crate::android_bridge::create_popup_webview(
-            &popup_label,
-            url,
-            &popup_init,
-            &current_account_id,
-        )
+        open_recording_account(&state, &popup_label, &current_account_id, || {
+            crate::android_bridge::create_popup_webview(
+                &popup_label,
+                url,
+                &popup_init,
+                &current_account_id,
+            )
+        })
     }
 
     #[cfg(not(target_os = "android"))]
@@ -434,16 +459,16 @@ pub(super) fn open_media_popup_mobile(
                 None => PathBuf::new(),
             }
         };
-        account_webview_window(
+        let builder = account_webview_window(
             app,
             &popup_label,
             WebviewUrl::External(parse_url(url)?),
             &popup_init,
             data_dir,
-        )
-        .build()
-        .map_err(|e| e.to_string())?;
-        Ok(())
+        );
+        open_recording_account(&state, &popup_label, &current_account_id, || {
+            builder.build().map(|_| ()).map_err(|e| e.to_string())
+        })
     }
 }
 
@@ -507,7 +532,12 @@ pub async fn open_link_popup_window(
         &app,
         crate::commands::ui_language::UiText::WindowTitleLink,
     ));
-    build_popup_with_bounds(&app, builder, restored)?;
+    open_recording_account(
+        &app.state::<AppState>(),
+        &popup_label,
+        &current_account_id,
+        || build_popup_with_bounds(&app, builder, restored),
+    )?;
     track_official_settings_popup_if_matches(&app, &popup_label, &url);
 
     Ok(())
@@ -539,11 +569,18 @@ pub async fn open_link_popup_window(
 
     #[cfg(target_os = "android")]
     {
-        crate::android_bridge::create_popup_webview(
+        open_recording_account(
+            &app.state::<AppState>(),
             &popup_label,
-            &url,
-            &popup_init,
             &current_account_id,
+            || {
+                crate::android_bridge::create_popup_webview(
+                    &popup_label,
+                    &url,
+                    &popup_init,
+                    &current_account_id,
+                )
+            },
         )?;
         track_official_settings_popup_if_matches(&app, &popup_label, &url);
         Ok(())
@@ -561,15 +598,19 @@ pub async fn open_link_popup_window(
                 popup_session_for_caller(&registry, label).0
             }
         };
-        account_webview_window(
+        let builder = account_webview_window(
             &app,
             &popup_label,
             WebviewUrl::External(parse_url(&url)?),
             &popup_init,
             data_dir,
-        )
-        .build()
-        .map_err(|e| e.to_string())?;
+        );
+        open_recording_account(
+            &app.state::<AppState>(),
+            &popup_label,
+            &current_account_id,
+            || builder.build().map(|_| ()).map_err(|e| e.to_string()),
+        )?;
         track_official_settings_popup_if_matches(&app, &popup_label, &url);
         Ok(())
     }
@@ -588,7 +629,8 @@ pub fn switch_popup_session_android(
 ) -> Result<(), String> {
     // popup_toolbar → PopupSessionBridge → AppBridge.onPopupSwitchSession（JNI）経由の
     // 呼び出しは switch_popup_session（Tauri コマンド）を経由しないため、ここでも検証する。
-    validate_link_popup_url(url)?;
+    // url はページの申告なので、別アカウントのセッションで開けるのは X のページに限る。
+    validate_media_popup_url(url)?;
     // デスクトップの switch_popup_session（resolve_account_data_directory）と同様に、
     // 登録済みアカウントだけを受け付ける（任意の accountId でプロファイルを作らせない）。
     // 旧ポップアップを閉じる前に検証し、失敗時は既存のポップアップを維持する。
@@ -601,6 +643,9 @@ pub fn switch_popup_session_android(
     if is_compose_popup_label(popup_label) {
         // compose は常に新規作成ページへ遷移する（渡された url は使わない）。
         const COMPOSE_URL: &str = super::compose::COMPOSE_URL;
+        let state = app.state::<AppState>();
+        let _creating = state.lock_compose_creation();
+        ensure_still_persistent_compose(&state, popup_label)?;
         let PopupInit {
             label: new_label,
             init_script: popup_init,
@@ -615,7 +660,6 @@ pub fn switch_popup_session_android(
         retarget_official_settings_popup_tracking(app, popup_label, &new_label, COMPOSE_URL);
         // 退避中（hide）の旧常駐でも破棄する（Kotlin 側 removePopupWebView の退避分対応）。
         crate::android_bridge::remove_popup_webview(popup_label)?;
-        let state = app.state::<AppState>();
         *state.compose.lock().expect("compose mutex poisoned") = Some(ComposeSession {
             label: new_label,
             account_id: account_id.to_string(),
@@ -627,24 +671,29 @@ pub fn switch_popup_session_android(
         label: new_label,
         init_script: popup_init,
     } = build_popup_init(app, labels::POPUP_PREFIX, account_id, "");
-    crate::android_bridge::create_popup_webview(&new_label, url, &popup_init, account_id)?;
+    open_recording_account(&app.state::<AppState>(), &new_label, account_id, || {
+        crate::android_bridge::create_popup_webview(&new_label, url, &popup_init, account_id)
+    })?;
     // 追跡ラベルの付け替えは、旧ラベルを実際に破棄する（remove_popup_webview）前に行う。
     retarget_official_settings_popup_tracking(app, popup_label, &new_label, url);
     crate::android_bridge::remove_popup_webview(popup_label)
 }
 
+/// ポップアップ・投稿ウィンドウのアカウントを切り替え、同じページを開き直す。
+/// 開くページは引数で受けず、呼び出し元が表示中の URL を Rust が読む（ページのスクリプトに、
+/// 別アカウントのセッションで任意の URL を開かせないため）。
 #[tauri::command]
 pub async fn switch_popup_session(
     caller: tauri::Webview,
     app: AppHandle,
     #[allow(non_snake_case)] accountId: String,
-    url: String,
 ) -> Result<(), String> {
     let popup_label = caller.label().to_string();
     if !is_switchable_popup_caller_label(&popup_label) {
         return Err("forbidden: caller must be a popup or compose webview".to_string());
     }
-    validate_link_popup_url(&url)?;
+    let url = caller.url().map_err(|e| e.to_string())?.to_string();
+    validate_media_popup_url(&url)?;
 
     #[cfg(target_os = "android")]
     {
@@ -713,6 +762,34 @@ fn apply_popup_bounds<'a>(
         .position(p.x as f64 / scale, p.y as f64 / scale)
 }
 
+/// アカウント切替で開き直したページで自動クリックするリンク（`build_popup_init` の `target_href`）を決める（純粋関数）。
+/// 写真・動画のページは、開いたときと同じくビューアを開くためにその URL を渡す。それ以外は空にする。
+/// 投稿のページなどにはページ自身へのリンクがあり、渡すとクリックと読み込みを際限なく繰り返す。
+#[cfg(not(target_os = "android"))]
+fn auto_click_target_after_switch(url: &str) -> &str {
+    let is_media_viewer = url::Url::parse(url).is_ok_and(|parsed| {
+        let segments: Vec<&str> = parsed.path_segments().into_iter().flatten().collect();
+        matches!(segments.as_slice(), [_, "status", _, "photo" | "video", _])
+    });
+    if is_media_viewer {
+        url
+    } else {
+        ""
+    }
+}
+
+/// アカウントを切り替えようとしている投稿ウィンドウが、まだ常駐のものかを確かめる。
+/// 投稿ウィンドウを開く操作と重なって先に置き換えられていたら、2 つ目を作らずに断る。
+#[cfg(any(desktop, target_os = "android"))]
+fn ensure_still_persistent_compose(state: &AppState, label: &str) -> Result<(), String> {
+    let compose = state.compose.lock().expect("compose mutex poisoned");
+    if crate::state::is_persistent_compose_label(compose.as_ref(), label) {
+        Ok(())
+    } else {
+        Err("the compose window has already been replaced".to_string())
+    }
+}
+
 /// デスクトップ / iOS: Tauri ウィンドウとしてのポップアップを閉じて再作成する。
 #[cfg(not(target_os = "android"))]
 async fn switch_popup_session_window(
@@ -731,6 +808,9 @@ async fn switch_popup_session_window(
     // iOS（#[cfg(mobile)] かつ非 android）は本対応の対象外のため従来どおり。
     #[cfg(desktop)]
     if is_compose_popup_label(&popup_label) {
+        let state = app.state::<AppState>();
+        let _creating = state.lock_compose_creation();
+        ensure_still_persistent_compose(&state, &popup_label)?;
         if let Some(window) = app.get_webview_window(&popup_label) {
             // close() は常駐用の CloseRequested ハンドラに拾われて非表示化されてしまう
             // ため、置換時は destroy() で確実に破棄する。
@@ -748,7 +828,12 @@ async fn switch_popup_session_window(
     let PopupInit {
         label: new_label,
         init_script: popup_init,
-    } = build_popup_init(&app, labels::POPUP_PREFIX, &account_id, &url);
+    } = build_popup_init(
+        &app,
+        labels::POPUP_PREFIX,
+        &account_id,
+        auto_click_target_after_switch(&url),
+    );
 
     // 追跡ラベルの付け替えは、旧ウィンドウを実際に破棄する（close）前に行う
     // （破棄イベントが飛んできた時点で追跡ラベルが更新済みでないと、切替を「閉じた」と誤検知するため）。
@@ -771,9 +856,9 @@ async fn switch_popup_session_window(
     ));
     let builder = apply_popup_bounds(builder, &app, previous_bounds);
 
-    builder.build().map_err(|e| e.to_string())?;
-
-    Ok(())
+    open_recording_account(&app.state::<AppState>(), &new_label, &account_id, || {
+        builder.build().map(|_| ()).map_err(|e| e.to_string())
+    })
 }
 
 /// ポップアップを閉じる操作の対象になれるラベルか（popup- / compose- のみ）。
@@ -810,9 +895,11 @@ pub async fn close_popup_window(
             crate::state::is_persistent_compose_label(guard.as_ref(), &label)
         };
         if is_persistent_compose {
-            crate::android_bridge::hide_popup_webview(&label).ok();
-        } else {
-            crate::android_bridge::remove_popup_webview(&label).ok();
+            if let Err(e) = crate::android_bridge::hide_popup_webview(&label) {
+                log::warn!("failed to hide the native compose webview: {e}");
+            }
+        } else if let Err(e) = crate::android_bridge::remove_popup_webview(&label) {
+            log::warn!("failed to remove the native popup webview: {e}");
         }
     }
 
@@ -1015,16 +1102,93 @@ mod tests {
 
     #[test]
     fn padded_popup_bounds_はメイン位置から50px内側に配置する() {
-        let (pos, size) = padded_popup_bounds(100.0, 200.0, 1400.0, 900.0);
+        let (pos, size) = padded_popup_bounds(
+            PhysicalPosition::new(100, 200),
+            PhysicalSize::new(1400, 900),
+            1.0,
+        );
         assert_eq!((pos.x, pos.y), (150.0, 250.0));
         assert_eq!((size.width, size.height), (1300.0, 800.0));
     }
 
     #[test]
     fn padded_popup_bounds_は原点ウィンドウでもパディングを適用する() {
-        let (pos, size) = padded_popup_bounds(0.0, 0.0, 800.0, 600.0);
+        let (pos, size) = padded_popup_bounds(
+            PhysicalPosition::new(0, 0),
+            PhysicalSize::new(800, 600),
+            1.0,
+        );
         assert_eq!((pos.x, pos.y), (50.0, 50.0));
         assert_eq!((size.width, size.height), (700.0, 500.0));
+    }
+
+    #[test]
+    fn 表示倍率が100パーセント以外でもメインウィンドウの50px内側に開く() {
+        // 論理 px では位置 (100, 200)・大きさ 1400x900 のメインウィンドウ
+        for scale in [1.25, 1.5, 2.0] {
+            let physical = |logical: f64| logical * scale;
+            let (pos, size) = padded_popup_bounds(
+                PhysicalPosition::new(physical(100.0) as i32, physical(200.0) as i32),
+                PhysicalSize::new(physical(1400.0) as u32, physical(900.0) as u32),
+                scale,
+            );
+            assert_eq!((pos.x, pos.y), (150.0, 250.0), "scale={scale}");
+            assert_eq!((size.width, size.height), (1300.0, 800.0), "scale={scale}");
+        }
+    }
+
+    #[test]
+    fn ポップアップのアカウントは生成中から引けて生成に失敗したら残らない() {
+        let state = AppState::new();
+        let account = |label: &str| {
+            let popups = state.popup_accounts.lock().unwrap();
+            popups.account_of(label).map(str::to_string)
+        };
+
+        let opened = open_recording_account(&state, "popup-1", "account-1", || {
+            assert_eq!(account("popup-1").as_deref(), Some("account-1"));
+            Ok(())
+        });
+        assert!(opened.is_ok());
+        assert_eq!(account("popup-1").as_deref(), Some("account-1"));
+
+        let failed =
+            open_recording_account(&state, "popup-2", "account-1", || Err("failed".to_string()));
+        assert!(failed.is_err());
+        assert_eq!(account("popup-2"), None);
+    }
+
+    #[test]
+    fn アカウント切替後の自動クリックは写真と動画のページでだけ行う() {
+        for url in [
+            "https://x.com/user/status/1/photo/2",
+            "https://x.com/user/status/1/video/1?s=20",
+        ] {
+            assert_eq!(auto_click_target_after_switch(url), url);
+        }
+        // ページ自身へのリンクがあり、クリックすると読み込みを繰り返す
+        for url in [
+            "https://x.com/user/status/1",
+            "https://x.com/i/status/1",
+            "https://x.com/user",
+            "https://x.com/home",
+            "https://x.com/settings/display",
+        ] {
+            assert_eq!(auto_click_target_after_switch(url), "", "{url}");
+        }
+    }
+
+    #[test]
+    fn 置き換え済みの投稿ウィンドウからのアカウント切替は断る() {
+        let state = AppState::new();
+        assert!(ensure_still_persistent_compose(&state, "compose-old").is_err());
+
+        *state.compose.lock().unwrap() = Some(crate::state::ComposeSession {
+            label: "compose-new".to_string(),
+            account_id: "account-1".to_string(),
+        });
+        assert!(ensure_still_persistent_compose(&state, "compose-old").is_err());
+        assert!(ensure_still_persistent_compose(&state, "compose-new").is_ok());
     }
 
     #[test]
