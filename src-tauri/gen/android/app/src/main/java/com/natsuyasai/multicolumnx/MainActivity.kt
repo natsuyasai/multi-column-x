@@ -21,6 +21,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import com.natsuyasai.multicolumnx.account.AccountSessionRemover
 import com.natsuyasai.multicolumnx.account.AddAccount
 import com.natsuyasai.multicolumnx.account.WebViewProfiles
 import com.natsuyasai.multicolumnx.account.XUserIdDetector
@@ -73,7 +74,7 @@ class MainActivity : TauriActivity() {
       restoreOverlayOrder = { restoreOverlayOrder() },
     )
 
-  private val apkInstaller = ApkInstaller(this, uiThread)
+  private val apkInstaller = ApkInstaller(this, uiThread, isInForeground = { isInForeground })
 
   private val swipeBarController =
     SwipeBarController(
@@ -113,6 +114,13 @@ class MainActivity : TauriActivity() {
 
   private val xUserIdDetector = XUserIdDetector(uiThread)
 
+  private val accountSessionRemover =
+    AccountSessionRemover(
+      filesDir = { filesDir },
+      profilesSupported = { WebViewProfiles.isSupported },
+      clearSession = { name -> uiThread.runOnUiThread { WebViewProfiles.clearSessionByName(name) } },
+    )
+
   private val columnWebViewManager: ColumnWebViewManager =
     ColumnWebViewManager(
       webViewFactory = webViewFactory,
@@ -139,6 +147,8 @@ class MainActivity : TauriActivity() {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
     AppBridge.initContext(this)
+    // 読み込んだプロファイルは削除できないため、カラムを作る前に行う（カラムはメイン UI の読み込み後に作られる）
+    WebViewProfiles.deleteLeftovers(filesDir)
 
     val density = resources.displayMetrics.density
 
@@ -283,6 +293,7 @@ class MainActivity : TauriActivity() {
       recreate()
       return
     }
+    apkInstaller.onForeground()
     mediaLayerHost.foreground()
     mainWebView?.evaluateJavascript(mainPageForegroundScript(true), null)
     // メイン画面の WebView の再開後に、背面で落ちたカラムの作り直しを要求する
@@ -357,6 +368,7 @@ class MainActivity : TauriActivity() {
   fun launchAddAccount(accountId: String) {
     val intent = Intent(this, AddAccount::class.java)
     intent.putExtra("accountId", accountId)
+    intent.putExtra("startedAt", SystemClock.elapsedRealtime())
     startActivity(intent)
   }
 
@@ -369,9 +381,16 @@ class MainActivity : TauriActivity() {
   ) {
     val intent = Intent(this, AddAccount::class.java)
     intent.putExtra("accountId", accountId)
+    intent.putExtra("startedAt", SystemClock.elapsedRealtime())
     intent.putExtra("mode", "reauth")
     if (expectedUserId != null) intent.putExtra("expectedUserId", expectedUserId)
     startActivity(intent)
+  }
+
+  // 削除したアカウントのログイン状態を消し、プロファイルを次回起動時の削除に予約する（本体は AccountSessionRemover）。
+  // 予約できなければ例外になり、Rust 側でエラーになる。JNI スレッドから呼ばれる。
+  fun scheduleProfileDeletion(accountId: String) {
+    accountSessionRemover.remove(accountId)
   }
 
   // GitHub Releases からダウンロードした APK でアプリを自己更新する（本体は ApkInstaller）。
@@ -664,7 +683,8 @@ class MainActivity : TauriActivity() {
   // showColumnWebView とは独立して呼び出せるため WebView の表示状態に影響しない。
   fun setAccountCookies(accountId: String) {
     if (WebViewProfiles.isSupported || accountId.isEmpty()) return
-    webViewFactory.setCookieForAccount(accountId)
+    // JNI スレッドには Looper が無く、removeAllCookies のコールバックが使えないため UI スレッドで行う
+    uiThread.runOnUiThread { webViewFactory.setCookieForAccount(accountId) }
   }
 
   // Profile API（アカウントごとのセッション分離）対応可否を返す。

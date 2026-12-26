@@ -31,4 +31,24 @@ class VideoDownloadForegroundServiceContractTest {
     assertTrue(source.contains("setForegroundServiceBehavior(spec.foregroundServiceBehavior)"))
     assertEquals(1, Regex("""videoDownloadProgressNotificationSpec\(\)""").findAll(source).count())
   }
+
+  private fun body(name: String): String {
+    val at = source.indexOf("fun $name(")
+    assertTrue("$name がある想定", at >= 0)
+    val open = source.indexOf('{', at)
+    return source.substring(open, SourceText.matchingEnd(source, open))
+  }
+
+  @Test
+  fun `時間制限に達したらサービスを止める`() {
+    // 止めないと OS がアプリを異常終了させる
+    assertTrue(body("onTimeout").contains("stopSelf(lastStartId)"))
+  }
+
+  @Test
+  fun `前面への昇格に失敗してもアプリを落とさずサービスを止める`() {
+    val start = body("handleStart")
+    assertTrue(start.indexOf("try") in 0 until start.indexOf("startForeground("))
+    assertTrue(start.substringAfter("catch").contains("stopSelf"))
+  }
 }

@@ -28,14 +28,6 @@ object AppBridge {
   )
 
   /**
-   * 端末の back ボタンが押されたときに MainActivity から呼ぶ。
-   * ポップアップが開いていれば close-topmost-popup イベントを emit して true を返す。
-   * 開いていなければ false を返してデフォルトの back 動作に委ねる。
-   */
-  @JvmStatic
-  external fun closeTopPopup(): Boolean
-
-  /**
    * ポップアップ内のアカウント切替セレクタが変更されたときに PopupSessionBridge から呼ぶ。
    * Rust 側で既存ポップアップを削除し、選択アカウントのセッションで再作成する。
    */
