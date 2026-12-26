@@ -130,6 +130,18 @@ const meta: Meta<typeof UpdateDialog> = {
 export default meta;
 type Story = StoryObj<typeof UpdateDialog>;
 
+export const ViaReleasePage: Story = {
+  name: "リリースページから入れる更新（deb 版）",
+  args: { update: { ...update, viaReleasePage: true } },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.queryByText("更新する")).not.toBeInTheDocument();
+    await userEvent.click(canvas.getByText("リリースページを開く"));
+    await expect(args.onInstall).toHaveBeenCalled();
+    await expectFitsAndScrollable(queryDialog(canvasElement));
+  },
+};
+
 export const Default: Story = {
   name: "デフォルト",
   play: async ({ canvasElement, args }) => {

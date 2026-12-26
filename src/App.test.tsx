@@ -14,6 +14,7 @@ import { expectNoJapanese } from "@/test-utils/japanese";
 import App from "./App";
 import { WEBVIEW_SCRIPTS } from "./constants/ipc";
 import { resetColumnRebuildQueue } from "./hooks/columnRebuildQueue";
+import { resetColumnBuildRegistry } from "./lib/columnBuildRegistry";
 import { getHeaderHeight, getTopBarHeight } from "./lib/gridLayout";
 import { buildColumnScaleScript } from "./services/columnScaleSync";
 import { useAppStore } from "./store/useAppStore";
@@ -172,6 +173,7 @@ async function expectColumnRemoved(columnId: string) {
 // 前のテストで作り終えていないカラムの復元を、次のテストの復元が待たないようにする
 beforeEach(() => {
   resetColumnRebuildQueue();
+  resetColumnBuildRegistry();
 });
 
 describe("App (desktop)", () => {

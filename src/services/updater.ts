@@ -1,4 +1,4 @@
-import { getVersion } from "@tauri-apps/api/app";
+import { BundleType, getBundleType, getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
 import { check } from "@tauri-apps/plugin-updater";
 import type { Update } from "@tauri-apps/plugin-updater";
@@ -12,6 +12,8 @@ import { requestAppRelaunch } from "./relaunch";
 export interface AppUpdate {
   version: string;
   notes?: string;
+  /** アプリ内では適用できず、リリースページから利用者が自分で入れる更新（deb 版） */
+  viaReleasePage?: true;
 }
 
 /** 更新適用中の処理状態。UI で進捗表示するために通知する。 */
@@ -40,9 +42,20 @@ function createDesktopUpdater(): Updater {
   let pending: Update | null = null;
   return {
     async check() {
-      pending = await check({ timeout: CHECK_TIMEOUT_MS });
-      if (!pending) return null;
-      return { version: pending.version, notes: pending.body || undefined };
+      pending = null;
+      const found = await check({ timeout: CHECK_TIMEOUT_MS });
+      if (!found) return null;
+      const update = {
+        version: found.version,
+        notes: found.body || undefined,
+      };
+      // deb 版はアプリ内更新の対象外。プラグインは deb でも `pkexec dpkg -i` まで進めてしまうため、
+      // 適用対象として残さない。
+      if ((await getBundleType()) === BundleType.Deb) {
+        return { ...update, viaReleasePage: true };
+      }
+      pending = found;
+      return update;
     },
     async install(onProgress) {
       if (!pending) return;

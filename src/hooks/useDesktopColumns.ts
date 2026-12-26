@@ -3,6 +3,7 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { platform } from "@tauri-apps/plugin-os";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { subscribeColumnBuild } from "../lib/columnBuildRegistry";
 import {
   getHeaderHeight,
   getScrollbarHeight,
@@ -16,6 +17,7 @@ import { serializeLatest } from "../lib/serializeLatest";
 import { resizeColumnWebview } from "../services/columnWebview";
 import { useAppStore } from "../store/useAppStore";
 import type { Column } from "../types";
+import { desktopOffscreenBounds } from "./columnWebviewPlacement";
 import { createDesktopColumnsSerially } from "./desktopColumnRestore";
 
 interface DesktopColumnsArgs {
@@ -54,6 +56,47 @@ export function desktopGridBounds(
   });
 }
 
+/**
+ * 作成し終えたカラムを置き直す。Linux は非表示で作成するため、配置しないと表示されない。
+ * 作成中に開いたダイアログの退避は存在しない WebView に当たって空振りしているため、
+ * ここで退避する。順次作成の途中の通常位置への配置は、順次作成の側が時機を見て行う。
+ */
+function useBuiltColumnPlacement({
+  containerRef,
+  dialogOpenRef,
+  restoringRef,
+  recalculate,
+}: {
+  containerRef: React.RefObject<HTMLDivElement | null>;
+  dialogOpenRef: React.RefObject<boolean>;
+  restoringRef: React.RefObject<Set<string> | null>;
+  recalculate: () => Promise<void>;
+}): void {
+  useEffect(
+    () =>
+      subscribeColumnBuild(({ type, columnId }) => {
+        const { isMobile, columns, topBarExpanded } = useAppStore.getState();
+        if (type !== "built" || isMobile) return;
+        const column = columns.find((c) => c.id === columnId);
+        if (!column) return;
+        if (dialogOpenRef.current) {
+          const offscreen = desktopOffscreenBounds(
+            column,
+            getTopBarHeight(topBarExpanded) + getHeaderHeight(),
+            undefined,
+            containerRef.current?.clientHeight || undefined,
+          );
+          void resizeColumnWebview(columnId, offscreen).catch(
+            logError("useDesktopColumns:evacuateBuiltColumn"),
+          );
+        } else if (!restoringRef.current) {
+          void recalculate();
+        }
+      }),
+    [containerRef, dialogOpenRef, restoringRef, recalculate],
+  );
+}
+
 export function useDesktopColumns({
   containerRef,
   scrollbarRef,
@@ -87,6 +130,9 @@ export function useDesktopColumns({
 
     setColumnBounds(bounds);
 
+    // 退避中のカラムを通常位置へ戻すとダイアログの前面に出る。閉じたときに再配置される。
+    // 契機（スクロール・ウィンドウの移動・タイマー・保留分）によらず、送る直前に見る。
+    if (dialogOpenRef.current) return;
     const restoring = restoringRef.current;
     await Promise.all(
       Object.entries(bounds)
@@ -97,7 +143,7 @@ export function useDesktopColumns({
           ),
         ),
     );
-  }, [containerRef, scrollbarRef]);
+  }, [containerRef, scrollbarRef, dialogOpenRef]);
 
   // 再配置は直列化する（同時実行 1 件まで。実行中の要求は完了後に最新状態で 1 回だけ実行）。
   // 前回の resize_column_webview の完了前に次を投げると、Linux で古い位置指定が新しい位置指定を
@@ -125,6 +171,13 @@ export function useDesktopColumns({
     }
     await serializedRecalculate();
   }, [activeColumnId, setActiveColumn, serializedRecalculate]);
+
+  useBuiltColumnPlacement({
+    containerRef,
+    dialogOpenRef,
+    restoringRef,
+    recalculate: serializedRecalculate,
+  });
 
   const restoreDesktopColumns = useCallback(
     async (

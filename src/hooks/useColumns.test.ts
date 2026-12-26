@@ -1264,6 +1264,7 @@ describe("useColumns handleAddColumn mobile", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    resetColumnBuildRegistry();
     mockInvoke.mockResolvedValue(undefined);
     mockResolveColumnDataDirectory.mockImplementation(
       async (column, accounts) =>
@@ -1834,9 +1835,10 @@ describe("useColumns desktop recreateStaleColumns", () => {
   }
 
   async function setup() {
+    // 構築の通知でカラムを配置し直すため、描画の前に記録する
+    recordAllBuilt();
     const rendered = renderHook(() => useColumns());
     attachContainer(rendered.result.current.containerRef);
-    recordAllBuilt();
     vi.clearAllMocks();
     mockInvoke.mockResolvedValue(undefined);
     return rendered;

@@ -6,6 +6,7 @@ mod builder;
 mod column;
 mod compose;
 mod compose_pin;
+#[cfg(not(target_os = "android"))]
 pub(crate) mod external_link;
 mod popup;
 #[cfg(desktop)]
@@ -22,9 +23,8 @@ use crate::ipc_constants::events;
 use crate::state::{AppState, ComposeSession, WebviewRegistry};
 use tauri::{AppHandle, Emitter, Manager};
 
-// Android はポップアップ/カラムとも URL 文字列を JNI 経由でそのまま渡すため、
-// 到達可能な呼び出し元がなく dead_code になる（参照自体は残るため cfg では消せない）。
-#[cfg_attr(target_os = "android", allow(dead_code))]
+// Android はポップアップ/カラムとも URL 文字列を JNI 経由でそのまま渡すため使わない。
+#[cfg(any(test, not(target_os = "android")))]
 fn parse_url(s: &str) -> Result<tauri::Url, String> {
     s.parse().map_err(|e: url::ParseError| e.to_string())
 }

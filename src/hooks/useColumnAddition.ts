@@ -7,7 +7,7 @@ import { logError } from "@/lib/log";
 import { isColumnLost } from "@/lib/lostColumnRegistry";
 import { createColumnWebview } from "@/services/columnWebview";
 import { resolveColumnDataDirectory } from "@/services/externalColumn";
-import { useAppStore } from "@/store/useAppStore";
+import { isColumnInStore, useAppStore } from "@/store/useAppStore";
 import type { Account, Column } from "@/types";
 import { showAccountNotice } from "./accountNoticeChannel";
 import { createOffscreenMobileColumnWebview } from "./columnWebviewPlacement";
@@ -61,6 +61,8 @@ export function useColumnAddition({
           dataDirectory,
           "handleAddColumn:createColumnWebview(mobile)",
         );
+        // 作成を待つ間に削除されたカラムは選択しない
+        if (!isColumnInStore(column.id)) return true;
         // 追加したカラムを常にアクティブにする
         await setActiveColumn(column.id);
         // 作成の失敗は上の関数内でログに出るだけなので、失われた記録で判定する。

@@ -1,7 +1,7 @@
 import { renderHook, act } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import i18n from "@/i18n";
-import { recordColumnBuild } from "@/lib/columnBuildRegistry";
+import { clearColumnBuild, recordColumnBuild } from "@/lib/columnBuildRegistry";
 import {
   clearColumnLost,
   markColumnLost,
@@ -12,6 +12,7 @@ import { containsJapanese } from "@/test-utils/japanese";
 import { IPC_EVENTS, WEBVIEW_SCRIPTS } from "../constants/ipc";
 import { autoReloadScheduler } from "../services/autoReloadScheduler";
 import { useAppStore } from "../store/useAppStore";
+import { useAutoReloadStore } from "../store/useAutoReloadStore";
 import { DEFAULT_COLUMN_SETTINGS, getColumnLabel } from "../types";
 import type { Column } from "../types";
 import {
@@ -155,6 +156,8 @@ describe("useColumnCrashRecovery", () => {
     await act(async () => {
       emitCrash("col-1");
       emitCrash("col-2");
+      // 作り直しは 1 秒間隔で 1 件ずつ行う
+      await vi.advanceTimersByTimeAsync(1000);
     });
     expect(recreate).toHaveBeenCalledWith("col-1");
     expect(recreate).toHaveBeenCalledWith("col-2");
@@ -428,6 +431,142 @@ describe("useColumnCrashRecovery（Android の再クラッシュと保留）", (
     });
     expect(first).toHaveBeenCalledTimes(3);
     expect(second).not.toHaveBeenCalled();
+  });
+});
+
+describe("useColumnCrashRecovery（複数カラムの同時の異常終了）", () => {
+  let visibility: "visible" | "hidden";
+  let started: { id: string; at: number }[];
+  const recreate = vi.fn(async (columnId: string) => {
+    clearColumnLost(columnId);
+    started.push({ id: columnId, at: Date.now() });
+  });
+
+  beforeEach(() => {
+    capturedCallbacks.clear();
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+    resetLostColumnRegistry();
+    recreate.mockClear();
+    started = [];
+    visibility = "visible";
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => visibility,
+    });
+    useAppStore.setState({ isMobile: true });
+    useAutoReloadStore.getState().setVisibleColumnIds(new Set(["c"]));
+  });
+
+  afterEach(() => {
+    useAppStore.setState({ isMobile: false });
+    useAutoReloadStore.getState().setVisibleColumnIds(null);
+    vi.useRealTimers();
+    delete (document as unknown as Record<string, unknown>).visibilityState;
+  });
+
+  async function crash(...ids: string[]) {
+    await act(async () => {
+      for (const id of ids) {
+        capturedCallbacks.get(IPC_EVENTS.COLUMN_WEBVIEW_CRASHED)?.({
+          payload: id,
+        });
+      }
+    });
+  }
+  const advance = (ms: number) =>
+    act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+
+  it("表示中のカラムを先に、1秒間隔で1件ずつ作り直す", async () => {
+    renderHook(() => useColumnCrashRecovery(recreate));
+    await crash("a", "b", "c");
+    await advance(5000);
+    expect(started).toEqual([
+      { id: "c", at: 0 },
+      { id: "a", at: 1000 },
+      { id: "b", at: 2000 },
+    ]);
+  });
+
+  it("表示中でないカラムだけが落ちたときも作り直す", async () => {
+    renderHook(() => useColumnCrashRecovery(recreate));
+    await crash("a");
+    await advance(500);
+    expect(started.map((s) => s.id)).toEqual(["a"]);
+  });
+
+  it("前の作り直しが終わるまで次を始めない", async () => {
+    let finish: () => void = () => {};
+    recreate.mockImplementationOnce(async (columnId) => {
+      started.push({ id: columnId, at: Date.now() });
+      await new Promise<void>((resolve) => (finish = resolve));
+    });
+    renderHook(() => useColumnCrashRecovery(recreate));
+    await crash("c", "a");
+    await advance(3000);
+    expect(started.map((s) => s.id)).toEqual(["c"]);
+    finish();
+    await advance(0);
+    expect(started.map((s) => s.id)).toEqual(["c", "a"]);
+  });
+
+  it("作り直しが失敗しても次のカラムを作り直す", async () => {
+    recreate.mockImplementationOnce(async () => {
+      throw new Error("失敗");
+    });
+    renderHook(() => useColumnCrashRecovery(recreate));
+    await crash("c", "a");
+    await advance(1000);
+    expect(started.map((s) => s.id)).toEqual(["a"]);
+  });
+
+  it("順番を待つ間に手動で作り直された・削除されたカラムは飛ばす", async () => {
+    renderHook(() => useColumnCrashRecovery(recreate));
+    await crash("c", "a", "b");
+    clearColumnLost("a");
+    await advance(5000);
+    expect(started.map((s) => s.id)).toEqual(["c", "b"]);
+  });
+
+  it("デスクトップでも順番を待つ間に作り直されたカラムは飛ばす", async () => {
+    useAppStore.setState({ isMobile: false });
+    renderHook(() => useColumnCrashRecovery(recreate));
+    await crash("c", "a", "b");
+    clearColumnBuild("a");
+    recordColumnBuild("a", "署名");
+    await advance(5000);
+    expect(started.map((s) => s.id)).toEqual(["c", "b"]);
+  });
+
+  it("順番を待つカラムの通知が重なっても1回だけ作り直す", async () => {
+    renderHook(() => useColumnCrashRecovery(recreate));
+    await crash("c", "a", "a");
+    await advance(5000);
+    expect(started.map((s) => s.id)).toEqual(["c", "a"]);
+  });
+
+  it("モバイルで背面に回ったら残りを止め、前面に戻ってから続ける", async () => {
+    renderHook(() => useColumnCrashRecovery(recreate));
+    await crash("c", "a");
+    visibility = "hidden";
+    await advance(5000);
+    expect(started.map((s) => s.id)).toEqual(["c"]);
+    visibility = "visible";
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await advance(200);
+    expect(started.map((s) => s.id)).toEqual(["c", "a"]);
+  });
+
+  it("アンマウントすると順番を待つカラムは作り直されない", async () => {
+    const { unmount } = renderHook(() => useColumnCrashRecovery(recreate));
+    await crash("c", "a");
+    unmount();
+    await advance(5000);
+    expect(started.map((s) => s.id)).toEqual(["c"]);
   });
 });
 

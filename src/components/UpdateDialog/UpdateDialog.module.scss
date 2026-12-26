@@ -45,6 +45,12 @@
   font-family: inherit;
 }
 
+.manualNote {
+  margin: 0.75rem 0 0;
+  font-size: t.$font-size-md;
+  color: var(--mcx-text);
+}
+
 .progress {
   margin-top: 0.75rem;
 }

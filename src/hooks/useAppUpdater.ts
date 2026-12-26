@@ -4,6 +4,7 @@ import { STORAGE_KEYS } from "../constants/ipc";
 import { InstallError, type InstallErrorCode } from "../lib/installError";
 import { logError } from "../lib/log";
 import { shouldAutoPrompt, snoozeUntil } from "../lib/updatePrompt";
+import { openReleasePage } from "../services/releasePage";
 import {
   createUpdater,
   type AppUpdate,
@@ -100,7 +101,7 @@ export function useAppUpdater(isMobile: boolean, ready: boolean = true) {
     }
   }, [updater]);
 
-  const install = useCallback(async () => {
+  const installInApp = useCallback(async () => {
     setInstalling(true);
     setProgress(null);
     setInstallError(null);
@@ -140,6 +141,19 @@ export function useAppUpdater(isMobile: boolean, ready: boolean = true) {
       clearTimeout(stallTimer);
     }
   }, [updater, isMobile]);
+
+  // アプリ内で適用できない更新はリリースページを開くだけにし、ダイアログは残す
+  const viaReleasePage = available?.viaReleasePage ?? false;
+  const install = useCallback(async () => {
+    if (!viaReleasePage) return installInApp();
+    setInstallError(null);
+    try {
+      await openReleasePage();
+    } catch (e) {
+      logError("useAppUpdater:openReleasePage")(e);
+      setInstallError(i18n.t("messages:update.openReleasePageFailed"));
+    }
+  }, [viaReleasePage, installInApp]);
 
   const close = useCallback(() => {
     setAvailable(null);
