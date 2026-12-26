@@ -194,6 +194,46 @@ const QUINT = [
     steps: 6,
     expect: D2,
   },
+  {
+    name: "reappear-guard",
+    file: "Cleanup.qnt",
+    main: "reappear",
+    inv: [D1],
+    steps: 10,
+    expect: null,
+  },
+  {
+    name: "reappear-lost-pending",
+    file: "Cleanup.qnt",
+    main: "reappearNoStray",
+    inv: [D2],
+    steps: 10,
+    expect: null,
+  },
+  {
+    name: "reappear-adding-lost-pending",
+    file: "Cleanup.qnt",
+    main: "reappearAdding",
+    inv: [D2],
+    steps: 6,
+    expect: null,
+  },
+  {
+    name: "mutation-forget-on-delete",
+    file: "Cleanup.qnt",
+    main: "mutForgetOnDelete",
+    inv: [D2],
+    steps: 6,
+    expect: D2,
+  },
+  {
+    name: "mutation-forget-on-retry",
+    file: "Cleanup.qnt",
+    main: "mutForgetOnRetry",
+    inv: [D2],
+    steps: 6,
+    expect: D2,
+  },
 ];
 
 // Alloy の check: "UNSAT" = 反例なし、"SAT" = 反例あり（run は "SAT" = 例がある）

@@ -282,6 +282,15 @@ where
     }
 }
 
+/// 削除予定に登録すべきパスを決める。消せなかったときのほか、消せても作り直されうるときも登録する。
+fn external_dir_to_schedule(
+    undeleted: Option<String>,
+    data_dir: &Path,
+    may_reappear: bool,
+) -> Option<String> {
+    undeleted.or_else(|| may_reappear.then(|| data_dir.to_string_lossy().into_owned()))
+}
+
 /// external カラム（アカウント非依存の任意URLカラム）専用のデータディレクトリを解決する。
 /// カラムIDごとに固有のディレクトリを作成し、WebView のセッション（Cookie等）を
 /// 他のカラム・アカウントと完全に分離する。
@@ -306,7 +315,7 @@ pub async fn get_external_column_data_directory(
 /// 組み立てるため、呼び出し元（TS 側）は任意パスを直接指定できない。ディレクトリが
 /// 存在しない場合は何もしない（カラム追加前にキャンセルされた場合など）。
 /// WebView2 は破棄直後もフォルダを掴むことがあるため再試行し、それでも消せなければ
-/// 削除予定に登録すべきパスを返す（削除完了なら None）。
+/// 削除予定に登録すべきパスを返す。Linux では、消せても WebKit が作り直しうるため必ず返す。
 #[tauri::command]
 pub async fn delete_external_column_data(
     caller: tauri::Webview,
@@ -317,13 +326,18 @@ pub async fn delete_external_column_data(
     let app_data = app.path().app_data_dir().map_err(|e| e.to_string())?;
     let data_dir = external_column_data_dir(&app_data, &column_id)
         .ok_or_else(|| "invalid column id".to_string())?;
-    Ok(delete_external_dir_with_retry(
+    let undeleted = delete_external_dir_with_retry(
         &data_dir,
         crate::commands::account::DELETE_RETRY_MAX_ATTEMPTS,
         crate::commands::account::DELETE_RETRY_INTERVAL,
         |p| std::fs::remove_dir_all(p),
     )
-    .await)
+    .await;
+    Ok(external_dir_to_schedule(
+        undeleted,
+        &data_dir,
+        crate::commands::account::DELETED_DIR_MAY_REAPPEAR,
+    ))
 }
 
 /// WebView2 のプロセスの異常終了のうち、カラム全体が表示できなくなり作り直しが要るものか。
@@ -949,6 +963,27 @@ mod tests {
         })
         .await;
         assert_eq!(result, None);
+    }
+
+    #[test]
+    fn 作り直されうる環境では外部カラムのフォルダを削除できても予定に載せるパスを返す() {
+        let dir = Path::new("/app/external_columns/column-a");
+        assert_eq!(
+            external_dir_to_schedule(None, dir, true),
+            Some("/app/external_columns/column-a".to_string())
+        );
+        assert_eq!(external_dir_to_schedule(None, dir, false), None);
+    }
+
+    #[test]
+    fn 外部カラムのフォルダを消せなければ環境によらず予定に載せるパスを返す() {
+        let dir = Path::new("/app/external_columns/column-a");
+        for may_reappear in [true, false] {
+            assert_eq!(
+                external_dir_to_schedule(Some("undeleted".to_string()), dir, may_reappear),
+                Some("undeleted".to_string())
+            );
+        }
     }
 
     #[tokio::test]

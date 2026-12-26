@@ -5,6 +5,7 @@ import {
   beginAddingDataDirectory,
   commitAddingDataDirectory,
 } from "@/hooks/accountWindowFlows";
+import { recordLeftoverDataDirectories } from "@/store/leftoverDataDirectories";
 import { useAppStore } from "@/store/useAppStore";
 import { DEFAULT_GLOBAL_SETTINGS } from "@/types";
 import { AppSettingsDialogs } from "./AppSettingsDialogs";
@@ -21,13 +22,13 @@ vi.mock("@/components/AppSettingsPanel/AppSettingsPanel", () => ({
 type Props = ComponentProps<typeof AppSettingsDialogs>;
 
 /** ストアの変化に追従する、アプリ設定を開いた状態の AppSettingsDialogs */
-function OpenAppSettings() {
+function OpenAppSettings({ isLinux = false }: { isLinux?: boolean }) {
   const globalSettings = useAppStore((s) => s.globalSettings);
   const props = {
     store: { globalSettings, accounts: [], isMobile: false },
     columnsApi: { columns: [] },
     accountsApi: {},
-    startup: { updater: {}, h264Setup: {} },
+    startup: { updater: {}, h264Setup: {}, isLinux },
     dialogs: { showAppSettings: true },
     settingsHandlers: {},
     actions: {},
@@ -60,6 +61,21 @@ describe("AppSettingsDialogs の削除できなかったフォルダの件数", 
     });
     expect(screen.getByRole("status")).toHaveTextContent("1");
     act(() => commitAddingDataDirectory("/data/accounts/account-adding"));
+    expect(screen.getByRole("status")).toHaveTextContent("1");
+  });
+
+  it("Linuxでは、この起動で手放したフォルダは次の起動で消すので数えず、前回の起動から残っている分だけ渡す", () => {
+    recordLeftoverDataDirectories(["/data/accounts/account-left"], [], []);
+    render(<OpenAppSettings isLinux />);
+    act(() => {
+      const { addPendingDataDirectoryDeletion } = useAppStore.getState();
+      addPendingDataDirectoryDeletion("/data/accounts/account-released");
+    });
+    expect(screen.getByRole("status")).toHaveTextContent("0");
+    act(() => {
+      const { addPendingDataDirectoryDeletion } = useAppStore.getState();
+      addPendingDataDirectoryDeletion("/data/accounts/account-left");
+    });
     expect(screen.getByRole("status")).toHaveTextContent("1");
   });
 });

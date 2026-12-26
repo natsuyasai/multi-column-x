@@ -77,7 +77,7 @@ async function deleteExternalData(
   try {
     const undeleted = await deleteExternalColumnData(column.id);
     if (undeleted) {
-      // 再試行しても消せなかったフォルダは次回起動時に削除する
+      // 消せなかった、または消しても作り直されうる（Linux）フォルダは次回起動時に削除する
       addPendingDataDirectoryDeletion(undeleted);
     } else if (directory) {
       setPendingDataDirectoryDeletions((dirs) =>

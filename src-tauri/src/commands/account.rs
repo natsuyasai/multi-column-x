@@ -629,6 +629,11 @@ fn is_safe_account_dir(path: &Path, accounts_root: &Path) -> bool {
 pub(crate) const DELETE_RETRY_MAX_ATTEMPTS: u32 = 5;
 pub(crate) const DELETE_RETRY_INTERVAL: std::time::Duration = std::time::Duration::from_millis(200);
 
+/// 削除に成功したデータフォルダが、後から作り直されうるか。
+/// Linux では、WebView を閉じた後も終了処理中の WebKit がフォルダを作り直してキャッシュなどを書く。
+/// いつまで続くかは通信の状況によるため、待って確かめる代わりに、次の起動で消せるよう画面側へ伝える。
+pub(crate) const DELETED_DIR_MAY_REAPPEAR: bool = cfg!(target_os = "linux");
+
 /// 与えられた非同期操作を最大 `attempts` 回試行する。
 /// 1回目で成功すれば即 Ok を返す。全て失敗した場合は最後のエラーを返す。
 /// 試行の間は `interval` だけ待機する（最後の試行後は待機しない）。
@@ -679,7 +684,7 @@ pub async fn delete_account_data(
     caller: tauri::Webview,
     app: AppHandle,
     data_directory: String,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     crate::commands::require_main_caller(&caller)?;
     let app_data = app.path().app_data_dir().map_err(|e| e.to_string())?;
     let path = PathBuf::from(&data_directory);
@@ -698,7 +703,8 @@ pub async fn delete_account_data(
             Ok(())
         }
     })
-    .await
+    .await?;
+    Ok(DELETED_DIR_MAY_REAPPEAR)
 }
 
 #[tauri::command]

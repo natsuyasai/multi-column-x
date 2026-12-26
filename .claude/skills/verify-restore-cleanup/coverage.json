@@ -1,9 +1,11 @@
 {
-  "syncCommit": "3936742a84dcfb48b7e1aae1e36d96b2f870fe29",
+  "syncCommit": "4d88841e067a2a2d04e53c92e28e0d7e402fdbe1",
   "files": [
     "src/store/useAppStore.ts",
+    "src/store/leftoverDataDirectories.ts",
     "src/services/backup.ts",
     "src/hooks/useAccountAddition.ts",
+    "src/hooks/accountWindowFlows.ts",
     "src/hooks/useAccounts.ts",
     "src/hooks/useAccountRemoval.ts",
     "src/hooks/useColumnRemoval.ts",

@@ -112,8 +112,17 @@ export function commitAddingDataDirectory(dataDirectory: string): void {
 }
 
 /**
+ * アカウントの保存先を削除する。戻り値は、消せても後から作り直されうるか。
+ * Linux では、終了処理中の WebKit がフォルダを作り直す。書き込みがいつ終わるかは分からないので、
+ * true なら削除予定に残し、次の起動で消す（次の起動の WebView は使わないので作り直されない）。
+ */
+export function deleteAccountData(dataDirectory: string): Promise<boolean> {
+  return invoke<boolean>(IPC_COMMANDS.DELETE_ACCOUNT_DATA, { dataDirectory });
+}
+
+/**
  * 追加を取りやめたアカウントの保存先（ログイン済み Cookie を含みうる）を削除する。
- * 消せれば削除予定から外し、消せなければ削除予定に残す。
+ * 消せれば削除予定から外し、消せないか作り直されうるなら削除予定に残す。
  */
 export async function deleteUnusedDataDirectory(
   dataDirectory: string,
@@ -121,8 +130,8 @@ export async function deleteUnusedDataDirectory(
 ): Promise<void> {
   addingDataDirectories.delete(dataDirectory);
   try {
-    await invoke(IPC_COMMANDS.DELETE_ACCOUNT_DATA, { dataDirectory });
-    removePendingDeletion(dataDirectory);
+    const mayReappear = await deleteAccountData(dataDirectory);
+    if (!mayReappear) removePendingDeletion(dataDirectory);
   } catch (e) {
     logError(logTag)(e);
     useAppStore.getState().addPendingDataDirectoryDeletion(dataDirectory);

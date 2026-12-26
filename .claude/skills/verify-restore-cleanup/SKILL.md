@@ -86,22 +86,27 @@ Apalache はポート 8822 でサーバーを開くので、`check.mjs`（や `q
 
 ### `model/Cleanup.qnt`（D1〜D3）
 
-| コード（関数）                                                                                                                                                    | アクション                                                                      |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| `useColumnRemoval.ts` の WebView 破棄 → `deleteExternalColumnData` の await / `useAccountRemoval.ts` `confirmRemoval`                                             | `RemoveOwnerStart`                                                              |
-| `useColumnRemoval.ts` の `removeColumn` と `addPendingDataDirectoryDeletion`（削除の前。`deleteExternalData`）                                                    | `ColumnDropStart`（`adding-*` のシナリオ）                                      |
-| 同 `deleteExternalColumnData` の結果（成功なら予定から外す）                                                                                                      | `ColumnDropFinish`                                                              |
-| 同 失敗時の `addPendingDataDirectoryDeletion` と、続く同期の `removeColumn` / `removeAccount`                                                                     | `RemoveOwnerFinish`                                                             |
-| `useAccountAddition.ts` `startAddAccount` の `beginAddingDataDirectory`（追加中の印と削除予定への登録）                                                           | `AddStart`                                                                      |
-| 同 `submitAccountName` の `addAccount` → `commitAddingDataDirectory`                                                                                              | `AddSubmit`                                                                     |
-| `accountWindowFlows.ts` `deleteUnusedDataDirectory`（名前入力の取りやめ・ログインウィンドウを閉じる）                                                             | `AddCancelStart` / `AddCancelFinish`                                            |
-| 再実行の `isAddingDataDirectory`（追加中は消さず予定に残す。コードは 1 件ごと、モデルは開始時にまとめて判定）                                                     | `startRetry` の `kept`                                                          |
-| `useAccountRemoval.ts` `retryPendingDataDirectoryDeletions` の `getState()` と、最初の await までの同期の周（使用中で飛ばす周を含む）                             | `startRetry`（`ManualRetry`）。待つ削除が無ければその手で一覧を書き換えて終わる |
-| 同 削除の `await invoke(DELETE_ACCOUNT_DATA)` が返る手と、次の await までの同期の周。待つ削除が残っていなければ続く `setPendingDataDirectoryDeletions(cur=>next)` | `RetryStep`                                                                     |
-| `usePendingDataDirectoryCleanup.ts` の effect の本体（`ranRef` を立てる側）                                                                                       | `startupEffect`                                                                 |
-| 同 `ready` が true になる時の評価（復元中なら `ranRef` を立てずに return）                                                                                        | `Ready`                                                                         |
-| `backup.ts` `performRestore` の `beginRestore` / `finally` の `finishRestore`（依存の `restoreInProgress` が変わり effect が再評価される）                        | `RestoreBegin` / `RestoreFinish`                                                |
-| `dataDirectoryGuard.ts` `isActiveDataDirectory`                                                                                                                   | `startRetry` の `waits`（使用中を除く）                                         |
+| コード（関数）                                                                                                                                                                  | アクション                                                                      |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `useColumnRemoval.ts` の WebView 破棄 → `deleteExternalColumnData` の await / `useAccountRemoval.ts` `confirmRemoval`                                                           | `RemoveOwnerStart`                                                              |
+| `useColumnRemoval.ts` の `removeColumn` と `addPendingDataDirectoryDeletion`（削除の前。`deleteExternalData`）                                                                  | `ColumnDropStart`（`adding-*` のシナリオ）                                      |
+| 同 `deleteExternalColumnData` の結果（成功なら予定から外す）                                                                                                                    | `ColumnDropFinish`                                                              |
+| 同 失敗時の `addPendingDataDirectoryDeletion` と、続く同期の `removeColumn` / `removeAccount`                                                                                   | `RemoveOwnerFinish`                                                             |
+| `useAccountAddition.ts` `startAddAccount` の `beginAddingDataDirectory`（追加中の印と削除予定への登録）                                                                         | `AddStart`                                                                      |
+| 同 `submitAccountName` の `addAccount` → `commitAddingDataDirectory`                                                                                                            | `AddSubmit`                                                                     |
+| `accountWindowFlows.ts` `deleteUnusedDataDirectory`（名前入力の取りやめ・ログインウィンドウを閉じる）                                                                           | `AddCancelStart` / `AddCancelFinish`                                            |
+| 再実行の `isAddingDataDirectory`（追加中は消さず予定に残す。コードは 1 件ごと、モデルは開始時にまとめて判定）                                                                   | `startRetry` の `kept`                                                          |
+| `useAccountRemoval.ts` `retryPendingDataDirectoryDeletions` の `getState()` と、最初の await までの同期の周（使用中で飛ばす周を含む）                                           | `startRetry`（`ManualRetry`）。待つ削除が無ければその手で一覧を書き換えて終わる |
+| 同 削除の `await invoke(DELETE_ACCOUNT_DATA)` が返る手と、次の await までの同期の周。待つ削除が残っていなければ続く `setPendingDataDirectoryDeletions(cur=>next)`               | `RetryStep`                                                                     |
+| `usePendingDataDirectoryCleanup.ts` の effect の本体（`ranRef` を立てる側）                                                                                                     | `startupEffect`                                                                 |
+| 同 `ready` が true になる時の評価（復元中なら `ranRef` を立てずに return）                                                                                                      | `Ready`                                                                         |
+| `backup.ts` `performRestore` の `beginRestore` / `finally` の `finishRestore`（依存の `restoreInProgress` が変わり effect が再評価される）                                      | `RestoreBegin` / `RestoreFinish`                                                |
+| `account.rs` `DELETED_DIR_MAY_REAPPEAR`（Linux だけ true。`delete_account_data` の戻り値、`delete_external_column_data` が消せてもパスを返すこと）と、true なら予定に残す各経路 | `REAPPEAR` / `forgetOnDelete`                                                   |
+| 終了処理中の WebKit が、消したフォルダを作り直す（コードには無い。Linux の実機で観測）                                                                                          | `Reappear`                                                                      |
+| `leftoverDataDirectories.ts` の記録（設定の読み込み時）と `takeLeftoverDataDirectory`（再実行で消せたとき・使用中で飛ばしたとき）                                               | `leftover`（`init` / `RetryStep` / `startRetry`）                               |
+| `dataDirectoryGuard.ts` `isActiveDataDirectory`                                                                                                                                 | `startRetry` の `waits`（使用中を除く）                                         |
+
+モデルに無い経路: 再認証（旧フォルダ・取りやめた新フォルダ）。削除の結果の扱いはアカウントの削除と同じだが、削除を始めるまで予定に載らない（再認証ウィンドウを開いている間や、全カラムの作り直しの間に終了すると残る）。
 
 モデルに無い経路: プリセットの読み込み・削除で参照が無くなった外部カラムの削除（`useAppStore.ts` `deleteOrphanedExternalData`）。`useColumnRemoval` と違い、持ち主を消して保存した**後に**フォルダを消すので、その間（最大で約 1 秒）にアプリが終了すると予定に載らずに残る。順番を逆にすると、保存できなかったときに参照中のデータを失う。
 
@@ -156,6 +161,8 @@ Apalache はポート 8822 でサーバーを開くので、`check.mjs`（や `q
 | `mutation-no-adding-guard`        | 再実行の `isAddingDataDirectory`                        | D1   |
 | `mutation-column-drop-unrecorded` | 外部カラムの削除を予定に載せる処理                      | D2   |
 | `mutation-drop-adding`            | 飛ばした追加中の保存先を予定に残す処理                  | D4   |
+| `mutation-forget-on-delete`       | 作り直されうるフォルダを、消せても予定に残す処理        | D2   |
+| `mutation-forget-on-retry`        | 再実行で、この起動で手放したフォルダを予定に残す処理    | D2   |
 | `mutation-replace-all`            | 再実行の終わりの関数形の更新（失敗した分で置き換える）  | D2   |
 | `Mut_NoRowTiebreak_A2`            | gridRow が同値のときの入力順（安定ソート）              | A2   |
 | `Mut_KeepExternalAccount_A1`      | 外部カラムの `accountId` を新しい id に合わせる処理     | A1   |
@@ -168,13 +175,14 @@ Apalache はポート 8822 でサーバーを開くので、`check.mjs`（や `q
 調べた範囲（成立はこの範囲のモデルについての結果）:
 
 - Restore: 14 手以内のすべての順序。cfg の変更 2 回、アカウント操作 2 回、復元は 1 回ずつ何度でも（手数の範囲で）
-- Cleanup: フォルダ 3 個、10 手以内のすべての順序（アカウント追加を含むシナリオ `adding-*` / `mutation-*-adding*` は 6 手以内。10 手では `verify` が 50 分でも終わらなかった）。削除の成否は毎回非決定。別の操作が割り込めるのは削除の await の間だけ
+- Cleanup: フォルダ 3 個、10 手以内のすべての順序（アカウント追加を含むシナリオ `adding-*` / `mutation-*-adding*` / `reappear-adding-*` / `mutation-forget-*` は 6 手以内。10 手では `verify` が 50 分でも終わらなかった）。削除の成否は毎回非決定。別の操作が割り込めるのは削除の await の間だけ
 - RestorePayload: 本体＋プリセット 2 列、カラム 5 個、id 7 個、整数 4 ビット（-8..7、overflow する例は除く）。A3 は 1 列・4 カラム（列の連番は整数の個数の推論が重いため。列どうしは独立）
 
 前提:
 
 - 設定画面（復元の操作中）はモーダルで、復元中にカラム・全体設定は変わらない。アカウントの追加・再認証は別ウィンドウから復元中にも完了しうる
-- フォルダの ID は毎回新しく、使われなくなったフォルダが再び使われることはない。起動時に読んだ予定には使用中のフォルダが紛れ込みうる（`current`。D2 の指摘は紛れ込みなしの `currentNoStray` で出している。紛れ込みがあると、ガードが外した分も D2 の反例になる）
+- 次の起動では、前の起動の WebKit は終わっていて、残ったフォルダは作り直されない（`init` の `leftover`）。手放した直後にアプリを閉じて起動し直す場合と `relaunch_app` の場合を、Linux の実機（デバッグ版）で 1 回ずつ確かめた
+- フォルダの ID は毎回新しく、使われなくなったフォルダが再び使われることはない（実際には、外部カラムはプリセットの読み込みで同じフォルダのまま復活しうる。`takeLeftoverDataDirectory` が印を消すのはこのためで、単体テストで確かめている）。起動時に読んだ予定には使用中のフォルダが紛れ込みうる（`current`。D2 の指摘は紛れ込みなしの `currentNoStray` で出している。紛れ込みがあると、ガードが外した分も D2 の反例になる）
 - `newId`（`crypto.randomUUID`）は既存とも互いとも重ならない（A1 の前提としてだけ置く。A4 は置かない）
 - 起動時の effect と手動の再実行が同時に走る場合は扱わない（`Ready` は再実行中なら済んだものとする）
 - 保存の `invoke` が失敗する場合、`settingsSaveBlocked` は扱わない

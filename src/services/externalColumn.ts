@@ -31,7 +31,8 @@ export async function resolveColumnDataDirectory(
 /**
  * external カラム専用のデータディレクトリを削除する。
  * column_id から Rust 側でパスを組み立てるため、呼び出し側は任意パスを渡さない。
- * 再試行しても消せなかった場合は、削除予定に登録すべきパスを返す（削除完了なら null）。
+ * 再試行しても消せなかった場合と、消せても作り直されうる場合（Linux）は、
+ * 削除予定に登録すべきパスを返す（それ以外は null）。
  */
 export async function deleteExternalColumnData(
   columnId: string,

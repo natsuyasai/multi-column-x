@@ -1,13 +1,12 @@
 // src/hooks/useAccounts.ts
-import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import i18n from "@/i18n";
-import { IPC_COMMANDS } from "../constants/ipc";
 import { logError } from "../lib/log";
 import { useAppStore } from "../store/useAppStore";
 import { useAccountNoticeReceiver } from "./accountNoticeChannel";
 import {
+  deleteAccountData,
   reauthOnDesktop,
   reauthOnMobile,
   type ReauthDeps,
@@ -110,7 +109,8 @@ export function useAccounts(reloadAllWebviews?: () => void | Promise<void>) {
 
       const deleteDataDirectory = async (dataDirectory: string) => {
         try {
-          await invoke(IPC_COMMANDS.DELETE_ACCOUNT_DATA, { dataDirectory });
+          const mayReappear = await deleteAccountData(dataDirectory);
+          if (mayReappear) addPendingDataDirectoryDeletion(dataDirectory);
         } catch (e) {
           logError("startReauth:deleteAccountData")(e);
           addPendingDataDirectoryDeletion(dataDirectory);

@@ -17,6 +17,7 @@ import type { AppSettingsHandlers } from "@/hooks/useAppSettingsHandlers";
 import type { AppStartup } from "@/hooks/useAppStartup";
 import type { DialogState } from "@/hooks/useDialogState";
 import { findColumnById } from "@/lib/findColumnById";
+import { isLeftoverDataDirectory } from "@/store/leftoverDataDirectories";
 import { getColumnLabel } from "@/types";
 
 interface AppSettingsDialogsProps {
@@ -80,9 +81,12 @@ const GlobalSettingsDialog: React.FC<GlobalSettingsDialogProps> = ({
 }) => {
   const { globalSettings } = store;
   const { updater, h264Setup } = startup;
-  // 追加中のアカウントの保存先も、登録が終わるまで削除予定に載っている。削除の失敗ではないので数えない
+  // 追加中のアカウントの保存先も、登録が終わるまで削除予定に載っている。削除の失敗ではないので数えない。
+  // Linux では、この起動で手放したフォルダは消せても次の起動まで予定に残すので、前回から残っている分だけ数える
   const failedDeletions = globalSettings.pendingDataDirectoryDeletions.filter(
-    (dir) => !isAddingDataDirectory(dir),
+    (dir) =>
+      !isAddingDataDirectory(dir) &&
+      (!startup.isLinux || isLeftoverDataDirectory(dir)),
   );
   return (
     <AppSettingsPanel
