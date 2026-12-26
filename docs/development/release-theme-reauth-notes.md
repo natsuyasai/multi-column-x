@@ -8,6 +8,9 @@
 - IPC 定数の TS/Rust コード生成一本化も、契約テスト（fixture 比較）方式で十分と判断し見送っている。
 - 設定の既定値の同期（Rust / TS / 契約テスト）は CLAUDE.md のとおり。`defaultScrollPosRestoreEnabled` は欠落時も新規インストール時と同じ `false`。
 
+- **リリースビルドでも tauri の `devtools` を有効にしている**（`src-tauri/Cargo.toml`）。Linux の WebKit インスペクタ（`WEBKIT_INSPECTOR_HTTP_SERVER`）は、リリースビルドではこの feature が無いと開かず、リリース前試験で配布物そのものを調べられなくなるため。試験用の feature に分けると、試験したビルドと配布するビルドが別物になる。利用者が自分の端末で開発者ツールを開けるだけで、ページ側から使える機能は増えない。
+- **`chrono` の unmaintained の勧告（RUSTSEC-2026-0543）は許容している**: `m3u8-rs` 経由の依存で、最新の 6.0.1（2026-12-26 時点）でも必須。脆弱性ではなく保守終了の通知で、`cargo audit` は警告として扱う。使うのは HLS プレイリストの日時タグ（RFC 3339）の解析だけ。`m3u8-rs` が `chrono` を外した版を出したら更新する。
+
 ## リリース CI / 自動更新
 
 - Windows/Linux の desktop ビルドジョブが同一 Release に更新用 JSON を書き込むため、両プラットフォーム分の情報が正しくマージされるかは構成変更のたびに要確認（ジョブの実行順序や生成方式次第で片方しか反映されない懸念がある）。片方が丸ごと欠けた場合は、後続の `rewrite-updater-json` ジョブが必須キーの欠落として失敗する。

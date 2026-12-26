@@ -22,6 +22,7 @@ updater-test = []
 tauri-build = { version = "2.8", features = [] }
 
 [dependencies]
+# devtools: 配布物へのインスペクタ接続（リリース前試験）に使うため、リリースビルドでも有効にする。
 tauri = { version = "2.13", features = ["devtools", "unstable"] }
 tauri-plugin-store = "2"
 tauri-plugin-opener = "2"
