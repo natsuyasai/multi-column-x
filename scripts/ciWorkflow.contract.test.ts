@@ -27,12 +27,15 @@ describe("CI は main と develop への push でキャッシュを作る", () =
     ]);
   });
 
-  it("rust ジョブは main と develop の実行でキャッシュを保存する", () => {
-    const saveIf = ciJob("rust").match(/^\s+save-if: (.*)$/m)?.[1];
+  it.each(["rust", "rust-windows"])(
+    "%s ジョブは main と develop の実行でキャッシュを保存する",
+    (jobName) => {
+      const saveIf = ciJob(jobName).match(/^\s+save-if: (.*)$/m)?.[1];
 
-    expect(saveIf).toContain("github.ref == 'refs/heads/main'");
-    expect(saveIf).toContain("github.ref == 'refs/heads/develop'");
-  });
+      expect(saveIf).toContain("github.ref == 'refs/heads/main'");
+      expect(saveIf).toContain("github.ref == 'refs/heads/develop'");
+    },
+  );
 
   it("android ジョブは release.yml と衝突する Rust のキャッシュを持たない", () => {
     const job = ciJob("android");
@@ -48,7 +51,7 @@ describe("CI は main と develop への push でキャッシュを作る", () =
     },
   );
 
-  it.each(["frontend-story", "rust", "android"])(
+  it.each(["frontend-story", "rust", "rust-windows", "android"])(
     "キャッシュを作る %s ジョブは push でも動く",
     (jobName) => {
       expect(ciJob(jobName)).not.toBe("");
@@ -91,6 +94,20 @@ describe("frontend のジョブ分割で検査が抜けない", () => {
     );
 
     expect(commands).toContain(command);
+  });
+});
+
+describe("CI は Windows 限定の Rust コードを検証する", () => {
+  it("rust-windows ジョブは Windows で動く", () => {
+    expect(ciJob("rust-windows")).toContain("runs-on: windows-latest");
+  });
+
+  it.each([
+    "pnpm build:inject",
+    "cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings",
+    "cargo test --manifest-path src-tauri/Cargo.toml",
+  ])("rust-windows ジョブは %s を実行する", (command) => {
+    expect(ciJob("rust-windows")).toContain(`run: ${command}\n`);
   });
 });
 

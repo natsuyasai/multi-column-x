@@ -32,5 +32,5 @@ pnpm build
 | `src-tauri/`（Rust）     | `pnpm lint:rust` と `cargo test --manifest-path src-tauri/Cargo.toml`（どちらも `build:inject` の後）。必要なら `pnpm tauri:build`                                   |
 | `src-tauri/gen/android/` | `cd src-tauri/gen/android && ./gradlew.bat ktlintCheck :app:testUniversalDebugUnitTest`。`MainActivity` の変更はリリースビルド（`pnpm tauri:android:build`）でも確認 |
 
-- CI の Rust ジョブは Ubuntu のみ。`#[cfg(windows)]` / `#[cfg(target_os = "macos")]` を変えたら、ローカルの clippy / cargo test が唯一の検証になる
+- CI は Ubuntu と Windows で clippy / cargo testを実行する。`#[cfg(target_os = "macos")]` を変えたら、ローカルの clippy / cargo test が唯一の検証になる
 - Linux 限定のコードを Windows で確認するときは `linux-wsl-test` スキル
