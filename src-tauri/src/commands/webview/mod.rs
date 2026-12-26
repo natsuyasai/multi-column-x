@@ -6,6 +6,7 @@ mod builder;
 mod column;
 mod compose;
 mod compose_pin;
+pub(crate) mod external_leftovers;
 #[cfg(not(target_os = "android"))]
 pub(crate) mod external_link;
 mod popup;

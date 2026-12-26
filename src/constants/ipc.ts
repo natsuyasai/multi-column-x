@@ -21,6 +21,8 @@ export const IPC_COMMANDS = {
   EVAL_IN_WEBVIEW: "eval_in_webview",
   GET_EXTERNAL_COLUMN_DATA_DIRECTORY: "get_external_column_data_directory",
   DELETE_EXTERNAL_COLUMN_DATA: "delete_external_column_data",
+  TAKE_UNREFERENCED_EXTERNAL_DIRECTORIES:
+    "take_unreferenced_external_directories",
 
   // ポップアップ
   OPEN_POPUP_WINDOW: "open_popup_window",

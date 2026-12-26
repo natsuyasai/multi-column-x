@@ -210,8 +210,8 @@ fn column_init_script_params<'a>(
 
 /// column_id がファイルパスとして安全か（パス区切り文字・親ディレクトリ参照を含まないか）を判定する。
 /// IPC 経由で任意の文字列を受け取る `column_id` に対するパストラバーサル対策の純粋関数部分。
-const EXTERNAL_COLUMNS_DIR: &str = "external_columns";
-const EXTERNAL_COLUMN_DIR_PREFIX: &str = "column-";
+pub(super) const EXTERNAL_COLUMNS_DIR: &str = "external_columns";
+pub(super) const EXTERNAL_COLUMN_DIR_PREFIX: &str = "column-";
 
 fn is_safe_column_id(column_id: &str) -> bool {
     !column_id.is_empty()

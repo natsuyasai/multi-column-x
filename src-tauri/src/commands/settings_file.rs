@@ -9,6 +9,28 @@ pub(crate) const APP_SETTINGS_KEY: &str = "appSettings";
 pub(crate) const PREV_FILE: &str = "settings.json.prev";
 const TMP_FILE: &str = "settings.json.tmp";
 
+/// 設定ファイルのすべての世代（`settings.json`、`.prev`、`.tmp`、`.bak`）の中身を読む。
+/// 1 つでも読めなければ Err（そこから参照されるものを守れないため）。
+pub(crate) fn read_all_generations(app_data: &Path) -> io::Result<Vec<String>> {
+    let entries = match std::fs::read_dir(app_data) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e),
+    };
+    let mut files = Vec::new();
+    for entry in entries {
+        let entry = entry?;
+        if entry
+            .file_name()
+            .to_string_lossy()
+            .starts_with(SETTINGS_FILE)
+        {
+            files.push(String::from_utf8_lossy(&std::fs::read(entry.path())?).into_owned());
+        }
+    }
+    Ok(files)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum SettingsRecovery {
     Healthy,

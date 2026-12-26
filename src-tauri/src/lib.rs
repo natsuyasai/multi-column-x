@@ -348,6 +348,10 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     settings_store_builder(app, SETTINGS_FILE)
         .build()
         .map_err(|e| e.to_string())?;
+    // 画面が動き始めると、設定にまだ無いカラムのフォルダが作られうるため、ここで候補を確定する。
+    app.manage(commands::webview::external_leftovers::collect_at_startup(
+        app.handle(),
+    ));
     #[cfg(desktop)]
     restore_window_bounds(app)?;
     // PC のメディア拡大表示で閲覧したメディアのキャッシュを残さない。
@@ -439,6 +443,7 @@ pub fn run() {
             commands::webview::create_column_webview,
             commands::webview::get_external_column_data_directory,
             commands::webview::delete_external_column_data,
+            commands::webview::external_leftovers::take_unreferenced_external_directories,
             commands::webview::remove_column_webview,
             commands::webview::resize_column_webview,
             commands::webview::open_popup_window,
