@@ -1,5 +1,5 @@
 //! settings.json の破損耐性（アトミック書き込み・起動時の検査と復旧）。
-use std::{fs, io, path::Path, sync::Mutex};
+use std::{collections::HashMap, fs, io, path::Path, sync::Mutex, time::Duration};
 
 use tauri::Manager;
 
@@ -13,10 +13,48 @@ const TMP_FILE: &str = "settings.json.tmp";
 pub(crate) enum SettingsRecovery {
     Healthy,
     Restored,
-    Unrecoverable { backup_path: Option<String> },
+    Unrecoverable {
+        backup_path: Option<String>,
+    },
+    /// 読み取り自体に失敗した。中身は正常かもしれないので、以後の書き込みを止める。
+    Unreadable,
 }
 
 pub(crate) struct SettingsRecoveryState(pub Mutex<Option<SettingsRecovery>>);
+
+impl SettingsRecoveryState {
+    fn is_unreadable(&self) -> bool {
+        let recovery = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        matches!(*recovery, Some(SettingsRecovery::Unreadable))
+    }
+}
+
+/// 読み取りを再試行する間隔。ウイルス対策ソフトなどによる一時的な占有をやり過ごす。
+/// 起動を待たせるので、合計は 1 秒以内に収める。
+const READ_RETRY_DELAYS: [Duration; 4] = [
+    Duration::from_millis(50),
+    Duration::from_millis(100),
+    Duration::from_millis(250),
+    Duration::from_millis(500),
+];
+
+/// 読み取りに失敗したら間隔を空けて再試行する。ファイルが無いときは待たずに返す。
+fn read_with_retry(
+    mut read: impl FnMut() -> io::Result<Vec<u8>>,
+    mut wait: impl FnMut(Duration),
+) -> io::Result<Vec<u8>> {
+    for delay in READ_RETRY_DELAYS {
+        match read() {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => wait(delay),
+            result => return result,
+        }
+    }
+    read()
+}
+
+fn read_settings_file(path: &Path) -> io::Result<Vec<u8>> {
+    read_with_retry(|| fs::read(path), std::thread::sleep)
+}
 
 /// JSON としてパースでき、トップレベルがオブジェクトなら true。
 fn is_valid_settings_bytes(bytes: &[u8]) -> bool {
@@ -80,11 +118,39 @@ pub(crate) fn write_settings_atomically(dir: &Path, bytes: &[u8]) -> io::Result<
 /// ファイルの書き込みまでを直列化する。一時ファイルの衝突を防ぎ、後から書く側が必ず最新の写しを書く。
 static SAVE_LOCK: Mutex<()> = Mutex::new(());
 
+fn refuse_to_serialize(
+    _: &HashMap<String, serde_json::Value>,
+) -> Result<Vec<u8>, Box<dyn std::error::Error + Send + Sync>> {
+    Err("the settings file could not be read at startup".into())
+}
+
+/// 起動時に設定ファイルを読み取れなかったなら、ストアを書き込めないものへ差し替えて Err を返す。
+///
+/// このときのストアは空で、書き出すと読めなかっただけの正常な設定を失う。保存を断るだけでは足りない:
+/// ストアプラグインは終了時に、自動保存の有無によらず全ストアを直接ファイルへ書くため。
+/// `Store::close_resource` は登録も消し、次の `app.store()` が自動保存つきで作り直すので使わない。
+pub(crate) fn block_writes_if_unreadable(app: &tauri::AppHandle) -> Result<(), String> {
+    let unreadable = app
+        .try_state::<SettingsRecoveryState>()
+        .is_some_and(|state| state.is_unreadable());
+    if !unreadable {
+        return Ok(());
+    }
+    tauri_plugin_store::StoreBuilder::new(app, SETTINGS_FILE)
+        .create_new()
+        .disable_auto_save()
+        .serialize(refuse_to_serialize)
+        .build()
+        .map_err(|e| e.to_string())?;
+    Err("the settings file could not be read at startup".to_string())
+}
+
 /// ストアの全エントリをアトミックに settings.json へ保存する（Store::save の代替）。
 pub(crate) fn save_store_atomically(
     app: &tauri::AppHandle,
     store: &tauri_plugin_store::Store<tauri::Wry>,
 ) -> Result<(), String> {
+    block_writes_if_unreadable(app)?;
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
     // 写しはロックの内側で取る。外で取ると、先に写しを取った側が後から書いて新しい内容を消す。
     let _guard = SAVE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -95,23 +161,31 @@ pub(crate) fn save_store_atomically(
 }
 
 /// 起動時に settings.json を検査し、壊れていれば退避して直前世代から復元する。
+/// 読み取れないときは壊れているとは限らないため、どのファイルにも触れない。
 pub(crate) fn recover_settings_file(dir: &Path, unix_secs: u64) -> SettingsRecovery {
     let main = dir.join(SETTINGS_FILE);
-    let main_bytes = match fs::read(&main) {
+    let main_bytes = match read_settings_file(&main) {
         Ok(b) => b,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return SettingsRecovery::Healthy,
         Err(e) => {
             log::error!("failed to read the settings file: {e}");
-            Vec::new()
+            return SettingsRecovery::Unreadable;
         }
     };
     if is_valid_settings_bytes(&main_bytes) {
         return SettingsRecovery::Healthy;
     }
 
-    let backup_path = backup_broken_file(dir, &main, unix_secs);
     let prev = dir.join(PREV_FILE);
-    let prev_valid = fs::read(&prev).is_ok_and(|b| is_valid_settings_bytes(&b));
+    let prev_valid = match read_settings_file(&prev) {
+        Ok(b) => is_valid_settings_bytes(&b),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => false,
+        Err(e) => {
+            log::error!("failed to read the previous generation of the settings: {e}");
+            return SettingsRecovery::Unreadable;
+        }
+    };
+    let backup_path = backup_broken_file(dir, &main, unix_secs);
     if prev_valid {
         match fs::copy(&prev, &main) {
             Ok(_) => return SettingsRecovery::Restored,
@@ -318,6 +392,140 @@ mod tests {
         write_settings_atomically(dir.path(), b"{\"a\":2}").unwrap();
 
         assert_eq!(fs::read(dir.path().join(PREV_FILE)).unwrap(), b"{\"a\":0}");
+    }
+
+    #[test]
+    fn 一時的に読み取れなくても再試行で読めれば内容を返す() {
+        let mut calls = 0;
+        let bytes = read_with_retry(
+            || {
+                calls += 1;
+                if calls < 3 {
+                    Err(io::Error::from(io::ErrorKind::PermissionDenied))
+                } else {
+                    Ok(b"{}".to_vec())
+                }
+            },
+            |_| {},
+        );
+        assert_eq!(bytes.unwrap(), b"{}");
+        assert_eq!(calls, 3);
+    }
+
+    #[test]
+    fn 読み取れないままなら再試行を打ち切ってエラーを返す() {
+        let mut waited = Duration::ZERO;
+        let result = read_with_retry(
+            || Err(io::Error::from(io::ErrorKind::PermissionDenied)),
+            |delay| waited += delay,
+        );
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+        assert!(waited > Duration::ZERO);
+        assert!(waited <= Duration::from_secs(1), "起動を待たせすぎない");
+    }
+
+    #[test]
+    fn ファイルが無いときは再試行しない() {
+        let result = read_with_retry(
+            || Err(io::Error::from(io::ErrorKind::NotFound)),
+            |_| panic!("待たない"),
+        );
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::NotFound);
+    }
+
+    /// 同じ名前のディレクトリは、どの OS でも NotFound 以外の読み取りエラーになる。
+    fn make_unreadable(path: &Path) {
+        fs::create_dir(path).unwrap();
+    }
+
+    #[test]
+    fn 設定ファイルを読み取れないときは何も書き換えない() {
+        let dir = tempfile::tempdir().unwrap();
+        make_unreadable(&dir.path().join(SETTINGS_FILE));
+        fs::write(dir.path().join(PREV_FILE), b"{\"a\":1}").unwrap();
+
+        let result = recover_settings_file(dir.path(), SECS);
+
+        assert_eq!(result, SettingsRecovery::Unreadable);
+        assert!(dir.path().join(SETTINGS_FILE).is_dir());
+        assert_eq!(fs::read(dir.path().join(PREV_FILE)).unwrap(), b"{\"a\":1}");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn 他のプロセスが占有した正常な設定ファイルは直前の世代で上書きされない() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let main = dir.path().join(SETTINGS_FILE);
+        fs::write(&main, b"{\"a\":2}").unwrap();
+        fs::write(dir.path().join(PREV_FILE), b"{\"a\":1}").unwrap();
+        // 読み取りだけを拒む共有モード（書き込みは通るので、上書きされうる状態になる）
+        const FILE_SHARE_WRITE: u32 = 2;
+        let lock = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_WRITE)
+            .open(&main)
+            .unwrap();
+
+        let result = recover_settings_file(dir.path(), SECS);
+
+        drop(lock);
+        assert_eq!(fs::read(&main).unwrap(), b"{\"a\":2}");
+        assert_eq!(result, SettingsRecovery::Unreadable);
+    }
+
+    #[test]
+    fn 壊れた設定ファイルの直前の世代が読み取れないときは何も書き換えない() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join(SETTINGS_FILE), b"{\"a\":").unwrap();
+        make_unreadable(&dir.path().join(PREV_FILE));
+
+        let result = recover_settings_file(dir.path(), SECS);
+
+        assert_eq!(result, SettingsRecovery::Unreadable);
+        assert_eq!(
+            fs::read(dir.path().join(SETTINGS_FILE)).unwrap(),
+            b"{\"a\":"
+        );
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn 保存を止めるのは読み取れなかったときだけである() {
+        let unreadable = |recovery| SettingsRecoveryState(Mutex::new(recovery)).is_unreadable();
+        assert!(unreadable(Some(SettingsRecovery::Unreadable)));
+        assert!(!unreadable(Some(SettingsRecovery::Healthy)));
+        assert!(!unreadable(Some(SettingsRecovery::Restored)));
+        assert!(!unreadable(Some(SettingsRecovery::Unrecoverable {
+            backup_path: None
+        })));
+        assert!(!unreadable(None));
+    }
+
+    #[test]
+    fn 書き込みを止めたストアは内容の変換に必ず失敗する() {
+        assert!(refuse_to_serialize(&HashMap::new()).is_err());
+    }
+
+    #[test]
+    fn 設定ファイルを読み取れなかったときは書き込みより前に保存を拒否する() {
+        let code = production_code();
+        let save = &code[code.find("fn save_store_atomically(").unwrap()..];
+        let guard = save
+            .find("block_writes_if_unreadable(app)?")
+            .expect("拒否の判定がない");
+        assert!(guard < save.find("write_settings_atomically(").unwrap());
+
+        // プラグインは終了時に全ストアを直接書くので、書けないストアへの差し替えまで要る
+        let block = &code[code.find("fn block_writes_if_unreadable(").unwrap()..];
+        for call in [
+            ".create_new()",
+            ".disable_auto_save()",
+            ".serialize(refuse_to_serialize)",
+        ] {
+            assert!(block.contains(call), "{call}");
+        }
     }
 
     /// テストモジュールより前の本体（コメント行を除く）。

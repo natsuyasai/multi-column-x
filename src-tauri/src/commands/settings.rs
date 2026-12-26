@@ -5,7 +5,8 @@ use tauri::{AppHandle, Manager};
 use tauri_plugin_store::StoreExt;
 
 use crate::commands::settings_file::{
-    SettingsRecovery, SettingsRecoveryState, APP_SETTINGS_KEY, SETTINGS_FILE,
+    block_writes_if_unreadable, SettingsRecovery, SettingsRecoveryState, APP_SETTINGS_KEY,
+    SETTINGS_FILE,
 };
 use crate::commands::time_util::unix_now_secs;
 
@@ -844,7 +845,7 @@ fn apply_recovery(recovery: Option<SettingsRecovery>) -> Option<LoadSettingsResu
             log::warn!("restored the corrupted settings file from the previous generation");
             None
         }
-        Some(SettingsRecovery::Healthy) | None => None,
+        Some(SettingsRecovery::Healthy | SettingsRecovery::Unreadable) | None => None,
     }
 }
 
@@ -854,6 +855,8 @@ pub async fn load_settings(
     app: AppHandle,
 ) -> Result<LoadSettingsResult, String> {
     crate::commands::require_main_caller(&caller)?;
+    // 結果を取り出す前に判定する（取り出すと、画面の再読み込みで空の設定を正常として返してしまう）
+    block_writes_if_unreadable(&app)?;
     let recovery = app
         .try_state::<SettingsRecoveryState>()
         .and_then(|state| state.0.lock().unwrap_or_else(|e| e.into_inner()).take());
@@ -2167,6 +2170,16 @@ mod tests {
 
         assert!(result.load_failed);
         assert_eq!(result.backup_path, None);
+    }
+
+    #[test]
+    fn 設定ファイルを読み取れなかったときは結果を取り出す前にエラーを返す() {
+        let code = include_str!("settings.rs");
+        let body = &code[code.find("pub async fn load_settings(").unwrap()..];
+        let block = body
+            .find("block_writes_if_unreadable(&app)?")
+            .expect("読み取れなかったときの判定がない");
+        assert!(block < body.find(".take()").unwrap());
     }
 
     #[test]
