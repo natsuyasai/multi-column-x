@@ -10,7 +10,7 @@
 
 ### カテゴリ定義の唯一の場所
 
-カテゴリの ID・分類（一般 / カラム / データ・拡張 / アプリ）・並び順・適用方式（`draft` / `own` / `instant`）・環境ごとの表示条件（`visibleCategories`）は **`settingsCategories.ts` にだけ**書く。ナビ・一覧・フッターは、この定義を描画するだけにする（SRP。純粋関数なので単体テストできる）。カテゴリを足す・並べ替える・出し分けを変えるときはここと辞書（`settings:panel.categories.*`）だけを触る。「カラム既定値」は各カラムの設定の既定値だけを置く場所で、全体の設定（自動更新の動作など）は別カテゴリ（`autoReload`）に置く。
+カテゴリの ID・分類（一般 / カラム / データ・拡張 / アプリ）・並び順・適用方式（`draft` / `layout` / `instant`）・環境ごとの表示条件（`visibleCategories`）は **`settingsCategories.ts` にだけ**書く。ナビ・一覧・フッターは、この定義を描画するだけにする（SRP。純粋関数なので単体テストできる）。カテゴリを足す・並べ替える・出し分けを変えるときはここと辞書（`settings:panel.categories.*`）だけを触る。「カラム既定値」は各カラムの設定の既定値だけを置く場所で、全体の設定（自動更新の動作など）は別カテゴリ（`autoReload`）に置く。
 
 - 適用方式: `draft` = 共有下書き＋下部の欄の「キャンセル / 適用」、`layout` = カラム配置の下書き＋同じ下部の欄で適用、`instant` = 操作時点で反映（フッターは「閉じる」のみ。ただし未適用の変更があれば「キャンセル / 適用」）。
 - 開くと毎回「表示」から始まる（`INITIAL_CATEGORY`）。
@@ -49,7 +49,7 @@ NGワード / リポスト非表示ユーザーの入力エラー（`VALIDATION_
 
 Android では「プリセット」、デスクトップでは「Android専用」などが表示されないが、下書きは全キーを持つので、適用しても非表示カテゴリの値は保存値のまま残る（適用時に非表示カテゴリのキーを落とさない）。
 
-出し分けに使う環境判定は、`isMobile` はストア、`isLinux` は `useAppStartup` の `useIsLinuxDesktop` が `platform()` から導出し、`AppSettingsDialogs` 経由で props として渡す。Windows / macOS 専用の項目は現状無いので `isWindows` / `isMac` の判定は置いていない。追加するときは `isLinux` と同じく `platform()` から導出して props で渡す。
+出し分けに使う環境判定は、`isMobile` はストア、`isLinux` は `useAppStartup` の `useIsLinuxDesktop` が `platform()` から導出し、`AppSettingsDialogs` 経由で props として渡す。Windows 専用の「拡張機能」カテゴリは、`isExtensionsSupported`（`src/lib/extensionsSupport.ts`。Windows かつ非モバイル）の結果を `visibleCategories` の `extensionsSupported` に渡して出し分ける。環境判定を足すときは、このように純粋関数にするか `platform()` から導出して渡す。
 
 ### アクセシビリティ
 

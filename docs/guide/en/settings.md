@@ -59,6 +59,7 @@ On Android, a list of categories (grouped, with a short description for each) is
 
 - **Video** — Whether to stop videos from autoplaying.
 - **Popup windows** — Whether to open images and videos in a popup window (on Android, only while multiple columns are shown). On desktop, you can also set whether to close with the Esc key. On desktop, **"Keep the compose window open after posting"** also chooses whether the compose window stays open after you post (on by default; see [Compose window](./popup-shortcuts#compose-window)).
+- **Popup position and size** (desktop only) — **"Fit to main window"** (the default) opens popups inside the main window each time. **"Restore last position and size"** remembers where a popup was when it closed and uses it the next time one opens. Shared by image, video and link popups.
 - **Media preview** — Whether to show images and videos in a larger preview (off by default). When it is on, you can also choose whether videos play **with sound** in the preview (desktop and Android; on by default). On desktop you can additionally choose the **maximum size** of the preview and whether to **show previews even when the app is inactive**. See [Media preview](#media-preview) for details.
 - **Video playback (Linux)** (Linux only) — Toggles **"Use hardware decoding (VA-API)"**. In the AppImage version, **"Enable H.264"** gets the decoder needed to play videos. Both take effect only after a restart (a "Restart now" button appears).
 
