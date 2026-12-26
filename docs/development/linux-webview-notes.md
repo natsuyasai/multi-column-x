@@ -66,8 +66,14 @@ AppImage に同梱された古い `usr/lib/libwayland-{client,cursor,egl,server}
 ### H.264 可否判定（`check_media_codec_support`）
 
 - **AppImage 起動**（`APPIMAGE` と `APPDIR` の両方が設定されている）では、ホストの `gst-inspect-1.0` は同梱環境と一致しないため使わず、パーサ（`libgstvideoparsersbad.so`）とデコーダ（ダウンロード先の `libopenh264.so.7`）のファイルの有無で判定する。AAC は fdkaac 同梱のため常に `true`。
-- deb など非 AppImage の Linux は従来どおり `gst-inspect-1.0` で判定し、取得案内の対象外（`h264DownloadApplicable = false`）。
+- deb など非 AppImage の Linux は従来どおり `gst-inspect-1.0` で判定し、取得案内の対象外（`h264DownloadApplicable = false`）。`gst-inspect-1.0` はレジストリを作り直すと 1 回で数百ミリ秒以上かかり、候補の数だけ順に実行する。同期コマンドにするとメインスレッドがその間止まるため、`spawn_blocking` で実行する。
+- デコーダの判定はファイルの有無だけなので、書きかけのファイルを残すと「利用可能」と誤判定し、再取得の案内も出ない。配置は必ず `atomic_write`（一時ファイル → rename）で行う。
 - デコーダの判定はダウンロード先のファイル基準。ホストに `libopenh264-7` が入っていればダウンロード前でも再生できるが、案内は出る（許容している）。
+
+### XDG の環境変数の扱い（データとキャッシュで規則が違う）
+
+- **データ（`linux_codec_env::compute_app_data_dir`）は Tauri の `app_data_dir()` に合わせる。** `XDG_DATA_HOME` は絶対パスのときだけ採用し、空の `HOME` は無視して passwd のホームを使う。検査しないと、カレントにフォルダが作られ、相対パスが `LD_LIBRARY_PATH` の先頭に入って起動した場所の `.so` を読み込みうる。
+- **キャッシュ（`openh264_fetch::compute_gstreamer_registry_cache_dir`）は GStreamer（GLib）に合わせる。** 目的は GStreamer が実際に使うキャッシュを消すことで、GLib は相対パスの `XDG_CACHE_HOME` も、空の `HOME` もそのまま使う（`gst-inspect-1.0` で実測）。無視するのは空の `XDG_CACHE_HOME` だけ。データ側と揃えると、別の場所を消して本物が残る。
 
 ### 取得案内の UI
 
