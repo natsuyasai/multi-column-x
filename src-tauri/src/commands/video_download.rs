@@ -2,7 +2,9 @@
 //! variant 選定ロジック（`plan_download`）は純粋関数として分離しテスト容易性を確保する。
 //! 実際の保存ダイアログ・HTTP I/O は `download_video` コマンド本体（`#[cfg(desktop)]`）が担う。
 
-use crate::video::{self, hls, http};
+#[cfg(desktop)]
+use crate::video::http;
+use crate::video::{self, hls};
 
 #[cfg(any(target_os = "android", test))]
 mod android;

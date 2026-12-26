@@ -72,7 +72,7 @@ fn resolve_target(path: &Path) -> io::Result<PathBuf> {
 }
 
 /// `write` が書いた内容で `path` を置き換える。失敗したら `path` は変更しない。
-#[cfg(any(desktop, test))]
+#[cfg(desktop)]
 pub(crate) fn write_replacing(
     path: &Path,
     write: impl FnOnce(&mut File) -> io::Result<()>,
@@ -84,7 +84,7 @@ pub(crate) fn write_replacing(
 }
 
 /// `bytes` で `path` を置き換える。失敗したら `path` は変更しない。
-#[cfg(any(desktop, test))]
+#[cfg(desktop)]
 pub(crate) fn replace_with(path: &Path, bytes: &[u8]) -> io::Result<()> {
     write_replacing(path, |file| io::Write::write_all(file, bytes))
 }
