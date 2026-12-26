@@ -30,7 +30,7 @@
   - 平文 HTTP を許可していない
   - `updater-test` が既定で無効
   - `release.yml` がモック・取得先差し替え・feature・重ね設定のいずれも使わない
-- **CI の `latest.json` 書き換えは対象外**: ローカル配信は `latest.json` を `manifest.mjs` で作るため、リリース CI の URL 書き換え（`scripts/updaterJson.mjs`）は通らない。書き換えは単体テストと、`scripts/releaseWorkflow.contract.test.ts` のワークフロー検査で確認する。
+- **CI の `latest.json` 書き換えは対象外**: ローカル配信は `latest.json` を `manifest.mjs` で作るため、リリース CI の書き換え（`scripts/updaterJson.mjs`。URL と、リリース本文を入れる `notes`）は通らない。(C) も `notes` より下書きの本文を優先するため、`notes` の抜けは更新ダイアログの見た目では分からない。書き換えは単体テストと、`scripts/releaseWorkflow.contract.test.ts` のワークフロー検査で確認する。
 
 ## (C) 下書きリリースでの更新試験の設計判断
 

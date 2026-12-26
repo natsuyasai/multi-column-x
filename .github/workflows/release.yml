@@ -264,6 +264,8 @@ jobs:
 
   # tauri-action v1 の latest.json は url が api.github.com（未認証は 60回/時/IP の上限がある）になるため、
   # github.com の releases/latest/download へ書き換える。想定外の内容ならここで失敗する。
+  # 更新ダイアログに出る notes にも、この時点のリリース本文を入れる。下書きの本文を手直ししたら、
+  # 公開する前にこのジョブだけを再実行する（create-release から再実行すると本文が自動生成に戻る）。
   # リリースは常に draft で手動公開だが、公開操作は止められないので、このジョブが成功するまで公開しないこと。
   rewrite-updater-json:
     permissions:
@@ -272,7 +274,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Rewrite download URLs in latest.json
+      - name: Rewrite download URLs and notes in latest.json
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           RELEASE_ID: ${{ needs.create-release.outputs.release_id }}

@@ -105,6 +105,10 @@ gh workflow run release.yml --ref main
 - 実行後、`gh run list --workflow=release.yml --limit 1` で起動を確認する
 - ビルド完了まで待つ必要はない（デスクトップ/Android のビルドには時間がかかる）。起動確認ができたら完了報告してよい
 - 完了報告には「下書きリリースは `rewrite-updater-json` ジョブが成功するまで公開しない（失敗した下書きは `latest.json` が無い場合があり、公開すると全利用者の更新確認が失敗する）」を必ず含める
+- 完了報告には、下書きの本文を手直しする場合の手順も含める
+  - デスクトップの更新ダイアログに出るのは `latest.json` の `notes` で、`rewrite-updater-json` ジョブが動いた時点の本文が入っている。本文だけを直して公開すると、ダイアログには直す前の内容が出る
+  - 本文を直したら、**公開する前に** `rewrite-updater-json` ジョブだけを再実行する（Actions の画面でジョブの再実行を選ぶか、`gh run rerun --job <ジョブID>`）。`create-release` を含む全体の再実行は、本文を自動生成の内容に戻すので使わない
+  - 公開後に再実行しない（`latest.json` を削除して上げ直す間、利用者の更新確認が失敗する）
 
 ## 完了条件
 
