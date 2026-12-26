@@ -74,7 +74,7 @@ class MainActivity : TauriActivity() {
       restoreOverlayOrder = { restoreOverlayOrder() },
     )
 
-  private val apkInstaller = ApkInstaller(this, uiThread)
+  private val apkInstaller = ApkInstaller(this, uiThread, isInForeground = { isInForeground })
 
   private val swipeBarController =
     SwipeBarController(
@@ -293,6 +293,7 @@ class MainActivity : TauriActivity() {
       recreate()
       return
     }
+    apkInstaller.onForeground()
     mediaLayerHost.foreground()
     mainWebView?.evaluateJavascript(mainPageForegroundScript(true), null)
     // メイン画面の WebView の再開後に、背面で落ちたカラムの作り直しを要求する
