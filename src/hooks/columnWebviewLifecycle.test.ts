@@ -2,7 +2,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { IPC_COMMANDS } from "@/constants/ipc";
+import { IPC_COMMANDS, OFFSCREEN } from "@/constants/ipc";
 import {
   isColumnBuilt,
   resetColumnBuildRegistry,
@@ -265,5 +265,45 @@ describe("作成中のカラムの作り直しと削除", () => {
     expect(resizesOf("col-2")).not.toHaveLength(0);
     await release(IPC_COMMANDS.DELETE_EXTERNAL_COLUMN_DATA);
     expect(pendingDeletions()).toEqual([]);
+  });
+});
+
+describe("追加したカラムの配置", () => {
+  it("作成の完了後に配置を送る（Linux は非表示で作成し、配置で表示する）", async () => {
+    held.add(IPC_COMMANDS.CREATE_COLUMN_WEBVIEW);
+    const result = setup();
+    void result.current.handleAddColumn(makeColumn("col-3", 3));
+    await settle();
+    mockInvoke.mockClear();
+
+    await release(IPC_COMMANDS.CREATE_COLUMN_WEBVIEW);
+
+    expect(resizesOf("col-3")).toEqual([
+      result.current.columnBounds["col-3"].x,
+    ]);
+  });
+
+  it("作成中にダイアログが開いたら、作成の完了後に画面外へ退避する", async () => {
+    held.add(IPC_COMMANDS.CREATE_COLUMN_WEBVIEW);
+    const result = setup();
+    void result.current.handleAddColumn(makeColumn("col-3", 3));
+    await settle();
+    result.current.setDialogOpen(true);
+    mockInvoke.mockClear();
+
+    await release(IPC_COMMANDS.CREATE_COLUMN_WEBVIEW);
+
+    expect(resizesOf("col-3")).toEqual([OFFSCREEN.DESKTOP_X]);
+  });
+
+  it("モバイルでは作成の完了だけで選択中のカラムを配置し直さない", async () => {
+    useAppStore.setState({ isMobile: true });
+    const result = setup();
+    await act(() => result.current.setActiveColumn("col-1"));
+    mockInvoke.mockClear();
+
+    await act(() => result.current.recreateColumnWebview("col-2"));
+
+    expect(resizesOf("col-1")).toEqual([]);
   });
 });

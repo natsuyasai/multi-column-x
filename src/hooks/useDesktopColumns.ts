@@ -3,6 +3,7 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { platform } from "@tauri-apps/plugin-os";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { subscribeColumnBuild } from "../lib/columnBuildRegistry";
 import { isCollapsed } from "../lib/elementSize";
 import {
   getHeaderHeight,
@@ -17,6 +18,7 @@ import { serializeLatest } from "../lib/serializeLatest";
 import { resizeColumnWebview } from "../services/columnWebview";
 import { useAppStore } from "../store/useAppStore";
 import type { Column } from "../types";
+import { desktopOffscreenBounds } from "./columnWebviewPlacement";
 import { createDesktopColumnsSerially } from "./desktopColumnRestore";
 
 interface DesktopColumnsArgs {
@@ -138,6 +140,33 @@ export function useDesktopColumns({
     }
     await serializedRecalculate();
   }, [activeColumnId, setActiveColumn, serializedRecalculate]);
+
+  // 作成し終えたカラムを置き直す。Linux は非表示で作成するため、配置しないと表示されない。
+  // 作成中に開いたダイアログの退避は存在しない WebView に当たって空振りしているため、
+  // ここで退避する。順次作成の途中の通常位置への配置は、順次作成の側が時機を見て行う。
+  useEffect(
+    () =>
+      subscribeColumnBuild(({ type, columnId }) => {
+        const { isMobile, columns, topBarExpanded } = useAppStore.getState();
+        if (type !== "built" || isMobile) return;
+        const column = columns.find((c) => c.id === columnId);
+        if (!column) return;
+        if (dialogOpenRef.current) {
+          const offscreen = desktopOffscreenBounds(
+            column,
+            getTopBarHeight(topBarExpanded) + getHeaderHeight(),
+            undefined,
+            containerRef.current?.clientHeight || undefined,
+          );
+          void resizeColumnWebview(columnId, offscreen).catch(
+            logError("useDesktopColumns:evacuateBuiltColumn"),
+          );
+        } else if (!restoringRef.current) {
+          void serializedRecalculate();
+        }
+      }),
+    [containerRef, dialogOpenRef, serializedRecalculate],
+  );
 
   const restoreDesktopColumns = useCallback(
     async (
