@@ -13,6 +13,10 @@
 - ポップアップ（`popup-`）は `prevent_close` を使わない独立 `WebviewWindow` のため `close()` で閉じる（`destroy()` は不要）。メイン終了時の後始末は純粋関数 `windows_to_close_on_main_exit`（`src-tauri/src/lib.rs`）で決める。コンポーズは全 OS で destroy、ポップアップは全デスクトップ OS で close、カラムは Linux のみ close（Windows/macOS は子 WebView）。
 - 公式設定ポップアップの閉鎖通知の誤発火を防ぐため、追跡解除（`official_settings_popup_label = None`）はポップアップを閉じる前に行うこと（契約テストあり）。
 
+## 投稿ウィンドウの二重生成の防止
+
+「使い回すか作り直すかの判定」から「登録」までの間、`AppState::lock_compose_creation` を持ち続ける。`AppState.compose` のロックは生成中に放す必要があり（持ったままだと、メインスレッドの同期コマンドと互いに待つ）、それだけでは重なった操作が両方とも「常駐なし」と判定して 2 つ作る。アカウント切替も同じロックを取り、待っている間に自分が常駐でなくなっていれば作らずに断る。ウィンドウの生成はメインスレッドの処理を待つので、**メインスレッドでこのロックを取らないこと**。
+
 ## ウィンドウ位置・サイズ永続化
 
 - 実際に起きた事故と教訓: 当初案は `settings["globalSettings"]["windowBounds"]` のみを書き換える JSON 直接パッチ方式（他フィールド非破壊）だったが、実装過程で `AppSettingsData` 構造体に一度デシリアライズしてから再シリアライズする read-modify-write 方式に変わった。これが「フロント側の非同期 `saveSettings` 完了前にウィンドウを閉じると、直前のカラム設定（customCSS・NGワードなど）が古いスナップショットで上書き消失する」という実バグを引き起こしている（修正コミット: ウィンドウ終了時の `windowBounds` 保存を他フィールド非破壊にする対応）。
