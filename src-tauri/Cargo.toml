@@ -46,6 +46,8 @@ m3u8-rs = "6"
 sys-locale = "0.3.2"
 
 [dev-dependencies]
+# モックランタイムで終了イベントなどを起こすテスト用
+tauri = { version = "2.13", features = ["test"] }
 # プロパティベーステスト（純粋関数の不変条件検証）
 proptest = "1"
 # 動画ダウンロードのHTTP I/O層のテスト用モックHTTPサーバ

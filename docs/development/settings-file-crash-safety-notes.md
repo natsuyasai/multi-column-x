@@ -13,7 +13,10 @@ Android でアプリ起動直後〜ページ読み込み中に kill すると、
 
 プラグインの `Store` はメモリ上のキャッシュ/リーダーとして残し、ディスクへの書き込みだけを自前のアトミック書き込みに置き換える。読み出し側（`app.store("settings.json")`）は無変更。
 
-- `setup` 冒頭で `recover_settings_file` → `SettingsRecoveryState` を manage → `StoreBuilder::...disable_auto_save().build()` の順に実行する。**順序が重要**: ストア生成前に直さないと、壊れたファイルをプラグインが握りつぶして読む。自動保存を無効にしないとアトミック化をすり抜ける。
+- `setup` 冒頭で `recover_settings_file` → `SettingsRecoveryState` を manage → `settings_store_builder(...).build()` の順に実行する。**順序が重要**: ストア生成前に直さないと、壊れたファイルをプラグインが握りつぶして読む。
+- **プラグインからの書き込みは2経路とも止める**（`lib.rs` の `settings_store_builder`）。止めないとアトミック化と `SAVE_LOCK` をすり抜ける。
+  - 自動保存: `disable_auto_save()`。
+  - 終了時の保存: プラグインは `RunEvent::Exit` で登録済みの全ストアに `save()`（`fs::write`）を呼び、`disable_auto_save()` では止まらない。必ず `Err` を返す `serialize` を渡し、書き込みの手前で失敗させる。読み込み（`deserialize`）と自前の保存（`entries()`）は `serialize` を使わないので影響しない。このため終了のたびにプラグインが `failed to save store ... skipped on purpose` を記録するが、異常ではない。
 - 保存は `write_settings_atomically`: 現在の main が正常な JSON オブジェクトなら `settings.json.prev` へコピー（直前世代）→ `settings.json.tmp` へ書き込み → `sync_all` → `rename`。
 - `save_settings` と desktop の `save_window_bounds`、拡張機能の保存などが並行しても一時ファイルが衝突しないよう、`save_store_atomically` が `SAVE_LOCK` を取る。`Store::save` を直接呼ぶ箇所を作らないこと。
 - **ストアの写し（`store.entries()`）は `SAVE_LOCK` の内側で取る**。外で取ると「A が写しを取る → B が値を入れて写しを取り、書き込む → A があとからロックして古い写しで上書きする」という順序が起こり、B の変更（拡張機能の設定・ウィンドウ位置など、別キーの値）がディスクから消える。TLA+ モデル（`.claude/skills/verify-settings-persistence`）の `finding-stale-ext` / `finding-stale-bounds` で見つかった。ロック内で取れば、後からロックした側は先に書いた側の変更を含む最新の写しを書く。写しの取得はメモリ上の複製だけなのでロック保持時間はほぼ変わらない。`settings_file.rs` の契約テスト（`保存の写しは排他の内側で取る`）がソース順を検査する。
@@ -49,7 +52,8 @@ Android でアプリ起動直後〜ページ読み込み中に kill すると、
 
 - 保存済みの `appSettings` を `AppSettingsData` へ変換するときは必ず `parse_stored_settings` を通す（直接変換すると、上記のウィンドウ位置だけの設定を扱えない）。
 - `StoreBuilder` の登録を `recover_settings_file` より前、または他の `app.store("settings.json")` より後にしない。
-- `store.set` の後は必ず `save_store_atomically` を呼ぶ（自動保存は無効）。
+- `store.set` の後は必ず `save_store_atomically` を呼ぶ（自動保存も終了時の保存も止めてある）。呼び忘れた変更は次の起動で消える。
+- `tauri-plugin-store` を更新したら、テスト `終了イベントが起きても設定ファイルは書き換わらない` が通ることを確かめる（`serialize` の失敗で書き込みに進まないことは、プラグインの実装に依存している）。
 - `save_store_atomically` の `store.entries()` を `SAVE_LOCK` の前へ戻さない（並行保存で別キーの変更が消える。上記「設計」参照）。
 - Android でも `tauri::Manager` が必要（`lib.rs` で cfg 無しに import している）。
 - Rust のテスト関数名に ASCII 大文字を含めない（clippy `non_snake_case`）。
