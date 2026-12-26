@@ -182,7 +182,7 @@ _"Create a backup" and "Restore from backup" are shown side by side. (The screen
 
 1. In the destination app, first add (log in to) accounts that correspond to the accounts in the backup.
 2. In the "Backup" category, press **"Select backup file"** and choose the file.
-3. **Link accounts** — For each account in the backup, choose a logged-in account on the destination. Columns of accounts set to "Don't restore" are not restored.
+3. **Link accounts** — For each account in the backup, choose a logged-in account on the destination. Columns of accounts set to "Don't restore" are not restored. If the backup contains no accounts, you can restore its external URL columns and settings without linking.
 4. **Confirm restore** — Check the number of columns to be restored and skipped, then press **"Replace and restore"**.
 
 ![Link accounts](../images/backup-mapping.png)
