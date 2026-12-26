@@ -5,7 +5,7 @@ import { getTopBarHeight, type ColumnBounds } from "@/lib/gridLayout";
 import { logError } from "@/lib/log";
 import { createColumnWebview } from "@/services/columnWebview";
 import { resolveColumnDataDirectory } from "@/services/externalColumn";
-import { useAppStore } from "@/store/useAppStore";
+import { isColumnInStore, useAppStore } from "@/store/useAppStore";
 import type { Account, Column } from "@/types";
 import { createOffscreenMobileColumnWebview } from "./columnWebviewPlacement";
 import { desktopGridBounds } from "./useDesktopColumns";
@@ -44,6 +44,8 @@ export function useColumnAddition({
           dataDirectory,
           "handleAddColumn:createColumnWebview(mobile)",
         );
+        // 作成を待つ間に削除されたカラムは選択しない
+        if (!isColumnInStore(column.id)) return true;
         // 追加したカラムを常にアクティブにする
         await setActiveColumn(column.id);
         return true;

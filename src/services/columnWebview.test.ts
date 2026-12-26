@@ -13,7 +13,7 @@ import {
 import { useAppStore } from "@/store/useAppStore";
 import { WEBVIEW_SCRIPTS } from "../constants/ipc";
 import { DEFAULT_COLUMN_SETTINGS, DEFAULT_GLOBAL_SETTINGS } from "../types";
-import type { Column } from "../types";
+import type { Account, Column } from "../types";
 import {
   buildGlobalNgScripts,
   createColumnWebview,
@@ -25,6 +25,12 @@ import {
 } from "./columnWebview";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+
+/** ストアにあるカラムとして作成する（ストアに無いカラムは作成されない） */
+function createStored(...args: Parameters<typeof createColumnWebview>) {
+  useAppStore.setState({ columns: [args[0]] });
+  return createColumnWebview(...args);
+}
 
 describe("columnWebview service", () => {
   beforeEach(() => {
@@ -47,7 +53,7 @@ describe("columnWebview service", () => {
       heightMode: "auto",
       settings: DEFAULT_COLUMN_SETTINGS,
     } as Column;
-    await createColumnWebview(column, "/data/acc-1", {
+    await createStored(column, "/data/acc-1", {
       x: 0,
       y: 36,
       width: 350,
@@ -145,7 +151,7 @@ describe("columnWebview service", () => {
 
     it("カラム個別設定の適用後は再作成時にぼかし有効の設定が渡される", async () => {
       const column = makeColumn(true);
-      await createColumnWebview(column, "/data/acc-1", bounds);
+      await createStored(column, "/data/acc-1", bounds);
       const args = vi.mocked(invoke).mock.calls[0][1] as {
         args: { column: Column };
       };
@@ -155,14 +161,14 @@ describe("columnWebview service", () => {
 
     it("作成した直後は stale にならない", async () => {
       const column = makeColumn();
-      await createColumnWebview(column, "/data/acc-1", bounds);
+      await createStored(column, "/data/acc-1", bounds);
       expect(
         isColumnBuildStale(column, useAppStore.getState().globalSettings),
       ).toBe(false);
     });
 
     it("作成後にカラム設定が変わると stale になる", async () => {
-      await createColumnWebview(makeColumn(), "/data/acc-1", bounds);
+      await createStored(makeColumn(), "/data/acc-1", bounds);
       expect(
         isColumnBuildStale(
           makeColumn(true),
@@ -173,7 +179,7 @@ describe("columnWebview service", () => {
 
     it("作成後に全体設定が変わると stale になる", async () => {
       const column = makeColumn();
-      await createColumnWebview(column, "/data/acc-1", bounds);
+      await createStored(column, "/data/acc-1", bounds);
       expect(
         isColumnBuildStale(column, {
           ...DEFAULT_GLOBAL_SETTINGS,
@@ -189,7 +195,7 @@ describe("columnWebview service", () => {
       };
       useAppStore.setState({ globalSettings: changedGlobal });
       const column = makeColumn();
-      await createColumnWebview(column, "/data/acc-1", bounds);
+      await createStored(column, "/data/acc-1", bounds);
       expect(isColumnBuildStale(column, changedGlobal)).toBe(false);
       expect(isColumnBuildStale(column, DEFAULT_GLOBAL_SETTINGS)).toBe(true);
     });
@@ -201,19 +207,19 @@ describe("columnWebview service", () => {
         "a webview with label `column-col-1` already exists",
       );
       await expect(
-        createColumnWebview(column, "/data/acc-1", bounds),
+        createStored(column, "/data/acc-1", bounds),
       ).resolves.toBeUndefined();
       expect(isColumnBuilt(column.id)).toBe(true);
     });
 
     it("構築の記録がある WebView が既にあるときは記録を書き換えない", async () => {
       useAppStore.setState({ isMobile: false });
-      await createColumnWebview(makeColumn(), "/data/acc-1", bounds);
+      await createStored(makeColumn(), "/data/acc-1", bounds);
       const changed = makeColumn(true);
       vi.mocked(invoke).mockRejectedValueOnce(
         "a webview with label `column-col-1` already exists",
       );
-      await createColumnWebview(changed, "/data/acc-1", bounds);
+      await createStored(changed, "/data/acc-1", bounds);
 
       expect(
         isColumnBuildStale(changed, useAppStore.getState().globalSettings),
@@ -224,14 +230,14 @@ describe("columnWebview service", () => {
       const failing = makeColumn(true);
       vi.mocked(invoke).mockRejectedValueOnce(new Error("失敗"));
       await expect(
-        createColumnWebview(failing, "/data/acc-1", bounds),
+        createStored(failing, "/data/acc-1", bounds),
       ).rejects.toThrow("失敗");
       // 失敗した構築の署名が記録されていれば stale ではなくなる。記録が無い状態では stale 扱いにならないため、
       // 先に別設定で構築済みにしてから同じ失敗を起こし、旧署名のまま残ることで確認する
-      await createColumnWebview(makeColumn(), "/data/acc-1", bounds);
+      await createStored(makeColumn(), "/data/acc-1", bounds);
       vi.mocked(invoke).mockRejectedValueOnce(new Error("失敗"));
       await expect(
-        createColumnWebview(failing, "/data/acc-1", bounds),
+        createStored(failing, "/data/acc-1", bounds),
       ).rejects.toThrow("失敗");
       expect(
         isColumnBuildStale(failing, useAppStore.getState().globalSettings),
@@ -239,7 +245,7 @@ describe("columnWebview service", () => {
     });
 
     it("破棄すると記録が消える", async () => {
-      await createColumnWebview(makeColumn(), "/data/acc-1", bounds);
+      await createStored(makeColumn(), "/data/acc-1", bounds);
       await removeColumnWebview("col-1");
       expect(
         isColumnBuildStale(
@@ -250,7 +256,7 @@ describe("columnWebview service", () => {
     });
 
     it("破棄が失敗したら記録は消えない", async () => {
-      await createColumnWebview(makeColumn(), "/data/acc-1", bounds);
+      await createStored(makeColumn(), "/data/acc-1", bounds);
       vi.mocked(invoke).mockRejectedValueOnce(new Error("失敗"));
       await expect(removeColumnWebview("col-1")).rejects.toThrow("失敗");
       expect(
@@ -263,6 +269,8 @@ describe("columnWebview service", () => {
 
     it("作成の前に保存完了を待つ", async () => {
       let release: () => void = () => {};
+      // スパイが setState で写し取られて残らないよう、ストアは先に用意する
+      useAppStore.setState({ columns: [makeColumn()] });
       const flush = vi.spyOn(useAppStore.getState(), "flushPendingSaves");
       flush.mockImplementation(
         () =>
@@ -327,24 +335,24 @@ describe("columnWebview service（失われたカラムの記録）", () => {
     vi.mocked(invoke).mockImplementationOnce(async () => {
       seen = isColumnLost("col-1");
     });
-    await createColumnWebview(column, "/data/acc-1", bounds);
+    await createStored(column, "/data/acc-1", bounds);
     expect(seen).toBe(false);
   });
 
   it("作成に失敗したモバイルのカラムは失われた状態になる", async () => {
     vi.mocked(invoke).mockRejectedValueOnce(new Error("失敗"));
-    await expect(
-      createColumnWebview(column, "/data/acc-1", bounds),
-    ).rejects.toThrow("失敗");
+    await expect(createStored(column, "/data/acc-1", bounds)).rejects.toThrow(
+      "失敗",
+    );
     expect(isColumnLost("col-1")).toBe(true);
   });
 
   it("作成に失敗してもデスクトップでは失われた状態にならない", async () => {
     useAppStore.setState({ isMobile: false });
     vi.mocked(invoke).mockRejectedValueOnce(new Error("失敗"));
-    await expect(
-      createColumnWebview(column, "/data/acc-1", bounds),
-    ).rejects.toThrow("失敗");
+    await expect(createStored(column, "/data/acc-1", bounds)).rejects.toThrow(
+      "失敗",
+    );
     expect(isColumnLost("col-1")).toBe(false);
   });
 
@@ -356,7 +364,7 @@ describe("columnWebview service（失われたカラムの記録）", () => {
           resolveInvoke = resolve;
         }),
     );
-    const pending = createColumnWebview(column, "/data/acc-1", bounds);
+    const pending = createStored(column, "/data/acc-1", bounds);
     await vi.waitFor(() => expect(invoke).toHaveBeenCalledTimes(1));
     markColumnLost("col-1");
     resolveInvoke();
@@ -460,5 +468,159 @@ describe("buildGlobalNgScripts", () => {
     expect(result[0].script).toBe(
       WEBVIEW_SCRIPTS.applyNgWords(["colng1"], ["n"], ["col1"], []),
     );
+  });
+});
+
+describe("columnWebview service（作成と破棄の直列化）", () => {
+  const column = (id: string) =>
+    ({
+      id,
+      accountId: "acc-1",
+      pageType: "home",
+      settings: DEFAULT_COLUMN_SETTINGS,
+    }) as Column;
+  const bounds = { x: 0, y: 36, width: 350, height: 800 };
+  const commands = () => vi.mocked(invoke).mock.calls.map(([name]) => name);
+  const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+  let finishCreate: () => void;
+
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    vi.clearAllMocks();
+    resetColumnBuildRegistry();
+    resetLostColumnRegistry();
+    useAppStore.setState({
+      columns: [column("col-1"), column("col-2")],
+      globalSettings: { ...DEFAULT_GLOBAL_SETTINGS },
+      isMobile: false,
+    });
+    vi.mocked(invoke).mockImplementation((name) =>
+      name === "create_column_webview"
+        ? new Promise((resolve) => {
+            finishCreate = () => resolve(undefined);
+          })
+        : Promise.resolve(undefined),
+    );
+  });
+
+  it("作成中のカラムの破棄は作成の完了後に要求する", async () => {
+    const creating = createColumnWebview(column("col-1"), "/data", bounds);
+    const removing = removeColumnWebview("col-1");
+    await flush();
+    expect(commands()).toEqual(["create_column_webview"]);
+
+    finishCreate();
+    await Promise.all([creating, removing]);
+    expect(commands()).toEqual([
+      "create_column_webview",
+      "remove_column_webview",
+    ]);
+    expect(isColumnBuilt("col-1")).toBe(false);
+  });
+
+  it("別のカラムの破棄は作成の完了を待たない", async () => {
+    const creating = createColumnWebview(column("col-1"), "/data", bounds);
+    await removeColumnWebview("col-2");
+    expect(commands()).toContain("remove_column_webview");
+    finishCreate();
+    await creating;
+  });
+
+  it("作成中にストアから外れたカラムは作成後に破棄し、構築済みにしない", async () => {
+    const creating = createColumnWebview(column("col-1"), "/data", bounds);
+    await flush();
+    useAppStore.setState({ columns: [column("col-2")] });
+    finishCreate();
+    await creating;
+    expect(commands()).toEqual([
+      "create_column_webview",
+      "remove_column_webview",
+    ]);
+    expect(isColumnBuilt("col-1")).toBe(false);
+  });
+
+  it("ストアに無いカラムは作成しない", async () => {
+    await createColumnWebview(column("col-x"), "/data", bounds);
+    expect(invoke).not.toHaveBeenCalled();
+    expect(isColumnBuilt("col-x")).toBe(false);
+  });
+
+  it("作成中に全体設定を変えると、作成した WebView は古いものとして記録される", async () => {
+    const creating = createColumnWebview(column("col-1"), "/data", bounds);
+    await flush();
+    const changed = { ...DEFAULT_GLOBAL_SETTINGS, ngWords: ["追加"] };
+    useAppStore.setState({ globalSettings: changed });
+    finishCreate();
+    await creating;
+    expect(isColumnBuildStale(column("col-1"), changed)).toBe(true);
+  });
+
+  it("保存の完了を待つ間に全体設定を変えても、最新とは記録されない", async () => {
+    // Rust は待った分までしか保存されていない settings.json を読みうる
+    let saved: () => void = () => {};
+    const original = useAppStore.getState().flushPendingSaves;
+    useAppStore.setState({
+      flushPendingSaves: () => new Promise<void>((r) => (saved = r)),
+    });
+    const creating = createColumnWebview(column("col-1"), "/data", bounds);
+    const changed = { ...DEFAULT_GLOBAL_SETTINGS, ngWords: ["追加"] };
+    useAppStore.setState({ globalSettings: changed });
+    saved();
+    await flush();
+    finishCreate();
+    await creating;
+    useAppStore.setState({ flushPendingSaves: original });
+    expect(isColumnBuildStale(column("col-1"), changed)).toBe(true);
+  });
+
+  it("要求の後に変わったカラムの設定で作成する", async () => {
+    const latest = { ...column("col-1"), searchQuery: "変更後" };
+    useAppStore.setState({ columns: [latest] });
+    const creating = createColumnWebview(column("col-1"), "/data", bounds);
+    await flush();
+    finishCreate();
+    await creating;
+    expect(vi.mocked(invoke).mock.calls[0][1]).toMatchObject({
+      args: { column: latest },
+    });
+    expect(isColumnBuildStale(latest, DEFAULT_GLOBAL_SETTINGS)).toBe(false);
+  });
+
+  it("要求の後にアカウントが変わったカラムは、前のアカウントの保存先では作成しない", async () => {
+    useAppStore.setState({
+      columns: [{ ...column("col-1"), accountId: "acc-2" }],
+    });
+    await createColumnWebview(column("col-1"), "/data/acc-1", bounds);
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it("要求の後に再認証で保存先が変わったら、新しい保存先で作成する", async () => {
+    useAppStore.setState({
+      accounts: [{ id: "acc-1", dataDirectory: "/data/new" } as Account],
+    });
+    const creating = createColumnWebview(column("col-1"), "/data/old", bounds);
+    await flush();
+    finishCreate();
+    await creating;
+    useAppStore.setState({ accounts: [] });
+    expect(vi.mocked(invoke).mock.calls[0][1]).toMatchObject({
+      args: { dataDirectory: "/data/new" },
+    });
+  });
+
+  it("モバイルで既にある WebView への作成の要求では、記録を書き換えない", async () => {
+    // Android は同じ id の作成を何もせずに成功として返す
+    useAppStore.setState({ isMobile: true });
+    const first = createColumnWebview(column("col-1"), "/data", bounds);
+    await flush();
+    finishCreate();
+    await first;
+    const latest = { ...column("col-1"), searchQuery: "変更後" };
+    useAppStore.setState({ columns: [latest] });
+
+    await createColumnWebview(latest, "/data", bounds);
+
+    expect(commands()).toEqual(["create_column_webview"]);
+    expect(isColumnBuildStale(latest, DEFAULT_GLOBAL_SETTINGS)).toBe(true);
   });
 });
