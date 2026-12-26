@@ -9,6 +9,7 @@ import { logError } from "@/lib/log";
 import { removeColumnWebview } from "@/services/columnWebview";
 import { useAppStore } from "@/store/useAppStore";
 import type { Account, Column } from "@/types";
+import { isAddingDataDirectory } from "./accountWindowFlows";
 import type { AccountNotice, PendingAccountRemoval } from "./useAccounts";
 import { notifyColumnsRemoving } from "./useColumnRemoval";
 
@@ -107,18 +108,24 @@ export function useAccountRemoval({
    * 再実行中に他の操作で追加された削除予定は残す（一覧は更新時点の最新から計算する）。
    * 安全策として、現在登録中のいずれかのアカウントの dataDirectory と一致するパスは
    * （誤って生きているアカウント・外部カラムのデータを消さないよう）削除を実行せず、対象からのみ外す。
+   * 追加中の保存先は削除せず、予定に残す。
    */
   const retryPendingDataDirectoryDeletions = useCallback(async (): Promise<{
     remaining: number;
   }> => {
-    const {
-      globalSettings,
-      accounts: currentAccounts,
-      columns: currentColumns,
-    } = useAppStore.getState();
-    const attempted = globalSettings.pendingDataDirectoryDeletions;
+    const attempted =
+      useAppStore.getState().globalSettings.pendingDataDirectoryDeletions;
     const remaining: string[] = [];
+    // 追加中で消さず、予定に残すもの
+    const adding: string[] = [];
     for (const dir of attempted) {
+      if (isAddingDataDirectory(dir)) {
+        adding.push(dir);
+        continue;
+      }
+      // 前の削除を待つ間にアカウントやカラムが変わりうるので、1件ごとに読み直す
+      const { accounts: currentAccounts, columns: currentColumns } =
+        useAppStore.getState();
       if (isActiveDataDirectory(dir, currentAccounts, currentColumns)) {
         continue;
       }
@@ -130,7 +137,9 @@ export function useAccountRemoval({
       }
     }
     setPendingDataDirectoryDeletions((current) => [
-      ...current.filter((dir) => !attempted.includes(dir)),
+      ...current.filter(
+        (dir) => !attempted.includes(dir) || adding.includes(dir),
+      ),
       ...remaining,
     ]);
     return { remaining: remaining.length };

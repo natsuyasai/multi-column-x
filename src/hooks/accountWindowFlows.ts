@@ -80,16 +80,49 @@ export function buildAccount(
   };
 }
 
+/** 追加中（ログイン済みで未登録）のアカウントの保存先。アプリの終了で消える */
+const addingDataDirectories = new Set<string>();
+
+/** 追加中の保存先か。削除予定に載っていても削除してはならない */
+export function isAddingDataDirectory(dataDirectory: string): boolean {
+  return addingDataDirectories.has(dataDirectory);
+}
+
+function removePendingDeletion(dataDirectory: string): void {
+  useAppStore
+    .getState()
+    .setPendingDataDirectoryDeletions((current) =>
+      current.filter((dir) => dir !== dataDirectory),
+    );
+}
+
+/**
+ * 保存先が作られた時点で削除予定に登録する。名前を決める前にアプリを閉じても、
+ * 次の起動の再実行で回収できる
+ */
+export function beginAddingDataDirectory(dataDirectory: string): void {
+  addingDataDirectories.add(dataDirectory);
+  useAppStore.getState().addPendingDataDirectoryDeletion(dataDirectory);
+}
+
+/** アカウントに登録した保存先を削除予定から外す（addAccount の後に呼ぶ） */
+export function commitAddingDataDirectory(dataDirectory: string): void {
+  addingDataDirectories.delete(dataDirectory);
+  removePendingDeletion(dataDirectory);
+}
+
 /**
  * 追加を取りやめたアカウントの保存先（ログイン済み Cookie を含みうる）を削除する。
- * 消せなければ削除予定に登録する。
+ * 消せれば削除予定から外し、消せなければ削除予定に残す。
  */
 export async function deleteUnusedDataDirectory(
   dataDirectory: string,
   logTag: string,
 ): Promise<void> {
+  addingDataDirectories.delete(dataDirectory);
   try {
     await invoke(IPC_COMMANDS.DELETE_ACCOUNT_DATA, { dataDirectory });
+    removePendingDeletion(dataDirectory);
   } catch (e) {
     logError(logTag)(e);
     useAppStore.getState().addPendingDataDirectoryDeletion(dataDirectory);

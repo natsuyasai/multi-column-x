@@ -9,7 +9,9 @@ import { useAppStore } from "@/store/useAppStore";
 import type { Account } from "@/types";
 import { showAccountNotice } from "./accountNoticeChannel";
 import {
+  beginAddingDataDirectory,
   buildAccount,
+  commitAddingDataDirectory,
   deleteUnusedDataDirectory,
   isAccountAdditionCancelled,
   parseAccountWindowResult,
@@ -67,6 +69,7 @@ export function useAccountAddition({
       );
 
       addAccount(account);
+      commitAddingDataDirectory(pending.dataDirectory);
       setPendingAccountName(null);
       await invoke(IPC_COMMANDS.CLOSE_WINDOW, {
         label: pending.windowLabel,
@@ -114,6 +117,7 @@ export function useAccountAddition({
       // キャンセル（バックボタン）: reject("cancelled") → 何もしない
       const raw = await invoke<string>(IPC_COMMANDS.OPEN_ADD_ACCOUNT_WINDOW);
       const parsed = parseAccountWindowResult(raw);
+      beginAddingDataDirectory(parsed.dataDirectory);
       requestAccountName(
         parsed.accountId,
         parsed.dataDirectory,
@@ -131,6 +135,7 @@ export function useAccountAddition({
       const raw = await invoke<string>(IPC_COMMANDS.OPEN_ADD_ACCOUNT_WINDOW);
       const { accountId, dataDirectory, windowLabel } =
         parseAccountWindowResult(raw);
+      beginAddingDataDirectory(dataDirectory);
       await waitForDesktopLogin(dataDirectory, windowLabel, (xUserId) =>
         requestAccountName(accountId, dataDirectory, windowLabel, xUserId),
       );
