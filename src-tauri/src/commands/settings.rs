@@ -5,8 +5,8 @@ use tauri::{AppHandle, Manager};
 use tauri_plugin_store::StoreExt;
 
 use crate::commands::settings_file::{
-    block_writes_if_unreadable, SettingsRecovery, SettingsRecoveryState, APP_SETTINGS_KEY,
-    SETTINGS_FILE,
+    block_writes_if_unreadable, change_and_save_store, SettingsRecovery, SettingsRecoveryState,
+    APP_SETTINGS_KEY, SETTINGS_FILE,
 };
 use crate::commands::time_util::unix_now_secs;
 
@@ -923,12 +923,18 @@ pub async fn save_settings(
 ) -> Result<(), String> {
     crate::commands::require_main_caller(&caller)?;
     let store = app.store(SETTINGS_FILE).map_err(|e| e.to_string())?;
-    store.set(
-        APP_SETTINGS_KEY,
-        serde_json::to_value(&settings).map_err(|e| e.to_string())?,
-    );
-    crate::commands::settings_file::save_store_atomically(&app, &store)?;
-    Ok(())
+    let value = serde_json::to_value(&settings).map_err(|e| e.to_string())?;
+    // 保存に失敗しても、ストアは利用者の最新の設定のままにする（次に成功した保存で書かれる）
+    change_and_save_store(
+        &app,
+        &store,
+        || {
+            store.set(APP_SETTINGS_KEY, value);
+            Ok(())
+        },
+        |()| {},
+        |e| e,
+    )
 }
 
 #[cfg(test)]

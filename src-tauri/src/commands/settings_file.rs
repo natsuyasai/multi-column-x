@@ -118,10 +118,20 @@ pub(crate) fn write_settings_atomically(dir: &Path, bytes: &[u8]) -> io::Result<
 /// ファイルの書き込みまでを直列化する。一時ファイルの衝突を防ぎ、後から書く側が必ず最新の写しを書く。
 static SAVE_LOCK: Mutex<()> = Mutex::new(());
 
+const UNREADABLE_AT_STARTUP: &str = "the settings file could not be read at startup";
+
+/// 起動時に設定ファイルを読み取れていれば（復旧した場合を含む）書き込んでよい。
+fn check_writable(state: Option<&SettingsRecoveryState>) -> Result<(), &'static str> {
+    if state.is_some_and(SettingsRecoveryState::is_unreadable) {
+        return Err(UNREADABLE_AT_STARTUP);
+    }
+    Ok(())
+}
+
 fn refuse_to_serialize(
     _: &HashMap<String, serde_json::Value>,
 ) -> Result<Vec<u8>, Box<dyn std::error::Error + Send + Sync>> {
-    Err("the settings file could not be read at startup".into())
+    Err(UNREADABLE_AT_STARTUP.into())
 }
 
 /// 起動時に設定ファイルを読み取れなかったなら、ストアを書き込めないものへ差し替えて Err を返す。
@@ -130,34 +140,70 @@ fn refuse_to_serialize(
 /// ストアプラグインは終了時に、自動保存の有無によらず全ストアを直接ファイルへ書くため。
 /// `Store::close_resource` は登録も消し、次の `app.store()` が自動保存つきで作り直すので使わない。
 pub(crate) fn block_writes_if_unreadable(app: &tauri::AppHandle) -> Result<(), String> {
-    let unreadable = app
-        .try_state::<SettingsRecoveryState>()
-        .is_some_and(|state| state.is_unreadable());
-    if !unreadable {
+    let state = app.try_state::<SettingsRecoveryState>();
+    let Err(refusal) = check_writable(state.as_deref()) else {
         return Ok(());
-    }
+    };
     tauri_plugin_store::StoreBuilder::new(app, SETTINGS_FILE)
         .create_new()
         .disable_auto_save()
         .serialize(refuse_to_serialize)
         .build()
         .map_err(|e| e.to_string())?;
-    Err("the settings file could not be read at startup".to_string())
+    Err(refusal.to_string())
 }
 
-/// ストアの全エントリをアトミックに settings.json へ保存する（Store::save の代替）。
-pub(crate) fn save_store_atomically(
+/// 変更 → 保存 →（失敗したら）巻き戻しを、1 つの排他の中で行う。
+fn change_then_save<T, E>(
+    change: impl FnOnce() -> Result<T, E>,
+    save: impl FnOnce() -> Result<(), E>,
+    undo: impl FnOnce(T),
+) -> Result<T, E> {
+    let _guard = SAVE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let value = change()?;
+    if let Err(e) = save() {
+        undo(value);
+        return Err(e);
+    }
+    Ok(value)
+}
+
+/// 全エントリを書く。排他は呼び出し側（`change_then_save`）が取る。
+/// 写しを排他の外で取ると、先に写しを取った側が後から書いて新しい内容を消す。
+fn write_store(
     app: &tauri::AppHandle,
     store: &tauri_plugin_store::Store<tauri::Wry>,
 ) -> Result<(), String> {
-    block_writes_if_unreadable(app)?;
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
-    // 写しはロックの内側で取る。外で取ると、先に写しを取った側が後から書いて新しい内容を消す。
-    let _guard = SAVE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let map: serde_json::Map<String, serde_json::Value> = store.entries().into_iter().collect();
     let bytes = serde_json::to_vec_pretty(&map).map_err(|e| e.to_string())?;
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     write_settings_atomically(&dir, &bytes).map_err(|e| e.to_string())
+}
+
+/// ストアを変更してアトミックに保存する。保存に失敗したら `undo` に `change` の結果を渡す。
+///
+/// `appSettings` は複数の書き手（設定の保存・ウィンドウ位置・復元）が丸ごと置き換えるので、
+/// 読み取りと `store.set` は必ず `change` の中で行う。外で行うと、間に入った保存を巻き戻す。
+/// `change` と `undo` は排他の中で動くため、別の保存を呼ばないこと（デッドロックする）。
+pub(crate) fn change_and_save_store<T, E>(
+    app: &tauri::AppHandle,
+    store: &tauri_plugin_store::Store<tauri::Wry>,
+    change: impl FnOnce() -> Result<T, E>,
+    undo: impl FnOnce(T),
+    to_error: fn(String) -> E,
+) -> Result<T, E> {
+    block_writes_if_unreadable(app).map_err(to_error)?;
+    change_then_save(change, || write_store(app, store).map_err(to_error), undo)
+}
+
+/// ストアの全エントリをアトミックに settings.json へ保存する（Store::save の代替）。
+/// `appSettings` 以外の、書き手が 1 つだけのキーを変えたときに使う。
+pub(crate) fn save_store_atomically(
+    app: &tauri::AppHandle,
+    store: &tauri_plugin_store::Store<tauri::Wry>,
+) -> Result<(), String> {
+    change_and_save_store(app, store, || Ok(()), |()| {}, |e| e)
 }
 
 /// 起動時に settings.json を検査し、壊れていれば退避して直前世代から復元する。
@@ -460,11 +506,10 @@ mod tests {
         let main = dir.path().join(SETTINGS_FILE);
         fs::write(&main, b"{\"a\":2}").unwrap();
         fs::write(dir.path().join(PREV_FILE), b"{\"a\":1}").unwrap();
-        // 読み取りだけを拒む共有モード（書き込みは通るので、上書きされうる状態になる）
-        const FILE_SHARE_WRITE: u32 = 2;
+        // FILE_SHARE_WRITE だけを許し、読み取りを拒む（書き込みは通るので、上書きされうる状態になる）
         let lock = fs::OpenOptions::new()
             .read(true)
-            .share_mode(FILE_SHARE_WRITE)
+            .share_mode(2)
             .open(&main)
             .unwrap();
 
@@ -493,14 +538,16 @@ mod tests {
 
     #[test]
     fn 保存を止めるのは読み取れなかったときだけである() {
-        let unreadable = |recovery| SettingsRecoveryState(Mutex::new(recovery)).is_unreadable();
-        assert!(unreadable(Some(SettingsRecovery::Unreadable)));
-        assert!(!unreadable(Some(SettingsRecovery::Healthy)));
-        assert!(!unreadable(Some(SettingsRecovery::Restored)));
-        assert!(!unreadable(Some(SettingsRecovery::Unrecoverable {
+        let writable =
+            |recovery| check_writable(Some(&SettingsRecoveryState(Mutex::new(recovery)))).is_ok();
+        assert!(!writable(Some(SettingsRecovery::Unreadable)));
+        assert!(writable(Some(SettingsRecovery::Healthy)));
+        assert!(writable(Some(SettingsRecovery::Restored)));
+        assert!(writable(Some(SettingsRecovery::Unrecoverable {
             backup_path: None
         })));
-        assert!(!unreadable(None));
+        assert!(writable(None));
+        assert!(check_writable(None).is_ok());
     }
 
     #[test]
@@ -511,11 +558,11 @@ mod tests {
     #[test]
     fn 設定ファイルを読み取れなかったときは書き込みより前に保存を拒否する() {
         let code = production_code();
-        let save = &code[code.find("fn save_store_atomically(").unwrap()..];
+        let save = &code[code.find("fn change_and_save_store<").unwrap()..];
         let guard = save
-            .find("block_writes_if_unreadable(app)?")
+            .find("block_writes_if_unreadable(app)")
             .expect("拒否の判定がない");
-        assert!(guard < save.find("write_settings_atomically(").unwrap());
+        assert!(guard < save.find("change_then_save(").unwrap());
 
         // プラグインは終了時に全ストアを直接書くので、書けないストアへの差し替えまで要る
         let block = &code[code.find("fn block_writes_if_unreadable(").unwrap()..];
@@ -540,26 +587,110 @@ mod tests {
             .join("\n")
     }
 
-    #[test]
-    fn 保存の写しは排他の内側で取る() {
-        let code = production_code();
-        let body_start = code
-            .find("fn save_store_atomically(")
-            .expect("save_store_atomically が見つからない");
-        let body = &code[body_start..];
-        let body_end = body.find("\n}").expect("関数の終わりが見つからない");
-        let body = &body[..body_end];
+    /// ストアの代わり。`appSettings` をユーザーの設定とウィンドウ位置の組で表す。
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    struct AppSettings {
+        user: u32,
+        bounds: u32,
+    }
 
-        let lock = body
-            .find("SAVE_LOCK.lock()")
-            .expect("SAVE_LOCK を取っていない");
-        let entries = body
-            .find("store.entries()")
-            .expect("store.entries() を呼んでいない");
-        assert!(
-            lock < entries,
-            "store.entries() は SAVE_LOCK を取った後に呼ぶこと（後から書く側が古い写しで上書きしないため）"
+    /// 先に始めた変更の途中で、別のスレッドの保存を割り込ませる。
+    fn with_interruption(first: impl FnOnce(&dyn Fn()) + Send, second: impl FnOnce() + Send) {
+        let (started, wait_started) = std::sync::mpsc::channel();
+        std::thread::scope(|scope| {
+            scope.spawn(move || {
+                first(&|| {
+                    started.send(()).unwrap();
+                    // 排他が無ければ、この間に割り込みが完了する
+                    std::thread::sleep(Duration::from_millis(100));
+                });
+            });
+            scope.spawn(move || {
+                wait_started.recv().unwrap();
+                second();
+            });
+        });
+    }
+
+    #[test]
+    fn 設定を読んで書き戻す間に保存された変更は巻き戻されない() {
+        let store = Mutex::new(AppSettings { user: 0, bounds: 0 });
+        let disk = Mutex::new(None);
+        let save = || -> Result<(), String> {
+            *disk.lock().unwrap() = Some(*store.lock().unwrap());
+            Ok(())
+        };
+        with_interruption(
+            |pause| {
+                let change = || {
+                    let read = *store.lock().unwrap();
+                    pause();
+                    *store.lock().unwrap() = AppSettings { bounds: 1, ..read };
+                    Ok(())
+                };
+                change_then_save(change, save, |()| {}).unwrap();
+            },
+            || {
+                let change = || {
+                    store.lock().unwrap().user = 1;
+                    Ok(())
+                };
+                change_then_save(change, save, |()| {}).unwrap();
+            },
         );
+        let expected = AppSettings { user: 1, bounds: 1 };
+        assert_eq!(*store.lock().unwrap(), expected);
+        assert_eq!(*disk.lock().unwrap(), Some(expected));
+    }
+
+    #[test]
+    fn 保存に失敗して巻き戻す変更は並行した別の保存でディスクに残らない() {
+        let store = Mutex::new("現在");
+        let disk = Mutex::new("現在");
+        with_interruption(
+            |pause| {
+                let result = change_then_save(
+                    || {
+                        let previous = std::mem::replace(&mut *store.lock().unwrap(), "復元");
+                        pause();
+                        Ok(previous)
+                    },
+                    || Err("disk full".to_string()),
+                    |previous| *store.lock().unwrap() = previous,
+                );
+                assert!(result.is_err());
+            },
+            || {
+                let save = || -> Result<(), String> {
+                    *disk.lock().unwrap() = *store.lock().unwrap();
+                    Ok(())
+                };
+                change_then_save(|| Ok(()), save, |()| {}).unwrap();
+            },
+        );
+        assert_eq!(*store.lock().unwrap(), "現在");
+        assert_eq!(*disk.lock().unwrap(), "現在");
+    }
+
+    #[test]
+    fn 変更に失敗したら保存も巻き戻しもしない() {
+        let result: Result<(), &str> = change_then_save(
+            || Err("変更できない"),
+            || panic!("保存しない"),
+            |()| panic!("巻き戻さない"),
+        );
+        assert_eq!(result, Err("変更できない"));
+    }
+
+    #[test]
+    fn ストアの写しは排他の内側だけで取る() {
+        let code = production_code();
+        // 写しを取るのは write_store だけで、write_store は排他の中で動く保存としてだけ渡す
+        assert_eq!(code.matches("store.entries()").count(), 1);
+        assert_eq!(code.matches("write_store(").count(), 2);
+        assert!(code.contains(
+            "change_then_save(change, || write_store(app, store).map_err(to_error), undo)"
+        ));
     }
 }
 

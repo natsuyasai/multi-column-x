@@ -29,7 +29,7 @@ use self::format::{
 };
 use self::restore::{apply_with_snapshot, RestorePayload};
 use crate::commands::settings::{parse_stored_settings, AppSettingsData, ParsedSettings};
-use crate::commands::settings_file::{save_store_atomically, APP_SETTINGS_KEY, SETTINGS_FILE};
+use crate::commands::settings_file::{change_and_save_store, APP_SETTINGS_KEY, SETTINGS_FILE};
 use crate::commands::time_util::unix_now_secs;
 
 /// 復元直前の退避を置くディレクトリ名（app_data_dir 配下）。
@@ -84,8 +84,9 @@ pub async fn read_backup(
 }
 
 /// 現在の設定を退避してから、カラムと設定を復元内容で置き換える。
-/// 保存は `save_store_atomically` による 1 回のアトミック書き込み。保存に失敗したら
-/// メモリ上のストアも元に戻す。置換後の設定を返す。
+/// 保存は 1 回のアトミック書き込みで、失敗したらメモリ上のストアも元に戻す。
+/// 途中の状態をほかの保存が書かないよう、読み取りから巻き戻しまでを 1 つの排他の中で行う。
+///置換後の設定を返す。
 #[tauri::command]
 pub async fn apply_restore(
     caller: tauri::Webview,
@@ -94,28 +95,27 @@ pub async fn apply_restore(
 ) -> Result<AppSettingsData, BackupError> {
     crate::commands::require_main_caller(&caller).map_err(io_error)?;
     let store = app.store(SETTINGS_FILE).map_err(io_error)?;
-    let previous = store.get(APP_SETTINGS_KEY);
-    let current = load_current_settings(&store)?;
-
     let snapshot_dir = app
         .path()
         .app_data_dir()
         .map_err(io_error)?
         .join(SNAPSHOT_DIR_NAME);
-    let next = apply_with_snapshot(&snapshot_dir, unix_now_secs(), &current, payload)?;
-
-    store.set(
-        APP_SETTINGS_KEY,
-        serde_json::to_value(&next).map_err(io_error)?,
-    );
-    if let Err(e) = save_store_atomically(&app, &store) {
-        match previous {
-            Some(value) => store.set(APP_SETTINGS_KEY, value),
-            None => {
-                store.delete(APP_SETTINGS_KEY);
-            }
+    let replace = || {
+        let previous = store.get(APP_SETTINGS_KEY);
+        let current = load_current_settings(&store)?;
+        let next = apply_with_snapshot(&snapshot_dir, unix_now_secs(), &current, payload)?;
+        store.set(
+            APP_SETTINGS_KEY,
+            serde_json::to_value(&next).map_err(io_error)?,
+        );
+        Ok((next, previous))
+    };
+    let undo = |(_, previous)| match previous {
+        Some(value) => store.set(APP_SETTINGS_KEY, value),
+        None => {
+            store.delete(APP_SETTINGS_KEY);
         }
-        return Err(io_error(e));
-    }
+    };
+    let (next, _) = change_and_save_store(&app, &store, replace, undo, |e| io_error(e))?;
     Ok(next)
 }
