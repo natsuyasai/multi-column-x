@@ -15,9 +15,8 @@
     if (!search || search.length <= 1) return null;
     const params = new URLSearchParams(search);
     const firstKey = Array.from(params.keys())[0];
-    if (firstKey && !params.get(firstKey)) {
-      return decodeURIComponent(firstKey);
-    }
+    // URLSearchParams がデコード済みなので、ここではデコードしない
+    if (firstKey && !params.get(firstKey)) return firstKey;
     return null;
   }
 
