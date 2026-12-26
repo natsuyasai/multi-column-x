@@ -27,6 +27,7 @@ import com.natsuyasai.multicolumnx.account.PendingProfileDeletions
 import com.natsuyasai.multicolumnx.account.StoredAccounts
 import com.natsuyasai.multicolumnx.account.WebViewProfiles
 import com.natsuyasai.multicolumnx.account.XUserIdDetector
+import com.natsuyasai.multicolumnx.account.getCookieProfileName
 import com.natsuyasai.multicolumnx.backup.BackupLaunchers
 import com.natsuyasai.multicolumnx.column.ColumnWebViewManager
 import com.natsuyasai.multicolumnx.media.MediaLayerHost
@@ -151,7 +152,7 @@ class MainActivity : TauriActivity() {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
     // 読み込んだプロファイルは削除できないため、カラムを作る前に行う（カラムはメイン UI の読み込み後に作られる）
-    WebViewProfiles.deleteLeftovers(filesDir)
+    WebViewProfiles.deleteReauthTemps()
     // initContext で、Rust が登録の無いアカウントの片付けを始める。その前に、端末に残っているものを控える
     StoredAccounts.capture(WebViewProfiles.allNames(), filesDir)
     AppBridge.initContext(this)
@@ -392,6 +393,18 @@ class MainActivity : TauriActivity() {
 
   // 起動時に、ログイン状態が端末に残っていたアカウントの ID（改行区切り。本体は StoredAccounts）。
   fun storedAccountIds(): String = StoredAccounts.ids.joinToString("\n")
+
+  // 削除を予約したプロファイルを消す。registeredAccountIds（改行区切り）は、いま設定に登録されているアカウント。
+  // 登録に戻っているものは消さない。起動時に、Rust が設定を確定できたときだけ JNI スレッドから呼ばれる。
+  fun runPendingProfileDeletions(registeredAccountIds: String) {
+    val registered =
+      registeredAccountIds
+        .split("\n")
+        .filter { it.isNotEmpty() }
+        .map { getCookieProfileName(it) }
+        .toSet()
+    uiThread.runOnUiThread { WebViewProfiles.deleteLeftovers(PendingProfileDeletions(filesDir), registered) }
+  }
 
   // 登録の無いアカウント（改行区切り）のログイン状態をまとめて消す。どれを消すかは Rust が決める。
   // 1 つでも失敗したら例外になり、Rust 側でエラーになる。JNI スレッドから呼ばれる。

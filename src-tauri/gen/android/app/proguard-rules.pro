@@ -36,6 +36,7 @@
     public void launchReauthAccount(java.lang.String, java.lang.String);
     public void scheduleProfileDeletion(java.lang.String);
     public java.lang.String storedAccountIds();
+    public void runPendingProfileDeletions(java.lang.String);
     public void removeAccountSessions(java.lang.String);
     public void createColumnWebView(java.lang.String, java.lang.String, int, int, java.lang.String, boolean, java.lang.String);
     public void removeColumnWebView(java.lang.String);

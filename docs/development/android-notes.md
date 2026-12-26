@@ -105,9 +105,10 @@ AGP 8.13.2 が引く netty / guava / bouncycastle / commons-compress / jose4j / 
 - Profile API 非対応端末では「WebView 生成時 → loadUrl 前に Cookie 設定」という順序が必須。共通化ヘルパーを触る際もこの順序を壊さないこと。
 - 再認証（既存アカウントの Cookie を新規ログイン結果で上書きする機能）まわりでは、プロファイル対応端末においてアカウント追加用 WebView とカラム用 WebView が同一の `account-{accountId}` プロファイルを共有しており、`x_cookies.txt` は非対応端末向けのフォールバックスナップショットに過ぎない点に注意する。`migrateLegacyCookies` はプロファイル初回作成時のみ実行されるため、上書きはファイル更新だけでは既存プロファイルに反映されず、一時プロファイルの Cookie を対象プロファイルの `CookieManager` へ明示的に転記（クリア → 注入 → flush）する必要がある。
 
-- **`ProfileStore.deleteProfile` は、そのプロセスで一度でも読み込んだプロファイルには使えない**（`getProfile` / `getOrCreateProfile` を呼んだだけでも `IllegalStateException`）。そのため使い終えたプロファイルはその場では消さず、`clearSession` で Cookie とサイトのデータだけを消し、次回の起動時、カラムを作る前に `WebViewProfiles.deleteLeftovers` で削除する。対象は次の 2 つ。
+- **`ProfileStore.deleteProfile` は、そのプロセスで一度でも読み込んだプロファイルには使えない**（`getProfile` / `getOrCreateProfile` を呼んだだけでも `IllegalStateException`）。そのため使い終えたプロファイルはその場では消さず、`clearSession` で Cookie とサイトのデータだけを消し、次回の起動時に削除する。対象は次の 2 つ。
   - 削除したアカウント（追加の取り消し・時間切れを含む）: Rust の `delete_account_data` などが `MainActivity.scheduleProfileDeletion` を呼び、`filesDir/pending_profile_deletions.txt` に記録する。記録できなければ `delete_account_data` を失敗にし、既存の「データフォルダの削除を再実行」でやり直す。アカウント ID は使い回されない（復元も現在のアカウントを保つ）ので、記録を取り消す処理は無い。
-  - 再認証の一時プロファイル: 名前（`reauth-tmp-`）で判別するため記録しない。
+    記録の実行（`WebViewProfiles.deleteLeftovers`）は、Rust が現在の設定を確定した後に行い、登録されているものは消さずに記録だけを外す。削除を保存する前にメイン UI の描画プロセスが落ちると、アカウントが登録に戻り、設定を見ずに実行すると再認証後のログインまで消えるため。守るのは現在の設定にあるものだけで、直前の世代は見ない（削除した直後のアカウントが必ず残っている）。設定を確定できない起動では実行せず残す。再認証の転記でも記録を外す。
+  - 再認証の一時プロファイル: 名前（`reauth-tmp-`）で判別するため記録しない。設定に関係しないので、`MainActivity.onCreate` でカラムを作る前に消す（`deleteReauthTemps`）。
 - **登録の無いアカウントの片付け**（`commands/account/leftovers.rs`）: 削除の記録が無いもの（記録の仕組みを入れる前に削除したアカウント、ログインの途中でアプリが終了したアカウント）は、起動時に Rust が見つけて Kotlin（`MainActivity.removeAccountSessions`）に消させる。消しすぎると利用者のログインが失われるため、少しでも判定できなければ何も消さない。
   - 対象は `account-<小文字の UUID>` だけ。設定の復旧の結果が Healthy で、設定が解析でき、登録アカウントが 1 件以上あるときに限る。登録が 0 件の設定は、失われた結果かもしれない。
   - `settings.json*` のすべての世代（`.prev`・`.tmp`・`.bak`）を見て、アカウントかカラムとして現れるものは残す（利用者が手で戻せるため）。解析できない世代は文字列の一致で守り、読み取れない世代が 1 つでもあれば何も消さない。

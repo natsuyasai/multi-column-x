@@ -287,6 +287,8 @@ class AddAccount : AppCompatActivity() {
     if (cookies.isEmpty() || cookieString.isEmpty()) return
     try {
       val targetName = getCookieProfileName(accountId)
+      // 削除したつもりのアカウントが登録に戻っていた場合に、新しいログインを次の起動で消さない
+      PendingProfileDeletions(filesDir).remove(targetName)
       val cm =
         if (WebViewProfiles.isSupported) {
           WebViewProfiles.getProfileByName(targetName)?.cookieManager

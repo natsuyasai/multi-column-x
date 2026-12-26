@@ -31,8 +31,20 @@ class PendingProfileDeletionsTest {
 
   private fun cleanUp(
     store: FakeStore,
-    pending: PendingProfileDeletions = pending(),
-  ) = deleteLeftoverProfiles(store.names.toList(), pending, store::delete)
+    registered: Set<String> = emptySet(),
+  ) = runPendingDeletions(store.names.toList(), pending(), registered, store::delete)
+
+  @Test
+  fun `登録に戻ったアカウントのプロファイルは消さず記録だけを外す`() {
+    pending().add("account-a")
+    pending().add("account-b")
+    val store = FakeStore(listOf("account-a", "account-b"))
+
+    cleanUp(store, registered = setOf("account-a"))
+
+    assertEquals(listOf("account-a"), store.names)
+    assertEquals(emptySet<String>(), pending().names())
+  }
 
   @Test
   fun `記録したプロファイルだけが削除され記録から外れる`() {
@@ -66,9 +78,14 @@ class PendingProfileDeletionsTest {
 
   @Test
   fun `再認証の一時プロファイルは記録に無くても削除される`() {
-    val store = FakeStore(listOf("Default", "reauth-tmp-1", "account-b", "reauth-tmp-2"))
-    cleanUp(store)
-    assertEquals(listOf("Default", "account-b"), store.names)
+    pending().add("account-b")
+    val store = FakeStore(listOf("Default", "reauth-tmp-1", "account-b", "reauth-tmp-2"), inUse = setOf("reauth-tmp-1"))
+
+    deleteReauthTempProfiles(store.names.toList(), store::delete)
+
+    // 使用中のものは飛ばす。アカウントのものは、記録があっても設定を確かめるまで消さない
+    assertEquals(listOf("Default", "reauth-tmp-1", "account-b"), store.names)
+    assertEquals(setOf("account-b"), pending().names())
   }
 
   @Test
@@ -89,6 +106,13 @@ class PendingProfileDeletionsTest {
   fun `起動時に後片付けを行う`() {
     val source = SourceText.mask(File("src/main/java/com/natsuyasai/multicolumnx/MainActivity.kt").readText())
     val onCreate = source.substringAfter("override fun onCreate(").substringBefore("override fun onPause(")
-    assertTrue(onCreate.contains("WebViewProfiles.deleteLeftovers(filesDir)"))
+    assertTrue(onCreate.contains("WebViewProfiles.deleteReauthTemps()"))
+  }
+
+  @Test
+  fun `再認証で転記したアカウントの削除の記録を外す`() {
+    val source = SourceText.mask(File("src/main/java/com/natsuyasai/multicolumnx/account/AddAccount.kt").readText())
+    val commit = source.substringAfter("private fun commitReauthCookies(").substringBefore("private fun finishReauthWithSentinel(")
+    assertTrue(commit.contains("PendingProfileDeletions(filesDir).remove(targetName)"))
   }
 }
