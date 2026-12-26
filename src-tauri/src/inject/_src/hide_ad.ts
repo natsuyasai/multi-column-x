@@ -12,6 +12,10 @@ import { hasAdTrackingHref, isAdLabelText } from "./hide_ad_matcher";
     return window.__mcxXDom as McxXDom;
   }
 
+  // 広告として畳んだことのある新 DOM のセル。描き直しの途中で広告の手がかりが一時的に消えて
+  // 展開しても、戻ったときに畳み直せるよう、展開した後も覚えておく
+  const adCells = new WeakSet<HTMLElement>();
+
   function hideElement(el: HTMLElement): void {
     el.setAttribute(AD_HIDDEN_ATTR, "");
     el.style.setProperty("display", "none", "important");
@@ -39,46 +43,58 @@ import { hasAdTrackingHref, isAdLabelText } from "./hide_ad_matcher";
       else hideElement(el);
       return;
     }
+    adCells.add(cell);
     xdom().collapseCell(cell, "ad");
   }
 
-  // 隠し済みか。新 DOM のセルは印の属性で判定する（畳んだ li には矩形が残るので rect では判定できない）。
-  // 印があるのに高さの指定が欠けていたら（li の使い回しなど）付け直す
+  // 隠し済みか。新 DOM のセルは印の属性で判定する（畳んだ li には矩形が残るので rect では判定できない）
   function isAlreadyHidden(el: HTMLElement): boolean {
     if (el.style.display === "none") return true;
     const cell = xdom().cellOf(el);
     if (!cell) return false;
-    if (cell.style.display === "none") return true;
-    if (!xdom().isCellHidden(cell)) return false;
-    if (cell.hasAttribute(AD_HIDDEN_ATTR)) xdom().collapseCell(cell, "ad");
-    return true;
+    return cell.style.display === "none" || xdom().isCellHidden(cell);
   }
 
-  function checkAndHideAd(tweetElement: Element): void {
-    const el = tweetElement as HTMLElement;
-    if (isAlreadyHidden(el)) return;
-
-    if (xdom().isPromoted(el)) {
-      removeAdCell(el);
-      return;
-    }
+  function isAd(el: HTMLElement): boolean {
+    if (xdom().isPromoted(el)) return true;
 
     for (const node of el.querySelectorAll<HTMLElement>("span, a")) {
       if (isAdLabelText(node.textContent ?? "") && node.offsetParent !== null) {
-        removeAdCell(el);
-        return;
+        return true;
       }
     }
 
     const hrefs = Array.from(el.querySelectorAll("a[href]")).map(
       (a) => a.getAttribute("href") ?? "",
     );
-    if (hasAdTrackingHref(hrefs)) {
-      removeAdCell(el);
+    return hasAdTrackingHref(hrefs);
+  }
+
+  function checkAndHideAd(el: HTMLElement): void {
+    if (!isAlreadyHidden(el) && isAd(el)) removeAdCell(el);
+  }
+
+  // 広告として畳んだセルは、中身が変わったら判定し直す（li が別の投稿に使い回されると、
+  // 通常の投稿が畳まれたままになるため）。広告なら、欠けた高さの指定もここで付け直る
+  function recheckAdCell(cell: HTMLElement): void {
+    if (xdom().screenedPostsIn(cell).some(isAd)) {
+      xdom().collapseCell(cell, "ad");
+    } else {
+      xdom().expandCell(cell, "ad");
     }
   }
 
+  function adCellOf(node: Node): HTMLElement | null {
+    const cell = node instanceof Element ? xdom().cellOf(node) : null;
+    return cell && adCells.has(cell) ? cell : null;
+  }
+
   function handleMutations(mutations: MutationRecord[]): void {
+    const changed = new Set(mutations.map(({ target }) => adCellOf(target)));
+    changed.forEach((cell) => {
+      if (cell) recheckAdCell(cell);
+    });
+
     for (const mutation of mutations) {
       if (mutation.type !== "childList" || mutation.addedNodes.length === 0)
         continue;
