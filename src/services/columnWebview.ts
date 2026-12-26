@@ -52,17 +52,21 @@ export function createColumnWebview(
 
 async function createNow(
   requested: Column,
-  dataDirectory: string,
+  requestedDirectory: string,
   bounds: ColumnBounds,
 ): Promise<void> {
   // 待つ間に変わった全体設定は、Rust が読む時点で保存されているとは限らない。
   // 署名には待つ前の値を使い、ずれたら「古い」側に倒す（作り直しで直る）。
   const { globalSettings, flushPendingSaves } = useAppStore.getState();
   await flushPendingSaves();
-  const { columns, isMobile } = useAppStore.getState();
+  const { columns, accounts, isMobile } = useAppStore.getState();
   const column = columns.find((c) => c.id === requested.id);
   // アカウントが変わったカラムは保存先が合わない。差し替えた側が作り直す
   if (!column || column.accountId !== requested.accountId) return;
+  // 待つ間に再認証が終わると保存先が変わる。前の保存先で作ると古いログインのまま残る
+  const dataDirectory =
+    accounts.find((a) => a.id === column.accountId)?.dataDirectory ??
+    requestedDirectory;
   // Android は既にある WebView への作成を何もせずに成功とするため、記録を書き換えないよう送らない
   if (isMobile && isColumnBuilt(column.id) && !isColumnLost(column.id)) return;
   const signature = columnBuildSignature(column, globalSettings);

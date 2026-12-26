@@ -57,11 +57,12 @@ export function useColumnWebviewRebuild({
     () =>
       useAppStore.subscribe((state, previous) => {
         if (state.columns === previous.columns) return;
-        void removeWebviewsOf(
-          previous.columns.filter(
-            (c) => isColumnBuilt(c.id) && !isColumnInStore(c.id),
-          ),
-        );
+        // 1 件ずつ待つと、後ろの破棄が、その間に戻されたカラムの新しい WebView に当たる。
+        // すべての破棄をこの場で要求し、以後の作成より先に並べる。
+        for (const column of previous.columns) {
+          if (!isColumnBuilt(column.id) || isColumnInStore(column.id)) continue;
+          void removeWebviewsOf([column]);
+        }
       }),
     [removeWebviewsOf],
   );

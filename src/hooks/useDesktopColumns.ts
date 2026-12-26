@@ -64,6 +64,47 @@ export function desktopGridBounds(
   });
 }
 
+/**
+ * 作成し終えたカラムを置き直す。Linux は非表示で作成するため、配置しないと表示されない。
+ * 作成中に開いたダイアログの退避は存在しない WebView に当たって空振りしているため、
+ * ここで退避する。順次作成の途中の通常位置への配置は、順次作成の側が時機を見て行う。
+ */
+function useBuiltColumnPlacement({
+  containerRef,
+  dialogOpenRef,
+  restoringRef,
+  recalculate,
+}: {
+  containerRef: React.RefObject<HTMLDivElement | null>;
+  dialogOpenRef: React.RefObject<boolean>;
+  restoringRef: React.RefObject<Set<string> | null>;
+  recalculate: () => Promise<void>;
+}): void {
+  useEffect(
+    () =>
+      subscribeColumnBuild(({ type, columnId }) => {
+        const { isMobile, columns, topBarExpanded } = useAppStore.getState();
+        if (type !== "built" || isMobile) return;
+        const column = columns.find((c) => c.id === columnId);
+        if (!column) return;
+        if (dialogOpenRef.current) {
+          const offscreen = desktopOffscreenBounds(
+            column,
+            getTopBarHeight(topBarExpanded) + getHeaderHeight(),
+            undefined,
+            containerRef.current?.clientHeight || undefined,
+          );
+          void resizeColumnWebview(columnId, offscreen).catch(
+            logError("useDesktopColumns:evacuateBuiltColumn"),
+          );
+        } else if (!restoringRef.current) {
+          void recalculate();
+        }
+      }),
+    [containerRef, dialogOpenRef, restoringRef, recalculate],
+  );
+}
+
 export function useDesktopColumns({
   containerRef,
   scrollbarRef,
@@ -141,32 +182,12 @@ export function useDesktopColumns({
     await serializedRecalculate();
   }, [activeColumnId, setActiveColumn, serializedRecalculate]);
 
-  // 作成し終えたカラムを置き直す。Linux は非表示で作成するため、配置しないと表示されない。
-  // 作成中に開いたダイアログの退避は存在しない WebView に当たって空振りしているため、
-  // ここで退避する。順次作成の途中の通常位置への配置は、順次作成の側が時機を見て行う。
-  useEffect(
-    () =>
-      subscribeColumnBuild(({ type, columnId }) => {
-        const { isMobile, columns, topBarExpanded } = useAppStore.getState();
-        if (type !== "built" || isMobile) return;
-        const column = columns.find((c) => c.id === columnId);
-        if (!column) return;
-        if (dialogOpenRef.current) {
-          const offscreen = desktopOffscreenBounds(
-            column,
-            getTopBarHeight(topBarExpanded) + getHeaderHeight(),
-            undefined,
-            containerRef.current?.clientHeight || undefined,
-          );
-          void resizeColumnWebview(columnId, offscreen).catch(
-            logError("useDesktopColumns:evacuateBuiltColumn"),
-          );
-        } else if (!restoringRef.current) {
-          void serializedRecalculate();
-        }
-      }),
-    [containerRef, dialogOpenRef, serializedRecalculate],
-  );
+  useBuiltColumnPlacement({
+    containerRef,
+    dialogOpenRef,
+    restoringRef,
+    recalculate: serializedRecalculate,
+  });
 
   const restoreDesktopColumns = useCallback(
     async (

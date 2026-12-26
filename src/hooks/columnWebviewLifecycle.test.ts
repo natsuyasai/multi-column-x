@@ -189,6 +189,20 @@ describe("作成中のカラムの作り直しと削除", () => {
     expect(calls(IPC_COMMANDS.REMOVE_COLUMN_WEBVIEW, "col-1")).toHaveLength(1);
   });
 
+  it("同時に外れたカラムの破棄は、前の破棄の完了を待たずに要求する", async () => {
+    const result = setup();
+    await act(() => result.current.recreateColumnWebview("col-1"));
+    await act(() => result.current.recreateColumnWebview("col-2"));
+    mockInvoke.mockClear();
+    held.add(IPC_COMMANDS.REMOVE_COLUMN_WEBVIEW);
+
+    act(() => useAppStore.setState({ columns: [] }));
+    await settle();
+
+    expect(calls(IPC_COMMANDS.REMOVE_COLUMN_WEBVIEW, "col-2")).toHaveLength(1);
+    await release(IPC_COMMANDS.REMOVE_COLUMN_WEBVIEW);
+  });
+
   it("カラムの差し替えの直前に作り直されたカラムも差し替え後の定義で作られる", async () => {
     const result = setup();
     const replaced = { ...makeColumn("col-1", 1), searchQuery: "差し替え後" };

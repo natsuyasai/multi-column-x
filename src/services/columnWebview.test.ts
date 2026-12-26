@@ -13,7 +13,7 @@ import {
 import { useAppStore } from "@/store/useAppStore";
 import { WEBVIEW_SCRIPTS } from "../constants/ipc";
 import { DEFAULT_COLUMN_SETTINGS, DEFAULT_GLOBAL_SETTINGS } from "../types";
-import type { Column } from "../types";
+import type { Account, Column } from "../types";
 import {
   buildGlobalNgScripts,
   createColumnWebview,
@@ -592,6 +592,20 @@ describe("columnWebview service（作成と破棄の直列化）", () => {
     });
     await createColumnWebview(column("col-1"), "/data/acc-1", bounds);
     expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it("要求の後に再認証で保存先が変わったら、新しい保存先で作成する", async () => {
+    useAppStore.setState({
+      accounts: [{ id: "acc-1", dataDirectory: "/data/new" } as Account],
+    });
+    const creating = createColumnWebview(column("col-1"), "/data/old", bounds);
+    await flush();
+    finishCreate();
+    await creating;
+    useAppStore.setState({ accounts: [] });
+    expect(vi.mocked(invoke).mock.calls[0][1]).toMatchObject({
+      args: { dataDirectory: "/data/new" },
+    });
   });
 
   it("モバイルで既にある WebView への作成の要求では、記録を書き換えない", async () => {
