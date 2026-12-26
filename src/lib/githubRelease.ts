@@ -3,7 +3,8 @@ import { isNewerVersion } from "./version";
 export interface LatestRelease {
   version: string;
   notes?: string;
-  apkUrl: string;
+  /** リリースに APK が添付されていなければ無い（成果物の公開途中など） */
+  apkUrl?: string;
   apkSha256?: string;
 }
 
@@ -44,12 +45,11 @@ export function parseLatestRelease(json: unknown): LatestRelease | null {
   const obj = json as { tag_name?: string; body?: string; assets?: GhAsset[] };
   if (!obj.tag_name) return null;
   const apk = (obj.assets ?? []).find((a) => a.name?.endsWith(".apk"));
-  if (!apk?.browser_download_url) return null;
   return {
     version: obj.tag_name.replace(/^v/i, ""),
     notes: obj.body || undefined,
-    apkUrl: apk.browser_download_url,
-    apkSha256: parseDigestSha256(apk.digest) ?? undefined,
+    apkUrl: apk?.browser_download_url,
+    apkSha256: parseDigestSha256(apk?.digest) ?? undefined,
   };
 }
 
@@ -125,11 +125,19 @@ export async function fetchWhatsNewSelection(
   return selectWhatsNewEntries(await res.json(), lastSeen, current);
 }
 
-/** GitHub Releases API から最新リリース情報を取得する。 */
-export async function fetchLatestRelease(): Promise<LatestRelease | null> {
+/**
+ * GitHub Releases API から最新リリース情報を取得する。
+ * API の失敗（レート制限の 403 や 5xx）と想定外の応答は例外にする。
+ * 「更新なし」と同じ戻り値にすると、確認の失敗に気づけない。
+ */
+export async function fetchLatestRelease(): Promise<LatestRelease> {
   const res = await fetch(`${releasesApiBase()}/latest`, {
     headers: { Accept: "application/vnd.github+json" },
   });
-  if (!res.ok) return null;
-  return parseLatestRelease(await res.json());
+  if (!res.ok) {
+    throw new Error(`failed to fetch latest release: HTTP ${res.status}`);
+  }
+  const release = parseLatestRelease(await res.json());
+  if (!release) throw new Error("latest release response has no tag_name");
+  return release;
 }

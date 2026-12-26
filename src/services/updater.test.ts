@@ -35,6 +35,12 @@ describe("desktop updater", () => {
     expect(await u.check()).toBeNull();
   });
 
+  it("応答が無いまま待ち続けないよう時間の上限を付けて確認する", async () => {
+    vi.mocked(check).mockResolvedValue(null as never);
+    await createUpdater(false).check();
+    expect(check).toHaveBeenCalledWith({ timeout: 30_000 });
+  });
+
   it("更新のインストール後にアプリの再起動処理が呼ばれる", async () => {
     const dl = vi.fn().mockResolvedValue(undefined);
     vi.mocked(check).mockResolvedValue({
@@ -177,6 +183,18 @@ describe("mobile updater", () => {
     expect(await u.check()).toBeNull();
   });
 
+  it("新しいリリースにAPKが無いとき更新なしと区別できるよう確認の失敗にする", async () => {
+    vi.mocked(getVersion).mockResolvedValue("1.0.0");
+    vi.mocked(fetchLatestRelease).mockResolvedValue({ version: "1.2.0" });
+    await expect(createUpdater(true).check()).rejects.toThrow("APK");
+  });
+
+  it("APKの無いリリースでも現在より新しくなければ更新なしになる", async () => {
+    vi.mocked(getVersion).mockResolvedValue("1.2.0");
+    vi.mocked(fetchLatestRelease).mockResolvedValue({ version: "1.2.0" });
+    expect(await createUpdater(true).check()).toBeNull();
+  });
+
   it("installはcheckで得たapkUrlとdigest由来のsha256でinstall_apk_updateを呼ぶ", async () => {
     vi.mocked(getVersion).mockResolvedValue("1.0.0");
     vi.mocked(fetchLatestRelease).mockResolvedValue({
@@ -307,7 +325,7 @@ describe("モック指定の切り替え", () => {
   it("モック種別を指定しないときモバイルは本物のリリース取得を使う", async () => {
     vi.stubEnv("VITE_UPDATER_MOCK", "");
     vi.mocked(getVersion).mockResolvedValue("1.0.0");
-    vi.mocked(fetchLatestRelease).mockResolvedValue(null);
+    vi.mocked(fetchLatestRelease).mockResolvedValue({ version: "1.0.0" });
     await createUpdater(true).check();
     expect(fetchLatestRelease).toHaveBeenCalledOnce();
   });
@@ -322,7 +340,7 @@ describe("モック指定の切り替え", () => {
   it("未知のモック種別を指定したときモバイルは本物のリリース取得を使う", async () => {
     vi.stubEnv("VITE_UPDATER_MOCK", "unknown");
     vi.mocked(getVersion).mockResolvedValue("1.0.0");
-    vi.mocked(fetchLatestRelease).mockResolvedValue(null);
+    vi.mocked(fetchLatestRelease).mockResolvedValue({ version: "1.0.0" });
     await createUpdater(true).check();
     expect(fetchLatestRelease).toHaveBeenCalledOnce();
   });

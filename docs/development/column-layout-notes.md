@@ -45,4 +45,7 @@
 - 再構築の入口: カラム個別設定の「適用」は当該カラムを必ず再構築、全体設定の「適用」と「全カラムに適用」は `recreateStaleColumns`（古いカラムだけを直列に再構築）、手動の再読み込みは古い場合だけ再構築し、そうでなければ従来の軽量リロード（`columnReload.ts`）。再構築後の URL・スクロールは設定上の初期状態に戻る。
 - **`createColumnWebview` は作成前に `flushPendingSaves()` を待つ。** 全体設定は Rust が `settings.json` から読むため、`updateGlobalSettings` 直後に作ると保存前の古い値が埋め込まれる。この待ちは service 側に置いて全呼び出し元に効かせている。
 - ダイアログ表示中に `recreateColumnWebview` が走ると新 WebView が通常座標で前面に残るため、末尾で `dialogOpenRef` を見て `hideColumnWebviews()` する。
+- **全カラムの作り直し（起動時の復元・再認証・プリセット・バックアップ復元・全再読み込み）は `columnRebuildQueue.ts` で直列にする。** 1 秒間隔で作る途中に別の作り直しが並走すると、破棄の後に古いループが同じ id を古い定義で作り、新しいループの作成が「already exists」で空振りする。次の要求が来たら古いループは作成だけを打ち切り、破棄とストアの置換（プリセット・バックアップの適用）は必ず行う。キューの中から `restoreColumns` を呼ぶと自分の完了を待って止まるので、内部では `createAllColumns` を使う。
+  - 途中での打ち切りはデスクトップだけ。モバイルは実行中のループが終わってから次が始まる。
+  - 単一カラムの作り直し（`recreateColumnWebview` / `recreateStaleColumns`）はキューの対象外。デスクトップでは重なっても、ループは順番が来た時点の定義で作り、「already exists」のときは既にある署名の記録を書き換えない。Android のループは開始時の定義を使い、ネイティブ側は二重の作成をエラーにしないため、作り直しと重なると署名が古い定義で上書きされ、次の手動更新で余分に 1 回作り直すことがある。
 - 不採用案: 各更新経路で dirty フラグを立てる方式。`onApplyColumnDefaults` のように `replaceColumns` で直接設定を書き換える経路が既にあり、経路が増えるたびに漏れるため、署名比較に一本化した。

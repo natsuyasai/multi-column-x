@@ -14,6 +14,7 @@ import {
 import { useAppStore } from "../store/useAppStore";
 import type { Account, Column } from "../types";
 import { DEFAULT_COLUMN_SETTINGS, DEFAULT_GLOBAL_SETTINGS } from "../types";
+import { resetColumnRebuildQueue } from "./columnRebuildQueue";
 import { useColumns } from "./useColumns";
 import { useSettingsApplyHandlers } from "./useSettingsApplyHandlers";
 
@@ -2203,5 +2204,182 @@ describe("useColumns desktop 一斉読み込み（再認証・全 WebView 再読
       { id: "new-1", at: 0 },
       { id: "new-2", at: 1000 },
     ]);
+  });
+
+  describe("一斉作成の途中で次の全再生成が要求されたとき", () => {
+    /** 実際の WebView と同じく、同じ ID の二重作成を拒否する。呼び出しの記録も残す */
+    function simulateWebviews() {
+      const alive = new Map<string, Column>();
+      const calls: string[] = [];
+      mockInvoke.mockImplementation(async (cmd, args) => {
+        if (cmd === "create_column_webview") {
+          const { column } = (args as { args: { column: Column } }).args;
+          calls.push(`create ${column.id}`);
+          if (alive.has(column.id)) {
+            throw new Error(
+              `a webview with label \`column-${column.id}\` already exists`,
+            );
+          }
+          alive.set(column.id, column);
+        }
+        if (cmd === "remove_column_webview") {
+          const { columnId } = args as { columnId: string };
+          calls.push(`remove ${columnId}`);
+          alive.delete(columnId);
+        }
+        return undefined;
+      });
+      return { alive, calls };
+    }
+
+    const presetColumns = three.map((c) => ({
+      ...c,
+      settings: { ...c.settings, customCSS: "preset" },
+    }));
+
+    function setup() {
+      resetColumnBuildRegistry();
+      resetColumnRebuildQueue();
+      useAppStore.setState({
+        globalSettings: {
+          ...DEFAULT_GLOBAL_SETTINGS,
+          presets: [{ id: "p1", name: "P1", columns: presetColumns }],
+        },
+      });
+      const { result } = renderHook(() => useColumns());
+      attachContainer(result.current.containerRef);
+      return result;
+    }
+
+    it("途中でプリセットを読み込むと同じIDのカラムもすべてプリセット側の設定で作られる", async () => {
+      const result = setup();
+      const { alive, calls } = simulateWebviews();
+
+      await act(async () => {
+        const startup = result.current.restoreColumns(32);
+        await vi.advanceTimersByTimeAsync(500);
+        const preset = result.current.loadPresetAndRecreateWebviews("p1");
+        await vi.advanceTimersByTimeAsync(10_000);
+        await Promise.all([startup, preset]);
+      });
+
+      expect([...alive.keys()]).toEqual(["col-1", "col-2", "col-3"]);
+      expect([...alive.values()].map((c) => c.settings.customCSS)).toEqual([
+        "preset",
+        "preset",
+        "preset",
+      ]);
+      // 古い作成は 1 件で打ち切られ、破棄の後に各カラムが 1 回ずつ作られる
+      expect(calls).toEqual([
+        "create col-1",
+        "remove col-1",
+        "remove col-2",
+        "remove col-3",
+        "create col-1",
+        "create col-2",
+        "create col-3",
+      ]);
+    });
+
+    it("起動時の復元が追い越されたら後の全再生成が終わるまで復元の完了にしない", async () => {
+      const result = setup();
+      const { alive } = simulateWebviews();
+      let aliveAtRestored: number | null = null;
+
+      await act(async () => {
+        const startup = result.current.restoreColumns(32).then(() => {
+          aliveAtRestored = alive.size;
+        });
+        await vi.advanceTimersByTimeAsync(500);
+        const reload = result.current.recreateAllWebviews();
+        await vi.advanceTimersByTimeAsync(10_000);
+        await Promise.all([startup, reload]);
+      });
+
+      expect(aliveAtRestored).toBe(3);
+    });
+
+    it("待機中に追い越されたプリセットの読み込みも内容は反映される", async () => {
+      const result = setup();
+      const { alive } = simulateWebviews();
+
+      await act(async () => {
+        const running = [
+          result.current.recreateAllWebviews(),
+          result.current.loadPresetAndRecreateWebviews("p1"),
+          result.current.recreateAllWebviews(),
+        ];
+        await vi.advanceTimersByTimeAsync(10_000);
+        await Promise.all(running);
+      });
+
+      expect(useAppStore.getState().columns[0].settings.customCSS).toBe(
+        "preset",
+      );
+      expect([...alive.values()].map((c) => c.settings.customCSS)).toEqual([
+        "preset",
+        "preset",
+        "preset",
+      ]);
+    });
+
+    it("モバイルでも作り直しは並走せず、待機中に追い越された作成は省かれる", async () => {
+      const result = setup();
+      useAppStore.setState({ isMobile: true });
+      const { alive, calls } = simulateWebviews();
+
+      await act(async () => {
+        const running = [
+          result.current.recreateAllWebviews(),
+          result.current.recreateAllWebviews(),
+          result.current.loadPresetAndRecreateWebviews("p1"),
+        ];
+        await vi.advanceTimersByTimeAsync(20_000);
+        await Promise.all(running);
+      });
+
+      // 先の 2 つは作り始める前に追い越されるので、最後の 1 つだけが作成する
+      const creates = calls.filter((c) => c.startsWith("create"));
+      expect(creates).toHaveLength(3);
+      expect([...alive.values()].map((c) => c.settings.customCSS)).toEqual([
+        "preset",
+        "preset",
+        "preset",
+      ]);
+    });
+
+    it("バックアップの置換が失敗しても次の全再生成は実行される", async () => {
+      const result = setup();
+      const { alive } = simulateWebviews();
+
+      await act(async () => {
+        const failed = result.current.replaceColumnsAndRecreateWebviews(() => {
+          throw new Error("boom");
+        });
+        const failure = expect(failed).rejects.toThrow("boom");
+        const next = result.current.recreateAllWebviews();
+        await vi.advanceTimersByTimeAsync(10_000);
+        await Promise.all([failure, next]);
+      });
+
+      expect(alive.size).toBe(3);
+    });
+
+    it("一斉作成の途中で設定を変えたカラムは順番が来た時点の設定で作られる", async () => {
+      const result = setup();
+      const { alive } = simulateWebviews();
+
+      await act(async () => {
+        const startup = result.current.restoreColumns(32);
+        await vi.advanceTimersByTimeAsync(500);
+        result.current.handleUpdateColumn("col-3", {
+          settings: { ...three[2].settings, customCSS: "changed" },
+        });
+        await vi.advanceTimersByTimeAsync(10_000);
+        await startup;
+      });
+
+      expect(alive.get("col-3")?.settings.customCSS).toBe("changed");
+    });
   });
 });

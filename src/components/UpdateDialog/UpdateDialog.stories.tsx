@@ -303,3 +303,31 @@ export const ThreeRowsOrderInEnglish: Story = {
     ]);
   },
 };
+
+export const AwaitingInstall: Story = {
+  name: "Android・インストーラを開いた後はやり直しも中止もできる",
+  args: { progress: { phase: "awaitingInstall" } },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.queryByRole("progressbar")).not.toBeInTheDocument();
+    await userEvent.click(
+      canvas.getByRole("button", { name: "もう一度インストール" }),
+    );
+    await expect(args.onInstall).toHaveBeenCalled();
+    await userEvent.click(canvas.getByRole("button", { name: "後で" }));
+    await expect(args.onLater).toHaveBeenCalled();
+  },
+};
+
+export const Stalled: Story = {
+  name: "ダウンロードが進まないときは「後で」で閉じられる",
+  args: { installing: true, progress: { phase: "stalled" } },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.getByRole("button", { name: "更新中..." }),
+    ).toBeDisabled();
+    await userEvent.click(canvas.getByRole("button", { name: "後で" }));
+    await expect(args.onLater).toHaveBeenCalled();
+  },
+};
