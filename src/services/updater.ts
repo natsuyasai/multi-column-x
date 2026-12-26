@@ -73,7 +73,10 @@ function createMobileUpdater(): Updater {
     async check() {
       const current = await getVersion();
       const release = await fetchLatestRelease();
-      if (!release || !isNewerVersion(release.version, current)) return null;
+      if (!isNewerVersion(release.version, current)) return null;
+      if (!release.apkUrl) {
+        throw new Error(`release ${release.version} has no APK asset`);
+      }
       apkUrl = release.apkUrl;
       apkSha256 = release.apkSha256 ?? null;
       return { version: release.version, notes: release.notes };
