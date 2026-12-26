@@ -60,10 +60,10 @@
   border-radius: t.$radius-sm;
 }
 
+// 最小幅の列でも2桁の列番号が読めるよう、見出しの周りに間隔を取らない
 .laneHeader {
   display: flex;
   align-items: center;
-  gap: t.$space-1;
 
   @include m.android-button-gap;
 }
@@ -73,10 +73,9 @@
   flex: 1;
   min-width: 0;
   height: 1.5rem;
-  // 1段6列の幅でも列番号が読めるよう、左右の余白は持たせない
   padding: 0;
   background: transparent;
-  border: 1px solid transparent;
+  border: none;
   border-radius: t.$radius-sm;
   color: var(--mcx-text-muted);
   cursor: grab;
@@ -86,7 +85,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   touch-action: none;
-  @include m.transition-base(color, border-color, background-color);
+  @include m.transition-base(color, background-color);
   @include m.android-tap-target;
 
   @include m.hover-capable {
@@ -116,7 +115,7 @@
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  width: 1.5rem;
+  width: 1.25rem;
   height: 1.5rem;
   padding: 0;
   background: var(--mcx-surface);

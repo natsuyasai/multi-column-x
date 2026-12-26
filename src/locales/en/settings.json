@@ -242,7 +242,7 @@
     }
   },
   "layout": {
-    "colHeader": "Column {{col}}",
+    "colHeader": "Col {{col}}",
     "unassign": "Unassign",
     "unassigned": "Unassigned",
     "none": "None",

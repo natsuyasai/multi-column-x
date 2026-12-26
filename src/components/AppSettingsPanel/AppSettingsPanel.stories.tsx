@@ -1728,3 +1728,56 @@ export const NarrowElevenLanes: Story = {
     }
   },
 };
+
+/** 11列が最小幅で1段に並ぶ幅で、どの列の見出しも省略されないことを確かめる */
+async function expectLaneTitlesNotTruncated(
+  canvasElement: HTMLElement,
+  categoryName: RegExp,
+) {
+  const restoreViewport = await narrowViewport(1240, 600);
+  const restoreReset = installAppReset();
+  try {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      await canvas.findByRole("button", { name: categoryName }),
+    );
+    const lanes = Array.from({ length: 11 }, (_, i) =>
+      canvas.getByTestId(`lane-${i + 1}`),
+    );
+    await expect(new Set(lanes.map((lane) => lane.offsetTop)).size).toBe(1);
+    const truncated = lanes
+      .map((lane) => lane.querySelector("button") as HTMLElement)
+      .filter((title) => title.scrollWidth > title.clientWidth)
+      .map(
+        (title) =>
+          `${title.textContent}: ${title.scrollWidth} > ${title.clientWidth}`,
+      );
+    await expect(truncated).toEqual([]);
+  } finally {
+    restoreReset();
+    await restoreViewport();
+  }
+}
+
+export const OneRowElevenLanes: Story = {
+  name: "11列が1段に並ぶ幅でも列の見出しが省略されない",
+  args: { columns: elevenLaneColumns },
+  play: async ({ canvasElement }) => {
+    await expectLaneTitlesNotTruncated(canvasElement, /^カラム配置/);
+  },
+};
+
+export const OneRowElevenLanesEnglish: Story = {
+  name: "英語表示でも11列の列の見出しが省略されない",
+  args: { columns: elevenLaneColumns },
+  decorators: [
+    (Story) => {
+      // グローバル decorator が適用する locale より後に評価されるため、ここで英語を強制する
+      void i18n.changeLanguage("en");
+      return <Story />;
+    },
+  ],
+  play: async ({ canvasElement }) => {
+    await expectLaneTitlesNotTruncated(canvasElement, /^Column layout/i);
+  },
+};
