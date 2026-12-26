@@ -6,7 +6,7 @@ import {
 } from "@/lib/columnBuildRegistry";
 import {
   buildColumnScaleScript,
-  syncColumnScaleOnBuild,
+  startColumnScaleSync,
 } from "@/services/columnScaleSync";
 import { evalInColumn } from "@/services/columnWebview";
 import type { ColumnScale } from "@/types";
@@ -17,7 +17,7 @@ vi.mock("@/services/columnWebview", () => ({
 
 const mockEval = vi.mocked(evalInColumn);
 
-describe("syncColumnScaleOnBuild", () => {
+describe("startColumnScaleSync", () => {
   let scale: ColumnScale | null;
   let stop: () => void;
 
@@ -26,7 +26,7 @@ describe("syncColumnScaleOnBuild", () => {
     mockEval.mockClear();
     resetColumnBuildRegistry();
     scale = "large";
-    stop = syncColumnScaleOnBuild(() => scale);
+    stop = startColumnScaleSync(() => scale).stop;
   });
 
   afterEach(() => {
@@ -124,7 +124,12 @@ describe("buildColumnScaleScript", () => {
   /** hostname のページで、loadedAt に読み込みを始めたカラムとしてスクリプトを実行する */
   async function run(
     profile: Profile,
-    { hostname = "x.com", loadedAt = 0, now = 1_000 } = {},
+    {
+      hostname = "x.com",
+      loadedAt = 0,
+      now = 1_000,
+      session = new Map<string, string>(),
+    } = {},
   ) {
     const reload = vi.fn();
     const open = vi.fn(() => {
@@ -148,21 +153,23 @@ describe("buildColumnScaleScript", () => {
       },
       open,
     };
-    const localStorage = {
-      getItem: (k: string) => profile.storage.get(k) ?? null,
-      setItem: (k: string, v: unknown) => profile.storage.set(k, String(v)),
-    };
+    const storageOf = (map: Map<string, string>) => ({
+      getItem: (k: string) => map.get(k) ?? null,
+      setItem: (k: string, v: unknown) => map.set(k, String(v)),
+    });
     new Function(
       "indexedDB",
       "location",
       "localStorage",
+      "sessionStorage",
       "performance",
       "Date",
       buildColumnScaleScript("large"),
     )(
       indexedDB,
       { hostname, reload },
-      localStorage,
+      storageOf(profile.storage),
+      storageOf(session),
       { timeOrigin: loadedAt },
       { now: () => now },
     );
@@ -189,6 +196,16 @@ describe("buildColumnScaleScript", () => {
     await run(profile, { loadedAt: 0, now: 1_000 });
     const { reload } = await run(profile, { loadedAt: 900, now: 2_000 });
     expect(reload).toHaveBeenCalledOnce();
+  });
+
+  it("端末の時計が戻って書き込み時刻が未来になっても再読み込みは1回だけになる", async () => {
+    const profile = createProfile({ local: { scale: "default" } });
+    await run(profile, { loadedAt: 0, now: 9_000 });
+    const session = new Map<string, string>();
+    const first = await run(profile, { loadedAt: 2_000, session });
+    const second = await run(profile, { loadedAt: 3_000, session });
+    expect(first.reload).toHaveBeenCalledOnce();
+    expect(second.reload).not.toHaveBeenCalled();
   });
 
   it("アプリが書き込んでいない保存値が既に同じなら再読み込みしない", async () => {

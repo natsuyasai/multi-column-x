@@ -8,10 +8,7 @@ import { platform } from "@tauri-apps/plugin-os";
 import { useEffect, useRef, useState } from "react";
 import { IPC_COMMANDS } from "@/constants/ipc";
 import { logError } from "@/lib/log";
-import {
-  sendColumnScale,
-  syncColumnScaleOnBuild,
-} from "@/services/columnScaleSync";
+import { startColumnScaleSync } from "@/services/columnScaleSync";
 import type { Column, ColumnScale } from "@/types";
 
 interface UseAppBootstrapArgs {
@@ -45,17 +42,20 @@ function useColumnScale(
   // （x.com 側で利用者が選んだサイズを上書きしないため）。
   const scaleForNewColumnsRef = useRef<ColumnScale | null>(null);
 
-  useEffect(
-    () => syncColumnScaleOnBuild(() => scaleForNewColumnsRef.current),
-    [],
-  );
+  const syncRef = useRef<ReturnType<typeof startColumnScaleSync> | null>(null);
+
+  useEffect(() => {
+    const sync = startColumnScaleSync(() => scaleForNewColumnsRef.current);
+    syncRef.current = sync;
+    return sync.stop;
+  }, []);
 
   useEffect(() => {
     if (!isLoaded) return;
     if (scale !== "default" || scaleForNewColumnsRef.current !== null) {
       scaleForNewColumnsRef.current = scale;
     }
-    columns.forEach((column) => sendColumnScale(column.id, scale));
+    columns.forEach((column) => syncRef.current?.apply(column.id, scale));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- scale / isLoaded 変化時のみ適用し、columns 変化では再適用しない
   }, [scale, isLoaded]);
 }

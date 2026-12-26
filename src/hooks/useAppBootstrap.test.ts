@@ -7,7 +7,7 @@ import {
 } from "@/lib/columnBuildRegistry";
 import { buildColumnScaleScript } from "@/services/columnScaleSync";
 import { evalInColumn } from "@/services/columnWebview";
-import type { ColumnScale } from "@/types";
+import type { Column, ColumnScale } from "@/types";
 
 vi.mock("@tauri-apps/api/app", () => ({
   getVersion: vi.fn(async () => "1.0.0"),
@@ -110,7 +110,10 @@ describe("useAppBootstrap（新しく作られたカラムの表示サイズ）"
     vi.useRealTimers();
   });
 
-  function setup(initial: { isLoaded: boolean; columnScale: ColumnScale }) {
+  function setup(
+    initial: { isLoaded: boolean; columnScale: ColumnScale },
+    columns: Column[] = [],
+  ) {
     return renderHook(
       ({ isLoaded, columnScale }) =>
         useAppBootstrap({
@@ -120,7 +123,7 @@ describe("useAppBootstrap（新しく作られたカラムの表示サイズ）"
           isLoaded,
           restoreColumns: async () => {},
           topBarHeight: 32,
-          columns: [],
+          columns,
           columnScale,
         }),
       { initialProps: initial },
@@ -162,6 +165,23 @@ describe("useAppBootstrap（新しく作られたカラムの表示サイズ）"
     expect(scriptsSentAfterBuild()).toEqual([
       buildColumnScaleScript("default"),
     ]);
+  });
+
+  it("表示サイズを変えると今あるカラムへすぐに送り、書き込みと行き違ったページのために時間をおいて送り直す", () => {
+    const column = { id: "col-1" } as Column;
+    const { rerender } = setup({ isLoaded: true, columnScale: "default" }, [
+      column,
+    ]);
+    vi.advanceTimersByTime(60_000);
+    vi.mocked(evalInColumn).mockClear();
+
+    rerender({ isLoaded: true, columnScale: "large" });
+    expect(evalInColumn).toHaveBeenCalledExactlyOnceWith(
+      "col-1",
+      buildColumnScaleScript("large"),
+    );
+    vi.advanceTimersByTime(60_000);
+    expect(vi.mocked(evalInColumn).mock.calls.length).toBeGreaterThan(1);
   });
 
   it("設定の読み込みで値が決まっただけなら変わったとみなさない", () => {
