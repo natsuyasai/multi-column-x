@@ -212,7 +212,9 @@ pub async fn open_compose_window(
             }
             ComposeAction::Replace { old_label } => {
                 // 退避中（hide）の旧常駐でも破棄する（Kotlin 側 removePopupWebView の退避分対応）。
-                crate::android_bridge::remove_popup_webview(&old_label).ok();
+                if let Err(e) = crate::android_bridge::remove_popup_webview(&old_label) {
+                    log::warn!("failed to remove the previous native compose webview: {e}");
+                }
             }
             ComposeAction::CreateNew => {}
         }

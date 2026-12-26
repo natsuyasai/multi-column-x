@@ -805,9 +805,13 @@ pub async fn close_popup_window(
             crate::state::is_persistent_compose_label(guard.as_ref(), &label)
         };
         if is_persistent_compose {
-            crate::android_bridge::hide_popup_webview(&label).ok();
+            if let Err(e) = crate::android_bridge::hide_popup_webview(&label) {
+                log::warn!("failed to hide the native compose webview: {e}");
+            }
         } else {
-            crate::android_bridge::remove_popup_webview(&label).ok();
+            if let Err(e) = crate::android_bridge::remove_popup_webview(&label) {
+                log::warn!("failed to remove the native popup webview: {e}");
+            }
         }
         return Ok(());
     }
