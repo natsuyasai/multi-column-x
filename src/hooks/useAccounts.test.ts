@@ -28,6 +28,9 @@ vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(),
 }));
 
+const mockPlatform = vi.hoisted(() => vi.fn(() => "windows"));
+vi.mock("@tauri-apps/plugin-os", () => ({ platform: mockPlatform }));
+
 // listen に渡されたコールバックを捕捉して手動発火できるようにする
 const listenCallbacks = new Map<
   string,
@@ -559,6 +562,29 @@ describe("useAccounts confirmRemoval（カラム削除・削除保留の記録�
     });
 
     expect(result.current.accountNotice?.title).toBe("アカウントの削除");
+  });
+
+  it("Linux で保存先の削除に失敗したときは、設定画面ではなく次の起動での自動削除を案内する", async () => {
+    // Linux の設定画面は、この起動で手放したフォルダを再実行の対象に出さない
+    mockPlatform.mockReturnValue("linux");
+    setupAccountsAndColumns();
+    mockInvoke.mockImplementation(async (cmd) => {
+      if (cmd === "delete_account_data") throw new Error("locked");
+      return undefined;
+    });
+    const { result } = renderHook(() => useAccounts());
+
+    act(() => {
+      result.current.removeAccount("acc-1");
+    });
+    await act(async () => {
+      await result.current.confirmRemoval();
+    });
+    mockPlatform.mockReturnValue("windows");
+
+    expect(result.current.accountNotice?.message).toBe(
+      "アカウントのデータフォルダを削除できませんでした。次にアプリを起動したときに、自動でもう一度削除します。",
+    );
   });
 
   it("保存先の削除に成功したときは通知されず再実行対象に記録されない", async () => {

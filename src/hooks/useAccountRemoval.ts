@@ -3,6 +3,7 @@
 import { useCallback } from "react";
 import i18n from "@/i18n";
 import { isActiveDataDirectory } from "@/lib/dataDirectoryGuard";
+import { currentPlatformName } from "@/lib/extensionsSupport";
 import { logError } from "@/lib/log";
 import { removeColumnWebview } from "@/services/columnWebview";
 import { takeLeftoverDataDirectory } from "@/store/leftoverDataDirectories";
@@ -88,7 +89,11 @@ export function useAccountRemoval({
       addPendingDataDirectoryDeletion(pending.dataDirectory);
       setAccountNotice({
         title: i18n.t("accounts:notice.removeFailedTitle"),
-        message: i18n.t("accounts:notice.removeFailedMessage"),
+        // Linux の設定画面は、この起動で手放したフォルダを再実行の対象に出さない
+        message:
+          currentPlatformName() === "linux"
+            ? i18n.t("accounts:notice.removeFailedRetryOnLaunchMessage")
+            : i18n.t("accounts:notice.removeFailedMessage"),
       });
     }
 
