@@ -52,7 +52,7 @@ In the "Backup" category you can export and restore your settings ([Backup and r
 Swipe left or right on the swipe area near the tab bar to switch to the adjacent column.
 You can adjust whether it is enabled, the height of the area, and its opacity under App settings → "Android" → **"Mobile: swipe to switch"**.
 
-You can change the column order in the "Column layout" category in the app settings.
+You can change the column order in the "Column layout" category in the app settings. After you reorder, "Column layout" gets the unapplied mark, and **"Apply"** at the bottom applies it (together with changes in other categories). **"Revert"** restores the order you had when you opened the settings.
 
 ![The Android Column layout category](../images/android-column-layout-tab.png)
 

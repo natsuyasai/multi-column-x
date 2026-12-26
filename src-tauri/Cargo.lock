@@ -2513,7 +2513,7 @@ dependencies = [
 
 [[package]]
 name = "multicolumnx"
-version = "0.11.3"
+version = "0.12.0"
 dependencies = [
  "bzip2",
  "gtk",

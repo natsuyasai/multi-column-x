@@ -56,6 +56,9 @@ pub fn is_persistent_compose_label(compose: Option<&ComposeSession>, label: &str
 pub struct AppState {
     pub registry: Mutex<WebviewRegistry>,
     pub compose: Mutex<Option<ComposeSession>>,
+    /// 投稿ウィンドウのピンの値の写し。保存元はメインウィンドウの設定で、未受信なら None。
+    #[cfg(desktop)]
+    pub compose_keep_open: Mutex<Option<bool>>,
     /// 現在追跡中の公式設定ポップアップのラベル（アカウント切替時は新ラベルへ付け替える。
     /// 実際に破棄された時点でこのラベルと一致すれば OFFICIAL_SETTINGS_POPUP_CLOSED を emit する）。
     pub official_settings_popup_label: Mutex<Option<String>>,
@@ -74,6 +77,8 @@ impl AppState {
                 entries: HashMap::new(),
             }),
             compose: Mutex::new(None),
+            #[cfg(desktop)]
+            compose_keep_open: Mutex::new(None),
             official_settings_popup_label: Mutex::new(None),
             #[cfg(desktop)]
             last_focused_popup_label: Mutex::new(None),

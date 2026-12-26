@@ -274,6 +274,7 @@ impl Default for GlobalSettingsData {
             default_scroll_pos_restore_enabled: false,
             default_column_custom_css: String::new(),
             popup_esc_close_enabled: true,
+            compose_keep_open: true,
             video_auto_play_stop_enabled: true,
             image_popup_enabled: true,
             video_popup_enabled: true,
@@ -386,6 +387,9 @@ pub struct GlobalSettingsData {
     pub default_auto_reload_interval: u32,
     #[serde(rename = "popupEscCloseEnabled")]
     pub popup_esc_close_enabled: bool,
+    /// 投稿後も投稿ウィンドウを開いておくか（PC のみ）。以前の版の設定にはキーが無いため既定は true
+    #[serde(rename = "composeKeepOpen")]
+    pub compose_keep_open: bool,
     #[serde(rename = "videoAutoPlayStopEnabled")]
     pub video_auto_play_stop_enabled: bool,
     #[serde(rename = "imagePopupEnabled")]
@@ -1206,6 +1210,18 @@ mod tests {
             GlobalSettingsData::default().popup_window_bounds_mode,
             PopupWindowBoundsMode::Fixed
         );
+    }
+
+    #[test]
+    fn 保存された値が無いときピンはオンになる_設定をまだ保存していない() {
+        assert!(AppSettingsData::default().global_settings.compose_keep_open);
+    }
+
+    #[test]
+    fn 保存された値が無いときピンはオンになる_以前の版の設定にキーが無い() {
+        let json = serde_json::json!({ "theme": "dark" });
+        let gs: GlobalSettingsData = serde_json::from_value(json).unwrap();
+        assert!(gs.compose_keep_open);
     }
 
     #[test]

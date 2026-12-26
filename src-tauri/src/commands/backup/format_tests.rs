@@ -899,3 +899,36 @@ fn バックアップのエラーjsonに日本語の文章が含まれない() {
         assert!(text.is_ascii(), "ASCII のみ: {text}");
     }
 }
+
+#[test]
+fn 保存された値が無いときピンはオンになる_復元するバックアップにキーが無い() {
+    let mut v = envelope(vec![]);
+    v["globalSettings"] = json!({ "theme": "dark" });
+    let bytes = serde_json::to_vec(&v).unwrap();
+    let parsed = parse_backup(&bytes).expect("読み込める");
+
+    let current = GlobalSettingsData {
+        compose_keep_open: false,
+        ..GlobalSettingsData::default()
+    };
+    let restored = parsed.global_settings.apply_onto(&current);
+
+    assert!(restored.compose_keep_open);
+}
+
+#[test]
+fn ピンの値はバックアップに含まれて復元される() {
+    let mut settings = sample_settings();
+    settings.global_settings.compose_keep_open = false;
+
+    let file = build_export(&settings, "1.0.0", "2026-01-01T00:00:00Z");
+    let out: Value = serde_json::to_value(&file).unwrap();
+    assert_eq!(out["globalSettings"]["composeKeepOpen"], json!(false));
+
+    let bytes = serde_json::to_vec(&file).unwrap();
+    let parsed = parse_backup(&bytes).expect("読み込める");
+    let restored = parsed
+        .global_settings
+        .apply_onto(&GlobalSettingsData::default());
+    assert!(!restored.compose_keep_open);
+}

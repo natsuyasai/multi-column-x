@@ -333,10 +333,13 @@
 
   // 旧 DOM の新着ピル: 投稿を含まないセル内の button[type=button]（UserCell・ぼかし切替は除く）
   function isLegacyPillButton(button: Element): boolean {
-    if (button.getAttribute("data-testid") === "UserCell") return false;
+    const testId = button.getAttribute("data-testid") ?? "";
+    if (testId === "UserCell" || /-(un)?follow$/.test(testId)) return false;
     if (button.hasAttribute("data-mcx-blur-toggle")) return false;
     const cell = button.closest(LEGACY_CELL_SELECTOR);
     if (!cell || cell.querySelector('article, [role="article"]')) return false;
+    // おすすめユーザー欄は投稿を持たないので、行（UserCell）の中のフォローボタンを除く
+    if (cell.querySelector('[data-testid="UserCell"]')) return false;
     return cell.closest(TIMELINE_SECTION_SELECTOR) !== null;
   }
 
@@ -355,6 +358,8 @@
     if (button.hasAttribute("data-mcx-blur-toggle")) return false;
     if (button.closest('[role="article"], article')) return false;
     if (button.closest(LEGACY_CELL_SELECTOR)) return false;
+    // ユーザーの行の中のボタンはフォローなので、押すと意図しないフォローになる
+    if (button.closest('[data-testid="UserCell"], [role="link"]')) return false;
     return !isInPostList(button);
   }
 

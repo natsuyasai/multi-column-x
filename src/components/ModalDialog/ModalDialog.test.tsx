@@ -83,6 +83,28 @@ describe("ModalDialog", () => {
     }
   });
 
+  it("passEscapeがtrueの間はEscapeをdocumentへ伝え、onEscapeを呼ばない", () => {
+    const onEscape = vi.fn();
+    const onDocumentKeyDown = vi.fn();
+    document.addEventListener("keydown", onDocumentKeyDown);
+    try {
+      render(
+        <ModalDialog aria-label="x" onEscape={onEscape} passEscape={() => true}>
+          <button>ボタン</button>
+        </ModalDialog>,
+      );
+      const notCancelled = fireEvent.keyDown(
+        screen.getByRole("button", { name: "ボタン" }),
+        { key: "Escape" },
+      );
+      expect(onEscape).not.toHaveBeenCalled();
+      expect(onDocumentKeyDown).toHaveBeenCalledTimes(1);
+      expect(notCancelled).toBe(false); // UA の cancel は止める
+    } finally {
+      document.removeEventListener("keydown", onDocumentKeyDown);
+    }
+  });
+
   it("子の部品が先にEscapeを処理済み(preventDefault済み)ならonEscapeを呼ばない", () => {
     const onEscape = vi.fn();
     render(
@@ -109,6 +131,21 @@ describe("ModalDialog", () => {
     const cancel = new Event("cancel", { cancelable: true });
     fireEvent(dialog, cancel);
     expect(onEscape).toHaveBeenCalledTimes(1);
+    expect(cancel.defaultPrevented).toBe(true);
+  });
+
+  it("passEscapeがtrueの間はネイティブのcancelイベントでもonEscapeを呼ばず、自動closeは抑止される", () => {
+    const onEscape = vi.fn();
+    render(
+      <ModalDialog
+        aria-label="x"
+        onEscape={onEscape}
+        passEscape={() => true}
+      />,
+    );
+    const cancel = new Event("cancel", { cancelable: true });
+    fireEvent(screen.getByRole("dialog"), cancel);
+    expect(onEscape).not.toHaveBeenCalled();
     expect(cancel.defaultPrevented).toBe(true);
   });
 

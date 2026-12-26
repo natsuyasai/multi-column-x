@@ -4,7 +4,6 @@ import { useTabListKeyboard } from "@/hooks/useTabListKeyboard";
 import styles from "./AppSettingsPanel.module.scss";
 import {
   groupCategories,
-  type DraftCategoryId,
   type SettingsCategoryDef,
   type SettingsCategoryId,
 } from "./settingsCategories";
@@ -45,12 +44,14 @@ export const CategoryStatusMark: React.FC<{
 interface SettingsCategoryNavProps {
   categories: readonly SettingsCategoryDef[];
   current: SettingsCategoryId;
-  dirty: ReadonlySet<DraftCategoryId>;
+  dirty: ReadonlySet<SettingsCategoryId>;
   /** 入力エラーの印を付けるカテゴリ。無ければ null */
   errorCategory: SettingsCategoryId | null;
   /** ナビ項目の DOM id を作る（ページ本文の aria-labelledby から参照する） */
   itemId: (id: SettingsCategoryId) => string;
   onSelect: (id: SettingsCategoryId) => void;
+  /** 項目を押したとき（矢印キーでの移動では呼ばない） */
+  onItemClick?: () => void;
 }
 
 /** デスクトップ用のサイドナビ。分類見出しの下にカテゴリのボタンを並べる */
@@ -61,6 +62,7 @@ export const SettingsCategoryNav: React.FC<SettingsCategoryNavProps> = ({
   errorCategory,
   itemId,
   onSelect,
+  onItemClick,
 }) => {
   const { t } = useTranslation();
   const ids = categories.map((c) => c.id);
@@ -91,13 +93,16 @@ export const SettingsCategoryNav: React.FC<SettingsCategoryNavProps> = ({
                     aria-current={selected ? "page" : undefined}
                     tabIndex={selected ? 0 : -1}
                     data-autofocus={selected ? "" : undefined}
-                    onClick={() => onSelect(c.id)}
+                    onClick={() => {
+                      onSelect(c.id);
+                      onItemClick?.();
+                    }}
                     onKeyDown={onKeyDown}
                   >
                     <span>{t(`settings:panel.categories.${c.id}.label`)}</span>
                     <CategoryStatusMark
                       error={errorCategory === c.id}
-                      unapplied={dirty.has(c.id as DraftCategoryId)}
+                      unapplied={dirty.has(c.id)}
                     />
                   </button>
                 </li>

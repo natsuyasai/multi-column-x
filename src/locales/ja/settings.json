@@ -12,7 +12,8 @@
       "cancel": "キャンセル",
       "apply": "適用",
       "close": "閉じる",
-      "back": "戻る"
+      "back": "戻る",
+      "revert": "元に戻す"
     },
     "nav": {
       "label": "設定のカテゴリ",
@@ -50,7 +51,7 @@
       },
       "layout": {
         "label": "カラム配置",
-        "desc": "列数・並び順・高さ"
+        "desc": "列の配置・並び順・高さ"
       },
       "presets": {
         "label": "プリセット",
@@ -79,12 +80,15 @@
     },
     "notices": {
       "notificationsOff": "通知オフ"
-    }
+    },
+    "changedCount": "変更 {{count}}件",
+    "unassignedBlocked": "未割当が{{count}}件あるため適用できません"
   },
   "general": {
     "popup": {
       "title": "ポップアップウィンドウ",
       "escClose": "Escキーで閉じる",
+      "composeKeepOpen": "投稿後も投稿ウィンドウを開いておく",
       "boundsMode": {
         "label": "ポップアップの位置とサイズ",
         "options": {
@@ -238,25 +242,33 @@
     }
   },
   "layout": {
-    "gridCols": "列数:",
     "colHeader": "列 {{col}}",
-    "cellLabel": "列{{col}}行{{row}}のセル",
-    "heightEven": "均等",
     "unassign": "割り当て解除",
-    "placeHere": "← ここに配置",
-    "addRow": "+ 行を追加",
     "unassigned": "未割当",
     "none": "なし",
-    "pendingHint": "クリックして列 {{col}} の行 {{row}} に配置",
-    "heightTitle": "高さ設定 — {{label}}",
+    "pendingHint": "列{{col}}に割り当てるカラムを選んでください",
     "heightAuto": "均等（自動）",
-    "heightFixed": "固定:",
+    "heightFixed": "固定",
     "heightValue": "高さの値",
     "heightUnit": "高さの単位",
     "dragReorder": "ドラッグして並び替え",
     "moveUp": "上へ",
     "moveDown": "下へ",
-    "orderLabel": "表示順序"
+    "orderLabel": "表示順序",
+    "addLane": "列を追加",
+    "removeLane": "列{{col}}を削除",
+    "addToLane": "列{{col}}に割り当て",
+    "popoverLabel": "{{label}}の設定",
+    "heightInvalid": "1以上の整数を入力してください（%は100まで）",
+    "changed": "変更",
+    "origin": "列{{col}} {{row}}行目",
+    "dnd": {
+      "instructions": "Spaceで移動を開始し、矢印キーで移動先を選び、Spaceで確定します。Escで取り消します",
+      "picked": "{{name}}の移動を開始しました",
+      "over": "移動先: {{name}}",
+      "dropped": "{{name}}を移動しました",
+      "cancelled": "移動を取り消しました"
+    }
   },
   "presets": {
     "saveTitle": "現在のレイアウトを保存",

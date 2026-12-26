@@ -153,8 +153,16 @@
       return true;
     }
 
+    // 投稿ウィンドウは、X がページ全体を作り直しても下部バーを残す（compose_toolbar_keeper.ts）。
+    // 余白のスタイルも一緒に消えるので付け直す。
+    function restoreStyleInComposeWindow(): void {
+      if (window.__mcxComposeMode !== "window" || style.isConnected) return;
+      (document.head ?? document.documentElement).appendChild(style);
+    }
+
     // 自分の data 属性は監視しない（自己発火を防ぐ）。
     const observer = new MutationObserver((mutations) => {
+      restoreStyleInComposeWindow();
       if (deferWhileHidden()) return;
       mutations.forEach((mutation) => {
         if (mutation.type === "attributes") {

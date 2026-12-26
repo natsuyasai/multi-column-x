@@ -16,6 +16,9 @@
     "close_popup_window",
     "switch_popup_session",
     "open_compose_window",
+    "get_compose_keep_open",
+    "set_compose_keep_open",
+    "sync_compose_keep_open",
     "open_add_account_window",
     "reauth_account_window",
     "delete_account_data",
@@ -70,7 +73,9 @@
     "MOBILE_SWIPE_DOUBLE_TAP": "mobile-swipe-double-tap",
     "MOBILE_COLUMN_TOUCHED": "mobile-column-touched",
     "WEBVIEW_OFFICIAL_SETTINGS_CAPTURED": "webview-official-settings-captured",
-    "OFFICIAL_SETTINGS_POPUP_CLOSED": "official-settings-popup-closed"
+    "OFFICIAL_SETTINGS_POPUP_CLOSED": "official-settings-popup-closed",
+    "COMPOSE_KEEP_OPEN_REQUESTED": "compose-keep-open-requested",
+    "COMPOSE_KEEP_OPEN_CHANGED": "compose-keep-open-changed"
   },
   "labels": {
     "MAIN": "main",
@@ -89,6 +94,7 @@
     "MCX_LANG": "__mcxLang",
     "MCX_I18N": "__mcxI18n",
     "MCX_MEDIA_PREVIEW_ENABLED": "__mcxMediaPreviewEnabled",
-    "MCX_MEDIA_PREVIEW_ANDROID": "__mcxMediaPreviewAndroid"
+    "MCX_MEDIA_PREVIEW_ANDROID": "__mcxMediaPreviewAndroid",
+    "MCX_COMPOSE_MODE": "__mcxComposeMode"
   }
 }

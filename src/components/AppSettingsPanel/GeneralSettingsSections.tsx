@@ -66,7 +66,7 @@ interface FilterSettingsSectionsProps extends SectionProps {
 
 /**
  * ポップアップウィンドウ設定セクション。
- * Esc で閉じる・位置とサイズ（メインウィンドウに合わせる / 前回の位置とサイズを復元）は PC のみ表示する
+ * Esc で閉じる・投稿後も開いておく・位置とサイズ（メインウィンドウに合わせる / 前回の位置とサイズを復元）は PC のみ表示する
  */
 export const PopupSettingsSection: React.FC<
   SectionProps & { isMobile: boolean }
@@ -81,6 +81,9 @@ export const PopupSettingsSection: React.FC<
         <>
           <DraftCheckbox draft={draft} set={set} field="popupEscCloseEnabled">
             {t("settings:general.popup.escClose")}
+          </DraftCheckbox>
+          <DraftCheckbox draft={draft} set={set} field="composeKeepOpen">
+            {t("settings:general.popup.composeKeepOpen")}
           </DraftCheckbox>
           <div className={styles.scaleRow}>
             <span className={styles.scaleLabel}>

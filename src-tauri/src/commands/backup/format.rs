@@ -244,6 +244,8 @@ pub struct BackupGlobalSettings {
     pub default_auto_reload_interval: u32,
     #[serde(rename = "popupEscCloseEnabled")]
     pub popup_esc_close_enabled: bool,
+    #[serde(rename = "composeKeepOpen")]
+    pub compose_keep_open: bool,
     #[serde(rename = "videoAutoPlayStopEnabled")]
     pub video_auto_play_stop_enabled: bool,
     #[serde(rename = "imagePopupEnabled")]
@@ -340,6 +342,7 @@ impl From<&GlobalSettingsData> for BackupGlobalSettings {
             default_auto_reload_enabled: g.default_auto_reload_enabled,
             default_auto_reload_interval: g.default_auto_reload_interval,
             popup_esc_close_enabled: g.popup_esc_close_enabled,
+            compose_keep_open: g.compose_keep_open,
             video_auto_play_stop_enabled: g.video_auto_play_stop_enabled,
             image_popup_enabled: g.image_popup_enabled,
             video_popup_enabled: g.video_popup_enabled,
@@ -402,6 +405,7 @@ impl BackupGlobalSettings {
             default_auto_reload_enabled: self.default_auto_reload_enabled,
             default_auto_reload_interval: self.default_auto_reload_interval,
             popup_esc_close_enabled: self.popup_esc_close_enabled,
+            compose_keep_open: self.compose_keep_open,
             video_auto_play_stop_enabled: self.video_auto_play_stop_enabled,
             image_popup_enabled: self.image_popup_enabled,
             video_popup_enabled: self.video_popup_enabled,

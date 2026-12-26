@@ -208,7 +208,7 @@ fn script_parts(params: &InitScriptParams) -> Vec<Cow<'static, str>> {
     let sidebar_hide = include_str!("sidebar_hide.js");
     let mobile_area_hide = include_if(params.is_mobile, include_str!("mobile_area_hide.js"));
     let notification_header_hide = include_str!("notification_header_hide.js");
-    let compose_only = include_if(params.compose_only_enabled, include_str!("compose_only.js"));
+    let compose_only = compose_column_script(params.compose_only_enabled, params.is_mobile);
     let video_long_press_menu = include_str!("video_long_press_menu.js");
     // 拡大表示。PC はホバー、Android は長押しで、どちらで動くかはエントリが目印を見て決める
     let media_preview = include_if(
@@ -251,12 +251,29 @@ fn script_parts(params: &InitScriptParams) -> Vec<Cow<'static, str>> {
         Cow::Borrowed(sidebar_hide),
         Cow::Borrowed(mobile_area_hide),
         Cow::Borrowed(notification_header_hide),
-        Cow::Borrowed(compose_only),
+        compose_only,
         Cow::Borrowed(video_long_press_menu),
         Cow::Borrowed(media_preview),
         Cow::Borrowed(api_rate_limit_monitor),
         Cow::Borrowed(emoji_font_fix_script(params.emoji_font_fix_enabled)),
     ]
+}
+
+/// 投稿カラムで投稿欄だけを表示するスクリプト。Android は従来の compose_only のまま、
+/// PC は共有ハブ（compose_dom）と投稿ウィンドウと共通のスポットライトを使う。
+fn compose_column_script(enabled: bool, is_mobile: bool) -> Cow<'static, str> {
+    if !enabled {
+        return Cow::Borrowed("");
+    }
+    if is_mobile {
+        return Cow::Borrowed(include_str!("compose_only.js"));
+    }
+    Cow::Owned(format!(
+        "\n;window.{}=\"column\";\n{}\n{}",
+        globals::MCX_COMPOSE_MODE,
+        include_str!("compose_dom.js"),
+        include_str!("compose_spotlight.js")
+    ))
 }
 
 /// Linux（WebKitGTK）で X のページの ASCII（数字・#・スペース）が Noto Color Emoji で描かれ、
@@ -343,6 +360,21 @@ pub fn popup_media_preview_script(label_prefix: &str, enabled: bool, is_mobile: 
     )
 }
 
+/// PC の投稿ウィンドウの起動スクリプトにだけ足す断片（投稿欄だけの表示と下部バーの操作）。
+/// 通常のポップアップと、同じラベルを使う Android・iOS の投稿画面には足さない。
+pub fn compose_window_script(label_prefix: &str, is_desktop: bool) -> String {
+    if !is_desktop || label_prefix != crate::ipc_constants::labels::COMPOSE_PREFIX {
+        return String::new();
+    }
+    format!(
+        "\n;window.{}=\"window\";\n{}\n{}\n{}",
+        globals::MCX_COMPOSE_MODE,
+        include_str!("compose_dom.js"),
+        include_str!("compose_spotlight.js"),
+        include_str!("compose_window.js")
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -424,6 +456,42 @@ mod tests {
         // 拡大表示以外のポップアップの起動スクリプトには含まれない
         let base = build_popup_init_script("[]", "acc1", "", true, "ja");
         assert!(!base.contains(MEDIA_PREVIEW_MARKER));
+    }
+
+    const COMPOSE_WINDOW_MARKERS: [&str; 4] = [
+        "window.__mcxComposeMode=\"window\";",
+        "window.__mcxComposeDom = {",
+        "mcx-compose-spotlight",
+        "tv-compose-back-button",
+    ];
+
+    #[test]
+    fn 投稿ウィンドウの追加スクリプトはpcの投稿ウィンドウにだけ入る() {
+        use crate::ipc_constants::labels::{COMPOSE_PREFIX, POPUP_PREFIX};
+
+        let script = compose_window_script(COMPOSE_PREFIX, true);
+        for marker in COMPOSE_WINDOW_MARKERS {
+            assert!(script.contains(marker), "{marker}");
+        }
+        assert_eq!(compose_window_script(COMPOSE_PREFIX, false), "");
+        assert_eq!(compose_window_script(POPUP_PREFIX, true), "");
+        assert_eq!(compose_window_script(POPUP_PREFIX, false), "");
+
+        let base = build_popup_init_script("[]", "acc1", "", true, "ja");
+        for marker in [COMPOSE_WINDOW_MARKERS[0], COMPOSE_WINDOW_MARKERS[3]] {
+            assert!(!base.contains(marker), "{marker}");
+        }
+    }
+
+    #[test]
+    fn modeの定義は投稿ウィンドウの他のスクリプトより前にある() {
+        let script = compose_window_script(crate::ipc_constants::labels::COMPOSE_PREFIX, true);
+
+        let positions: Vec<usize> = COMPOSE_WINDOW_MARKERS
+            .iter()
+            .map(|marker| script.find(marker).expect(marker))
+            .collect();
+        assert!(positions.windows(2).all(|pair| pair[0] < pair[1]));
     }
 
     fn default_params() -> InitScriptParams<'static> {
@@ -824,18 +892,53 @@ mod tests {
         assert!(script.contains("multi-column-x-notification-header-hide"));
     }
 
-    #[test]
-    fn compose_only_enabledがtrueのとき投稿専用スクリプトが含まれる() {
+    const ANDROID_COMPOSE_MARKER: &str = "mcx-compose-only";
+    const DESKTOP_COMPOSE_MARKERS: [&str; 3] = [
+        "window.__mcxComposeMode=\"column\";",
+        "window.__mcxComposeDom = {",
+        "mcx-compose-spotlight",
+    ];
+
+    fn compose_column(compose_only_enabled: bool, is_mobile: bool) -> String {
         let mut params = default_params();
-        params.compose_only_enabled = true;
-        let script = build_init_script(&params);
-        assert!(script.contains("mcx-compose-only"));
+        params.compose_only_enabled = compose_only_enabled;
+        params.is_mobile = is_mobile;
+        build_init_script(&params)
     }
 
     #[test]
-    fn compose_only_enabledがfalseのとき投稿専用スクリプトが含まれない() {
-        let script = build_init_script(&default_params());
-        assert!(!script.contains("mcx-compose-only"));
+    fn pcの投稿カラムには新しいスクリプトが入る() {
+        let script = compose_column(true, false);
+
+        for marker in DESKTOP_COMPOSE_MARKERS {
+            assert!(script.contains(marker), "{marker}");
+        }
+        assert!(!script.contains(ANDROID_COMPOSE_MARKER));
+        let mode = script.find(DESKTOP_COMPOSE_MARKERS[0]);
+        let spotlight = script.find("mcx-compose-spotlight");
+        assert!(mode < spotlight);
+    }
+
+    #[test]
+    fn androidの投稿カラムには従来のスクリプトだけが入る() {
+        let script = compose_column(true, true);
+
+        assert!(script.contains(ANDROID_COMPOSE_MARKER));
+        for marker in DESKTOP_COMPOSE_MARKERS {
+            assert!(!script.contains(marker), "{marker}");
+        }
+    }
+
+    #[test]
+    fn 通常のカラムには投稿欄だけを表示するスクリプトが入らない() {
+        for is_mobile in [false, true] {
+            let script = compose_column(false, is_mobile);
+
+            assert!(!script.contains(ANDROID_COMPOSE_MARKER));
+            for marker in DESKTOP_COMPOSE_MARKERS {
+                assert!(!script.contains(marker), "{marker}");
+            }
+        }
     }
 
     #[test]

@@ -16,19 +16,24 @@
   align-items: center;
   justify-content: center;
   z-index: 100;
-  padding: t.$space-3;
+  padding: 0;
   box-sizing: border-box;
-  overflow-y: auto;
+  overflow: hidden;
+  // ネイティブのスクロールバーや入力部品を、アプリのテーマの配色で描かせる（子孫に継承される）
+  color-scheme: dark;
+
+  :global(:root[data-theme="light"]) & {
+    color-scheme: light;
+  }
 
   @include fs.android-fullscreen-overlay;
 }
 
 .panel {
   background: var(--mcx-surface);
-  border: 1px solid var(--mcx-border);
-  border-radius: t.$radius-md;
-  width: min(70vw, calc(100% - 0px));
-  height: min(70%, calc(100% - 2rem));
+  position: relative;
+  width: 100%;
+  height: 100%;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -40,9 +45,14 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: t.$space-3 1.25rem;
+  padding: t.$space-2 1.25rem;
   border-bottom: 1px solid var(--mcx-border-subtle);
   flex-shrink: 0;
+
+  :global([data-platform="android"]) & {
+    padding-top: t.$space-3;
+    padding-bottom: t.$space-3;
+  }
 }
 
 .title {
@@ -453,12 +463,32 @@
 .actions {
   display: flex;
   justify-content: flex-end;
+  align-items: center;
   gap: t.$space-2;
-  padding: t.$space-3 1.25rem;
+  padding: t.$space-2 1.25rem;
   flex-shrink: 0;
   flex-wrap: wrap;
 
   @include m.android-button-gap;
+
+  :global([data-platform="android"]) & {
+    padding-top: t.$space-3;
+    padding-bottom: t.$space-3;
+  }
+}
+
+// 下部の欄の左側。変更件数と、適用できない理由
+.footerStatus {
+  display: flex;
+  flex-wrap: wrap;
+  gap: t.$space-1 t.$space-3;
+  margin-right: auto;
+  font-size: t.$font-size-xs;
+  color: var(--mcx-text-muted);
+}
+
+.footerBlocked {
+  color: var(--mcx-danger);
 }
 
 .cancelBtn {
@@ -473,19 +503,25 @@
   @include m.android-tap-target;
 
   @include m.hover-capable {
-    &:hover {
+    &:hover:not(:disabled) {
       background: var(--mcx-surface-hover);
       color: var(--mcx-text);
     }
   }
 
-  &:active {
+  &:active:not(:disabled) {
     background: var(--mcx-surface-hover);
     border-color: var(--mcx-text-tertiary);
   }
 
   &:focus-visible {
     @include m.focus-ring;
+  }
+
+  &:disabled {
+    color: var(--mcx-text-disabled);
+    border-color: var(--mcx-border-subtle);
+    cursor: default;
   }
 }
 
@@ -502,17 +538,22 @@
   @include m.android-tap-target;
 
   @include m.hover-capable {
-    &:hover {
+    &:hover:not(:disabled) {
       background: var(--mcx-accent-hover);
     }
   }
 
-  &:active {
+  &:active:not(:disabled) {
     background: var(--mcx-accent-hover);
   }
 
   &:focus-visible {
     @include m.focus-ring;
+  }
+
+  &:disabled {
+    cursor: default;
+    opacity: 0.5;
   }
 }
 
@@ -521,6 +562,80 @@
   align-items: center;
   gap: t.$space-2;
   min-width: 0;
+}
+
+// 幅が狭く左ナビを畳んだときのカテゴリボタンと、押すと開く一覧
+.categoryMenu {
+  position: relative;
+  min-width: 0;
+}
+
+.categoryMenuButton {
+  display: flex;
+  align-items: center;
+  gap: t.$space-2;
+  max-width: 100%;
+  min-height: 1.5rem;
+  padding: 0 t.$space-2;
+  background: var(--mcx-surface-muted);
+  border: 1px solid var(--mcx-border-strong);
+  border-radius: t.$radius-sm;
+  color: var(--mcx-text);
+  cursor: pointer;
+  font-size: t.$font-size-sm;
+  @include m.transition-base(background-color, border-color);
+  @include m.android-tap-target;
+
+  @include m.hover-capable {
+    &:hover {
+      background: var(--mcx-surface-hover);
+      border-color: var(--mcx-text-muted);
+    }
+  }
+
+  &:active {
+    background: var(--mcx-surface-hover);
+    border-color: var(--mcx-text-tertiary);
+  }
+
+  &:focus-visible {
+    @include m.focus-ring;
+  }
+
+  &:disabled {
+    cursor: default;
+    opacity: 0.5;
+  }
+}
+
+.categoryMenuLabel {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+// 本文（カラム配置の吹き出しを含む）より手前に出し、窓が低いときは一覧内をスクロールする
+.categoryMenuList {
+  position: absolute;
+  top: calc(100% + #{t.$space-1});
+  left: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 4rem);
+  // 縦バーが出る前の幅で横バーが出て残るのを防ぐ（横は一覧の幅に収まる）
+  overflow: hidden auto;
+  background: var(--mcx-surface-sunken);
+  border: 1px solid var(--mcx-border-strong);
+  border-radius: t.$radius-md;
+  box-shadow: 0 0.25rem 1rem var(--mcx-shadow);
+
+  // 左ナビの見た目のまま、区切り線と内側のスクロールは持たせない
+  .nav {
+    flex: none;
+    overflow: visible;
+    border-right: none;
+  }
 }
 
 // Android の詳細画面で一覧へ戻る
@@ -565,6 +680,23 @@
   overflow-y: auto;
   display: flex;
   flex-direction: column;
+}
+
+// デスクトップの本文。読みやすいように幅を抑える（カラム配置以外）
+.pageLimited {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
+  width: 100%;
+  max-width: 48rem;
+}
+
+// カラム配置は列を多く並べるため、本文の幅と高さをすべて使う
+.pageFull {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
 }
 
 .pageTitle {

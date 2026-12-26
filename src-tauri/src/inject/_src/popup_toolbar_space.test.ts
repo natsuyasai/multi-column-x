@@ -650,4 +650,37 @@ describe("inject/popup_toolbar_space のバー分の領域確保", () => {
       }
     });
   });
+
+  describe("余白のスタイルが取り除かれた場合", () => {
+    afterEach(() => {
+      window.__mcxComposeMode = undefined;
+    });
+
+    async function removeSpaceStyle(): Promise<HTMLElement> {
+      showToolbar();
+      const style = document.head.lastElementChild as HTMLElement;
+      style.remove();
+      await settle();
+      return style;
+    }
+
+    it("投稿ウィンドウでは余白のスタイルを付け直す", async () => {
+      window.__mcxComposeMode = "window";
+
+      const style = await removeSpaceStyle();
+
+      expect(style.isConnected).toBe(true);
+    });
+
+    it.each([
+      ["通常のポップアップ", undefined],
+      ["投稿カラム", "column" as const],
+    ])("%sでは余白のスタイルを付け直さない", async (_, mode) => {
+      window.__mcxComposeMode = mode;
+
+      const style = await removeSpaceStyle();
+
+      expect(style.isConnected).toBe(false);
+    });
+  });
 });

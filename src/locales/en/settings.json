@@ -12,7 +12,8 @@
       "cancel": "Cancel",
       "apply": "Apply",
       "close": "Close",
-      "back": "Back"
+      "back": "Back",
+      "revert": "Revert"
     },
     "nav": {
       "label": "Settings categories",
@@ -50,7 +51,7 @@
       },
       "layout": {
         "label": "Column layout",
-        "desc": "Columns, order and height"
+        "desc": "Column positions, order and height"
       },
       "presets": {
         "label": "Presets",
@@ -79,12 +80,15 @@
     },
     "notices": {
       "notificationsOff": "Notifications off"
-    }
+    },
+    "changedCount": "Changed: {{count}}",
+    "unassignedBlocked": "Cannot apply: {{count}} unassigned"
   },
   "general": {
     "popup": {
       "title": "Popup windows",
       "escClose": "Close with the Esc key",
+      "composeKeepOpen": "Keep the compose window open after posting",
       "boundsMode": {
         "label": "Popup position and size",
         "options": {
@@ -238,25 +242,33 @@
     }
   },
   "layout": {
-    "gridCols": "Columns:",
-    "colHeader": "Column {{col}}",
-    "cellLabel": "Cell at column {{col}}, row {{row}}",
-    "heightEven": "Even",
+    "colHeader": "Col {{col}}",
     "unassign": "Unassign",
-    "placeHere": "← Place here",
-    "addRow": "+ Add row",
     "unassigned": "Unassigned",
     "none": "None",
-    "pendingHint": "Click to place at column {{col}}, row {{row}}",
-    "heightTitle": "Height settings — {{label}}",
+    "pendingHint": "Choose a card to assign to column {{col}}",
     "heightAuto": "Even (auto)",
-    "heightFixed": "Fixed:",
+    "heightFixed": "Fixed",
     "heightValue": "Height value",
     "heightUnit": "Height unit",
     "dragReorder": "Drag to reorder",
     "moveUp": "Move up",
     "moveDown": "Move down",
-    "orderLabel": "Display order"
+    "orderLabel": "Display order",
+    "addLane": "Add empty column",
+    "removeLane": "Remove column {{col}}",
+    "addToLane": "Assign to column {{col}}",
+    "popoverLabel": "Settings for {{label}}",
+    "heightInvalid": "Enter a whole number of 1 or more (up to 100 for %)",
+    "changed": "Changed",
+    "origin": "Col {{col}} row {{row}}",
+    "dnd": {
+      "instructions": "Press Space to start moving, use arrow keys to choose a target, press Space to drop, Esc to cancel",
+      "picked": "Picked up {{name}}",
+      "over": "Target: {{name}}",
+      "dropped": "Moved {{name}}",
+      "cancelled": "Move cancelled"
+    }
   },
   "presets": {
     "saveTitle": "Save current layout",

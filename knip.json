@@ -3,7 +3,7 @@
   "entry": [
     "src/main.tsx",
     "src/lib/autoReloadTimingSimulation.ts",
-    "src-tauri/src/inject/_src/{dom_observer,i18n,x_dom,image_popup,tab_selector,custom_css,auto_reload,return_to_last_read,scroll_event,popup_toolbar_space,popup_toolbar,popup_video_autoplay,context_menu,video_control,mediaviewer_autoplay,small_image,hide_ad,hide_grok_button,keyboard_shortcut,ng_word,blur_image,sidebar_hide,mobile_area_hide,notification_header_hide,compose_only,video_long_press_menu,api_rate_limit_monitor,emoji_font_fix,media_preview,media_preview_page,header_customizer}.ts",
+    "src-tauri/src/inject/_src/{dom_observer,i18n,x_dom,image_popup,tab_selector,custom_css,auto_reload,return_to_last_read,scroll_event,popup_toolbar_space,popup_toolbar,popup_video_autoplay,context_menu,video_control,mediaviewer_autoplay,small_image,hide_ad,hide_grok_button,keyboard_shortcut,ng_word,blur_image,sidebar_hide,mobile_area_hide,notification_header_hide,compose_only,compose_dom,compose_spotlight,compose_window,video_long_press_menu,api_rate_limit_monitor,emoji_font_fix,media_preview,media_preview_page,header_customizer}.ts",
     "scripts/**/*.mjs",
     ".claude/skills/**/*.mjs"
   ],

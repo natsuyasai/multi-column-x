@@ -683,6 +683,31 @@ describe("inject/popup_toolbar の動画ダウンロードボタンの表示切�
     expect(getDownloadButton().style.display).not.toBe("none");
   });
 
+  describe("投稿ウィンドウ", () => {
+    afterEach(() => {
+      window.__mcxComposeMode = undefined;
+      window.__mcxComposeDom = undefined;
+    });
+
+    it.each([
+      ["投稿欄のページでは動画があってもボタンを出さない", true, "none"],
+      ["投稿欄以外のページでは動画があればボタンを出す", false, ""],
+    ])("%s", async (_, onComposer, display) => {
+      window.__mcxComposeMode = "window";
+      window.__mcxComposeDom = {
+        isComposerPage: () => onComposer,
+      } as unknown as Window["__mcxComposeDom"];
+      const videoComponent = document.createElement("div");
+      videoComponent.dataset.testid = "videoComponent";
+      document.body.appendChild(videoComponent);
+      attachFiber(videoComponent, PLAYER_PROPS);
+
+      await importToolbar();
+
+      expect(getDownloadButton().style.display).toBe(display);
+    });
+  });
+
   it("表示されていた動画コンポーネント要素をDOMから削除するとボタンが非表示に戻る", async () => {
     const videoComponent = document.createElement("div");
     videoComponent.dataset.testid = "videoComponent";

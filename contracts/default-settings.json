@@ -14,6 +14,7 @@
     "defaultAutoReloadEnabled": true,
     "defaultAutoReloadInterval": 600,
     "popupEscCloseEnabled": true,
+    "composeKeepOpen": true,
     "videoAutoPlayStopEnabled": true,
     "imagePopupEnabled": true,
     "videoPopupEnabled": true,

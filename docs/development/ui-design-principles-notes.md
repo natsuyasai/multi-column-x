@@ -114,6 +114,7 @@ TopBar の `.row2` は `padding: 0.125rem 0.25rem` が 0.25rem の倍数では�
 - ネイティブ `cancel` は、keydown がダイアログに届かないとき（フォーカスが `body` にあるなど）の保険。`close` イベントで、React がマウントしたままなら `showModal()` し直す（状態と表示を一致させる最終防衛）。
 - `stopPropagation` により、`document` の keydown を聞く `useEscapeKey` は**ダイアログ内からの Esc を受け取れない**。入れ子（`AppSettingsPanel` の `.overlay` の内側に `UnsavedChangesDialog` が描画される）でも、内側の Esc は外側へ伝わらず、最前面だけが閉じる。
 - ダイアログ内の非モーダル部品 `HelpPopover` は、コンテナの `onKeyDown` で「開いているとき かつ Esc」を処理して `preventDefault()` する。`ModalDialog` が `defaultPrevented` を見るので、**ポップオーバーだけが閉じてダイアログは閉じない**（最も内側の要素が先に閉じる）。
+- **`passEscape`**: true を返す間は `preventDefault()` だけして `stopPropagation()` も `onEscape` もしない。`document` で Esc を聞く内側の部品（dnd-kit のドラッグ取り消し）へ渡すためのもの。アプリ設定はカラム配置のドラッグ中だけ true にする。false へ戻すのは `setTimeout(…, 0)` で遅らせる（dnd-kit の PointerSensor は Esc を `preventDefault` しないため、同じキー操作の `cancel` イベントが後から届いても閉じないように）。
 - `useEscapeKey` 本体は `ApiRateLimitIndicator`（TopBar 側でダイアログの外）が使うので残している。ダイアログの外の非モーダル部品にだけ使う。
 
 ### 初期フォーカスは `data-autofocus`（`autoFocus` は使わない）
@@ -162,7 +163,7 @@ jsdom（31 で実測）は `HTMLDialogElement.showModal` / `close` / `inert` を
 - `StrictMode` と `useRestoreFocus`: 擬似アンマウントで初期フォーカスを打ち消さないよう、戻す条件を絞った（§7）。
 - 取り消せない操作（アカウント削除・カラム削除など）の確認は `ConfirmDialog` に `variant="danger"` を指定する。確定ボタンが `--mcx-danger-bg` 背景 + `--mcx-danger` の文字・枠・太字になり、誤って確定しないようキャンセル側が初期フォーカスになる（新しい色トークンは足さない。`singleButton` のときはフォーカスを変えない）。お知らせ（OK だけ）や通常の確認には付けない。
 - **手動確認へ持ち越し（実機）**: TabActionDialog の Android 行間 8px / HelpPopover の Android 44px トリガーが設定行で目立たないか / AccountManager の色パレットが Android 44px で折り返さないか / MobileTabBar の Android でタブが 6.25rem 未満に縮まないこと。
-- **既知の割り切り**: NoAccountsPrompt は `role="region"`（非モーダル。`alertdialog` 化は見送り）/ UpdateDialog・LinkPopupDialog は Esc で閉じる / WhatsNewDialog の `.notes` はキーボードフォーカス不可（見送り）/ ColumnLayoutTab のセル（`role=button`）内に削除 button がネスト（既存構造）/ PresetsTab の読み込む・削除ボタンのアクセシブルネームが同一 / プリセット削除は確認なし（既存）。
+- **既知の割り切り**: NoAccountsPrompt は `role="region"`（非モーダル。`alertdialog` 化は見送り）/ UpdateDialog・LinkPopupDialog は Esc で閉じる / WhatsNewDialog の `.notes` はキーボードフォーカス不可（見送り）/ PresetsTab の読み込む・削除ボタンのアクセシブルネームが同一 / プリセット削除は確認なし（既存）。
 
 ## 11. 不採用案
 

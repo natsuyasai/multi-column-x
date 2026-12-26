@@ -66,39 +66,58 @@ You can place columns on a grid of rows and columns. On desktop, edit it from
 
 ### Basic concepts
 
-- Columns are assigned to **grid columns** (vertical groups).
-- Placing several columns in the same grid column **stacks them vertically**.
-- You can freely increase the number of grid columns and the number of rows in each one.
+- Columns are assigned to **grid columns** (vertical groups). They are shown from left to right as "Col 1", "Col 2", and so on; grid columns that don't fit the window width wrap onto the next line.
+- Placing several columns in the same grid column **stacks them vertically**. Rows are packed from the top.
+- Columns that are not in any grid column are listed in the **"Unassigned"** strip at the top.
 
 ### How to arrange
 
-1. Open the "Column layout" category.
-2. Set **"Columns:"**.
-3. Click an empty cell (`+`) in the grid to select it as the destination.
-4. Click the column you want to place in the **"Unassigned"** list on the right, and it is placed in the selected cell.
-5. Use **"+ Add row"** below a grid column to add more stacked cells to it.
-6. Use the **×** button on a placed cell to return that column to Unassigned.
+Open the "Column layout" category in the app settings to see the current layout. Each column is a card showing the account name and page type (or the display name, if you set one), and the height if it is fixed.
+
+| To do this                                  | How                                                                                                                          |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| Reorder grid columns                        | Drag a grid column header ("Col 1" and so on). Its columns move with it and the ones in between shift                        |
+| Move a column to another grid column        | Drag the card onto an empty part of the destination. It goes to the bottom                                                   |
+| Swap two columns                            | Drag a card onto another card. The height setting moves with each column                                                     |
+| Unassign a column                           | Drag the card to the "Unassigned" strip, or press the card and then **"Unassign"**                                           |
+| Put an unassigned column into a grid column | Drag the card there, or press **"+"** on the grid column and then press the unassigned card                                  |
+| Add a grid column                           | Press **"Add empty column"** to add one at the right end                                                                     |
+| Remove a grid column                        | Press **"×"** on it. Its columns become unassigned and the grid columns to the right move up (you can't remove the only one) |
+
+Dropping an unassigned card onto a card makes the column underneath unassigned. To cancel a drag, press Esc or release outside any place where you can drop.
+
+**With the keyboard**, focus a card or a grid column header and press **Space** to start moving, choose the target with the arrow keys, and press **Space** (or Tab) again to drop. **Esc** cancels. Cards move to the neighboring grid column with ←/→ and within a grid column with ↑/↓; pressing ↑ above the top card moves to "Unassigned". Headers move with ←/→. Pressing **Enter** on a card opens the height popover described below.
 
 ### Height settings
 
-When you click a placed column (cell), **Height settings** appear at the bottom of the screen.
+Press a card to open a popover next to it.
 
 - **Even (auto)** — Divides the height evenly with the other columns in the same grid column.
-- **Fixed** — Specifies the height as a number. You can choose **px** or **%** as the unit.
+- **Fixed** — Specifies the height as a number. You can choose **px** or **%** as the unit. Enter a whole number of 1 or more (up to 100 for %); other values are not applied and the previous value is kept.
 
-### Display order
+Close the popover by pressing outside it or with the Esc key.
 
-Use the **▲ / ▼** buttons in the "Display order" list to change the order of the grid columns (groups).
+### Reviewing and applying changes
 
-Finally, click **"Apply"** to apply the layout.
+A card whose position or height differs from when you opened the screen gets a **"Changed"** badge, and a card that moved also shows where it was (for example "Col 1 row 1", or "Unassigned"). Columns whose grid column number shifted because you moved or removed a grid column also count as changed.
+
+The bar at the bottom shows the number of changes.
+
+- **"Apply"** — Applies the layout, together with any changes you made in other categories. Only positions and heights are changed; the other column settings stay as they are.
+- **"Cancel"** — Discards the changes and closes the settings.
+- **"Revert"** — Restores the layout as it was when you opened the screen. The screen stays open.
+
+**You can't apply while there are unassigned columns.** The bar tells you why; put every column into a grid column (to get rid of a column, delete it with **✕** in its header). Your edits are kept when you switch to another category.
+
+On Android you can only change the order ([Using on Android](./android)).
 
 ![Column layout category](../images/column-layout-tab.png)
 
-_Assign columns to each grid column, and edit the height settings of the selected column and the "Display order"._
+_Cards are listed per grid column. Press a card to set its height; drag headers and cards to move them._
 
 ![Stacked column layout](../images/column-layout-stacked.png)
 
-_Placing several columns in the same grid column stacks them vertically, and they are shown together as one group in "Display order"._
+_Placing several columns in the same grid column stacks them vertically._
 
 ## Per-column settings
 

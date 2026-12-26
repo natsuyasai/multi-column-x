@@ -76,6 +76,7 @@ const baseGlobalSettings: GlobalSettings = {
   defaultScrollPosRestoreEnabled: false,
   defaultColumnCustomCSS: "",
   popupEscCloseEnabled: true,
+  composeKeepOpen: true,
   videoAutoPlayStopEnabled: true,
   imagePopupEnabled: true,
   videoPopupEnabled: true,
@@ -780,7 +781,7 @@ describe("AppSettingsPanel モバイルのカラム並び替え", () => {
     expect(screen.getByText("表示順序")).toBeInTheDocument();
   });
 
-  it("isMobile=true のカラム配置カテゴリではグリッドエディタが非表示", () => {
+  it("isMobile=true のカラム配置カテゴリでは列の編集画面が非表示", () => {
     render(
       <AppSettingsPanel
         {...defaultProps}
@@ -789,8 +790,9 @@ describe("AppSettingsPanel モバイルのカラム並び替え", () => {
       />,
     );
     openCategory("カラム配置");
-    // 列数入力（グリッドエディタ）が表示されない
-    expect(screen.queryByText("列数:")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "列を追加" }),
+    ).not.toBeInTheDocument();
   });
 });
 
@@ -2024,6 +2026,7 @@ describe("AppSettingsPanel 設定パッチの全項目反映", () => {
     defaultScrollPosRestoreEnabled: true,
     defaultColumnCustomCSS: ".test{}",
     popupEscCloseEnabled: false,
+    composeKeepOpen: false,
     videoAutoPlayStopEnabled: false,
     imagePopupEnabled: false,
     videoPopupEnabled: false,
@@ -2072,6 +2075,7 @@ describe("AppSettingsPanel 設定パッチの全項目反映", () => {
       defaultScrollPosRestoreEnabled: true,
       defaultColumnCustomCSS: ".test{}",
       popupEscCloseEnabled: false,
+      composeKeepOpen: false,
       videoAutoPlayStopEnabled: false,
       hardwareVideoDecodeEnabled: true,
       imagePopupEnabled: false,
@@ -3117,7 +3121,7 @@ describe("AppSettingsPanel 適用範囲", () => {
     },
   );
 
-  it.each(["カラム配置", "バックアップ", "メンテナンス", "このアプリについて"])(
+  it.each(["バックアップ", "メンテナンス", "このアプリについて"])(
     "下書き対象外のカテゴリ（%s）ではフッターに閉じるだけが表示される",
     (category) => {
       render(
@@ -3208,7 +3212,7 @@ describe("AppSettingsPanel 適用範囲", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  it("カラム配置カテゴリではページ内の適用で配置が反映される", () => {
+  it("カラム配置カテゴリでは下部の欄の適用で配置が反映される", () => {
     const onApplyLayout = vi.fn();
     const onClose = vi.fn();
     render(
@@ -3221,13 +3225,20 @@ describe("AppSettingsPanel 適用範囲", () => {
       />,
     );
     openCategory("カラム配置");
-    fireEvent.change(screen.getByRole("spinbutton"), {
-      target: { value: "2" },
-    });
+    fireEvent.click(screen.getByRole("button", { name: "列を追加" }));
 
+    // 空の列の追加だけでは変更にならないので、カードを新しい列へ移して配置を変える
+    fireEvent.click(screen.getByRole("button", { name: "列を追加" }));
+    const firstLaneCard = () =>
+      screen.getByTestId("lane-1").querySelector("[data-card-id]")!;
+    fireEvent.click(firstLaneCard());
+    fireEvent.click(screen.getByRole("button", { name: "割り当て解除" }));
+    fireEvent.click(screen.getByRole("button", { name: "列2に割り当て" }));
     fireEvent.click(
-      within(screen.getByRole("region")).getByRole("button", { name: "適用" }),
+      screen.getByTestId("unassigned-area").querySelector("[data-card-id]")!,
     );
+
+    fireEvent.click(footer().getByRole("button", { name: "適用" }));
 
     expect(onApplyLayout).toHaveBeenCalledTimes(1);
     expect(onClose).toHaveBeenCalled();
@@ -3824,22 +3835,27 @@ describe("AppSettingsPanel 英語表示", () => {
     openCategory("Column layout");
     expectNoJapaneseOutsideLanguagePicker();
 
-    // 空きセルを選ぶと配置待ちの案内が出る
-    fireEvent.change(screen.getByRole("spinbutton"), {
-      target: { value: "2" },
-    });
-    await user.click(screen.getAllByRole("button", { name: "+ Add row" })[0]);
-    expect(screen.getByText("← Place here")).toBeInTheDocument();
+    // 列の「＋」を押すと割当先選択の案内が出る
+    await user.click(
+      screen.getByRole("button", { name: "Assign to column 1" }),
+    );
     expect(
-      screen.getByText("Click to place at column 1, row 2"),
+      screen.getByText("Choose a card to assign to column 1"),
     ).toBeInTheDocument();
     expectNoJapaneseOutsideLanguagePicker();
 
-    // 割り当て済みセルを選ぶと高さ設定が出る
-    await user.click(
-      screen.getByRole("button", { name: "Cell at column 1, row 1" }),
-    );
-    expect(screen.getByText(/Height settings/)).toBeInTheDocument();
+    // カードを押すと高さ設定の吹き出しが出る
+    await user.click(screen.getByRole("button", { name: "Main - Home" }));
+    expect(
+      screen.getByRole("dialog", { name: "Settings for Main - Home" }),
+    ).toBeInTheDocument();
+    expectNoJapaneseOutsideLanguagePicker();
+
+    // 不正な値を入力すると理由が出る
+    fireEvent.change(screen.getByRole("spinbutton"), {
+      target: { value: "0" },
+    });
+    expect(screen.getByText(/Enter a whole number/)).toBeInTheDocument();
     expectNoJapaneseOutsideLanguagePicker();
   });
 
@@ -4302,13 +4318,6 @@ describe("AppSettingsPanel 未適用の変更があるときの確認メッセ�
         });
       },
     ],
-    [
-      "「バックアップ」カテゴリのフッターの「閉じる」",
-      () => {
-        openCategory("バックアップ");
-        fireEvent.click(footer().getByRole("button", { name: "閉じる" }));
-      },
-    ],
   ])(
     "アプリ設定で未適用の変更があるときに%sで閉じようとすると確認メッセージが表示される",
     (_name, close) => {
@@ -4331,6 +4340,21 @@ describe("AppSettingsPanel 未適用の変更があるときの確認メッセ�
       expect(onClose).not.toHaveBeenCalled();
     },
   );
+
+  it("アプリ設定で未適用の変更があるときは即時反映のカテゴリでも「閉じる」ではなくキャンセルと適用が表示される", () => {
+    render(<AppSettingsPanel {...defaultProps} />);
+    changeThemeToLight();
+
+    openCategory("バックアップ");
+
+    expect(
+      footer().getByRole("button", { name: "キャンセル" }),
+    ).toBeInTheDocument();
+    expect(footer().getByRole("button", { name: "適用" })).toBeInTheDocument();
+    expect(
+      footer().queryByRole("button", { name: "閉じる" }),
+    ).not.toBeInTheDocument();
+  });
 
   it("Grok ボタンのスイッチを切り替えて閉じようとすると確認メッセージが表示され閲覧・フィルタに未適用の印が付く", () => {
     const onClose = vi.fn();
@@ -4884,5 +4908,84 @@ describe("AppSettingsPanel 通知がオフのときの案内", () => {
     } finally {
       await i18n.changeLanguage("ja");
     }
+  });
+});
+
+describe("AppSettingsPanel 投稿ウィンドウのピン", () => {
+  const label = "投稿後も投稿ウィンドウを開いておく";
+  const pinCheckbox = () => screen.getByRole("checkbox", { name: label });
+  const withPin = (composeKeepOpen: boolean) => ({
+    ...baseGlobalSettings,
+    composeKeepOpen,
+  });
+  const 適用 = () =>
+    fireEvent.click(footer().getByRole("button", { name: "適用" }));
+
+  it("設定画面を開いている間にピンが切り替わると設定画面にも反映される", () => {
+    const onClose = vi.fn();
+    const props = { ...defaultProps, onClose };
+    const { rerender } = render(
+      <AppSettingsPanel {...props} settings={withPin(true)} />,
+    );
+    openCategory("メディア");
+    expect(pinCheckbox()).toBeChecked();
+
+    rerender(<AppSettingsPanel {...props} settings={withPin(false)} />);
+
+    expect(pinCheckbox()).not.toBeChecked();
+    // 未適用扱いでなければカテゴリに印が付かず、閉じるときに確認を挟まない
+    expect(categoryItem("メディア")).toHaveAccessibleName("メディア");
+    fireEvent.click(
+      footer().getByRole("button", { name: /^(キャンセル|閉じる)$/ }),
+    );
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it("設定画面の未適用の変更より後に押したピンが採用される", () => {
+    const onApply = vi.fn();
+    const props = { ...defaultProps, onApply };
+    const { rerender } = render(
+      <AppSettingsPanel {...props} settings={withPin(true)} />,
+    );
+    openCategory("メディア");
+    fireEvent.click(pinCheckbox());
+    expect(pinCheckbox()).not.toBeChecked();
+
+    rerender(<AppSettingsPanel {...props} settings={withPin(false)} />);
+    rerender(<AppSettingsPanel {...props} settings={withPin(true)} />);
+    openCategory("表示");
+    テーマをライトに変更する();
+    適用();
+
+    expect(onApply).toHaveBeenCalledWith(
+      expect.objectContaining({ composeKeepOpen: true }),
+    );
+  });
+
+  it("設定画面の他の未適用の変更はピンの切り替えで失われない", () => {
+    const onApply = vi.fn();
+    const props = { ...defaultProps, onApply };
+    const { rerender } = render(
+      <AppSettingsPanel {...props} settings={withPin(true)} />,
+    );
+    openCategory("表示");
+    テーマをライトに変更する();
+
+    rerender(<AppSettingsPanel {...props} settings={withPin(false)} />);
+    適用();
+
+    expect(onApply).toHaveBeenCalledWith(
+      expect.objectContaining({ theme: "light", composeKeepOpen: false }),
+    );
+  });
+
+  it("Androidの設定画面にはピンの項目が無い", () => {
+    mockStoreState.isMobile = true;
+    render(<AppSettingsPanel {...defaultProps} />);
+    openCategory("メディア");
+
+    expect(
+      screen.queryByRole("checkbox", { name: label }),
+    ).not.toBeInTheDocument();
   });
 });

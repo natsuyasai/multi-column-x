@@ -30,6 +30,10 @@ export const IPC_COMMANDS = {
 
   // コンポーズ
   OPEN_COMPOSE_WINDOW: "open_compose_window",
+  // 投稿ウィンドウのピン（PC のみ。get / set は inject、sync はメインウィンドウが呼ぶ）
+  GET_COMPOSE_KEEP_OPEN: "get_compose_keep_open",
+  SET_COMPOSE_KEEP_OPEN: "set_compose_keep_open",
+  SYNC_COMPOSE_KEEP_OPEN: "sync_compose_keep_open",
 
   // アカウント管理
   OPEN_ADD_ACCOUNT_WINDOW: "open_add_account_window",
@@ -133,6 +137,10 @@ export const IPC_EVENTS = {
   WEBVIEW_OFFICIAL_SETTINGS_CAPTURED: "webview-official-settings-captured",
   /** 公式設定ポップアップが実際に閉じられた通知（Rust emit → TS listen）。アカウント切替は含まない */
   OFFICIAL_SETTINGS_POPUP_CLOSED: "official-settings-popup-closed",
+  /** 投稿ウィンドウのピンが押された通知（desktop: Rust emit_to → TS listen）payload=boolean */
+  COMPOSE_KEEP_OPEN_REQUESTED: "compose-keep-open-requested",
+  /** ピンの値の配布（desktop: Rust emit_to → inject listen）payload=boolean */
+  COMPOSE_KEEP_OPEN_CHANGED: "compose-keep-open-changed",
 } as const;
 
 /** WebView / ウィンドウラベルのプレフィックスと生成ヘルパー */
