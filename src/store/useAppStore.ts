@@ -52,6 +52,8 @@ interface AppStore {
   globalSettings: GlobalSettings;
   isLoaded: boolean;
   settingsSaveBlocked: boolean;
+  /** 直近の保存が失敗したか（ディスクの内容が画面より古い） */
+  settingsSaveFailed: boolean;
   /** バックアップ復元の実行中。true の間は自動保存を発行しない */
   restoreInProgress: boolean;
   beginRestore: () => void;
@@ -59,8 +61,9 @@ interface AppStore {
   finishRestore: () => void;
   /** 復元結果をメモリへ反映する（保存は発行しない。ディスクは apply_restore が更新済み）。accounts は置き換えない */
   applyRestoredSettings: (settings: AppSettings) => void;
-  /** これまでに要求された保存がすべて完了するまで待つ */
+  /** これまでに要求された保存がすべて完了するまで待つ。成否は settingsSaveFailed で見る（失敗しても reject しない） */
   flushPendingSaves: () => Promise<void>;
+  /** 設定の読み込み・保存の失敗を知らせる文言 */
   settingsLoadNotice: string | null;
   dismissSettingsLoadNotice: () => void;
   topBarExpanded: boolean;
@@ -105,6 +108,8 @@ interface AppStore {
 let saveChain: Promise<void> = Promise.resolve();
 // 復元中に抑止した保存の要求があったか。finishRestore で1回だけやり直す。
 let saveDeferredDuringRestore = false;
+// 続いている保存の失敗を、利用者に知らせ済みか。変更のたびに同じ通知を出さないために持つ。
+let saveFailureNotified = false;
 
 type SetState = StoreApi<AppStore>["setState"];
 type GetState = StoreApi<AppStore>["getState"];
@@ -169,11 +174,19 @@ function createRestoreSlice(set: SetState, get: GetState) {
   } satisfies Partial<AppStore>;
 }
 
+/** 保存の失敗が続いている間に 1 回だけ知らせる。表示中の通知は上書きせず、次の失敗で知らせる */
+function notifySaveFailure(set: SetState, get: GetState) {
+  if (saveFailureNotified || get().settingsLoadNotice !== null) return;
+  saveFailureNotified = true;
+  set({ settingsLoadNotice: i18n.t("messages:settings.saveFailed") });
+}
+
 /** 設定ファイルの読み込みと、直列化された保存 */
 function createPersistenceSlice(set: SetState, get: GetState) {
   return {
     isLoaded: false,
     settingsSaveBlocked: false,
+    settingsSaveFailed: false,
     flushPendingSaves: () => saveChain,
 
     loadSettings: async () => {
@@ -214,9 +227,17 @@ function createPersistenceSlice(set: SetState, get: GetState) {
       saveChain = saveChain.then(async () => {
         if (get().settingsSaveBlocked) return;
         const { accounts, columns, globalSettings } = get();
-        await invoke(IPC_COMMANDS.SAVE_SETTINGS, {
-          settings: { accounts, columns, globalSettings },
-        }).catch(logError("saveSettings"));
+        try {
+          await invoke(IPC_COMMANDS.SAVE_SETTINGS, {
+            settings: { accounts, columns, globalSettings },
+          });
+          saveFailureNotified = false;
+          if (get().settingsSaveFailed) set({ settingsSaveFailed: false });
+        } catch (e) {
+          logError("saveSettings")(e);
+          set({ settingsSaveFailed: true });
+          notifySaveFailure(set, get);
+        }
       });
       return saveChain;
     },

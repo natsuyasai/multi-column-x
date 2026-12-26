@@ -30,7 +30,8 @@
       "selectionCancelled": "File selection was interrupted",
       "selectionTimeout": "File selection timed out",
       "unexpectedReply": "Unexpected response: {{detail}}",
-      "snapshotNamesExhausted": "Backup file names for the same second have run out"
+      "snapshotNamesExhausted": "Backup file names for the same second have run out",
+      "settingsNotSaved": "The export was canceled because the current settings could not be saved"
     }
   },
   "app": {
@@ -48,7 +49,7 @@
       "messageExternal": "Delete “{{label}}”? Its data, such as login information, will also be deleted.",
       "confirm": "Delete"
     },
-    "settingsLoadFailedTitle": "Failed to load settings"
+    "settingsLoadFailedTitle": "Failed to load or save settings"
   },
   "update": {
     "installFailed": "Failed to install the update. Please try again later.",
@@ -66,7 +67,8 @@
       "withBackup": "Could not read the settings file, so the app started with default settings. The original settings were backed up to: {{backupPath}}",
       "withoutBackup": "Could not read the settings file, so the app started with default settings. Backing up the original settings also failed.",
       "error": "Could not load settings, so the app started in its initial state. Changes will not be saved until you restart the app, to avoid overwriting your saved settings."
-    }
+    },
+    "saveFailed": "Your settings could not be saved. If you quit now, your recent changes will be lost. Check your free disk space and whether another app is using the settings file, then change a setting again."
   },
   "validation": {
     "regexInvalid": "Invalid regular expression: {{raw}}",
