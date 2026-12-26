@@ -57,4 +57,20 @@ class LinkNavigationTest {
     assertFalse(isOpenableExternally("content://com.example/1"))
     assertFalse(isOpenableExternally("httpsx://example.com/"))
   }
+
+  @Test
+  fun `Xのカラムでログイン画面が出たら元のページへ戻す`() {
+    assertTrue(shouldRecoverFromLogin("https://x.com/i/flow/login", recoveryUrl = "https://x.com/home"))
+  }
+
+  @Test
+  fun `外部サイトの中で開いたXのログイン画面からは戻さない`() {
+    assertFalse(shouldRecoverFromLogin("https://x.com/i/flow/login", recoveryUrl = "https://example.com/"))
+  }
+
+  @Test
+  fun `ログイン画面を開くためのWebViewとログイン以外のページでは戻さない`() {
+    assertFalse(shouldRecoverFromLogin("https://x.com/login", recoveryUrl = "https://x.com/login"))
+    assertFalse(shouldRecoverFromLogin("https://x.com/home", recoveryUrl = "https://x.com/home"))
+  }
 }

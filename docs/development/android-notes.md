@@ -132,6 +132,7 @@ AGP 8.13.2 が引く netty / guava / bouncycastle / commons-compress / jose4j / 
 - 対象はメインフレームだけ。iframe の遷移はそのまま進める。
 - X を開く WebView では、X 以外の http / https を外部ブラウザで開く。最初の URL が X 以外の WebView（外部サイトのカラム、リンクのポップアップ）では、http / https を中で進める（リダイレクトだけで外部ブラウザが開き、中身が空になるため）。
 - 他のアプリへ渡すスキームは、デスクトップと同じ http / https / mailto / tel だけ。
+- ログイン画面からの復帰（最初の URL の読み直し。`shouldRecoverFromLogin`）は、X を開く WebView だけで働く。外部サイトの中の「X でログイン」を戻さないため。
 
 `addDocumentStartJavaScript` も一致するすべてのフレームで動くため、init script は `topFrameOnly` で包む。関数で包むので、トップレベルの `var` はグローバルにならない（受け渡しは `window` のプロパティで行う）。
 
