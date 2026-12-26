@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import i18n from "@/i18n";
 import { STORAGE_KEYS } from "../constants/ipc";
+import {
+  clearInstallerLaunchFailure,
+  hasInstallerLaunchFailure,
+} from "../lib/installerLaunchFailure";
 import { InstallError, type InstallErrorCode } from "../lib/installError";
 import { logError } from "../lib/log";
 import { shouldAutoPrompt, snoozeUntil } from "../lib/updatePrompt";
@@ -62,7 +66,14 @@ export function useAppUpdater(isMobile: boolean, ready: boolean = true) {
     updater
       .check()
       .then((upd) => {
-        if (
+        // インストーラを起動できずに起動し直した直後は、見送り中でも失敗を1回だけ知らせる。
+        // 確認に失敗したときはここに来ないので、記録は次の起動まで残る
+        const installerLaunchFailed = hasInstallerLaunchFailure();
+        clearInstallerLaunchFailure();
+        if (upd && installerLaunchFailed) {
+          setInstallError(i18n.t("messages:update.installerLaunchFailed"));
+          setAvailable(upd);
+        } else if (
           upd &&
           shouldAutoPrompt(
             upd.version,

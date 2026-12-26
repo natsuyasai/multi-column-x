@@ -1,9 +1,11 @@
 import { BundleType, getBundleType, getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { check } from "@tauri-apps/plugin-updater";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { IPC_COMMANDS } from "@/constants/ipc";
 import { fetchLatestRelease } from "../lib/githubRelease";
+import { hasInstallerLaunchFailure } from "../lib/installerLaunchFailure";
 import { InstallError } from "../lib/installError";
 import { createUpdater } from "./updater";
 
@@ -14,11 +16,37 @@ vi.mock("@tauri-apps/api/app", async (importOriginal) => ({
   getVersion: vi.fn(),
 }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: vi.fn() }));
 vi.mock("../lib/githubRelease", () => ({
   fetchLatestRelease: vi.fn(),
 }));
 
 const DUMMY_SHA256 = "0123456789abcdef".repeat(4);
+
+type DownloadEvents = Parameters<
+  NonNullable<Awaited<ReturnType<typeof check>>>["download"]
+>[0];
+
+/** 確認すると見つかる、プラグインの更新（ダウンロードとインストールは既定で成功する） */
+function foundUpdate(
+  overrides: {
+    download?: (onEvent: DownloadEvents) => Promise<void>;
+    install?: () => Promise<void>;
+  } = {},
+) {
+  const update = {
+    version: "1.2.0",
+    body: "",
+    download: vi.fn(overrides.download ?? (async () => {})),
+    install: vi.fn(overrides.install ?? (async () => {})),
+  };
+  vi.mocked(check).mockResolvedValue(update as never);
+  return update;
+}
+
+function invokedCommands() {
+  return vi.mocked(invoke).mock.calls.map(([command]) => command);
+}
 
 describe("desktop updater", () => {
   beforeEach(() => vi.clearAllMocks());
@@ -27,7 +55,6 @@ describe("desktop updater", () => {
     vi.mocked(check).mockResolvedValue({
       version: "1.2.0",
       body: "fixes",
-      downloadAndInstall: vi.fn().mockResolvedValue(undefined),
     } as never);
     const u = createUpdater(false);
     expect(await u.check()).toEqual({ version: "1.2.0", notes: "fixes" });
@@ -45,88 +72,106 @@ describe("desktop updater", () => {
     expect(check).toHaveBeenCalledWith({ timeout: 30_000 });
   });
 
-  it("更新のインストール後にアプリの再起動処理が呼ばれる", async () => {
-    const dl = vi.fn().mockResolvedValue(undefined);
-    vi.mocked(check).mockResolvedValue({
-      version: "1.2.0",
-      body: "",
-      downloadAndInstall: dl,
-    } as never);
+  it("ダウンロード・ウィンドウの位置の保存・インストール・再起動の順に行う", async () => {
+    // 位置の保存は、ダウンロード中に動かした位置が残り、かつプロセスが終わる
+    // （Windows のインストーラの起動）より前でなければならない
+    const steps: string[] = [];
+    vi.mocked(invoke).mockImplementation(async (command) => {
+      await Promise.resolve();
+      steps.push(command);
+    });
+    foundUpdate({
+      download: async () => {
+        await Promise.resolve();
+        steps.push("download");
+      },
+      install: async () => {
+        await Promise.resolve();
+        steps.push("install");
+      },
+    });
     const u = createUpdater(false);
     await u.check();
-    const progress = vi.fn();
-    await u.install(progress);
-    expect(dl).toHaveBeenCalledOnce();
-    expect(vi.mocked(invoke).mock.calls.map(([command]) => command)).toEqual([
+    await u.install((p) => {
+      if (p.phase === "restarting") steps.push(p.phase);
+    });
+    expect(steps).toEqual([
+      "download",
       IPC_COMMANDS.SAVE_WINDOW_STATE,
+      "install",
+      "restarting",
       IPC_COMMANDS.RELAUNCH_APP,
     ]);
-    // ダウンロードとインストールの完了後、restarting 通知の後に呼ばれる
-    const relaunchOrder = vi.mocked(invoke).mock.invocationCallOrder[1];
-    expect(dl.mock.invocationCallOrder[0]).toBeLessThan(relaunchOrder);
-    const restartingIdx = progress.mock.calls.findIndex(
-      (c) => c[0].phase === "restarting",
-    );
-    expect(progress.mock.invocationCallOrder[restartingIdx]).toBeLessThan(
-      relaunchOrder,
-    );
   });
 
-  it("更新のダウンロードとインストールより先にウィンドウの状態を保存する", async () => {
-    // Windows はインストーラの起動と同時にプロセスが終わるため、後からでは保存できない
-    let saved = false;
-    vi.mocked(invoke).mockImplementationOnce(async () => {
-      await Promise.resolve();
-      saved = true;
+  it("ダウンロードに失敗したら、位置の保存もインストールも再起動もしない", async () => {
+    const update = foundUpdate({
+      download: async () => Promise.reject(new Error("network")),
     });
-    const dl = vi.fn(async () => {
-      expect(saved).toBe(true);
-    });
-    vi.mocked(check).mockResolvedValue({
-      version: "1.2.0",
-      body: "",
-      downloadAndInstall: dl,
-    } as never);
     const u = createUpdater(false);
     await u.check();
-    await u.install();
-    expect(vi.mocked(invoke).mock.calls[0]).toEqual([
-      IPC_COMMANDS.SAVE_WINDOW_STATE,
-    ]);
-    expect(dl).toHaveBeenCalledOnce();
+    await expect(u.install()).rejects.toThrow("network");
+    expect(update.install).not.toHaveBeenCalled();
+    expect(invoke).not.toHaveBeenCalled();
   });
 
   it("ウィンドウの状態の保存に失敗しても更新を続ける", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     vi.mocked(invoke).mockRejectedValueOnce("save failed");
-    const dl = vi.fn().mockResolvedValue(undefined);
-    vi.mocked(check).mockResolvedValue({
-      version: "1.2.0",
-      body: "",
-      downloadAndInstall: dl,
-    } as never);
+    const update = foundUpdate();
     const u = createUpdater(false);
     await u.check();
     await u.install();
-    expect(dl).toHaveBeenCalledOnce();
+    expect(update.install).toHaveBeenCalledOnce();
     expect(invoke).toHaveBeenLastCalledWith(IPC_COMMANDS.RELAUNCH_APP);
     expect(warn).toHaveBeenCalledOnce();
     warn.mockRestore();
   });
 
-  it("installはダウンロードイベントを進捗通知へ変換する", async () => {
-    // downloadAndInstall に渡された onEvent を呼び出してイベント列を再現する。
-    const dl = vi.fn().mockImplementation(async (onEvent) => {
-      onEvent({ event: "Started", data: { contentLength: 1000 } });
-      onEvent({ event: "Progress", data: { chunkLength: 400 } });
-      onEvent({ event: "Progress", data: { chunkLength: 600 } });
-      onEvent({ event: "Finished" });
+  describe("インストールに失敗したとき", () => {
+    beforeEach(() => localStorage.clear());
+
+    async function installFailing(isVisible: () => Promise<boolean>) {
+      vi.mocked(getCurrentWindow).mockReturnValue({ isVisible } as never);
+      foundUpdate({ install: async () => Promise.reject("install failed") });
+      const u = createUpdater(false);
+      await u.check();
+      await expect(u.install()).rejects.toBe("install failed");
+    }
+
+    it("プラグインが終了の準備でウィンドウを隠した後なら、失敗を記録してアプリを起動し直す", async () => {
+      await installFailing(async () => false);
+      expect(invokedCommands()).toEqual([
+        IPC_COMMANDS.SAVE_WINDOW_STATE,
+        IPC_COMMANDS.RELAUNCH_APP,
+      ]);
+      expect(hasInstallerLaunchFailure()).toBe(true);
     });
-    vi.mocked(check).mockResolvedValue({
-      version: "1.2.0",
-      body: "",
-      downloadAndInstall: dl,
-    } as never);
+
+    it("ウィンドウが表示されたままなら、起動し直さない", async () => {
+      await installFailing(async () => true);
+      expect(invokedCommands()).toEqual([IPC_COMMANDS.SAVE_WINDOW_STATE]);
+      expect(hasInstallerLaunchFailure()).toBe(false);
+    });
+
+    it("ウィンドウの状態を調べられなくても、元の失敗を伝える", async () => {
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      await installFailing(async () => Promise.reject(new Error("no window")));
+      expect(invokedCommands()).toEqual([IPC_COMMANDS.SAVE_WINDOW_STATE]);
+      error.mockRestore();
+    });
+  });
+
+  it("installはダウンロードイベントを進捗通知へ変換する", async () => {
+    // download に渡された onEvent を呼び出してイベント列を再現する。
+    foundUpdate({
+      download: async (onEvent) => {
+        onEvent?.({ event: "Started", data: { contentLength: 1000 } });
+        onEvent?.({ event: "Progress", data: { chunkLength: 400 } });
+        onEvent?.({ event: "Progress", data: { chunkLength: 600 } });
+        onEvent?.({ event: "Finished" });
+      },
+    });
     const u = createUpdater(false);
     await u.check();
     const progress = vi.fn();
@@ -141,16 +186,13 @@ describe("desktop updater", () => {
   });
 
   it("contentLengthが無い場合はtotalをnullで通知する", async () => {
-    const dl = vi.fn().mockImplementation(async (onEvent) => {
-      onEvent({ event: "Started", data: {} });
-      onEvent({ event: "Progress", data: { chunkLength: 400 } });
-      onEvent({ event: "Finished" });
+    foundUpdate({
+      download: async (onEvent) => {
+        onEvent?.({ event: "Started", data: {} });
+        onEvent?.({ event: "Progress", data: { chunkLength: 400 } });
+        onEvent?.({ event: "Finished" });
+      },
     });
-    vi.mocked(check).mockResolvedValue({
-      version: "1.2.0",
-      body: "",
-      downloadAndInstall: dl,
-    } as never);
     const u = createUpdater(false);
     await u.check();
     const progress = vi.fn();
@@ -314,13 +356,15 @@ describe("mobile updater", () => {
 });
 
 describe("配布形式ごとの更新方法", () => {
-  const downloadAndInstall = vi.fn();
+  const download = vi.fn();
+  const install = vi.fn();
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(check).mockResolvedValue({
       version: "1.2.0",
       body: "fixes",
-      downloadAndInstall,
+      download,
+      install,
     } as never);
   });
 
@@ -338,7 +382,8 @@ describe("配布形式ごとの更新方法", () => {
     const u = createUpdater(false);
     await u.check();
     await u.install();
-    expect(downloadAndInstall).not.toHaveBeenCalled();
+    expect(download).not.toHaveBeenCalled();
+    expect(install).not.toHaveBeenCalled();
     expect(invoke).not.toHaveBeenCalled();
   });
 
@@ -349,7 +394,8 @@ describe("配布形式ごとの更新方法", () => {
       const u = createUpdater(false);
       expect(await u.check()).toEqual({ version: "1.2.0", notes: "fixes" });
       await u.install();
-      expect(downloadAndInstall).toHaveBeenCalledOnce();
+      expect(download).toHaveBeenCalledOnce();
+      expect(install).toHaveBeenCalledOnce();
     },
   );
 
@@ -358,7 +404,8 @@ describe("配布形式ごとの更新方法", () => {
     const u = createUpdater(false);
     await expect(u.check()).rejects.toThrow("no bundle type");
     await u.install();
-    expect(downloadAndInstall).not.toHaveBeenCalled();
+    expect(download).not.toHaveBeenCalled();
+    expect(install).not.toHaveBeenCalled();
   });
 });
 

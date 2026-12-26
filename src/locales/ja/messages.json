@@ -52,6 +52,7 @@
     "settingsLoadFailedTitle": "設定の読み込みまたは保存に失敗しました"
   },
   "update": {
+    "installerLaunchFailed": "更新のインストーラを起動できなかったため、アプリを起動し直しました。もう一度「更新する」を押してください。",
     "openReleasePageFailed": "リリースページを開けませんでした。もう一度お試しください。",
     "installFailed": "更新のインストールに失敗しました。時間をおいて再度お試しください。",
     "installPermissionRequired": "更新するには、端末の設定でこのアプリの「不明なアプリのインストール」を許可してから、もう一度「更新する」を押してください。",
