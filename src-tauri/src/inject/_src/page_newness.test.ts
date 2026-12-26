@@ -93,6 +93,22 @@ describe("ページごとの新着の基準", () => {
     expect(see(12, 10)).toBe(true);
   });
 
+  it("最初のページ以外を開き直したときは、前に見てから増えた分も新着としない", () => {
+    const { pages, see } = setUp();
+    pages.enter("/home");
+    see(10);
+    pages.enter("/search");
+    see(30, 29);
+    pages.enter("/home");
+    see(10);
+
+    pages.enter("/search");
+    now = 60_000;
+    expect(see(40, 30)).toBe(false);
+    now = 62_000;
+    expect(see(41, 40)).toBe(true);
+  });
+
   it("戻ったページの一覧がすべて入れ替わっていても、3秒たてば判定を再開する", () => {
     const { pages, see } = setUp();
     pages.enter("/search");
