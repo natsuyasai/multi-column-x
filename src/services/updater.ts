@@ -1,4 +1,4 @@
-import { getVersion } from "@tauri-apps/api/app";
+import { BundleType, getBundleType, getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
 import { check } from "@tauri-apps/plugin-updater";
 import type { Update } from "@tauri-apps/plugin-updater";
@@ -12,6 +12,8 @@ import { requestAppRelaunch } from "./relaunch";
 export interface AppUpdate {
   version: string;
   notes?: string;
+  /** アプリ内では適用できず、リリースページから利用者が自分で入れる更新（deb 版） */
+  viaReleasePage?: true;
 }
 
 /** 更新適用中の処理状態。UI で進捗表示するために通知する。 */
@@ -19,7 +21,9 @@ export type UpdateProgress =
   | { phase: "downloading"; downloaded: number; total: number | null }
   | { phase: "installing" }
   | { phase: "restarting" }
-  // Android: OSがAPKダウンロードを引き継いだ後の待機状態
+  // デスクトップ: ダウンロードの進捗が一定時間届いていない（useAppUpdater が判定する）
+  | { phase: "stalled" }
+  // Android: ダウンロードと検証を終え、OS のインストーラを開いた後
   | { phase: "awaitingInstall" };
 
 export type UpdateProgressCallback = (progress: UpdateProgress) => void;
@@ -31,18 +35,39 @@ export interface Updater {
   install(onProgress?: UpdateProgressCallback): Promise<void>;
 }
 
+/** 更新確認の上限（ms）。プラグインはこの値をダウンロードには引き継がない */
+const CHECK_TIMEOUT_MS = 30_000;
+
 function createDesktopUpdater(): Updater {
   let pending: Update | null = null;
   return {
     async check() {
-      pending = await check();
-      if (!pending) return null;
-      return { version: pending.version, notes: pending.body || undefined };
+      pending = null;
+      const found = await check({ timeout: CHECK_TIMEOUT_MS });
+      if (!found) return null;
+      const update = {
+        version: found.version,
+        notes: found.body || undefined,
+      };
+      // deb 版はアプリ内更新の対象外。プラグインは deb でも `pkexec dpkg -i` まで進めてしまうため、
+      // 適用対象として残さない。
+      if ((await getBundleType()) === BundleType.Deb) {
+        return { ...update, viaReleasePage: true };
+      }
+      pending = found;
+      return update;
     },
     async install(onProgress) {
       if (!pending) return;
       let total: number | null = null;
       let downloaded = 0;
+      // Windows はインストーラの起動と同時にプロセスが終わるため、位置はここで保存しておく。
+      // 位置が残らないだけなので、失敗しても更新は続ける。
+      try {
+        await invoke(IPC_COMMANDS.SAVE_WINDOW_STATE);
+      } catch (e) {
+        console.warn("failed to save the window state before updating", e);
+      }
       await pending.downloadAndInstall((event) => {
         switch (event.event) {
           case "Started":
@@ -73,7 +98,10 @@ function createMobileUpdater(): Updater {
     async check() {
       const current = await getVersion();
       const release = await fetchLatestRelease();
-      if (!release || !isNewerVersion(release.version, current)) return null;
+      if (!isNewerVersion(release.version, current)) return null;
+      if (!release.apkUrl) {
+        throw new Error(`release ${release.version} has no APK asset`);
+      }
       apkUrl = release.apkUrl;
       apkSha256 = release.apkSha256 ?? null;
       return { version: release.version, notes: release.notes };
@@ -99,7 +127,7 @@ function createMobileUpdater(): Updater {
         throw e;
       }
       // invoke はダウンロード・検証・インストーラ起動までが終わってから返る。
-      // OS のインストーラに引き継いだことを UI に伝え、ボタン再押下を防ぐ。
+      // インストーラの結果は届かないので、開いたことだけを UI に伝える。
       onProgress?.({ phase: "awaitingInstall" });
     },
   };

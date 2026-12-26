@@ -1,0 +1,60 @@
+package com.natsuyasai.multicolumnx.web
+
+import com.natsuyasai.multicolumnx.util.isOpenableExternally
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** WebView 内のリンクの遷移を、そのまま進める / 外部ブラウザで開く / 何もしない のどれにするかの判定。 */
+class LinkNavigationTest {
+  @Test
+  fun `iframeの遷移は外部のURLでもそのまま進める`() {
+    assertEquals(LinkNavigation.STAY, decideLinkNavigation("https://example.com/", isMainFrame = false, isExternalSite = false))
+    assertEquals(LinkNavigation.STAY, decideLinkNavigation("intent://foo#Intent;end", isMainFrame = false, isExternalSite = false))
+  }
+
+  @Test
+  fun `メインフレームの外部のhttpとhttpsは外部ブラウザで開く`() {
+    assertEquals(LinkNavigation.OPEN_BROWSER, decideLinkNavigation("https://example.com/", isMainFrame = true, isExternalSite = false))
+    assertEquals(LinkNavigation.OPEN_BROWSER, decideLinkNavigation("HTTP://example.com/", isMainFrame = true, isExternalSite = false))
+  }
+
+  @Test
+  fun `メインフレームのXのURLはそのまま進める`() {
+    assertEquals(LinkNavigation.STAY, decideLinkNavigation("https://x.com/home", isMainFrame = true, isExternalSite = false))
+  }
+
+  @Test
+  fun `メインフレームの許可していないスキームは外部にも渡さない`() {
+    for (url in listOf("intent://foo#Intent;end", "market://details?id=a", "file:///sdcard/a", "javascript:alert(1)", "")) {
+      assertEquals("url=$url", LinkNavigation.BLOCK, decideLinkNavigation(url, isMainFrame = true, isExternalSite = false))
+    }
+  }
+
+  @Test
+  fun `メールと電話のリンクは対応するアプリで開く`() {
+    for (url in listOf("mailto:a@example.com", "TEL:0312345678")) {
+      assertEquals("url=$url", LinkNavigation.OPEN_BROWSER, decideLinkNavigation(url, isMainFrame = true, isExternalSite = false))
+      assertEquals("url=$url", LinkNavigation.OPEN_BROWSER, decideLinkNavigation(url, isMainFrame = true, isExternalSite = true))
+    }
+  }
+
+  @Test
+  fun `外部サイトを開いているWebViewではhttpとhttpsの遷移をその中で進める`() {
+    for (url in listOf("https://www.example.com/", "http://example.com/", "https://x.com/home")) {
+      assertEquals("url=$url", LinkNavigation.STAY, decideLinkNavigation(url, isMainFrame = true, isExternalSite = true))
+    }
+    assertEquals(LinkNavigation.BLOCK, decideLinkNavigation("intent://foo", isMainFrame = true, isExternalSite = true))
+  }
+
+  @Test
+  fun `端末の他のアプリへ渡してよいスキームはhttpとhttpsとmailtoとtelだけ`() {
+    assertTrue(isOpenableExternally("https://example.com/"))
+    assertTrue(isOpenableExternally("http://user@example.com/"))
+    assertTrue(isOpenableExternally("mailto:a@example.com"))
+    assertFalse(isOpenableExternally("mailtox:a"))
+    assertFalse(isOpenableExternally("content://com.example/1"))
+    assertFalse(isOpenableExternally("httpsx://example.com/"))
+  }
+}

@@ -1,4 +1,4 @@
-import { getVersion } from "@tauri-apps/api/app";
+import { BundleType, getBundleType, getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
 import { check } from "@tauri-apps/plugin-updater";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,7 +8,11 @@ import { InstallError } from "../lib/installError";
 import { createUpdater } from "./updater";
 
 vi.mock("@tauri-apps/plugin-updater", () => ({ check: vi.fn() }));
-vi.mock("@tauri-apps/api/app", () => ({ getVersion: vi.fn() }));
+vi.mock("@tauri-apps/api/app", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tauri-apps/api/app")>()),
+  getBundleType: vi.fn(),
+  getVersion: vi.fn(),
+}));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("../lib/githubRelease", () => ({
   fetchLatestRelease: vi.fn(),
@@ -35,6 +39,12 @@ describe("desktop updater", () => {
     expect(await u.check()).toBeNull();
   });
 
+  it("応答が無いまま待ち続けないよう時間の上限を付けて確認する", async () => {
+    vi.mocked(check).mockResolvedValue(null as never);
+    await createUpdater(false).check();
+    expect(check).toHaveBeenCalledWith({ timeout: 30_000 });
+  });
+
   it("更新のインストール後にアプリの再起動処理が呼ばれる", async () => {
     const dl = vi.fn().mockResolvedValue(undefined);
     vi.mocked(check).mockResolvedValue({
@@ -47,10 +57,12 @@ describe("desktop updater", () => {
     const progress = vi.fn();
     await u.install(progress);
     expect(dl).toHaveBeenCalledOnce();
-    expect(invoke).toHaveBeenCalledTimes(1);
-    expect(invoke).toHaveBeenCalledWith(IPC_COMMANDS.RELAUNCH_APP);
+    expect(vi.mocked(invoke).mock.calls.map(([command]) => command)).toEqual([
+      IPC_COMMANDS.SAVE_WINDOW_STATE,
+      IPC_COMMANDS.RELAUNCH_APP,
+    ]);
     // ダウンロードとインストールの完了後、restarting 通知の後に呼ばれる
-    const relaunchOrder = vi.mocked(invoke).mock.invocationCallOrder[0];
+    const relaunchOrder = vi.mocked(invoke).mock.invocationCallOrder[1];
     expect(dl.mock.invocationCallOrder[0]).toBeLessThan(relaunchOrder);
     const restartingIdx = progress.mock.calls.findIndex(
       (c) => c[0].phase === "restarting",
@@ -58,6 +70,48 @@ describe("desktop updater", () => {
     expect(progress.mock.invocationCallOrder[restartingIdx]).toBeLessThan(
       relaunchOrder,
     );
+  });
+
+  it("更新のダウンロードとインストールより先にウィンドウの状態を保存する", async () => {
+    // Windows はインストーラの起動と同時にプロセスが終わるため、後からでは保存できない
+    let saved = false;
+    vi.mocked(invoke).mockImplementationOnce(async () => {
+      await Promise.resolve();
+      saved = true;
+    });
+    const dl = vi.fn(async () => {
+      expect(saved).toBe(true);
+    });
+    vi.mocked(check).mockResolvedValue({
+      version: "1.2.0",
+      body: "",
+      downloadAndInstall: dl,
+    } as never);
+    const u = createUpdater(false);
+    await u.check();
+    await u.install();
+    expect(vi.mocked(invoke).mock.calls[0]).toEqual([
+      IPC_COMMANDS.SAVE_WINDOW_STATE,
+    ]);
+    expect(dl).toHaveBeenCalledOnce();
+  });
+
+  it("ウィンドウの状態の保存に失敗しても更新を続ける", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.mocked(invoke).mockRejectedValueOnce("save failed");
+    const dl = vi.fn().mockResolvedValue(undefined);
+    vi.mocked(check).mockResolvedValue({
+      version: "1.2.0",
+      body: "",
+      downloadAndInstall: dl,
+    } as never);
+    const u = createUpdater(false);
+    await u.check();
+    await u.install();
+    expect(dl).toHaveBeenCalledOnce();
+    expect(invoke).toHaveBeenLastCalledWith(IPC_COMMANDS.RELAUNCH_APP);
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
   });
 
   it("installはダウンロードイベントを進捗通知へ変換する", async () => {
@@ -131,6 +185,18 @@ describe("mobile updater", () => {
     });
     const u = createUpdater(true);
     expect(await u.check()).toBeNull();
+  });
+
+  it("新しいリリースにAPKが無いとき更新なしと区別できるよう確認の失敗にする", async () => {
+    vi.mocked(getVersion).mockResolvedValue("1.0.0");
+    vi.mocked(fetchLatestRelease).mockResolvedValue({ version: "1.2.0" });
+    await expect(createUpdater(true).check()).rejects.toThrow("APK");
+  });
+
+  it("APKの無いリリースでも現在より新しくなければ更新なしになる", async () => {
+    vi.mocked(getVersion).mockResolvedValue("1.2.0");
+    vi.mocked(fetchLatestRelease).mockResolvedValue({ version: "1.2.0" });
+    expect(await createUpdater(true).check()).toBeNull();
   });
 
   it("installはcheckで得たapkUrlとdigest由来のsha256でinstall_apk_updateを呼ぶ", async () => {
@@ -247,6 +313,55 @@ describe("mobile updater", () => {
   });
 });
 
+describe("配布形式ごとの更新方法", () => {
+  const downloadAndInstall = vi.fn();
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(check).mockResolvedValue({
+      version: "1.2.0",
+      body: "fixes",
+      downloadAndInstall,
+    } as never);
+  });
+
+  it("deb 版で更新があるときリリースページから入れる更新として返す", async () => {
+    vi.mocked(getBundleType).mockResolvedValue(BundleType.Deb);
+    expect(await createUpdater(false).check()).toEqual({
+      version: "1.2.0",
+      notes: "fixes",
+      viaReleasePage: true,
+    });
+  });
+
+  it("deb 版では適用を呼んでもダウンロードもインストールも再起動もしない", async () => {
+    vi.mocked(getBundleType).mockResolvedValue(BundleType.Deb);
+    const u = createUpdater(false);
+    await u.check();
+    await u.install();
+    expect(downloadAndInstall).not.toHaveBeenCalled();
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it.each([BundleType.AppImage, BundleType.Nsis])(
+    "%s 版では従来どおりアプリ内で更新する",
+    async (bundleType) => {
+      vi.mocked(getBundleType).mockResolvedValue(bundleType);
+      const u = createUpdater(false);
+      expect(await u.check()).toEqual({ version: "1.2.0", notes: "fixes" });
+      await u.install();
+      expect(downloadAndInstall).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("配布形式を調べられないとき確認の失敗になり適用もできない", async () => {
+    vi.mocked(getBundleType).mockRejectedValue(new Error("no bundle type"));
+    const u = createUpdater(false);
+    await expect(u.check()).rejects.toThrow("no bundle type");
+    await u.install();
+    expect(downloadAndInstall).not.toHaveBeenCalled();
+  });
+});
+
 describe("モック指定の切り替え", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -263,7 +378,7 @@ describe("モック指定の切り替え", () => {
   it("モック種別を指定しないときモバイルは本物のリリース取得を使う", async () => {
     vi.stubEnv("VITE_UPDATER_MOCK", "");
     vi.mocked(getVersion).mockResolvedValue("1.0.0");
-    vi.mocked(fetchLatestRelease).mockResolvedValue(null);
+    vi.mocked(fetchLatestRelease).mockResolvedValue({ version: "1.0.0" });
     await createUpdater(true).check();
     expect(fetchLatestRelease).toHaveBeenCalledOnce();
   });
@@ -278,7 +393,7 @@ describe("モック指定の切り替え", () => {
   it("未知のモック種別を指定したときモバイルは本物のリリース取得を使う", async () => {
     vi.stubEnv("VITE_UPDATER_MOCK", "unknown");
     vi.mocked(getVersion).mockResolvedValue("1.0.0");
-    vi.mocked(fetchLatestRelease).mockResolvedValue(null);
+    vi.mocked(fetchLatestRelease).mockResolvedValue({ version: "1.0.0" });
     await createUpdater(true).check();
     expect(fetchLatestRelease).toHaveBeenCalledOnce();
   });

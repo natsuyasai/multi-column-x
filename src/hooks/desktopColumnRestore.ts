@@ -10,8 +10,9 @@ import {
   resizeColumnWebview,
 } from "@/services/columnWebview";
 import { resolveColumnDataDirectory } from "@/services/externalColumn";
-import { isColumnInStore } from "@/store/useAppStore";
+import { useAppStore } from "@/store/useAppStore";
 import type { Account, Column } from "@/types";
+import { isColumnRebuildSuperseded } from "./columnRebuildQueue";
 import { desktopOffscreenBounds } from "./columnWebviewPlacement";
 
 interface DesktopSerialCreateArgs {
@@ -37,6 +38,7 @@ interface DesktopSerialCreateArgs {
  *   不正な状態で起動するため。
  * - ダイアログ表示中は画面外の座標で作成し、途中の配置も行わない（作成済みのカラムが
  *   ダイアログの前面に残らないようにする）。
+ * - 途中で次の作り直しが要求されたら、残りを作らずに終える。
  * - 終了時（例外でも）に復元中の状態を解除する。
  */
 export async function createDesktopColumnsSerially({
@@ -54,10 +56,13 @@ export async function createDesktopColumnsSerially({
   try {
     await runSeriallyWithInterval(
       columns,
-      async (column) => {
-        const b = bounds[column.id];
-        // 順番が来るまでに削除されたカラムは作らない（待たずに次へ）
-        if (!b || !isColumnInStore(column.id)) return false;
+      async ({ id }) => {
+        if (isColumnRebuildSuperseded()) return false;
+        const b = bounds[id];
+        // 順番が来るまでに設定が変わりうるため、この時点の定義で作る。
+        // 削除されたカラムは作らない（待たずに次へ）
+        const column = useAppStore.getState().columns.find((c) => c.id === id);
+        if (!b || !column) return false;
         const dataDirectory = await resolveColumnDataDirectory(
           column,
           accounts,

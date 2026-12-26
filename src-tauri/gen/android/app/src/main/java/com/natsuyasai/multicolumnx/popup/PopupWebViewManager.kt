@@ -108,7 +108,7 @@ class PopupWebViewManager(
   // スタックに無い場合、退避中の常駐コンポーズ（persistentComposeWebView）の id と
   // 一致すればそれを破棄する（アカウント切替の Replace で退避中の旧 compose を破棄するため）。
   fun removePopupWebView(id: String) {
-    uiThread.runOnUiThreadSync {
+    uiThread.runOnUiThreadSync(cancelOnTimeout = false) {
       val idx = popupWebViews.indexOfFirst { it.first == id }
       if (idx >= 0) {
         // 公式設定ポップアップの追跡と一致しない場合は handle_popup_closed 側で無視される
@@ -126,7 +126,7 @@ class PopupWebViewManager(
 
   // ポップアップ WebView を破棄せず非表示にして退避する（コンポーズ常駐用）。JNI スレッドから呼ばれる。
   fun hidePopupWebView(id: String) {
-    uiThread.runOnUiThreadSync { hidePopupWebViewInternal(id) }
+    uiThread.runOnUiThreadSync(cancelOnTimeout = false) { hidePopupWebViewInternal(id) }
   }
 
   // hidePopupWebView の内部実装。UI スレッドから直接呼ぶ場合（closeTopPopupWebView 経由）は

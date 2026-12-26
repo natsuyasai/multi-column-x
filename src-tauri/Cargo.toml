@@ -22,6 +22,7 @@ updater-test = []
 tauri-build = { version = "2.8", features = [] }
 
 [dependencies]
+# devtools: 配布物へのインスペクタ接続（リリース前試験）に使うため、リリースビルドでも有効にする。
 tauri = { version = "2.13", features = ["devtools", "unstable"] }
 tauri-plugin-store = "2"
 tauri-plugin-opener = "2"
@@ -46,6 +47,8 @@ m3u8-rs = "6"
 sys-locale = "0.3.2"
 
 [dev-dependencies]
+# モックランタイムで終了イベントなどを起こすテスト用
+tauri = { version = "2.13", features = ["test"] }
 # プロパティベーステスト（純粋関数の不変条件検証）
 proptest = "1"
 # 動画ダウンロードのHTTP I/O層のテスト用モックHTTPサーバ
@@ -65,6 +68,8 @@ jni = { version = "0.21", default-features = false }
 [target.'cfg(target_os = "linux")'.dependencies]
 webkit2gtk = { version = "=3.1.0", features = ["v2_40"] }
 gtk = { version = "=0.19.0" }
+# 二重起動時にウィンドウを前面へ出すため、X サーバーの現在時刻を取得する（gtk と同じバージョンに揃える）
+gdkx11 = { version = "=0.19.0" }
 # AppImage向け Cisco OpenH264 ランタイムダウンロード機能（SHA256検証・bzip2展開）で使用
 sha2 = "0.11"
 bzip2 = "0.6"
@@ -85,6 +90,8 @@ windows = { version = "0.62", features = ["Win32_Foundation", "Win32_UI_WindowsA
 tauri-plugin-updater = "2"
 # 動画ダウンロードの保存先ダイアログはデスクトップのみ。Android は Kotlin 側 SAF で別実装する。
 tauri-plugin-dialog = "2.9"
+# 二重起動の防止（2 つのプロセスが settings.json を互いに上書きするのを防ぐ）。
+tauri-plugin-single-instance = "2"
 
 # クリーンコード系の clippy lint（pedantic / nursery から選別）。`npm run lint:rust` は
 # `-D warnings` のため、ここで warn にしたものは CI では実質エラーになる。

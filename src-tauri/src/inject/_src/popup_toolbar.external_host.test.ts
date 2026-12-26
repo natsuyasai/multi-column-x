@@ -6,7 +6,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 // 画面文言の共有ハブ（window.__mcxI18n）を読み込む（日本語固定の既定言語で従来の文言を検証する）
 import "./i18n";
 
-const accounts: TvAccountInfo[] = [
+const accounts: Array<TvAccountInfo & { dataDirectory: string }> = [
   { id: "acc1", label: "アカウント1", color: "#fff", dataDirectory: "dir1" },
   { id: "acc2", label: "アカウント2", color: "#000", dataDirectory: "dir2" },
 ];

@@ -53,6 +53,33 @@ describe("UpdateDialog", () => {
     expect(onInstall).toHaveBeenCalledOnce();
   });
 
+  it("リリースページから入れる更新では更新するの代わりにリリースページを開くを出す", () => {
+    const onInstall = vi.fn();
+    render(
+      <UpdateDialog
+        update={{ ...update, viaReleasePage: true }}
+        installing={false}
+        onInstall={onInstall}
+        onLater={vi.fn()}
+        onSnooze={vi.fn()}
+        onSkip={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "更新する" })).toBeNull();
+    expect(screen.getByText(/新しい \.deb をダウンロード/)).toBeInTheDocument();
+    for (const name of [
+      "後で",
+      "しばらく表示しない（3日間）",
+      "このバージョンをスキップ",
+    ]) {
+      expect(screen.getByRole("button", { name })).toBeEnabled();
+    }
+    fireEvent.click(
+      screen.getByRole("button", { name: "リリースページを開く" }),
+    );
+    expect(onInstall).toHaveBeenCalledOnce();
+  });
+
   it("後でonLaterを呼ぶ", () => {
     const onLater = vi.fn();
     render(
@@ -234,21 +261,58 @@ describe("UpdateDialog", () => {
     expect(onInstall).toHaveBeenCalledOnce();
   });
 
-  it("インストール待機フェーズ(awaitingInstall)を表示する", () => {
+  it("インストーラを開いた後は案内が表示され、もう一度インストールするか後にするかを選べる", () => {
+    const onInstall = vi.fn();
+    const onLater = vi.fn();
     render(
       <UpdateDialog
         update={update}
-        installing={true}
+        installing={false}
         progress={{ phase: "awaitingInstall" }}
-        onInstall={vi.fn()}
-        onLater={vi.fn()}
+        onInstall={onInstall}
+        onLater={onLater}
         onSnooze={vi.fn()}
         onSkip={vi.fn()}
       />,
     );
     expect(
-      screen.getByText(/完了後にインストール画面が表示されます/),
+      screen.getByText(/インストール画面を開きました/),
     ).toBeInTheDocument();
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", { name: "もう一度インストール" }),
+    );
+    expect(onInstall).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole("button", { name: "後で" }));
+    expect(onLater).toHaveBeenCalledOnce();
+  });
+
+  it("ダウンロードが進まないときは「後で」とEscだけで閉じられる", () => {
+    const onLater = vi.fn();
+    render(
+      <UpdateDialog
+        update={update}
+        installing={true}
+        progress={{ phase: "stalled" }}
+        onInstall={vi.fn()}
+        onLater={onLater}
+        onSnooze={vi.fn()}
+        onSkip={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByText(/ダウンロードが進んでいません/),
+    ).toBeInTheDocument();
+    for (const name of [
+      "このバージョンをスキップ",
+      "しばらく表示しない（3日間）",
+      "更新中...",
+    ]) {
+      expect(screen.getByRole("button", { name })).toBeDisabled();
+    }
+    fireEvent.click(screen.getByRole("button", { name: "後で" }));
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(onLater).toHaveBeenCalledTimes(2);
   });
 
   describe("ダイアログのアクセシビリティ", () => {
@@ -494,8 +558,8 @@ describe("UpdateDialog", () => {
         { progress: { phase: "installing" }, text: "Installing..." },
         { progress: { phase: "restarting" }, text: "Restarting..." },
         {
-          progress: { phase: "awaitingInstall" },
-          text: "Downloading. The installer will appear when it finishes.",
+          progress: { phase: "stalled" },
+          text: "The download is not progressing. You can close this with Later. If it resumes, the update continues and the app restarts.",
         },
       ] as const;
       for (const { progress, text } of progresses) {

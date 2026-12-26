@@ -149,6 +149,24 @@ describe("inject/mobile_area_hide のapplyHeaderHeightSync", () => {
     expect(header.style.height).toBe("40px");
   });
 
+  it("DOMの変化が続いていても最大500msほどで再適用される", async () => {
+    const header = addHeader();
+    const tablist = addTablist(40);
+    await importMobileAreaHide();
+    Object.defineProperty(tablist, "offsetHeight", {
+      value: 60,
+      configurable: true,
+    });
+
+    const startedAt = performance.now();
+    while (performance.now() - startedAt < 900) {
+      document.body.appendChild(document.createElement("div"));
+      await wait(20);
+    }
+
+    expect(header.style.height).toBe("60px");
+  });
+
   it("setup経由でMutationObserverによるDOM変化時にも再適用される", async () => {
     const header = addHeader();
     const tablist = addTablist(40);
@@ -272,9 +290,11 @@ describe("inject/mobile_area_hide のapplyLayersHide", () => {
       hideTweetInputEnabled: false,
       hideHeaderEnabled: false,
     } as MultiColumnXConfig;
-    window.__multiColumnX.applyLayersHide!();
+    document.body.appendChild(document.createElement("div"));
 
-    expect(composeButton.style.display).toBe("");
+    await vi.waitFor(() => {
+      expect(composeButton.style.display).toBe("");
+    });
   });
 
   it("hideHeaderEnabledがtrueからfalseに変わったとき、非表示にしていたヘッダー要素を再表示する", async () => {
@@ -288,18 +308,11 @@ describe("inject/mobile_area_hide のapplyLayersHide", () => {
       hideTweetInputEnabled: false,
       hideHeaderEnabled: false,
     } as MultiColumnXConfig;
-    window.__multiColumnX.applyLayersHide!();
+    document.body.appendChild(document.createElement("div"));
 
-    expect(bottomBar.style.display).toBe("");
-  });
-
-  it("window.__multiColumnX.applyLayersHideが公開されている", async () => {
-    setConfig({ hideTweetInputEnabled: true, hideHeaderEnabled: true });
-    addLayersTarget();
-
-    await importMobileAreaHide();
-
-    expect(typeof window.__multiColumnX.applyLayersHide).toBe("function");
+    await vi.waitFor(() => {
+      expect(bottomBar.style.display).toBe("");
+    });
   });
 });
 

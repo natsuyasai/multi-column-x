@@ -17,13 +17,13 @@ interface Props {
   onSkip: () => void;
 }
 
-/** 進捗のフェーズから表示文言とパーセント（不確定なら null）を導出する。 */
+/** 進捗のフェーズから表示文言とパーセント（不確定なら null。バーを出さないなら undefined）を導出する。 */
 function describeProgress(
   progress: UpdateProgress,
   t: AppTFunction,
 ): {
   label: string;
-  percent: number | null;
+  percent?: number | null;
 } {
   switch (progress.phase) {
     case "downloading": {
@@ -44,11 +44,21 @@ function describeProgress(
     case "restarting":
       return { label: t("dialogs:update.restarting"), percent: null };
     case "awaitingInstall":
-      return {
-        label: t("dialogs:update.awaitingInstall"),
-        percent: null,
-      };
+      return { label: t("dialogs:update.awaitingInstall") };
+    case "stalled":
+      return { label: t("dialogs:update.stalled"), percent: null };
   }
+}
+
+function describeInstallButton(
+  update: AppUpdate,
+  progress: UpdateProgress | null | undefined,
+  t: AppTFunction,
+): string {
+  if (update.viaReleasePage) return t("dialogs:update.openReleasePage");
+  return progress?.phase === "awaitingInstall"
+    ? t("dialogs:update.reinstall")
+    : t("dialogs:update.install");
 }
 
 export const UpdateDialog: React.FC<Props> = ({
@@ -64,15 +74,17 @@ export const UpdateDialog: React.FC<Props> = ({
   const { t } = useTranslation();
   const titleId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
-  // 更新中は4つの選択肢がすべて無効なので、Esc でも閉じない
+  // 更新中は閉じられない。ダウンロードが止まっているときだけ「後で」と Esc で閉じられる
+  const canClose = !installing || progress?.phase === "stalled";
   const handleEscape = useCallback(() => {
-    if (!installing) onLater();
-  }, [installing, onLater]);
+    if (canClose) onLater();
+  }, [canClose, onLater]);
   // インストールを始めると全ボタンが disabled になりフォーカスが body へ落ちるので、ダイアログ本体へ戻す
   useEffect(() => {
     if (installing) dialogRef.current?.focus();
   }, [installing]);
   const status = progress ? describeProgress(progress, t) : null;
+  const installLabel = describeInstallButton(update, progress, t);
   return (
     <ModalDialog
       ref={dialogRef}
@@ -88,32 +100,39 @@ export const UpdateDialog: React.FC<Props> = ({
           {t("dialogs:update.version", { version: update.version })}
         </p>
         {update.notes && <pre className={styles.notes}>{update.notes}</pre>}
+        {update.viaReleasePage && (
+          <p className={styles.manualNote}>
+            {t("dialogs:update.viaReleasePage")}
+          </p>
+        )}
         {status && (
           <div className={styles.progress}>
             <p className={styles.progressLabel}>{status.label}</p>
-            <div
-              className={styles.progressTrack}
-              role="progressbar"
-              aria-label={t("dialogs:update.progressAria")}
-              aria-valuemin={0}
-              aria-valuemax={100}
-              {...(status.percent !== null
-                ? { "aria-valuenow": status.percent }
-                : {})}
-            >
+            {status.percent !== undefined && (
               <div
-                className={
-                  status.percent !== null
-                    ? styles.progressFill
-                    : styles.progressIndeterminate
-                }
-                style={
-                  status.percent !== null
-                    ? { width: `${status.percent}%` }
-                    : undefined
-                }
-              />
-            </div>
+                className={styles.progressTrack}
+                role="progressbar"
+                aria-label={t("dialogs:update.progressAria")}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                {...(status.percent !== null
+                  ? { "aria-valuenow": status.percent }
+                  : {})}
+              >
+                <div
+                  className={
+                    status.percent !== null
+                      ? styles.progressFill
+                      : styles.progressIndeterminate
+                  }
+                  style={
+                    status.percent !== null
+                      ? { width: `${status.percent}%` }
+                      : undefined
+                  }
+                />
+              </div>
+            )}
           </div>
         )}
         {installError && (
@@ -146,7 +165,7 @@ export const UpdateDialog: React.FC<Props> = ({
             type="button"
             className={styles.secondaryBtn}
             onClick={onLater}
-            disabled={installing}
+            disabled={!canClose}
           >
             {t("dialogs:update.later")}
           </button>
@@ -157,9 +176,7 @@ export const UpdateDialog: React.FC<Props> = ({
             onClick={onInstall}
             disabled={installing}
           >
-            {installing
-              ? t("dialogs:update.installingButton")
-              : t("dialogs:update.install")}
+            {installing ? t("dialogs:update.installingButton") : installLabel}
           </button>
         </div>
       </div>

@@ -185,7 +185,7 @@ class ColumnWebViewManager(
 
   // カラム WebView を削除する。
   fun removeColumnWebView(id: String) {
-    uiThread.runOnUiThreadSync {
+    uiThread.runOnUiThreadSync(cancelOnTimeout = false) {
       columnRendererRecovery.forget(id)
       destroyColumnWebView(id)
     }

@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.view.ViewGroup
 import android.webkit.CookieManager
@@ -31,12 +32,12 @@ class AddAccount : AppCompatActivity() {
   private var accountId = "unknown"
   private var mode = "add"
   private var expectedUserId: String? = null
+  private var startedAt = 0L
   private var reauthProfile: Profile? = null
 
   // 追加モードで、アカウント専用のプロファイルを WebView に適用できたか。
   // false のときは共有 CookieManager が使われる（Profile API 非対応端末など）。
   private var accountProfileApplied = false
-  private var reauthTempProfileName: String? = null
 
   // ページ遷移中フラグ（shouldOverrideUrlLoading / onPageStarted で true、onPageFinished で false）
   private var isPageLoading = false
@@ -50,6 +51,7 @@ class AddAccount : AppCompatActivity() {
     accountId = intent.getStringExtra("accountId") ?: "unknown"
     mode = intent.getStringExtra("mode") ?: "add"
     expectedUserId = intent.getStringExtra("expectedUserId")
+    startedAt = intent.getLongExtra("startedAt", 0L)
     Log.d(TAG, "onCreate: accountId=$accountId mode=$mode dataDir=${dataDir.absolutePath}")
 
     val wv =
@@ -63,7 +65,6 @@ class AddAccount : AppCompatActivity() {
           if (WebViewProfiles.isSupported) {
             if (mode == "reauth") {
               val tempName = reauthTempProfileId(UUID.randomUUID().toString())
-              reauthTempProfileName = tempName
               reauthProfile = WebViewProfiles.applyNamed(this, tempName, "reauth")
               reauthProfile != null
             } else {
@@ -136,11 +137,7 @@ class AddAccount : AppCompatActivity() {
             wv.goBack()
           } else {
             Log.d(TAG, "onBackPressed: cancel")
-            if (mode == "reauth") {
-              finishReauthWithSentinel("reauth_cancelled")
-            } else {
-              finishWithResult(success = false)
-            }
+            cancelLogin()
           }
         }
       },
@@ -160,11 +157,7 @@ class AddAccount : AppCompatActivity() {
       (view.parent as? ViewGroup)?.removeView(view)
       view.destroy()
       if (isDestroyed || isFinishing) return
-      if (mode == "reauth") {
-        finishReauthWithSentinel("reauth_cancelled")
-      } else {
-        finishWithResult(success = false)
-      }
+      cancelLogin()
     } catch (e: Exception) {
       Log.e(TAG, "handleRenderProcessGone failed: $e")
     }
@@ -172,8 +165,10 @@ class AddAccount : AppCompatActivity() {
 
   // この画面が閉じられたら、ログイン用の WebView を画面から外して破棄する
   // （描画プロセスの死亡処理と同じ参照を見るため、二重には破棄されない）。
+  // 結果を書かないまま終了させられたときは、取り消しとして Rust の待機を解放する。
   override fun onDestroy() {
     try {
+      abandonedLoginSentinel(mode, finished, isFinishing)?.let { cancelAbandonedLogin(it) }
       val wv = webViewRef
       webViewRef = null
       if (wv != null) {
@@ -186,6 +181,20 @@ class AddAccount : AppCompatActivity() {
     } finally {
       super.onDestroy()
     }
+  }
+
+  // MainActivity は既に前面にあるため、通常の取り消しと違って起動しない。
+  private fun cancelAbandonedLogin(sentinelName: String) {
+    finished = true
+    polling = false
+    handler.removeCallbacksAndMessages(null)
+    try {
+      File(dataDir, sentinelName).writeText("")
+      Log.d(TAG, "onDestroy: abandoned, wrote $sentinelName")
+    } catch (e: Exception) {
+      Log.e(TAG, "onDestroy: failed to write sentinel: $e")
+    }
+    reauthProfile?.let { WebViewProfiles.clearSession(it) }
   }
 
   override fun onResume() {
@@ -204,6 +213,14 @@ class AddAccount : AppCompatActivity() {
     Log.d(TAG, "onPause")
     polling = false
     handler.removeCallbacksAndMessages(null)
+  }
+
+  private fun cancelLogin() {
+    if (mode == "reauth") {
+      finishReauthWithSentinel("reauth_cancelled")
+    } else {
+      finishWithResult(success = false)
+    }
   }
 
   private fun finishWithResult(success: Boolean) {
@@ -251,7 +268,7 @@ class AddAccount : AppCompatActivity() {
     when (reauthSentinelName(xUserId, expectedUserId)) {
       "reauth_complete" -> {
         Log.d(TAG, "finishReauth: xUserId=$xUserId matches (or no expectedUserId), committing cookies")
-        commitReauthCookies(cookieString)
+        commitReauthCookies(readXCookies(cm), cookieString)
         finishReauthWithSentinel("reauth_complete", xUserId ?: "")
       }
       else -> {
@@ -263,10 +280,12 @@ class AddAccount : AppCompatActivity() {
 
   // 一時プロファイルから読んだ Cookie を対象アカウントのライブプロファイルへ転記する。
   // 併せて非対応端末フォールバック用のスナップショット（x_cookies.txt）も更新する。
-  private fun commitReauthCookies(cookieString: String) {
-    if (cookieString.isEmpty()) return
+  private fun commitReauthCookies(
+    cookies: List<String>,
+    cookieString: String,
+  ) {
+    if (cookies.isEmpty() || cookieString.isEmpty()) return
     try {
-      val cookies = parseCookieString(cookieString)
       val targetName = getCookieProfileName(accountId)
       val cm =
         if (WebViewProfiles.isSupported) {
@@ -278,10 +297,7 @@ class AddAccount : AppCompatActivity() {
       // 古い Cookie をクリアしてから新しい Cookie を注入する（removeAllCookies は非同期のため
       // 完了コールバック内で設定する）。
       cm.removeAllCookies {
-        for (cookie in cookies) {
-          cm.setCookie("https://x.com", cookie)
-          cm.setCookie("https://twitter.com", cookie)
-        }
+        writeXCookies(cm, cookies)
         cm.flush()
       }
     } catch (e: Exception) {
@@ -317,14 +333,8 @@ class AddAccount : AppCompatActivity() {
       Log.e(TAG, "finishReauthWithSentinel: failed to write sentinel: $e")
     }
 
-    // 一時プロファイルの後始末（best-effort）。使用中などで失敗しても許容する。
-    reauthTempProfileName?.let {
-      try {
-        WebViewProfiles.deleteProfile(it)
-      } catch (e: Exception) {
-        Log.w(TAG, "finishReauthWithSentinel: temp profile cleanup failed: ${e.message}")
-      }
-    }
+    // 一時プロファイルは使用中のため、ここでは削除できない。ログイン状態だけを消し、次回起動時に削除する
+    reauthProfile?.let { WebViewProfiles.clearSession(it) }
 
     Log.d(TAG, "finishReauthWithSentinel: starting MainActivity, fileName=$fileName")
     startActivity(Intent(this, MainActivity::class.java))
@@ -368,6 +378,12 @@ class AddAccount : AppCompatActivity() {
     handler.postDelayed({
       if (!polling) return@postDelayed
       pollCount++
+
+      if (isLoginExpired(startedAt, SystemClock.elapsedRealtime())) {
+        Log.w(TAG, "schedulePoll: login timed out")
+        cancelLogin()
+        return@postDelayed
+      }
 
       val wv =
         webViewRef ?: run {

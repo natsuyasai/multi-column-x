@@ -4,6 +4,7 @@ import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.IBinder
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
@@ -15,6 +16,9 @@ import com.natsuyasai.multicolumnx.R
 // 開始/進捗更新/終了は Rust 側（video_download.rs）から JNI 経由で MainActivity の
 // notifyVideoDownload* メソッドを介して呼ばれる。
 class VideoDownloadForegroundService : Service() {
+  // 最後に受け取った開始 ID。UI スレッドからのみ扱う。
+  private var lastStartId = 0
+
   // bound service ではないため常に null を返す。
   override fun onBind(intent: Intent?): IBinder? = null
 
@@ -23,6 +27,7 @@ class VideoDownloadForegroundService : Service() {
     flags: Int,
     startId: Int,
   ): Int {
+    lastStartId = startId
     when (intent?.action) {
       ACTION_START -> handleStart()
       ACTION_UPDATE -> intent.let { handleUpdate(it) }
@@ -38,12 +43,30 @@ class VideoDownloadForegroundService : Service() {
       buildNotificationBuilder(contentText = getString(R.string.video_download_preparing))
         .setProgress(0, 0, true)
         .build()
-    ServiceCompat.startForeground(
-      this,
-      VIDEO_DOWNLOAD_PROGRESS_NOTIFICATION_ID,
-      notification,
-      ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
-    )
+    // dataSync の時間制限（Android 15 以降、24 時間で合計 6 時間）を使い切っていると例外になる。
+    // ダウンロード自体はサービスなしでも続くため、アプリを落とさずサービスだけを止める。
+    try {
+      ServiceCompat.startForeground(
+        this,
+        VIDEO_DOWNLOAD_PROGRESS_NOTIFICATION_ID,
+        notification,
+        ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
+      )
+    } catch (e: Exception) {
+      Log.w(TAG, "startForeground failed: ${e.javaClass.simpleName}")
+      stopSelf(lastStartId)
+    }
+  }
+
+  // dataSync の時間制限に達した（Android 15 以降）。すぐに止めないと OS がアプリを異常終了させる。
+  // 渡される startId は進捗の更新で古くなっていることがあるため、最後に受け取ったものを使う。
+  override fun onTimeout(
+    startId: Int,
+    fgsType: Int,
+  ) {
+    Log.w(TAG, "foreground service timed out")
+    ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+    stopSelf(lastStartId)
   }
 
   // 進捗更新。total <= 0 は「不明」を表すセンチネル値として扱い、
@@ -90,6 +113,8 @@ class VideoDownloadForegroundService : Service() {
   }
 
   companion object {
+    private const val TAG = "VideoDownloadService"
+
     const val ACTION_START = "com.natsuyasai.multicolumnx.action.VIDEO_DOWNLOAD_START"
     const val ACTION_UPDATE = "com.natsuyasai.multicolumnx.action.VIDEO_DOWNLOAD_UPDATE"
     const val ACTION_FINISH = "com.natsuyasai.multicolumnx.action.VIDEO_DOWNLOAD_FINISH"

@@ -2,18 +2,16 @@
 //! MainActivity.onCreate → AppBridge.initContext(this) → ここの JNI 関数 の順で初期化される。
 
 use jni::objects::{GlobalRef, JClass, JObject, JString, JValue};
-use jni::sys::jboolean;
 use jni::{JNIEnv, JavaVM};
 use std::sync::atomic::{AtomicI32, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
-static MAIN_ACTIVITY: Mutex<Option<(JavaVM, GlobalRef)>> = Mutex::new(None);
+/// MainActivity の参照。Kotlin の処理は UI スレッドの完了を待つことがあるため、
+/// ロックは参照を複製する間だけ持つ（`with_activity`）。
+static MAIN_ACTIVITY: Mutex<Option<Arc<(JavaVM, GlobalRef)>>> = Mutex::new(None);
 
 /// Tauri AppHandle（back ボタンでポップアップを閉じるイベント emit に使う）。
 static TAURI_APP: Mutex<Option<tauri::AppHandle>> = Mutex::new(None);
-
-/// 現在開いているポップアップウィンドウ数。back ボタン処理の可否判定に使う。
-static POPUP_COUNT: AtomicI32 = AtomicI32::new(0);
 
 /// JNI の Java 文字列を Rust の String にする。取得できなければ None。
 fn jstring_to_string(env: &mut JNIEnv, s: &JString) -> Option<String> {
@@ -33,39 +31,6 @@ fn current_app_handle() -> Option<tauri::AppHandle> {
 /// Java 文字列を生成する。失敗時はエラーを文字列にして返す。
 fn new_jstring<'local>(env: &mut JNIEnv<'local>, s: &str) -> Result<JString<'local>, String> {
     env.new_string(s).map_err(|e| e.to_string())
-}
-
-/// ポップアップ/コンポーズウィンドウが開かれたときに呼ぶ。
-pub fn increment_popup_count() {
-    POPUP_COUNT.fetch_add(1, Ordering::Relaxed);
-}
-
-/// ポップアップ/コンポーズウィンドウが閉じられたときに呼ぶ。
-pub fn decrement_popup_count() {
-    let prev = POPUP_COUNT.fetch_sub(1, Ordering::Relaxed);
-    if prev <= 0 {
-        POPUP_COUNT.store(0, Ordering::Relaxed);
-    }
-}
-
-/// AppBridge.closeTopPopup() から呼ばれる JNI エントリポイント。
-/// ポップアップが開いていれば close-topmost-popup イベントを emit して true を返す。
-/// 開いていなければ false を返してデフォルトの back 動作に委ねる。
-#[no_mangle]
-pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_closeTopPopup<'local>(
-    _env: JNIEnv<'local>,
-    _class: JClass<'local>,
-) -> jboolean {
-    use tauri::Emitter;
-    if POPUP_COUNT.load(Ordering::Relaxed) <= 0 {
-        return 0;
-    }
-    if let Some(app) = current_app_handle() {
-        let _ = app.emit(crate::ipc_constants::events::CLOSE_TOPMOST_POPUP, ());
-        1
-    } else {
-        0
-    }
 }
 
 /// AppBridge.onPopupSwitchSession(popupId, accountId, url) から呼ばれる JNI エントリポイント。
@@ -170,7 +135,7 @@ pub fn get_system_bar_insets() -> (i32, i32) {
 /// MainActivity の GlobalRef を保存する。
 #[no_mangle]
 pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_initContext<'local>(
-    mut env: JNIEnv<'local>,
+    env: JNIEnv<'local>,
     _class: JClass<'local>,
     activity: JObject<'local>,
 ) {
@@ -188,7 +153,7 @@ pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_initContext<
             return;
         }
     };
-    *MAIN_ACTIVITY.lock().expect("MAIN_ACTIVITY mutex poisoned") = Some((vm, global_ref));
+    *MAIN_ACTIVITY.lock().expect("MAIN_ACTIVITY mutex poisoned") = Some(Arc::new((vm, global_ref)));
     println!("[AppBridge] context initialized");
 }
 
@@ -210,6 +175,23 @@ pub fn launch_add_account_activity(account_id: &str) -> Result<(), String> {
         env.call_method(
             activity,
             "launchAddAccount",
+            "(Ljava/lang/String;)V",
+            &[JValue::Object(&*j_account_id)],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    })
+}
+
+/// MainActivity.scheduleProfileDeletion(accountId) を呼び出し、アカウントのログイン状態を消してもらう。
+/// WebView Profile は使用中に削除できないため、Kotlin 側が記録して次回の起動時に削除する。
+/// 記録できなければ Err（呼び出し元は削除に失敗したものとして扱い、やり直せるようにする）。
+pub fn schedule_profile_deletion(account_id: &str) -> Result<(), String> {
+    call_activity_method(|env, activity| {
+        let j_account_id = new_jstring(env, account_id)?;
+        env.call_method(
+            activity,
+            "scheduleProfileDeletion",
             "(Ljava/lang/String;)V",
             &[JValue::Object(&*j_account_id)],
         )
@@ -534,35 +516,19 @@ pub fn hide_popup_webview(id: &str) -> Result<(), String> {
 /// MainActivity.reshowPopupWebView を呼び出して退避中の常駐コンポーズ WebView を再表示し、
 /// 指定 URL へ遷移する。対象が退避されていなければ `Ok(false)` を返し、
 /// 呼び出し側（open_compose_window）で新規作成にフォールバックする。
-/// 注意: `call_activity_method` ヘルパーは戻り値 `()` 固定のため使えず、
-/// bool 戻り値を受け取るために attach ロジックをここで直接書く。
 pub fn reshow_popup_webview(id: &str, url: &str) -> Result<bool, String> {
-    let guard = MAIN_ACTIVITY
-        .lock()
-        .map_err(|e| format!("mutex lock: {e}"))?;
-    let (vm, activity_ref) = guard.as_ref().ok_or("android context not initialized")?;
-    let mut env = vm
-        .attach_current_thread()
-        .map_err(|e| format!("attach_current_thread: {e}"))?;
-    // pending exception をクリアしてから呼び出し、後続 JNI 呼び出しへの影響を防ぐ
-    if env.exception_check().unwrap_or(false) {
-        let _ = env.exception_clear();
-    }
-    let j_id = new_jstring(&mut env, id)?;
-    let j_url = new_jstring(&mut env, url)?;
-    let result = env
-        .call_method(
-            activity_ref.as_obj(),
+    with_activity(|env, activity| {
+        let j_id = new_jstring(env, id)?;
+        let j_url = new_jstring(env, url)?;
+        env.call_method(
+            activity,
             "reshowPopupWebView",
             "(Ljava/lang/String;Ljava/lang/String;)Z",
             &[JValue::Object(&*j_id), JValue::Object(&*j_url)],
         )
         .and_then(|v| v.z())
-        .map_err(|e| e.to_string());
-    if env.exception_check().unwrap_or(false) {
-        let _ = env.exception_clear();
-    }
-    result
+        .map_err(|e| e.to_string())
+    })
 }
 
 // ── モバイルスワイプバー ネイティブオーバーレイ ──────────────────────────
@@ -725,7 +691,7 @@ pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onColumnTouc
 /// AppBridge.onColumnRendererGone(label) から呼ばれる JNI エントリポイント。
 /// カラム WebView の描画プロセスが落ちて破棄されたことを、カラム ID を添えて React 側へ伝える
 /// （Linux の WebProcess クラッシュと同じ column-webview-crashed イベントで、作り直しを促す）。
-/// MAIN_ACTIVITY のロックは取らない（Rust がロックを持って UI スレッドを待つ経路と互いに待つため）。
+/// UI スレッドから呼ばれるため、MainActivity は呼び返さない（JNI の待ちと互いに待たないようにする）。
 #[cfg(target_os = "android")]
 #[no_mangle]
 pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onColumnRendererGone<'local>(
@@ -777,27 +743,13 @@ pub fn set_account_cookies(account_id: &str) -> Result<(), String> {
 }
 
 /// MainActivity の引数なし・戻り値 boolean のメソッドを呼び出して結果を返す。
-/// `call_activity_method` は戻り値 `()` 固定のため使えず、bool を受け取るために attach を直接行う。
 /// 取得失敗は Err（呼び出し側が「false」と取り違えないよう、そのまま返すこと）。
 fn call_activity_bool(method: &str) -> Result<bool, String> {
-    let guard = MAIN_ACTIVITY
-        .lock()
-        .map_err(|e| format!("mutex lock: {e}"))?;
-    let (vm, activity_ref) = guard.as_ref().ok_or("android context not initialized")?;
-    let mut env = vm
-        .attach_current_thread()
-        .map_err(|e| format!("attach_current_thread: {e}"))?;
-    if env.exception_check().unwrap_or(false) {
-        let _ = env.exception_clear();
-    }
-    let result = env
-        .call_method(activity_ref.as_obj(), method, "()Z", &[])
-        .and_then(|v| v.z())
-        .map_err(|e| e.to_string());
-    if env.exception_check().unwrap_or(false) {
-        let _ = env.exception_clear();
-    }
-    result
+    with_activity(|env, activity| {
+        env.call_method(activity, method, "()Z", &[])
+            .and_then(|v| v.z())
+            .map_err(|e| e.to_string())
+    })
 }
 
 /// MainActivity.isWebViewProfileSupported() を呼び出し、Profile API 対応可否を返す。
@@ -1152,15 +1104,24 @@ pub unsafe extern "C" fn Java_com_natsuyasai_multicolumnx_AppBridge_onBackupFile
     );
 }
 
-/// MAIN_ACTIVITY の JavaVM / GlobalRef を使って JNI 処理を実行するヘルパー。
-fn call_activity_method<F>(f: F) -> Result<(), String>
-where
-    F: FnOnce(&mut JNIEnv, &JObject) -> Result<(), String>,
-{
-    let guard = MAIN_ACTIVITY
+/// MainActivity への参照を複製して返す。ロックは複製後すぐ放す。
+fn current_activity() -> Result<Arc<(JavaVM, GlobalRef)>, String> {
+    MAIN_ACTIVITY
         .lock()
-        .map_err(|e| format!("mutex lock: {e}"))?;
-    let (vm, activity_ref) = guard.as_ref().ok_or("android context not initialized")?;
+        .map_err(|e| format!("mutex lock: {e}"))?
+        .clone()
+        .ok_or_else(|| "android context not initialized".to_string())
+}
+
+/// MainActivity に対して JNI 処理を実行するヘルパー。
+/// 呼び出し中は MAIN_ACTIVITY のロックを持たない（UI スレッドの完了を待つ処理や、APK のダウンロードの間に、
+/// 他の JNI 呼び出しと `initContext` を止めないため）。
+fn with_activity<T, F>(f: F) -> Result<T, String>
+where
+    F: FnOnce(&mut JNIEnv, &JObject) -> Result<T, String>,
+{
+    let context = current_activity()?;
+    let (vm, activity_ref) = &*context;
     let mut env = vm
         .attach_current_thread()
         .map_err(|e| format!("attach_current_thread: {e}"))?;
@@ -1169,8 +1130,38 @@ where
         let _ = env.exception_clear();
     }
     let result = f(&mut env, activity_ref.as_obj());
+    if let Some(description) = take_pending_exception(&mut env) {
+        log::warn!("[android_bridge] Kotlin exception: {description}");
+    }
+    result
+}
+
+/// 未処理の Java 例外があればクリアし、種類とメッセージを返す（jni のエラーは「例外が起きた」としか示さない）。
+fn take_pending_exception(env: &mut JNIEnv) -> Option<String> {
+    if !env.exception_check().unwrap_or(false) {
+        return None;
+    }
+    // 例外が残ったままでは次の JNI 呼び出しができないため、取り出してからクリアする
+    let throwable = env.exception_occurred();
+    let _ = env.exception_clear();
+    let description = throwable.ok().and_then(|throwable| {
+        let text = env
+            .call_method(&throwable, "toString", "()Ljava/lang/String;", &[])
+            .and_then(|v| v.l())
+            .ok()?;
+        jstring_to_string(env, &JString::from(text))
+    });
+    // toString 自体が例外を投げた場合に残さない
     if env.exception_check().unwrap_or(false) {
         let _ = env.exception_clear();
     }
-    result
+    Some(description.unwrap_or_else(|| "unknown".to_string()))
+}
+
+/// 戻り値の無い MainActivity のメソッドを呼び出すヘルパー。
+fn call_activity_method<F>(f: F) -> Result<(), String>
+where
+    F: FnOnce(&mut JNIEnv, &JObject) -> Result<(), String>,
+{
+    with_activity(f)
 }

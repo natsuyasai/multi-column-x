@@ -87,6 +87,11 @@ kotlin {
   }
 }
 
+// 契約テストがファイルとして読むものを入力に加える（これらだけを変えたときも UP-TO-DATE にせず実行する）
+tasks.withType<Test>().configureEach {
+  inputs.files("../../../src/android_bridge.rs", "proguard-rules.pro")
+}
+
 rust {
   rootDirRel = "../../../"
 }

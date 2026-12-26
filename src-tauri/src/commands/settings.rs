@@ -1,9 +1,12 @@
+use std::ops::RangeInclusive;
+
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_store::StoreExt;
 
 use crate::commands::settings_file::{
-    SettingsRecovery, SettingsRecoveryState, APP_SETTINGS_KEY, SETTINGS_FILE,
+    block_writes_if_unreadable, change_and_save_store, SettingsRecovery, SettingsRecoveryState,
+    APP_SETTINGS_KEY, SETTINGS_FILE,
 };
 use crate::commands::time_util::unix_now_secs;
 
@@ -30,7 +33,10 @@ pub struct AccountData {
 pub struct ColumnSettings {
     #[serde(rename = "autoReloadEnabled")]
     pub auto_reload_enabled: bool,
-    #[serde(rename = "autoReloadInterval")]
+    #[serde(
+        rename = "autoReloadInterval",
+        deserialize_with = "deserialize_auto_reload_interval"
+    )]
     pub auto_reload_interval: u32,
     #[serde(rename = "showCountdown")]
     pub show_countdown: bool,
@@ -229,6 +235,129 @@ pub fn deserialize_auto_reload_account_max_starts<'de, D: serde::Deserializer<'d
     Ok(normalize_auto_reload_account_max_starts(Some(&value)))
 }
 
+/// 設定画面の数値欄の範囲。TypeScript 側の対応定義: src/lib/gridLayout.ts の MOBILE_COLUMN_COUNT_*、
+/// src/components/AppSettingsPanel/numericRanges.ts
+const AUTO_RELOAD_INTERVAL_RANGE: RangeInclusive<u32> = 10..=3600;
+const SWIPE_AREA_HEIGHT_RANGE: RangeInclusive<u32> = 16..=56;
+const SWIPE_AREA_OPACITY_RANGE: RangeInclusive<u8> = 0..=100;
+const MOBILE_COLUMN_COUNT_RANGE: RangeInclusive<u8> = 2..=6;
+
+/// 整数の設定の寛容な読み込み。整数でない数値は整数にして範囲へ収め、null は既定値にする
+/// （素の整数型だと、小数や負数が 1 つあるだけで保存・読み込み全体が失敗する）。
+/// 型に収まる整数は範囲外でも変えない。以前の版で保存でき、そのとおり動いていた値だから
+/// （自動更新の間隔の 0 は「更新しない」として動く。最小値に上げると急に更新が始まる）。
+/// 数値以外の型は、壊れた設定やバックアップを見つけられるようエラーのままにする。
+fn deserialize_integer_in<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+    range: &RangeInclusive<u32>,
+    type_max: u32,
+    default: u32,
+    to_integer: fn(f64) -> f64,
+) -> Result<u32, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    if value.is_null() {
+        return Ok(default);
+    }
+    let as_integer = value.as_u64().and_then(|n| u32::try_from(n).ok());
+    if let Some(integer) = as_integer.filter(|n| *n <= type_max) {
+        return Ok(integer);
+    }
+    let number = value
+        .as_f64()
+        .ok_or_else(|| serde::de::Error::custom("expected a number"))?;
+    let clamped = to_integer(number).clamp(f64::from(*range.start()), f64::from(*range.end()));
+    // 範囲内に収めた値だけを u32 にするので、切り詰めは起きない
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let integer = clamped as u32;
+    Ok(integer)
+}
+
+/// 自動更新の間隔。0 以下の不正値は、最短の間隔ではなく既定値にする（更新しすぎを避ける）。
+fn deserialize_interval<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+    default: u32,
+) -> Result<u32, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    if value.as_f64().is_some_and(|n| n < 0.0) {
+        return Ok(default);
+    }
+    deserialize_integer_in(
+        value,
+        &AUTO_RELOAD_INTERVAL_RANGE,
+        u32::MAX,
+        default,
+        f64::round,
+    )
+    .map_err(serde::de::Error::custom)
+}
+
+fn deserialize_small_integer_in<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+    range: &RangeInclusive<u8>,
+    default: u8,
+    to_integer: fn(f64) -> f64,
+) -> Result<u8, D::Error> {
+    let wide = u32::from(*range.start())..=u32::from(*range.end());
+    let value = deserialize_integer_in(
+        deserializer,
+        &wide,
+        u32::from(u8::MAX),
+        u32::from(default),
+        to_integer,
+    )?;
+    u8::try_from(value).map_err(serde::de::Error::custom)
+}
+
+pub(crate) fn deserialize_auto_reload_interval<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<u32, D::Error> {
+    deserialize_interval(deserializer, ColumnSettings::default().auto_reload_interval)
+}
+
+pub(crate) fn deserialize_default_auto_reload_interval<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<u32, D::Error> {
+    deserialize_interval(
+        deserializer,
+        GlobalSettingsData::default().default_auto_reload_interval,
+    )
+}
+
+pub(crate) fn deserialize_swipe_area_height<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<u32, D::Error> {
+    deserialize_integer_in(
+        deserializer,
+        &SWIPE_AREA_HEIGHT_RANGE,
+        u32::MAX,
+        GlobalSettingsData::default().mobile_swipe_area_height,
+        f64::round,
+    )
+}
+
+pub(crate) fn deserialize_swipe_area_opacity<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<u8, D::Error> {
+    deserialize_small_integer_in(
+        deserializer,
+        &SWIPE_AREA_OPACITY_RANGE,
+        GlobalSettingsData::default().mobile_swipe_area_opacity,
+        f64::round,
+    )
+}
+
+/// 列数だけは TypeScript 側の clampMobileColumnCount と同じく小数を切り捨てる。
+pub(crate) fn deserialize_mobile_column_count<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<u8, D::Error> {
+    deserialize_small_integer_in(
+        deserializer,
+        &MOBILE_COLUMN_COUNT_RANGE,
+        GlobalSettingsData::default().mobile_column_count,
+        f64::floor,
+    )
+}
+
 // デシリアライズ時のデフォルト値ヘルパー関数。
 // ColumnData / GlobalSettingsData の一部フィールドで個別に参照する。
 fn default_height_mode() -> String {
@@ -383,7 +512,10 @@ pub struct GlobalSettingsData {
     pub default_account_id: Option<String>,
     #[serde(rename = "defaultAutoReloadEnabled")]
     pub default_auto_reload_enabled: bool,
-    #[serde(rename = "defaultAutoReloadInterval")]
+    #[serde(
+        rename = "defaultAutoReloadInterval",
+        deserialize_with = "deserialize_default_auto_reload_interval"
+    )]
     pub default_auto_reload_interval: u32,
     #[serde(rename = "popupEscCloseEnabled")]
     pub popup_esc_close_enabled: bool,
@@ -464,13 +596,22 @@ pub struct GlobalSettingsData {
     pub use_x_app_for_compose: bool,
     #[serde(rename = "mobileSwipeAreaEnabled")]
     pub mobile_swipe_area_enabled: bool,
-    #[serde(rename = "mobileSwipeAreaHeight")]
+    #[serde(
+        rename = "mobileSwipeAreaHeight",
+        deserialize_with = "deserialize_swipe_area_height"
+    )]
     pub mobile_swipe_area_height: u32,
-    #[serde(rename = "mobileSwipeAreaOpacity")]
+    #[serde(
+        rename = "mobileSwipeAreaOpacity",
+        deserialize_with = "deserialize_swipe_area_opacity"
+    )]
     pub mobile_swipe_area_opacity: u8,
     #[serde(rename = "mobileTwoColumnEnabled")]
     pub mobile_two_column_enabled: bool,
-    #[serde(rename = "mobileColumnCount")]
+    #[serde(
+        rename = "mobileColumnCount",
+        deserialize_with = "deserialize_mobile_column_count"
+    )]
     pub mobile_column_count: u8,
     pub presets: Vec<ColumnPresetData>,
     #[serde(rename = "ngWords")]
@@ -730,7 +871,7 @@ fn apply_recovery(recovery: Option<SettingsRecovery>) -> Option<LoadSettingsResu
             log::warn!("restored the corrupted settings file from the previous generation");
             None
         }
-        Some(SettingsRecovery::Healthy) | None => None,
+        Some(SettingsRecovery::Healthy | SettingsRecovery::Unreadable) | None => None,
     }
 }
 
@@ -740,6 +881,8 @@ pub async fn load_settings(
     app: AppHandle,
 ) -> Result<LoadSettingsResult, String> {
     crate::commands::require_main_caller(&caller)?;
+    // 結果を取り出す前に判定する（取り出すと、画面の再読み込みで空の設定を正常として返してしまう）
+    block_writes_if_unreadable(&app)?;
     let recovery = app
         .try_state::<SettingsRecoveryState>()
         .and_then(|state| state.0.lock().unwrap_or_else(|e| e.into_inner()).take());
@@ -780,12 +923,18 @@ pub async fn save_settings(
 ) -> Result<(), String> {
     crate::commands::require_main_caller(&caller)?;
     let store = app.store(SETTINGS_FILE).map_err(|e| e.to_string())?;
-    store.set(
-        APP_SETTINGS_KEY,
-        serde_json::to_value(&settings).map_err(|e| e.to_string())?,
-    );
-    crate::commands::settings_file::save_store_atomically(&app, &store)?;
-    Ok(())
+    let value = serde_json::to_value(&settings).map_err(|e| e.to_string())?;
+    // 保存に失敗しても、ストアは利用者の最新の設定のままにする（次に成功した保存で書かれる）
+    change_and_save_store(
+        &app,
+        &store,
+        || {
+            store.set(APP_SETTINGS_KEY, value);
+            Ok(())
+        },
+        |()| {},
+        |e| e,
+    )
 }
 
 #[cfg(test)]
@@ -2056,9 +2205,100 @@ mod tests {
     }
 
     #[test]
+    fn 設定ファイルを読み取れなかったときは結果を取り出す前にエラーを返す() {
+        let code = include_str!("settings.rs");
+        let body = &code[code.find("pub async fn load_settings(").unwrap()..];
+        let block = body
+            .find("block_writes_if_unreadable(&app)?")
+            .expect("読み取れなかったときの判定がない");
+        assert!(block < body.find(".take()").unwrap());
+    }
+
+    #[test]
     fn 正常_復元済み_復旧結果なしのときは従来処理へ進む() {
         assert!(apply_recovery(Some(SettingsRecovery::Healthy)).is_none());
         assert!(apply_recovery(Some(SettingsRecovery::Restored)).is_none());
         assert!(apply_recovery(None).is_none());
+    }
+
+    fn settings_json_with_interval(value: &serde_json::Value) -> serde_json::Value {
+        serde_json::json!({
+            "accounts": [],
+            "columns": [],
+            "globalSettings": { "defaultAutoReloadInterval": value },
+        })
+    }
+
+    #[test]
+    fn 自動更新の間隔が小数や範囲外でも設定全体は読み込めて補正される() {
+        for (value, expected) in [
+            (serde_json::json!(60.5), 61),
+            (serde_json::json!(4.4), 10),
+            (serde_json::json!(-5), 600),
+            (serde_json::json!(1e12), 3600),
+            (serde_json::json!(null), 600),
+            (serde_json::json!(120), 120),
+        ] {
+            let settings: AppSettingsData =
+                serde_json::from_value(settings_json_with_interval(&value))
+                    .unwrap_or_else(|e| panic!("{value}: {e}"));
+            assert_eq!(
+                settings.global_settings.default_auto_reload_interval, expected,
+                "{value}"
+            );
+        }
+    }
+
+    #[test]
+    fn カラムの自動更新の間隔が小数や範囲外でも補正される() {
+        for (value, expected) in [
+            (serde_json::json!(60.5), 61),
+            (serde_json::json!(-5), 600),
+            (serde_json::json!(null), 600),
+        ] {
+            let settings: ColumnSettings =
+                serde_json::from_value(serde_json::json!({ "autoReloadInterval": value }))
+                    .unwrap_or_else(|e| panic!("{value}: {e}"));
+            assert_eq!(settings.auto_reload_interval, expected, "{value}");
+        }
+    }
+
+    // 範囲を検証していなかった版では範囲外の整数も保存でき、0 は「更新しない」として動いていた。
+    // 読み込みで最小値に変えると、更新したとたんに全カラムが 10 秒間隔で動き出す。
+    #[test]
+    fn 以前の版で保存できた範囲外の整数の間隔は読み込みで変えない() {
+        for value in [0, 5, 7200] {
+            let settings: ColumnSettings =
+                serde_json::from_value(serde_json::json!({ "autoReloadInterval": value })).unwrap();
+            assert_eq!(settings.auto_reload_interval, value);
+        }
+    }
+
+    #[test]
+    fn モバイルの数値の設定が小数や範囲外でも補正される() {
+        let read = |value: serde_json::Value| -> (u32, u8, u8) {
+            let settings: GlobalSettingsData = serde_json::from_value(serde_json::json!({
+                "mobileSwipeAreaHeight": value,
+                "mobileSwipeAreaOpacity": value,
+                "mobileColumnCount": value,
+            }))
+            .unwrap_or_else(|e| panic!("{value}: {e}"));
+            (
+                settings.mobile_swipe_area_height,
+                settings.mobile_swipe_area_opacity,
+                settings.mobile_column_count,
+            )
+        };
+        assert_eq!(read(serde_json::json!(20.5)), (21, 21, 6));
+        assert_eq!(read(serde_json::json!(2.9)), (16, 3, 2));
+        assert_eq!(read(serde_json::json!(-1)), (16, 0, 2));
+        assert_eq!(read(serde_json::json!(1000.5)), (56, 100, 6));
+        assert_eq!(read(serde_json::json!(null)), (28, 50, 2));
+    }
+
+    #[test]
+    fn 自動更新の間隔が文字列なら設定の解析に失敗する() {
+        let value = settings_json_with_interval(&serde_json::json!("600"));
+        assert!(serde_json::from_value::<AppSettingsData>(value).is_err());
     }
 }

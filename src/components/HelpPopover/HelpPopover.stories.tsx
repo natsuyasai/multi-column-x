@@ -133,3 +133,108 @@ export const KeyboardFocusShowsRing: Story = {
     await expect(getComputedStyle(trigger).outlineStyle).not.toBe("none");
   },
 };
+
+/** 開いた吹き出しの左右が bounds の内側に収まっているか */
+async function expectPopoverInside(
+  canvasElement: HTMLElement,
+  label: string,
+  bounds: { left: number; right: number },
+) {
+  const canvas = within(canvasElement);
+  await userEvent.click(canvas.getByRole("button", { name: label }));
+  const rect = canvas
+    .getByRole("dialog", { name: label })
+    .getBoundingClientRect();
+  await expect(rect.left).toBeGreaterThanOrEqual(bounds.left);
+  await expect(rect.right).toBeLessThanOrEqual(bounds.right);
+}
+
+export const FitsAtRightEdge: Story = {
+  name: "画面の右端で開いても吹き出しが画面内に収まる",
+  parameters: { layout: "fullscreen" },
+  decorators: [
+    (Story) => (
+      <div style={{ display: "flex", justifyContent: "flex-end" }}>
+        <Story />
+      </div>
+    ),
+  ],
+  play: ({ canvasElement, args }) =>
+    expectPopoverInside(canvasElement, args.label, {
+      left: 0,
+      right: document.documentElement.clientWidth,
+    }),
+};
+
+export const FitsInsideClippingPanel: Story = {
+  name: "はみ出しを切り取る枠の右端で開いても吹き出しが枠内に収まる",
+  parameters: { layout: "fullscreen" },
+  decorators: [
+    (Story) => (
+      <div
+        data-testid="panel"
+        style={{
+          display: "flex",
+          justifyContent: "flex-end",
+          width: "22rem",
+          height: "15rem",
+          marginLeft: "2rem",
+          overflowY: "auto",
+        }}
+      >
+        <Story />
+      </div>
+    ),
+  ],
+  play: ({ canvasElement, args }) =>
+    expectPopoverInside(
+      canvasElement,
+      args.label,
+      within(canvasElement).getByTestId("panel").getBoundingClientRect(),
+    ),
+};
+
+export const FitsInsideNarrowPanel: Story = {
+  name: "吹き出しの既定の幅より狭い枠では枠の幅に縮んで収まる",
+  parameters: { layout: "fullscreen" },
+  decorators: [
+    (Story) => (
+      <div
+        data-testid="panel"
+        style={{
+          width: "15rem",
+          height: "15rem",
+          paddingLeft: "8rem",
+          boxSizing: "border-box",
+          overflowY: "auto",
+        }}
+      >
+        <Story />
+      </div>
+    ),
+  ],
+  play: ({ canvasElement, args }) =>
+    expectPopoverInside(
+      canvasElement,
+      args.label,
+      within(canvasElement).getByTestId("panel").getBoundingClientRect(),
+    ),
+};
+
+export const KeepsPositionAtLeftEdge: Story = {
+  name: "収まる位置で開いた吹き出しはトリガーの左端に揃う",
+  parameters: { layout: "fullscreen" },
+  play: async ({ canvasElement, args }) => {
+    await expectPopoverInside(canvasElement, args.label, {
+      left: 0,
+      right: document.documentElement.clientWidth,
+    });
+    const canvas = within(canvasElement);
+    const trigger = canvas.getByRole("button", { name: args.label });
+    const popover = canvas.getByRole("dialog", { name: args.label });
+    await expect(popover.getBoundingClientRect().left).toBeCloseTo(
+      trigger.getBoundingClientRect().left,
+      0,
+    );
+  },
+};

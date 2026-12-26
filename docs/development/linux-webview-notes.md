@@ -169,6 +169,7 @@ CPU 使用率の参考値（WebKitWebProcess 合計、5 秒間隔 12 サンプ�
 - 作業ディレクトリは `OWD` → `HOME` → `/` の順に、空でなく `APPDIR` 配下でなく実在するものを選ぶ。
 - 子は `setsid` で親から切り離し、標準入力を閉じ、fd 3 以上のうち CLOEXEC が立っていないものだけを `/proc/self/fd` から列挙して `pre_exec` で `close` する。`close_range` による全閉じは使わない。std の `Command` が exec 失敗の報告に使う CLOEXEC のパイプまで閉じてしまい、起動失敗が成功に見えるため。`/proc/self/fd` が読めなければ fd を閉じずに続行する。
 - 起動は `RunEvent::Exit` で行う。`relaunch_app` は計画（`PendingRelaunch`）を作ってアプリの終了を要求するだけにする。計画作成時に `APPIMAGE` が存在しなければ `Err` を返し、アプリは終了しない。`Exit` 時の spawn 失敗はログのみ。呼び出し元はメインウィンドウに限る。
+- 起動の直前に二重起動の検出を解除する（`tauri_plugin_single_instance::destroy`）。tauri が解除するのは `RunEvent::Exit` のコールバックの後なので、解除しないと新プロセスが2つ目の起動と見なされてすぐ終わり、再起動にならない。
 - `APPIMAGE` が存在しないとき（起動後に本体を移動・名前変更・削除した場合）のエラーは種別 `relaunch.appImageMissing`（`detail` は本体のパス）で返す。フロントは「今すぐ再起動」を押した場所（H.264 ダイアログ / 設定画面の動画再生の項目）のボタン近くに `role="alert"` で表示し、ボタンは残して再試行できるようにする（`useH264Setup` の `relaunchError`。押し直すと結果が出るまで前回の失敗を消す）。ログに出すだけでは画面に何も出ず、押しても反応が無いように見えるため。
 
 **不採用案**:
@@ -179,6 +180,16 @@ CPU 使用率の参考値（WebKitWebProcess 合計、5 秒間隔 12 サンプ�
 **テスト方針**: 環境整理・起動方法の判定・作業ディレクトリ選択・fd 選別は純粋関数に切り出して単体テストとプロパティテスト（proptest）で検証する。`relaunch_app` の登録は ACL の契約テスト（`acl_contract.rs`）が検査する。実プロセスの再起動は自動化できないため手動で確認する。
 
 **検証方法**: 実プロセスの再起動後、新プロセスの PID の環境変数・fd・maps に旧マウント（`/tmp/.mount_*`）が残っていないこと、旧 runtime が残っていないことを確認する（手順: `.claude/skills/linux-wsl-test/appimage-procedures.md`）。
+
+## 二重起動時にウィンドウを前面に出す（`linux_window_focus`）
+
+2つ目の起動の通知を受けた1つ目は、Linux では tao の `set_focus` ではなく `present_for_user_launch` でメインウィンドウを前面に出す。
+
+- **`set_focus` では GNOME（X11 / XWayland）で前面に出ない。** tao は時刻 0 で `present_with_time` を呼び、GTK3 が X11 では「このアプリの最後の操作時刻」に置き換える。利用者が別のウィンドウを使っていると、その操作より古いのでフォーカス奪取防止で拒否され、「注意を求めている」印（`_NET_WM_STATE_DEMANDS_ATTENTION`）が付くだけになる。同じアプリへ `_NET_ACTIVE_WINDOW` を時刻だけ変えて送り、X サーバーの現在時刻なら前面に出ることを確かめた。
+- **最小化中の `set_focus` は何もしない。** `unminimize` は非同期なので、直後に呼んでも最小化中と判定される。
+- 2つ目の起動は利用者の操作なので、通知を受けた時点の X サーバーの時刻を使う。起動通知のトークン（`DESKTOP_STARTUP_ID` / `XDG_ACTIVATION_TOKEN`）は、`tauri-plugin-single-instance` が引数と作業フォルダしか渡さないため使えない。
+- 前面に出すかを最後に決めるのはウィンドウマネージャーなので、拒否する環境では「注意を求めている」印だけになる（許容する）。確認済みなのは GNOME の XWayland だけ。Wayland ネイティブ（`GDK_BACKEND=wayland` 相当）では時刻を取れず、前面に出ないことがある。通常は `main.rs` が X11 に切り替えるので通らない。
+- 前面化はウィンドウマネージャー次第で自動テストにできない。変更したら、**アプリを一度クリックしてから**別のウィンドウをクリックし、アプリが通常の状態と最小化した状態の両方で、2回目の起動を手で確かめる。起動後に一度も操作していないと GTK に操作時刻が無く、不具合があっても前面に出てしまう。
 
 ## X のページの数字が絵文字フォントで描かれる（WebKitGTK）
 

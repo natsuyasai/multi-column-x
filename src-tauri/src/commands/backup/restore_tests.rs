@@ -437,6 +437,8 @@ fn 検証エラーのjsonは理由コードとフィールドだけで文章を�
     assert!(serialized.to_string().is_ascii());
 }
 
+// 記憶の対象はデスクトップのポップアップウィンドウだけ
+#[cfg(desktop)]
 #[test]
 fn 記憶したポップアップの位置とサイズはバックアップに含まれず復元で変わらない() {
     use super::format::build_export;

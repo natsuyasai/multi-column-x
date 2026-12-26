@@ -1,6 +1,7 @@
 // src/hooks/useAccounts.ts
 import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useRef, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 import i18n from "@/i18n";
 import { IPC_COMMANDS } from "../constants/ipc";
 import { logError } from "../lib/log";
@@ -51,7 +52,19 @@ export function useAccounts(reloadAllWebviews?: () => void | Promise<void>) {
     setPendingDataDirectoryDeletions,
     updateAccount,
     isMobile,
-  } = useAppStore();
+  } = useAppStore(
+    useShallow((s) => ({
+      accounts: s.accounts,
+      columns: s.columns,
+      addAccount: s.addAccount,
+      removeAccount: s.removeAccount,
+      removeColumnsByAccount: s.removeColumnsByAccount,
+      addPendingDataDirectoryDeletion: s.addPendingDataDirectoryDeletion,
+      setPendingDataDirectoryDeletions: s.setPendingDataDirectoryDeletions,
+      updateAccount: s.updateAccount,
+      isMobile: s.isMobile,
+    })),
+  );
   const isAddingRef = useRef(false);
   const isReauthingRef = useRef(false);
   const [pendingAccountName, setPendingAccountName] =

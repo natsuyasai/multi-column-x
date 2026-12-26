@@ -6,7 +6,10 @@
 
 - Tauri v2 の子 WebView は OS ネイティブウィンドウのため、CSS の `z-index` は機能しない。ダイアログ表示中は `hideColumnWebviews()` で全 WebView を画面外に退避し、閉じると `recalculateAllBounds()` で復元する。この挙動は `src/hooks/useColumnWebviewEvacuation.ts` の `dialogOpen` effect が制御する。
   - `dialogOpen` effect は `anyDialogOpen` の変化のみで発火し、他の依存では再実行しない設計。App から `useAppColumnEvacuation` 経由で呼ぶ位置で effect の実行順が決まるため、呼び出し位置を動かさないこと。
+  - 位置を native へ送る直前にも `dialogOpenRef` を見る（`recalculateDesktopBounds`）。契機ごとに見ると、スクロール・ウィンドウの移動・リサイズの待ち時間・直列化の保留分のどれかが漏れ、カラムがダイアログの前面に出る。
+  - 作成中に開いたダイアログの退避は、存在しない WebView に当たって空振りする。`useDesktopColumns` が作成の完了の通知を受けて、退避（表示中）か配置（それ以外）をする。Linux は非表示で作成するため、この配置が無いと表示されない。
   - 新しいダイアログ・ポップアップ系 UI を追加する際は、`anyDialogOpen` の条件に追加する必要がある。条件は `src/hooks/useAppColumnEvacuation.ts` で `isAnyDialogOpen({ ... })` に渡すオブジェクトで、いずれかが true なら退避する。新しいダイアログはこのオブジェクトにキーを足す。
+- Windows の最小化では、主窓の中身のネイティブの大きさは 0 になるが、メイン UI のページの大きさは変わらず `resize` も届かない（実測）。カラムの再配置は起きないため、最小化のための対処は要らない。
 
 ## 配置エディタ（アプリ設定の「カラム配置」）
 
@@ -45,4 +48,17 @@
 - 再構築の入口: カラム個別設定の「適用」は当該カラムを必ず再構築、全体設定の「適用」と「全カラムに適用」は `recreateStaleColumns`（古いカラムだけを直列に再構築）、手動の再読み込みは古い場合だけ再構築し、そうでなければ従来の軽量リロード（`columnReload.ts`）。再構築後の URL・スクロールは設定上の初期状態に戻る。
 - **`createColumnWebview` は作成前に `flushPendingSaves()` を待つ。** 全体設定は Rust が `settings.json` から読むため、`updateGlobalSettings` 直後に作ると保存前の古い値が埋め込まれる。この待ちは service 側に置いて全呼び出し元に効かせている。
 - ダイアログ表示中に `recreateColumnWebview` が走ると新 WebView が通常座標で前面に残るため、末尾で `dialogOpenRef` を見て `hideColumnWebviews()` する。
+- **全カラムの作り直し（起動時の復元・再認証・プリセット・バックアップ復元・全再読み込み）は `columnRebuildQueue.ts` で直列にする。** 1 秒間隔で作る途中に別の作り直しが並走すると、破棄の後に古いループが同じ id を古い定義で作り、新しいループの作成が「already exists」で空振りする。次の要求が来たら古いループは作成だけを打ち切り、破棄とストアの置換（プリセット・バックアップの適用）は必ず行う。キューの中から `restoreColumns` を呼ぶと自分の完了を待って止まるので、内部では `createAllColumns` を使う。
+  - 途中での打ち切りはデスクトップだけ。モバイルは実行中のループが終わってから次が始まる。
+  - 単一カラムの作り直し（`recreateColumnWebview` / `recreateStaleColumns`）はキューの対象外。重なりは次項のカラムごとの直列化で防ぐ。
+- **同じカラムの作成と破棄は、カラムごとに 1 件ずつ実行する**（TS は `services/columnWebview.ts`、Rust は `AppState::column_operations`）。Tauri は WebView を作成の完了後に表へ登録するため、作成中の `get_webview` は None になる。重ねると、破棄は何も閉じずに成功し、次の作成は重複検査を通り、同じラベルの WebView が 2 枚できて片方を消せなくなる。
+  - 作成は自分の番が来た時点のストアの定義で行い、ストアに無いカラムは作らない。作成中に外れたら作成後に破棄する。**カラムを消す処理は、先にストアから外してから破棄する**（破棄を待つ間に作り直されないため）。逆の順の経路のために、ストアから外れた構築済みのカラムは `useColumnWebviewRebuild` が破棄する。
+  - 作成が終わる前に来た作り直しの要求は 1 回にまとめる。作成の後（配置の途中）の要求は、新しい WebView の異常終了かもしれないので捨てない。
+- **署名は、保存の完了を待つ前の全体設定から作る。** 待つ間の変更は、Rust が読む `settings.json` に入っているとは限らない。ずれたら「古い」側に倒し、作成の完了時に古ければ `useColumnRecreation` が作り直す。
 - 不採用案: 各更新経路で dirty フラグを立てる方式。`onApplyColumnDefaults` のように `replaceColumns` で直接設定を書き換える経路が既にあり、経路が増えるたびに漏れるため、署名比較に一本化した。
+
+## 描画プロセスの異常終了からの復旧
+
+- Linux は `web-process-terminated`、Windows は WebView2 の `ProcessFailed`、Android は `onRenderProcessGone` を、共通の `column-webview-crashed` に流す。上限とクールダウンは `linux-column-spec.md`「自動復旧」。
+- Windows で復旧の対象にするのは、描画プロセスとブラウザプロセスの終了だけ。応答なしは自然に戻りうるので作り直さない。iframe・GPU などのプロセスの終了では、カラムの表示は失われない。
+- 同じアカウントのカラムは描画プロセスを共有しうるため、1 回の異常終了でカラムの数だけ通知が届く。作り直しは `crashRecoveryQueue.ts` で表示中のカラムから 1 秒間隔で行う。先に届いた非表示のカラムを先頭にしないよう、表示中のカラムが無いときは短時間だけ続きの通知を待つ。

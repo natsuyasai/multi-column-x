@@ -3,6 +3,7 @@
 use super::builder::account_child_webview;
 #[cfg(target_os = "linux")]
 use super::external_link;
+#[cfg(desktop)]
 use super::parse_url;
 #[cfg(desktop)]
 use crate::commands::media_preview;
@@ -21,6 +22,12 @@ use tauri::WebviewUrl;
 use tauri::{AppHandle, Manager};
 #[cfg(all(desktop, not(target_os = "linux")))]
 use tauri::{LogicalPosition, LogicalSize};
+#[cfg(windows)]
+use webview2_com::Microsoft::Web::WebView2::Win32::{
+    ICoreWebView2Controller, COREWEBVIEW2_PROCESS_FAILED_KIND,
+    COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED,
+    COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
+};
 
 fn webview_label(column_id: &str) -> String {
     format!("{}{}", labels::COLUMN_PREFIX, column_id)
@@ -82,6 +89,8 @@ pub struct CreateWebviewArgs {
     #[serde(rename = "dataDirectory")]
     pub data_directory: String,
     pub x: f64,
+    // Android は位置を show_column_webview で別に受け取るため、作成時の縦位置を使わない
+    #[cfg(desktop)]
     pub y: f64,
     pub width: f64,
     pub height: f64,
@@ -317,6 +326,71 @@ pub async fn delete_external_column_data(
     .await)
 }
 
+/// WebView2 のプロセスの異常終了のうち、カラム全体が表示できなくなり作り直しが要るものか。
+/// 応答なしは自然に戻りうるため、iframe・GPU などはカラムの表示が残るか WebView2 が自分で
+/// 立て直すため対象にしない。ブラウザプロセスの終了は、同じフォルダを使う全カラムに届く。
+#[cfg(windows)]
+fn is_column_process_gone(kind: COREWEBVIEW2_PROCESS_FAILED_KIND) -> bool {
+    kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED
+        || kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED
+}
+
+/// カラム WebView のフォーカスとプロセスの異常終了を TS 側へ知らせる。
+/// フォーカスは column-webview-focused で、当たったカラムの未読バッジを消すために使う。
+/// 異常終了は Linux と同じ column-webview-crashed で、カラムを作り直すために使う。
+#[cfg(windows)]
+fn watch_column_events(webview: &tauri::Webview, app: &AppHandle, label: &str, column_id: &str) {
+    let focus_app = app.clone();
+    let focus_column_id = column_id.to_string();
+    let crash_app = app.clone();
+    let crash_label = label.to_string();
+    let crash_column_id = column_id.to_string();
+    let _ = webview.with_webview(move |platform_webview| {
+        let controller = platform_webview.controller();
+        let mut token: i64 = 0;
+        let handler =
+            webview2_com::FocusChangedEventHandler::create(Box::new(move |_sender, _args| {
+                let _ = focus_app.emit(events::COLUMN_WEBVIEW_FOCUSED, &focus_column_id);
+                Ok(())
+            }));
+        unsafe {
+            let _ = controller.add_GotFocus(&handler, &mut token);
+        }
+        watch_column_process(&controller, crash_app, crash_label, crash_column_id);
+    });
+}
+
+/// カラムのプロセスの異常終了を column-webview-crashed で TS 側へ知らせる。
+#[cfg(windows)]
+fn watch_column_process(
+    controller: &ICoreWebView2Controller,
+    app: AppHandle,
+    label: String,
+    column_id: String,
+) {
+    let handler =
+        webview2_com::ProcessFailedEventHandler::create(Box::new(move |_sender, args| {
+            let Some(args) = args else { return Ok(()) };
+            let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
+            unsafe { args.ProcessFailedKind(&mut kind)? };
+            if is_column_process_gone(kind) {
+                log::warn!("[column] WebView2 process failed: kind={}", kind.0);
+                media_preview::source_gone(&app, &label);
+                let _ = app.emit(events::COLUMN_WEBVIEW_CRASHED, &column_id);
+            }
+            Ok(())
+        }));
+    let mut token: i64 = 0;
+    let subscribed = unsafe {
+        controller
+            .CoreWebView2()
+            .and_then(|core| core.add_ProcessFailed(&handler, &mut token))
+    };
+    if let Err(e) = subscribed {
+        log::warn!("[column] failed to watch the WebView2 process: {e}");
+    }
+}
+
 #[cfg(desktop)]
 #[tauri::command]
 pub async fn create_column_webview(
@@ -327,6 +401,9 @@ pub async fn create_column_webview(
     crate::commands::require_main_caller(&caller)?;
     let url = resolve_url(&args.column);
     let label = webview_label(&args.column.id);
+    // 作成の途中で同じカラムの作成・削除が重ならないようにする（戻るまで持つ）
+    let state = app.state::<AppState>();
+    let _operation = state.column_operations.acquire(&label).await;
     let data_dir = PathBuf::from(&args.data_directory);
     // 作り直し（再読み込み）は拡大表示を閉じる。以後の配置の変化を比べる基準も記録する
     media_preview::source_gone(&app, &label);
@@ -416,27 +493,9 @@ pub async fn create_column_webview(
             .map_err(|e| e.to_string())?
     };
 
-    // Windows: カラム WebView が OS フォーカスを得たら column-webview-focused を emit する。
-    // TS 側はこれを listen して、フォーカスが当たったカラムの未読バッジを自動的に消す。
     #[cfg(windows)]
-    {
-        let focus_app = app.clone();
-        let focus_column_id = args.column.id.clone();
-        let _ = child_webview.with_webview(move |platform_webview| {
-            let controller = platform_webview.controller();
-            let mut token: i64 = 0;
-            let handler =
-                webview2_com::FocusChangedEventHandler::create(Box::new(move |_sender, _args| {
-                    let _ = focus_app.emit(events::COLUMN_WEBVIEW_FOCUSED, &focus_column_id);
-                    Ok(())
-                }));
-            unsafe {
-                let _ = controller.add_GotFocus(&handler, &mut token);
-            }
-        });
-    }
+    watch_column_events(&child_webview, &app, &label, &args.column.id);
 
-    let state = app.state::<AppState>();
     let mut registry = state.registry.lock().expect("registry mutex poisoned");
     registry.register(
         label,
@@ -487,6 +546,9 @@ pub async fn create_column_webview(
     crate::commands::require_main_caller(&caller)?;
     let url = resolve_url(&args.column);
     let label = webview_label(&args.column.id);
+    // 作成の途中で同じカラムの作成・削除が重ならないようにする（戻るまで持つ）
+    let state = app.state::<AppState>();
+    let _operation = state.column_operations.acquire(&label).await;
 
     let init_script = build_column_init_script(&app, &args.column, true);
 
@@ -508,7 +570,6 @@ pub async fn create_column_webview(
         )?;
     }
 
-    let state = app.state::<AppState>();
     let mut registry = state.registry.lock().expect("registry mutex poisoned");
     registry.register(
         label,
@@ -529,6 +590,9 @@ pub async fn remove_column_webview(
 ) -> Result<(), String> {
     crate::commands::require_main_caller(&caller)?;
     let label = webview_label(&column_id);
+    // 作成の途中で同じカラムの作成・削除が重ならないようにする（戻るまで持つ）
+    let state = app.state::<AppState>();
+    let _operation = state.column_operations.acquire(&label).await;
     media_preview::source_gone(&app, &label);
 
     // On Linux, column WebViews are WebviewWindows; on other platforms they are child Webviews.
@@ -538,7 +602,6 @@ pub async fn remove_column_webview(
         webview.close().map_err(|e| e.to_string())?;
     }
 
-    let state = app.state::<AppState>();
     let mut registry = state.registry.lock().expect("registry mutex poisoned");
     registry.unregister(&label);
 
@@ -554,13 +617,15 @@ pub async fn remove_column_webview(
 ) -> Result<(), String> {
     crate::commands::require_main_caller(&caller)?;
     let label = webview_label(&column_id);
+    // 作成の途中で同じカラムの作成・削除が重ならないようにする（戻るまで持つ）
+    let state = app.state::<AppState>();
+    let _operation = state.column_operations.acquire(&label).await;
 
     #[cfg(target_os = "android")]
     {
         crate::android_bridge::remove_column_webview(&label).ok();
     }
 
-    let state = app.state::<AppState>();
     let mut registry = state.registry.lock().expect("registry mutex poisoned");
     registry.unregister(&label);
 
@@ -803,6 +868,26 @@ fn linux_column_geometry(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn 描画かブラウザのプロセスが終了したときだけカラムの異常終了として扱う() {
+        use webview2_com::Microsoft::Web::WebView2::Win32::*;
+        for kind in [
+            COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
+            COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED,
+        ] {
+            assert!(is_column_process_gone(kind), "{kind:?}");
+        }
+        for kind in [
+            COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE,
+            COREWEBVIEW2_PROCESS_FAILED_KIND_FRAME_RENDER_PROCESS_EXITED,
+            COREWEBVIEW2_PROCESS_FAILED_KIND_GPU_PROCESS_EXITED,
+            COREWEBVIEW2_PROCESS_FAILED_KIND_UTILITY_PROCESS_EXITED,
+        ] {
+            assert!(!is_column_process_gone(kind), "{kind:?}");
+        }
+    }
 
     #[test]
     fn 外部カラムのデータフォルダ判定は許可形のみ通す() {

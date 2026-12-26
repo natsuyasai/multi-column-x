@@ -152,6 +152,45 @@ describe("MobileTabBar", () => {
     expect(onSelect).not.toHaveBeenCalled();
   });
 
+  it("長押しの直後に来た click ではカラムは選ばれない", () => {
+    const onSelect = vi.fn();
+    render(
+      <MobileTabBar
+        {...defaultProps}
+        columns={[col1]}
+        onSelectColumn={onSelect}
+      />,
+    );
+    const tab = screen.getByText("ホーム");
+    fireEvent.touchStart(tab, { touches: [{ clientX: 0, clientY: 0 }] });
+    fireEvent.contextMenu(tab);
+    fireEvent.touchEnd(tab);
+    fireEvent.click(tab);
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it("長押しの後に click が来なかったときでも次のタップでカラムが選ばれる", () => {
+    const onSelect = vi.fn();
+    render(
+      <MobileTabBar
+        {...defaultProps}
+        columns={[col1]}
+        onSelectColumn={onSelect}
+      />,
+    );
+    const tab = screen.getByText("ホーム");
+    const touch = { touches: [{ clientX: 0, clientY: 0 }] };
+    fireEvent.touchStart(tab, touch);
+    fireEvent.contextMenu(tab);
+    fireEvent.touchEnd(tab);
+
+    fireEvent.touchStart(tab, touch);
+    fireEvent.touchEnd(tab);
+    fireEvent.click(tab);
+
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith("col-1");
+  });
+
   it("pageTypeがcomposeの場合は投稿を表示する", () => {
     const composeCol: Column = { ...col1, pageType: "compose" };
     render(<MobileTabBar {...defaultProps} columns={[composeCol]} />);

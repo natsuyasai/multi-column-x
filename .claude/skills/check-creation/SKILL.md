@@ -13,7 +13,7 @@ argument-hint: "（省略可）絞り込みたいチェック対象。省略時�
 ```bash
 pnpm format                      # TS / Rust / Kotlin。TS だけなら format:ts
 pnpm exec prettier --check .     # CI と同じ。docs・md だけの変更でも必ず実行する
-pnpm typecheck
+pnpm typecheck                   # src/ と inject（tsconfig.inject.json。テストも含む）
 pnpm lint
 pnpm lint:unused
 pnpm build:inject                # pnpm test と Rust のビルドが成果物を読むため先に実行する

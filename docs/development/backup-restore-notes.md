@@ -22,6 +22,13 @@
 
 ファイル 5 MiB / アカウント 50 / カラム 200 / プリセット 50 / ラベル 100 文字 / `customUrl` 2048 文字 / `customCSS` 100,000 文字 / 文字列配列 1000 件 × 各 500 文字。`external` と `custom` カラムの `customUrl` は http/https のみ（同じ `resolve_url` に流れるため両方に適用）。NG ワード（正規表現構文）とリポスト非表示ユーザー ID は JS の `RegExp` 依存のため TS（`validateBackupLists`）で既存と同じ基準で検証する。
 
+### 書き出しの補正と検証
+
+- 読み込みは 1 件でも上限・URL の検証を通らないとファイル全体を拒否する。入力欄に検証や文字数の制限が無かった版で保存された設定でも読み込めるよう、`build_export` が補正してから書き出す: スキームの無い URL は `https://` を補い、直せない URL は省く（カラムは残す）。アカウント名・プリセット名は 100 文字に切る。
+- 補正しきれない内容（件数の超過など）は、`encode_export` が生成したバイト列を `parse_backup` に通してエラーにする。復元しようとして初めて使えないと分かるファイルを作らないため。読み込み側に検証を足せば、書き出し側にも自動で効く。
+- 入力欄の上限は `src/store/backupLimits.ts`（`format.rs` の `MAX_*` との一致をテストで検査）。URL の判定手順は `normalizeCustomUrl`（TS）と `exportable_url`（Rust）で同じにする。
+- 直前の保存に失敗しているときは一度だけ保存し直し、それでも失敗なら書き出しを中止する（`exportBackup`）。Rust は保存済みの設定を書き出すので、そのまま続けると古い内容のバックアップが成功に見える。
+
 ## 復元の手順と責務分担
 
 - 流れ: TS が `restoreInProgress` を立てて自動保存・自動更新・アカウント追加／再認証を止め、積まれた保存の完了を待ってから、ペイロードを組み立てる（`accountId` / プリセット内 / `defaultAccountId` の差し替え、全カラム `id` の再採番、グリッド正規化）。Rust `apply_restore` は現在の `appSettings` を読み、再検証（上限・URL・`id` の安全性・アカウント参照）→ **退避** → `store.set` → `save_store_atomically`（1 回）の順で、保存失敗時はメモリ上のストアも元に戻す。失敗なら旧 WebView に触れずに終了、成功なら旧 WebView 破棄 → `applyRestoredSettings`（保存しない）→ WebView 再生成。`restoreInProgress` の解除は `finally`。
