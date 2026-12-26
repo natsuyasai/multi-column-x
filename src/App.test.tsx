@@ -1423,7 +1423,7 @@ describe("App (表示言語)", () => {
     );
     render(<App />);
     expect(
-      await screen.findByText("Failed to load settings"),
+      await screen.findByText("Failed to load or save settings"),
     ).toBeInTheDocument();
     expect(
       screen.getByText(/The original settings were backed up to/),
