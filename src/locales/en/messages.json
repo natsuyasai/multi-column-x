@@ -5,7 +5,7 @@
       "futureVersion": "This backup was created by a newer version of the app. Please update the app.",
       "brokenJson": "The file is corrupted or cannot be read as JSON.",
       "formatMismatch": "This is not a Multi Column X backup file.",
-      "tooLarge": "The file is too large to load.",
+      "tooLarge": "The file is too large.",
       "limitExceeded": "The number or length of items in the backup exceeds the limit",
       "invalidField": "The backup contains an invalid value",
       "io": "Failed to read or write the file",

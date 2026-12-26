@@ -20,8 +20,8 @@ import type {
   UiScale,
 } from "../../types";
 import {
-  AUTO_RELOAD_INTERVAL_RANGE,
   SWIPE_AREA_HEIGHT_RANGE,
+  toAutoReloadInterval,
   toIntegerInRange,
 } from "./numericRanges";
 
@@ -161,10 +161,6 @@ export function clampSwipeAreaHeight(value: string): number {
   return toIntegerInRange(Number(value), SWIPE_AREA_HEIGHT_RANGE);
 }
 
-export function clampAutoReloadInterval(value: number): number {
-  return toIntegerInRange(value, AUTO_RELOAD_INTERVAL_RANGE);
-}
-
 /**
  * フォームドラフトと検証済みのNGワード・リポスト非表示ユーザーID一覧から、
  * 「一般」タブ適用時に onApply へ渡す GlobalSettings のパッチを組み立てる。
@@ -175,7 +171,7 @@ export function toGlobalSettingsPatch(
 ): Partial<GlobalSettings> {
   const patch: Partial<GlobalSettings> = {
     defaultAutoReloadEnabled: draft.defaultAutoReloadEnabled,
-    defaultAutoReloadInterval: clampAutoReloadInterval(
+    defaultAutoReloadInterval: toAutoReloadInterval(
       draft.defaultAutoReloadInterval,
     ),
     defaultShowCountdown: draft.defaultShowCountdown,
@@ -249,9 +245,7 @@ export type ColumnDefaultsPatch = Omit<
 export function toColumnDefaults(draft: SettingsDraft): ColumnDefaultsPatch {
   return {
     autoReloadEnabled: draft.defaultAutoReloadEnabled,
-    autoReloadInterval: clampAutoReloadInterval(
-      draft.defaultAutoReloadInterval,
-    ),
+    autoReloadInterval: toAutoReloadInterval(draft.defaultAutoReloadInterval),
     showCountdown: draft.defaultShowCountdown,
     hideHeaderEnabled: draft.defaultHideHeaderEnabled,
     hideTweetInputEnabled: draft.defaultHideTweetInputEnabled,

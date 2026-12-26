@@ -19,11 +19,12 @@ function completeScheme(text: string): string | null {
   const candidate = `https://${rest}`;
   const url = parseUrl(candidate);
   if (!url || url.username || url.password) return null;
-  const { hostname } = url;
+  // 解析は数字だけの語を IP アドレスに変えるので、ドットの有無は入力のまま見る
+  const [typedHost] = rest.split(/[/?#]/);
   const looksLikeHost =
-    hostname.includes(".") ||
-    hostname === "localhost" ||
-    hostname.startsWith("[");
+    typedHost.includes(".") ||
+    url.hostname === "localhost" ||
+    url.hostname.startsWith("[");
   return looksLikeHost ? candidate : null;
 }
 

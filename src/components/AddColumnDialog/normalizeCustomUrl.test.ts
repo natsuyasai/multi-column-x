@@ -22,6 +22,9 @@ describe("normalizeCustomUrl", () => {
     "",
     "   ",
     "tauri",
+    // URL の解析は数字だけのホストを IP アドレスに変える
+    "12345",
+    "1234567890/a.b",
     "not a url",
     "javascript:alert(1)",
     "mailto:a@b.com",

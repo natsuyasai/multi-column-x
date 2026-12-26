@@ -242,18 +242,25 @@ const SWIPE_AREA_HEIGHT_RANGE: RangeInclusive<u32> = 16..=56;
 const SWIPE_AREA_OPACITY_RANGE: RangeInclusive<u8> = 0..=100;
 const MOBILE_COLUMN_COUNT_RANGE: RangeInclusive<u8> = 2..=6;
 
-/// 整数の設定の寛容な読み込み。数値は整数にして範囲へ収め、null は既定値にする
+/// 整数の設定の寛容な読み込み。整数でない数値は整数にして範囲へ収め、null は既定値にする
 /// （素の整数型だと、小数や負数が 1 つあるだけで保存・読み込み全体が失敗する）。
+/// 型に収まる整数は範囲外でも変えない。以前の版で保存でき、そのとおり動いていた値だから
+/// （自動更新の間隔の 0 は「更新しない」として動く。最小値に上げると急に更新が始まる）。
 /// 数値以外の型は、壊れた設定やバックアップを見つけられるようエラーのままにする。
 fn deserialize_integer_in<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
     range: &RangeInclusive<u32>,
+    type_max: u32,
     default: u32,
     to_integer: fn(f64) -> f64,
 ) -> Result<u32, D::Error> {
     let value = serde_json::Value::deserialize(deserializer)?;
     if value.is_null() {
         return Ok(default);
+    }
+    let as_integer = value.as_u64().and_then(|n| u32::try_from(n).ok());
+    if let Some(integer) = as_integer.filter(|n| *n <= type_max) {
+        return Ok(integer);
     }
     let number = value
         .as_f64()
@@ -265,6 +272,25 @@ fn deserialize_integer_in<'de, D: serde::Deserializer<'de>>(
     Ok(integer)
 }
 
+/// 自動更新の間隔。0 以下の不正値は、最短の間隔ではなく既定値にする（更新しすぎを避ける）。
+fn deserialize_interval<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+    default: u32,
+) -> Result<u32, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    if value.as_f64().is_some_and(|n| n < 0.0) {
+        return Ok(default);
+    }
+    deserialize_integer_in(
+        value,
+        &AUTO_RELOAD_INTERVAL_RANGE,
+        u32::MAX,
+        default,
+        f64::round,
+    )
+    .map_err(serde::de::Error::custom)
+}
+
 fn deserialize_small_integer_in<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
     range: &RangeInclusive<u8>,
@@ -272,29 +298,28 @@ fn deserialize_small_integer_in<'de, D: serde::Deserializer<'de>>(
     to_integer: fn(f64) -> f64,
 ) -> Result<u8, D::Error> {
     let wide = u32::from(*range.start())..=u32::from(*range.end());
-    let value = deserialize_integer_in(deserializer, &wide, u32::from(default), to_integer)?;
+    let value = deserialize_integer_in(
+        deserializer,
+        &wide,
+        u32::from(u8::MAX),
+        u32::from(default),
+        to_integer,
+    )?;
     u8::try_from(value).map_err(serde::de::Error::custom)
 }
 
 pub(crate) fn deserialize_auto_reload_interval<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<u32, D::Error> {
-    deserialize_integer_in(
-        deserializer,
-        &AUTO_RELOAD_INTERVAL_RANGE,
-        ColumnSettings::default().auto_reload_interval,
-        f64::round,
-    )
+    deserialize_interval(deserializer, ColumnSettings::default().auto_reload_interval)
 }
 
 pub(crate) fn deserialize_default_auto_reload_interval<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<u32, D::Error> {
-    deserialize_integer_in(
+    deserialize_interval(
         deserializer,
-        &AUTO_RELOAD_INTERVAL_RANGE,
         GlobalSettingsData::default().default_auto_reload_interval,
-        f64::round,
     )
 }
 
@@ -304,6 +329,7 @@ pub(crate) fn deserialize_swipe_area_height<'de, D: serde::Deserializer<'de>>(
     deserialize_integer_in(
         deserializer,
         &SWIPE_AREA_HEIGHT_RANGE,
+        u32::MAX,
         GlobalSettingsData::default().mobile_swipe_area_height,
         f64::round,
     )
@@ -2201,7 +2227,8 @@ mod tests {
     fn 自動更新の間隔が小数や範囲外でも設定全体は読み込めて補正される() {
         for (value, expected) in [
             (serde_json::json!(60.5), 61),
-            (serde_json::json!(-5), 10),
+            (serde_json::json!(4.4), 10),
+            (serde_json::json!(-5), 600),
             (serde_json::json!(1e12), 3600),
             (serde_json::json!(null), 600),
             (serde_json::json!(120), 120),
@@ -2220,13 +2247,24 @@ mod tests {
     fn カラムの自動更新の間隔が小数や範囲外でも補正される() {
         for (value, expected) in [
             (serde_json::json!(60.5), 61),
-            (serde_json::json!(-5), 10),
+            (serde_json::json!(-5), 600),
             (serde_json::json!(null), 600),
         ] {
             let settings: ColumnSettings =
                 serde_json::from_value(serde_json::json!({ "autoReloadInterval": value }))
                     .unwrap_or_else(|e| panic!("{value}: {e}"));
             assert_eq!(settings.auto_reload_interval, expected, "{value}");
+        }
+    }
+
+    // 範囲を検証していなかった版では範囲外の整数も保存でき、0 は「更新しない」として動いていた。
+    // 読み込みで最小値に変えると、更新したとたんに全カラムが 10 秒間隔で動き出す。
+    #[test]
+    fn 以前の版で保存できた範囲外の整数の間隔は読み込みで変えない() {
+        for value in [0, 5, 7200] {
+            let settings: ColumnSettings =
+                serde_json::from_value(serde_json::json!({ "autoReloadInterval": value })).unwrap();
+            assert_eq!(settings.auto_reload_interval, value);
         }
     }
 
@@ -2248,7 +2286,7 @@ mod tests {
         assert_eq!(read(serde_json::json!(20.5)), (21, 21, 6));
         assert_eq!(read(serde_json::json!(2.9)), (16, 3, 2));
         assert_eq!(read(serde_json::json!(-1)), (16, 0, 2));
-        assert_eq!(read(serde_json::json!(1000)), (56, 100, 6));
+        assert_eq!(read(serde_json::json!(1000.5)), (56, 100, 6));
         assert_eq!(read(serde_json::json!(null)), (28, 50, 2));
     }
 

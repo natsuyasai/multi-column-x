@@ -8,12 +8,11 @@ import {
 } from "@/lib/autoReloadScheduler";
 import type { Column } from "@/types";
 import styles from "./AppSettingsPanel.module.scss";
-import { AUTO_RELOAD_INTERVAL_RANGE } from "./numericRanges";
 import {
-  clampAutoReloadInterval,
-  type SettingsDraft,
-  type SetSettingsDraft,
-} from "./settingsDraft";
+  AUTO_RELOAD_INTERVAL_RANGE,
+  toAutoReloadInterval,
+} from "./numericRanges";
+import type { SettingsDraft, SetSettingsDraft } from "./settingsDraft";
 
 interface ColumnDefaultsSectionsProps {
   draft: SettingsDraft;
@@ -88,7 +87,7 @@ const AutoReloadSection: React.FC<
               onBlur={() =>
                 set(
                   "defaultAutoReloadInterval",
-                  clampAutoReloadInterval(draft.defaultAutoReloadInterval),
+                  toAutoReloadInterval(draft.defaultAutoReloadInterval),
                 )
               }
             />

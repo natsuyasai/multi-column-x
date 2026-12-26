@@ -940,15 +940,15 @@ fn 数値が小数や範囲外のバックアップは補正して読み込め�
     value["globalSettings"] = json!({
         "defaultAutoReloadInterval": -5,
         "mobileSwipeAreaHeight": 20.5,
-        "mobileSwipeAreaOpacity": 150,
-        "mobileColumnCount": 9,
+        "mobileSwipeAreaOpacity": 300,
+        "mobileColumnCount": 9.5,
     });
 
     let parsed = parse_value(&value).expect("補正して読み込める");
 
     assert_eq!(parsed["columns"][0]["settings"]["autoReloadInterval"], 61);
     let global = &parsed["globalSettings"];
-    assert_eq!(global["defaultAutoReloadInterval"], 10);
+    assert_eq!(global["defaultAutoReloadInterval"], 600);
     assert_eq!(global["mobileSwipeAreaHeight"], 21);
     assert_eq!(global["mobileSwipeAreaOpacity"], 100);
     assert_eq!(global["mobileColumnCount"], 6);
@@ -1002,6 +1002,7 @@ fn 直せないurlのカラムはurlだけを省いて書き出され読み込�
     for url in [
         "not a url",
         "tauri",
+        "12345",
         "javascript:alert(1)",
         "mailto:a@b.com",
         "ftp://example.com/",

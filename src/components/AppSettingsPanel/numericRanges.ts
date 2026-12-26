@@ -1,5 +1,6 @@
 // 設定画面の数値欄の範囲と、確定時の補正（React 非依存）
 // Rust 側の対応定義: src-tauri/src/commands/settings.rs の *_RANGE（幅は画面側だけ）
+import { DEFAULT_COLUMN_SETTINGS } from "@/types";
 
 interface NumericRange {
   min: number;
@@ -21,4 +22,14 @@ export const SWIPE_AREA_HEIGHT_RANGE: NumericRange = { min: 16, max: 56 };
 export function toIntegerInRange(value: number, range: NumericRange): number {
   if (Number.isNaN(value)) return range.min;
   return Math.min(range.max, Math.max(range.min, Math.round(value)));
+}
+
+/**
+ * 自動更新の間隔を確定する。空欄（0 になる）や 0 以下は既定値にする。
+ * 最小値にすると、欄を空にしただけで最短の間隔で更新し続けてしまう。
+ */
+export function toAutoReloadInterval(value: number): number {
+  return value > 0
+    ? toIntegerInRange(value, AUTO_RELOAD_INTERVAL_RANGE)
+    : DEFAULT_COLUMN_SETTINGS.autoReloadInterval;
 }

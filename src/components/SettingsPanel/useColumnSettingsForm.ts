@@ -9,8 +9,8 @@ import {
   type ColumnSettings,
 } from "@/types";
 import {
-  AUTO_RELOAD_INTERVAL_RANGE,
   COLUMN_WIDTH_RANGE,
+  toAutoReloadInterval,
   toIntegerInRange,
 } from "../AppSettingsPanel/numericRanges";
 import {
@@ -114,10 +114,7 @@ export function useColumnSettingsForm({
         column.id,
         {
           ...next,
-          autoReloadInterval: toIntegerInRange(
-            next.autoReloadInterval,
-            AUTO_RELOAD_INTERVAL_RANGE,
-          ),
+          autoReloadInterval: toAutoReloadInterval(next.autoReloadInterval),
         },
         toIntegerInRange(width, COLUMN_WIDTH_RANGE),
         normalizeColumnLabel(labelText),

@@ -739,7 +739,9 @@ fn complete_scheme(raw: &str) -> Option<String> {
     let candidate = format!("https://{rest}");
     let url = url::Url::parse(&candidate).ok()?;
     let host = url.host_str()?;
-    let looks_like_host = host.contains('.') || host == "localhost" || host.starts_with('[');
+    // 解析は数字だけの語を IP アドレスに変えるので、ドットの有無は入力のまま見る
+    let typed_host = rest.split(['/', '?', '#']).next()?;
+    let looks_like_host = typed_host.contains('.') || host == "localhost" || host.starts_with('[');
     let has_user_info = !url.username().is_empty() || url.password().is_some();
     (looks_like_host && !has_user_info).then_some(candidate)
 }
