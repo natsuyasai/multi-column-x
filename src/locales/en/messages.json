@@ -127,5 +127,11 @@
     "relaunch": {
       "appImageMissing": "Cannot restart because the AppImage was not found. Check that it has not been moved or renamed, then start the app manually ({{detail}})"
     }
+  },
+  "popupNotice": {
+    "linkTitle": "Open link",
+    "linkFailed": "Could not open the window. Check the URL.",
+    "composeTitle": "Post",
+    "composeFailed": "Could not open the compose window."
   }
 }

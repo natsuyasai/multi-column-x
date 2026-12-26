@@ -49,5 +49,9 @@
     "reloadPage": "Reload page",
     "settings": "Settings",
     "close": "Close column"
+  },
+  "notice": {
+    "addFailedTitle": "Add column",
+    "addFailedMessage": "Could not show the column. Reload it, or add it again."
   }
 }

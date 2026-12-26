@@ -49,5 +49,9 @@
     "reloadPage": "ページを再読み込み",
     "settings": "設定",
     "close": "カラムを閉じる"
+  },
+  "notice": {
+    "addFailedTitle": "カラムの追加",
+    "addFailedMessage": "カラムを表示できませんでした。再読み込みするか、追加し直してください。"
   }
 }

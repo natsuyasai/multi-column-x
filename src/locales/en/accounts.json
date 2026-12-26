@@ -44,6 +44,8 @@
     "reauthMismatch": "You signed in with a different account from the registered one, so the session was not updated.",
     "reauthSkipped": "This was the first re-authentication, so the identity check was skipped and the account identifier was recorded.",
     "removeFailedTitle": "Delete account",
-    "removeFailedMessage": "Could not delete the account's data folder. You can delete it later with “Retry deleting data folders” in the app settings."
+    "removeFailedMessage": "Could not delete the account's data folder. You can delete it later with “Retry deleting data folders” in the app settings.",
+    "addFailedTitle": "Add account",
+    "addFailedMessage": "Could not add the account. Please try again."
   }
 }

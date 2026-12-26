@@ -127,5 +127,11 @@
     "relaunch": {
       "appImageMissing": "AppImage が見つからないため再起動できません。移動・名前変更していないか確認し、手動で起動し直してください（{{detail}}）"
     }
+  },
+  "popupNotice": {
+    "linkTitle": "リンクを開く",
+    "linkFailed": "ウィンドウを開けませんでした。URL を確認してください。",
+    "composeTitle": "投稿",
+    "composeFailed": "投稿ウィンドウを開けませんでした。"
   }
 }

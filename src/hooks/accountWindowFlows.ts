@@ -123,6 +123,15 @@ function onceWindowDestroyed(
     .catch(() => {});
 }
 
+/** ログイン完了前にログインウィンドウが閉じられた（利用者によるキャンセル） */
+export class LoginWindowClosedError extends Error {}
+
+/** アカウント追加の中断が利用者のキャンセルか（それ以外は失敗として通知する） */
+export function isAccountAdditionCancelled(error: unknown): boolean {
+  // mobile は Rust（open_add_account_window）が "cancelled" で reject する
+  return error instanceof LoginWindowClosedError || error === "cancelled";
+}
+
 /**
  * desktop: ログイン完了イベントを待つ。完了時は onLoginComplete を呼んで resolve する。
  * ログイン完了前にウィンドウが閉じられた（キャンセル）場合は、作成済みの保存先を削除して reject する。
@@ -174,7 +183,7 @@ export function waitForDesktopLogin(
           dataDirectory,
           "startAddAccount:deleteAccountData",
         );
-        reject(new Error("Login window closed"));
+        reject(new LoginWindowClosedError("Login window closed"));
       },
       (fn) => {
         if (settled) fn();

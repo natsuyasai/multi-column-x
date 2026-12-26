@@ -4,11 +4,14 @@ import { invoke } from "@tauri-apps/api/core";
 import { useCallback } from "react";
 import { IPC_COMMANDS } from "@/constants/ipc";
 import i18n from "@/i18n";
+import { logError } from "@/lib/log";
 import { useAppStore } from "@/store/useAppStore";
 import type { Account } from "@/types";
+import { showAccountNotice } from "./accountNoticeChannel";
 import {
   buildAccount,
   deleteUnusedDataDirectory,
+  isAccountAdditionCancelled,
   parseAccountWindowResult,
   waitForDesktopLogin,
 } from "./accountWindowFlows";
@@ -108,7 +111,7 @@ export function useAccountAddition({
       // JavaScript は WebView が suspend 中に一時停止し、
       // AddAccount が finish() して MainActivity が前面に戻った時点で再開する。
       // 成功: resolve → アカウント名入力ダイアログ表示へ
-      // キャンセル（バックボタン）: reject → 何もしない
+      // キャンセル（バックボタン）: reject("cancelled") → 何もしない
       const raw = await invoke<string>(IPC_COMMANDS.OPEN_ADD_ACCOUNT_WINDOW);
       const parsed = parseAccountWindowResult(raw);
       requestAccountName(
@@ -139,9 +142,15 @@ export function useAccountAddition({
       } else {
         await addAccountOnDesktop();
       }
-    } catch {
-      // mobile: バックボタンによるキャンセルは正常フロー。エラー表示は不要。
-      // desktop: ウィンドウを閉じた場合も同様。
+    } catch (e) {
+      // キャンセル（mobile: 戻る操作、desktop: ウィンドウを閉じる）は正常フローで、表示しない
+      if (!isAccountAdditionCancelled(e)) {
+        logError("startAddAccount")(e);
+        showAccountNotice({
+          title: i18n.t("accounts:notice.addFailedTitle"),
+          message: i18n.t("accounts:notice.addFailedMessage"),
+        });
+      }
     } finally {
       isAddingRef.current = false;
     }

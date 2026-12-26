@@ -5,6 +5,7 @@ import i18n from "@/i18n";
 import { IPC_COMMANDS } from "../constants/ipc";
 import { logError } from "../lib/log";
 import { useAppStore } from "../store/useAppStore";
+import { useAccountNoticeReceiver } from "./accountNoticeChannel";
 import {
   reauthOnDesktop,
   reauthOnMobile,
@@ -74,6 +75,9 @@ export function useAccounts(reloadAllWebviews?: () => void | Promise<void>) {
   const dismissAccountNotice = useCallback(() => {
     setAccountNotice(null);
   }, []);
+
+  // 追加・カラム作成・ポップアップの失敗を accountNotice に表示する
+  useAccountNoticeReceiver(setAccountNotice);
 
   const startReauth = useCallback(
     async (accountId: string) => {
