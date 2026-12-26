@@ -403,3 +403,17 @@ describe("fetchWhatsNewSelection", () => {
     );
   });
 });
+
+describe("fetchLatestRelease", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each([403, 404, 500, 503])(
+    "更新情報の取得先が %i を返したとき更新なしと区別できるよう例外を投げる",
+    async (status) => {
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status }));
+      await expect(fetchLatestRelease()).rejects.toThrow(String(status));
+    },
+  );
+});

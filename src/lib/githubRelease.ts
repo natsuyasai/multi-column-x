@@ -125,11 +125,17 @@ export async function fetchWhatsNewSelection(
   return selectWhatsNewEntries(await res.json(), lastSeen, current);
 }
 
-/** GitHub Releases API から最新リリース情報を取得する。 */
+/**
+ * GitHub Releases API から最新リリース情報を取得する。
+ * null は「適用できるリリースが無い」の意味に限り、API の失敗（レート制限の 403 や 5xx）は例外にする。
+ * null にまとめると「更新なし」と表示され、確認の失敗に気づけない。
+ */
 export async function fetchLatestRelease(): Promise<LatestRelease | null> {
   const res = await fetch(`${releasesApiBase()}/latest`, {
     headers: { Accept: "application/vnd.github+json" },
   });
-  if (!res.ok) return null;
+  if (!res.ok) {
+    throw new Error(`failed to fetch latest release: HTTP ${res.status}`);
+  }
   return parseLatestRelease(await res.json());
 }

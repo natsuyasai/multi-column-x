@@ -6,6 +6,9 @@ import { createUpdater } from "../services/updater";
 import { useAppUpdater } from "./useAppUpdater";
 
 vi.mock("../services/updater", () => ({ createUpdater: vi.fn() }));
+vi.mock("@tauri-apps/api/app", () => ({
+  getVersion: vi.fn().mockResolvedValue("1.0.0"),
+}));
 
 describe("useAppUpdater", () => {
   beforeEach(() => {
@@ -528,4 +531,27 @@ describe("useAppUpdater 更新ダイアログの選択と起動時の表示", ()
       },
     );
   });
+});
+
+describe("useAppUpdater（Android の更新情報の取得失敗）", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each([403, 500])(
+    "更新情報の取得先が %i を返したとき手動の確認は更新なしではなく失敗になる",
+    async (status) => {
+      const actual = await vi.importActual<
+        typeof import("../services/updater")
+      >("../services/updater");
+      vi.mocked(createUpdater).mockImplementation(actual.createUpdater);
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status }));
+      const { result } = renderHook(() => useAppUpdater(true, false));
+
+      await act(() => result.current.checkManually());
+
+      expect(result.current.manualResult).toBe("error");
+      expect(result.current.checking).toBe(false);
+    },
+  );
 });
