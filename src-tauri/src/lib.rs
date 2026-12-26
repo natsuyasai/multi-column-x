@@ -441,7 +441,6 @@ pub fn run() {
             commands::webview::report_api_rate_limit,
             commands::webview::report_timeline_response,
             commands::webview::report_keyboard_shortcut,
-            commands::webview::get_mobile_insets,
             commands::webview::set_column_cookies,
             commands::webview::is_webview_profile_supported,
             commands::webview::update_mobile_swipe_bar,

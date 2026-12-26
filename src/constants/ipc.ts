@@ -44,7 +44,6 @@ export const IPC_COMMANDS = {
 
   // モバイル
   REPORT_WEBVIEW_SCROLL: "report_webview_scroll",
-  GET_MOBILE_INSETS: "get_mobile_insets",
   SET_COLUMN_COOKIES: "set_column_cookies",
   IS_WEBVIEW_PROFILE_SUPPORTED: "is_webview_profile_supported",
 

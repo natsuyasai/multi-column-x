@@ -25,7 +25,6 @@
     "close_window",
     "detect_account_user_ids",
     "report_webview_scroll",
-    "get_mobile_insets",
     "set_column_cookies",
     "is_webview_profile_supported",
     "report_new_posts_count",

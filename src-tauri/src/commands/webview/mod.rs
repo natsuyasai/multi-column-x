@@ -58,21 +58,6 @@ pub(crate) fn notify_page(
         .map_err(|e| e.to_string())
 }
 
-/// ステータスバーとナビゲーションバーの高さ（dp）を返す。
-/// Kotlin の WindowInsetsCompat から取得した値を JNI 経由で保存したもの。
-#[tauri::command]
-pub async fn get_mobile_insets() -> serde_json::Value {
-    #[cfg(target_os = "android")]
-    {
-        let (top, bottom) = crate::android_bridge::get_system_bar_insets();
-        serde_json::json!({ "top": top, "bottom": bottom })
-    }
-    #[cfg(not(target_os = "android"))]
-    {
-        serde_json::json!({ "top": 0, "bottom": 0 })
-    }
-}
-
 /// WebView Profile API（アカウントごとのセッション分離）の対応可否を返す。
 /// Android 以外（デスクトップ）は常に false（2カラム判定はモバイル専用のため未使用）。
 /// 取得失敗時も false（シングル表示へ安全側フォールバック）。

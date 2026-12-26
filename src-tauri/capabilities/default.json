@@ -19,7 +19,6 @@
     "allow-resize-column-webview",
     "allow-open-link-popup-window",
     "allow-eval-in-webview",
-    "allow-get-mobile-insets",
     "allow-set-column-cookies",
     "allow-is-webview-profile-supported",
     "allow-update-mobile-swipe-bar",
