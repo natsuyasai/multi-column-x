@@ -8,6 +8,8 @@ use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+use tauri::Manager;
+
 use crate::commands::app_error::{codes, AppError};
 use crate::commands::media_codec::detect_appimage_dir;
 
@@ -311,7 +313,6 @@ fn appimage_launch_from_process() -> Option<PreparedRelaunch> {
 /// `RunEvent::Exit` から呼ぶ。計画が無ければ何もしない。失敗はログのみ（既に終了処理中で UI に返せない）。
 #[cfg(target_os = "linux")]
 pub fn spawn_pending_relaunch(app: &tauri::AppHandle) {
-    use tauri::Manager;
     let Some(prepared) = take_pending(&app.state::<PendingRelaunch>()) else {
         return;
     };
@@ -326,6 +327,32 @@ pub fn spawn_pending_relaunch(app: &tauri::AppHandle) {
 
 #[cfg(not(target_os = "linux"))]
 pub fn spawn_pending_relaunch(_app: &tauri::AppHandle) {}
+
+/// メインウィンドウと、開いているポップアップ 1 つの位置とサイズを保存する。
+/// 再起動と更新はメインウィンドウの `CloseRequested` を通らないため、終了前に呼ぶ。
+/// ポップアップの記憶は「終了中」に切り替わり、以降は個別に記憶しなくなる。
+fn save_window_positions(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_window(crate::ipc_constants::labels::MAIN) {
+        crate::save_window_bounds(&window);
+    }
+    crate::commands::webview::popup_bounds::record_on_main_exit(app);
+}
+
+/// 更新のインストール前にウィンドウの位置とサイズを保存する（メインウィンドウ専用）。
+/// Windows の更新はインストーラの起動と同時にプロセスが終わり、`relaunch_app` に到達しない。
+#[tauri::command]
+pub async fn save_window_state(
+    caller: tauri::Webview,
+    app: tauri::AppHandle,
+) -> Result<(), String> {
+    crate::commands::require_main_caller(&caller)?;
+    save_window_positions(&app);
+    // 更新が失敗して使い続ける場合に備え、「終了中」を戻してポップアップの記憶を再開する。
+    app.state::<crate::state::AppState>()
+        .popup_bounds_exiting
+        .store(false, std::sync::atomic::Ordering::SeqCst);
+    Ok(())
+}
 
 /// アプリを再起動する（メインウィンドウ専用）。AppImage では環境・fd・作業ディレクトリを整理して
 /// `$APPIMAGE` を起動し直し、それ以外は tauri の再起動に委ねる。
@@ -342,11 +369,13 @@ pub async fn relaunch_app(
         ensure_appimage_exists(&prepared.launch.program, |p| p.is_file())?;
         *pending.0.lock().map_err(AppError::internal)? = Some(prepared);
         // spawn は RunEvent::Exit（lib.rs の run コールバック → spawn_pending_relaunch）で行う。
+        save_window_positions(&app);
         app.exit(0);
         return Ok(());
     }
     #[cfg(not(target_os = "linux"))]
     let _ = &pending;
+    save_window_positions(&app);
     app.request_restart();
     Ok(())
 }
@@ -668,6 +697,33 @@ mod shell_tests {
             position(&body, "tauri_plugin_single_instance::destroy(")
                 < position(&body, "spawn_detached(")
         );
+    }
+
+    #[test]
+    fn 再起動ではウィンドウの位置を保存してから終了を要求する() {
+        let body = body_of("pub async fn relaunch_app(");
+        let saves: Vec<usize> = body
+            .match_indices("save_window_positions(&app)")
+            .map(|(i, _)| i)
+            .collect();
+        assert_eq!(saves.len(), 2, "2 つの再起動経路の両方で保存する");
+        // 本体が見つからず再起動しないときは保存しない（ポップアップの記憶が終了中のまま残るため）
+        assert!(position(&body, "ensure_appimage_exists(") < saves[0]);
+        assert!(saves[0] < position(&body, "app.exit(0)"));
+        assert!(position(&body, "app.exit(0)") < saves[1]);
+        assert!(saves[1] < position(&body, "app.request_restart()"));
+    }
+
+    #[test]
+    fn 更新前の保存はメインウィンドウだけが呼べて終了中の印を残さない() {
+        let body = body_of("pub async fn save_window_state(");
+        let guard = position(&body, "require_main_caller(&caller)?");
+        let save = position(&body, "save_window_positions(&app)");
+        let reset = position(&body, "popup_bounds_exiting");
+        assert!(guard < save);
+        // 更新が失敗して使い続けるとき、ポップアップの位置を通常どおり記憶できるようにする
+        assert!(save < reset);
+        assert!(body[reset..].contains("store(false"));
     }
 
     fn sample_prepared() -> PreparedRelaunch {

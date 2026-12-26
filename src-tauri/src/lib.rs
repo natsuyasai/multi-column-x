@@ -459,6 +459,8 @@ pub fn run() {
             #[cfg(desktop)]
             commands::relaunch::relaunch_app,
             #[cfg(desktop)]
+            commands::relaunch::save_window_state,
+            #[cfg(desktop)]
             commands::video_download::download_video,
             commands::video_download::can_show_video_notifications,
             commands::video_download::open_notification_settings,

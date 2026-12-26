@@ -80,7 +80,7 @@ TLC の結果は、毎回 pstack の `/statechart` で読む。違反は最短�
 3. **違反 / P4 / ウィンドウ位置の保存がユーザーの設定を巻き戻す**（`finding-bounds-reverts-user`）
    `save_window_bounds` が `appSettings` を読む → `save_settings` が新しい設定をストアへ入れる → `save_window_bounds` が読んだ古い設定にウィンドウ位置を足して書き戻す。設定を変えた直後にウィンドウを閉じると起こりうる。
 
-当てはまる OS: `finding-bounds-reverts-user` はデスクトップだけで、メインウィンドウを閉じるとき（`CloseRequested`）に限る。Android の書き手はユーザー設定の保存だけをこのモデルで扱っており、当てはまらない。P1・P2 は全 OS が対象。
+当てはまる OS: `finding-bounds-reverts-user` はデスクトップだけで、メインウィンドウを閉じるとき（`CloseRequested`）・再起動（`relaunch_app`）・更新のインストール前（`save_window_state`）に限る。Android の書き手はユーザー設定の保存だけをこのモデルで扱っており、当てはまらない。P1・P2 は全 OS が対象。
 
 `concurrent-popup` は、ポップアップの位置とサイズの記憶（トップレベルの別キー `popupWindowBounds` へ `store.set` → `save_store_atomically`。`appSettings` は読まない。デスクトップだけ）とユーザー設定の保存が並行しても P3・P4 が成立することを確かめる。
 
