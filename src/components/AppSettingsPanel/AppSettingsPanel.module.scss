@@ -19,6 +19,12 @@
   padding: 0;
   box-sizing: border-box;
   overflow: hidden;
+  // ネイティブのスクロールバーや入力部品を、アプリのテーマの配色で描かせる（子孫に継承される）
+  color-scheme: dark;
+
+  :global(:root[data-theme="light"]) & {
+    color-scheme: light;
+  }
 
   @include fs.android-fullscreen-overlay;
 }
@@ -617,7 +623,8 @@
   display: flex;
   flex-direction: column;
   max-height: calc(100vh - 4rem);
-  overflow-y: auto;
+  // 縦バーが出る前の幅で横バーが出て残るのを防ぐ（横は一覧の幅に収まる）
+  overflow: hidden auto;
   background: var(--mcx-surface-sunken);
   border: 1px solid var(--mcx-border-strong);
   border-radius: t.$radius-md;

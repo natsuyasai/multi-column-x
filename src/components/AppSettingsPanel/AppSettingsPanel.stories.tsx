@@ -1729,6 +1729,67 @@ export const NarrowElevenLanes: Story = {
   },
 };
 
+/**
+ * 600×400 でカテゴリの一覧を開き、横にはみ出さないことと、スクロールバーの配色がテーマに従うことを確かめる。
+ * ヘッドレスのテストはスクロールバーを描かず、実機の横バー（縦バーが出た分だけ一時的に幅が足りなくなって残る）は
+ * 再現しないため、横方向は overflow-x の指定で確かめる
+ */
+async function expectCategoryMenuScrollbar(
+  canvasElement: HTMLElement,
+  theme: "light" | "dark",
+) {
+  const restoreViewport = await narrowViewport(600, 400);
+  const restoreReset = installAppReset();
+  try {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "表示", expanded: false }),
+    );
+    const list = canvas.getByRole("dialog", { name: "設定のカテゴリ" });
+    // 一覧が縦にスクロールする高さであること（前提）
+    await expect(list.scrollHeight).toBeGreaterThan(list.clientHeight);
+    await expect(list.scrollWidth).toBeLessThanOrEqual(list.clientWidth);
+    const style = getComputedStyle(list);
+    const borderY =
+      parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth);
+    await expect(list.offsetHeight - list.clientHeight).toBe(borderY);
+    await expect(style.overflowX).toBe("hidden");
+    await expect(style.colorScheme).toBe(theme);
+  } finally {
+    restoreReset();
+    await restoreViewport();
+  }
+}
+
+function categoryMenuScrollbarStory(
+  name: string,
+  theme: "light" | "dark",
+): Story {
+  return {
+    name,
+    decorators: [
+      (Story) => (
+        <ThemeRoot theme={theme}>
+          <Story />
+        </ThemeRoot>
+      ),
+    ],
+    play: async ({ canvasElement }) => {
+      await expectCategoryMenuScrollbar(canvasElement, theme);
+    },
+  };
+}
+
+export const CategoryMenuScrollbarDark = categoryMenuScrollbarStory(
+  "ダークテーマのカテゴリ一覧は横スクロールせず、スクロールバーも暗い配色になる",
+  "dark",
+);
+
+export const CategoryMenuScrollbarLight = categoryMenuScrollbarStory(
+  "ライトテーマのカテゴリ一覧は横スクロールせず、スクロールバーも明るい配色になる",
+  "light",
+);
+
 /** 11列が最小幅で1段に並ぶ幅で、どの列の見出しも省略されないことを確かめる */
 async function expectLaneTitlesNotTruncated(
   canvasElement: HTMLElement,
