@@ -24,6 +24,8 @@ interface PageState {
   phase: "normal" | "fresh" | "resumed";
   tracker: SectionTracker;
   lastIds: ReadonlySet<string>;
+  /** 移ってくる直前のページで最後に見えていた投稿。 */
+  leftoverIds: ReadonlySet<string>;
   enteredAt: number;
   baselineAt: number;
 }
@@ -46,8 +48,10 @@ export function createPageNewness(deps: PageNewnessDeps): PageNewness {
   function enter(key: string): void {
     if (current?.key === key) return;
     const now = deps.now();
+    const leftoverIds = current?.page.lastIds ?? new Set<string>();
     let page = pages.get(key);
     if (page) {
+      page.leftoverIds = leftoverIds;
       page.phase = page.lastIds.size > 0 ? "resumed" : "fresh";
       page.enteredAt = now;
     } else {
@@ -56,6 +60,7 @@ export function createPageNewness(deps: PageNewnessDeps): PageNewness {
         phase: current ? "fresh" : "normal",
         tracker: deps.createTracker(),
         lastIds: new Set(),
+        leftoverIds,
         enteredAt: now,
         baselineAt: now,
       };
@@ -79,15 +84,26 @@ export function createPageNewness(deps: PageNewnessDeps): PageNewness {
     if (!current) return false;
     const { page } = current;
     const ids = deps.readIds(section);
-    if (ids.length === 0) return false;
+    if (ids.length === 0) {
+      // 読み込み中。次に現れる一覧で基準を作り直す
+      if (page.phase === "fresh") page.lastIds = new Set();
+      return false;
+    }
     const elapsed = deps.now() - page.enteredAt;
+    if (page.phase === "fresh" && elapsed >= FRESH_MS) page.phase = "normal";
+    // 前のページの一覧がそのまま残っている。このページの投稿と一部が重なることもあるので先に除く
+    if (
+      page.phase !== "normal" &&
+      ids.every((id) => page.leftoverIds.has(id))
+    ) {
+      return false;
+    }
 
     if (page.phase === "resumed") {
       const isOwnList = ids.some((id) => page.lastIds.has(id));
       if (!isOwnList && elapsed < RESUME_WAIT_MS) return false;
       page.phase = "normal";
     }
-    if (page.phase === "fresh" && elapsed >= FRESH_MS) page.phase = "normal";
 
     const newer =
       page.phase === "fresh"

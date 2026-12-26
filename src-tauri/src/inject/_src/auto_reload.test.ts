@@ -3775,6 +3775,36 @@ describe("inject/auto_reload 新しい X の画面の更新", () => {
       expect(clicks()).toBe(0);
     });
 
+    it("別のページで始まった取得の失敗では、ホームのピルを止めない", async () => {
+      const { showPill, clicks } = mountAndWatch();
+      history.replaceState({}, "", "/i/lists/1");
+      window.__mcxTimelineXhrListener?.({ type: "start", id: 1 });
+      history.replaceState({}, "", "/home");
+      finishTimelineRequest(0);
+
+      showPill();
+      window.__multiColumnX.triggerReload();
+
+      expect(clicks()).toBe(1);
+    });
+
+    it.each(["/user/status/1/mediaviewer", "/compose/post"])(
+      "監視中に上に重なる画面（%s）を開いても、新しい投稿は報告する",
+      async (path) => {
+        mountAndWatch();
+        window.__multiColumnX.triggerReload();
+        invokeMock.mockClear();
+
+        history.replaceState({}, "", path);
+        document
+          .querySelector("section ul > li")!
+          .appendChild(buildPost({ id: "1900000000000000009" }));
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(invokeMock).toHaveBeenCalledTimes(1);
+      },
+    );
+
     it("取得に失敗した後も、新しい投稿は報告する", async () => {
       mountAndWatch();
       window.__multiColumnX.triggerReload();
@@ -4673,6 +4703,17 @@ describe("inject/auto_reload Android の新しい X の更新（プルして更�
       await vi.advanceTimersByTimeAsync(2000);
 
       expect(touchLog).toEqual([]);
+    });
+
+    it("指を離したことが届かなくても、しばらくすれば更新する", async () => {
+      window.dispatchEvent(new Event("touchstart"));
+      touchLog = [];
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      window.__multiColumnX.triggerReload();
+      await vi.advanceTimersByTimeAsync(2000);
+
+      expectPullGesture();
     });
 
     it("隠れたダイアログがあるだけなら更新する", async () => {

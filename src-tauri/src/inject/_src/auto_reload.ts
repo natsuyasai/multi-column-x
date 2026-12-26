@@ -471,9 +471,18 @@ export function createNotificationNewnessTracker(
   });
   let lastPageKey = "";
 
-  /** 写真・動画のビューアは元のページに重なって開くので、開く前のページのままとみなす。 */
+  // 元のページの上に重なって開く画面（写真・動画のビューア、投稿画面）。裏の一覧は残る。
+  function isOverlayPath(pathname: string): boolean {
+    return (
+      xdom().isMediaViewerPathname(pathname) ||
+      /\/mediaviewer\/?$/i.test(pathname) ||
+      pathname.startsWith("/compose/")
+    );
+  }
+
+  /** 新着の基準を分けるページ。上に重なる画面では、開く前のページのままとみなす。 */
   function currentPageKey(): string {
-    if (lastPageKey === "" || !xdom().isMediaViewerPathname(location.pathname))
+    if (lastPageKey === "" || !isOverlayPath(location.pathname))
       lastPageKey = newnessPageKey(location);
     return lastPageKey;
   }
@@ -557,11 +566,18 @@ export function createNotificationNewnessTracker(
 
   // タイムラインの取得に最後に失敗したときのパス。成功したら null に戻す。
   let failedTimelinePath: string | null = null;
+  // 取得を始めたときのパス。終わる前に別のページへ移ることがある。
+  const timelineRequestPaths = new Map<number, string>();
 
-  function onTimelineRequestFinished(status: number | undefined): void {
+  function onTimelineRequestFinished(
+    id: number,
+    status: number | undefined,
+  ): void {
+    const path = timelineRequestPaths.get(id) ?? location.pathname;
+    timelineRequestPaths.delete(id);
     if (status === undefined) return;
     const failed = status === 0 || status >= 400;
-    failedTimelinePath = failed ? location.pathname : null;
+    failedTimelinePath = failed ? path : null;
     // 新着の監視は続ける（X 自身の再取得で入った新着を報告するため）
     if (status >= 400) stopNewPostsButtonWatch?.();
   }
@@ -687,6 +703,8 @@ export function createNotificationNewnessTracker(
   // 先頭へ戻した直後は X がまだスクロール位置を更新しておらず、プルが無視される
   // （実測: 待ち 0ms は 1/3、100ms 以上は 3/3）。余裕を見て待ってから始める。
   const PULL_START_DELAY_MS = 250;
+  // 利用者が触れたままとみなす上限（ms）。
+  const POINTER_HELD_MAX_MS = 10_000;
   let pullRunning = false;
 
   /** Android（mobile）の init script にだけ付く目印。 */
@@ -723,7 +741,10 @@ export function createNotificationNewnessTracker(
    * 余白になり、タイムラインを含む要素に当たるので、それも認める。
    */
   function canPullAt(x: number): boolean {
-    if (isScrolling() || pointerHeld) return false;
+    // 触れている要素が描き直されると、指を離したことが届かない。押したままの判定には上限を設ける
+    const isHeld =
+      pointerHeld && Date.now() - lastUserInputAt < POINTER_HELD_MAX_MS;
+    if (isScrolling() || isHeld) return false;
     if (window.__mcxMediaPreviewHold === true) return false;
     const section = xdom().timelineSection();
     const target = pullTargetAt(x);
@@ -1236,8 +1257,10 @@ export function createNotificationNewnessTracker(
       event.type === "start"
         ? requestStarted(loadingState, event.id)
         : requestFinished(loadingState, event.id);
-    if (event.type === "finish") {
-      onTimelineRequestFinished(event.status);
+    if (event.type === "start") {
+      timelineRequestPaths.set(event.id, location.pathname);
+    } else {
+      onTimelineRequestFinished(event.id, event.status);
       reportTimelineResponse(event.status, event.headersRaw);
     }
   }

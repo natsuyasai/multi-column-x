@@ -106,6 +106,41 @@ describe("ページごとの新着の基準", () => {
     expect(see(60)).toBe(true);
   });
 
+  it("戻った直後に残っている一覧が元の一覧と一部重なっていても、新着としない", () => {
+    const { pages, see } = setUp();
+    pages.enter("話題");
+    see(50, 40);
+    pages.enter("最新");
+    see(90, 80, 50);
+
+    pages.enter("話題");
+    now = 60_000;
+    expect(see(90, 80, 50)).toBe(false);
+    expect(see(70, 50, 40)).toBe(true);
+  });
+
+  it("移った先の一覧が前の一覧と一部重なり、遅れて届いても新着としない", () => {
+    const { pages, see } = setUp();
+    pages.enter("話題");
+    see(50, 40);
+
+    pages.enter("最新");
+    see(50, 40);
+    now = 3000;
+    expect(see(90, 80, 50)).toBe(false);
+  });
+
+  it("前の一覧が分からなくても、空になってから届いた一覧は新着としない", () => {
+    const { pages, see } = setUp();
+    pages.enter("/home");
+    pages.enter("最新");
+    see(50, 40);
+    see();
+    now = 3000;
+
+    expect(see(90, 80, 50)).toBe(false);
+  });
+
   it("移ってから30秒たった後は、一覧が丸ごと入れ替わっても報告する", () => {
     const { pages, see } = setUp();
     pages.enter("/home");
