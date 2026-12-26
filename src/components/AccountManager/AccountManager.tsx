@@ -13,6 +13,18 @@ import {
   type UpdateAccount,
 } from "./useAccountLabelEditing";
 
+/** 色の読み上げ名（辞書の accounts:manager.colorName）。ACCOUNT_COLORS に色を足すときはここと辞書にも追加する */
+const ACCOUNT_COLOR_NAMES = {
+  "#1d9bf0": "blue",
+  "#e5c07b": "yellow",
+  "#98c379": "green",
+  "#c678dd": "purple",
+  "#e06c75": "red",
+  "#61afef": "lightBlue",
+  "#56b6c2": "teal",
+  "#abb2bf": "gray",
+} as const;
+
 interface AccountManagerProps {
   accounts: Account[];
   defaultAccountId?: string;
@@ -70,7 +82,9 @@ const AccountEditItem: React.FC<AccountEditItemProps> = ({
               onClick={() => onUpdateAccount(account.id, { color })}
               aria-pressed={account.color === color}
               aria-label={t("accounts:manager.changeColor", {
-                color,
+                color: t(
+                  `accounts:manager.colorName.${ACCOUNT_COLOR_NAMES[color as keyof typeof ACCOUNT_COLOR_NAMES]}`,
+                ),
               })}
             />
           ))}

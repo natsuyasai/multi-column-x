@@ -5,6 +5,16 @@
     "empty": "No accounts",
     "nameLabel": "Account name",
     "changeColor": "Change color to {{color}}",
+    "colorName": {
+      "blue": "blue",
+      "yellow": "yellow",
+      "green": "green",
+      "purple": "purple",
+      "red": "red",
+      "lightBlue": "light blue",
+      "teal": "teal",
+      "gray": "gray"
+    },
     "cancel": "Cancel",
     "save": "Save",
     "setDefaultTitle": "Set as the default account for posting",

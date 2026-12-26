@@ -4,7 +4,17 @@
     "close": "閉じる",
     "empty": "アカウントがありません",
     "nameLabel": "アカウント名",
-    "changeColor": "色を {{color}} に変更",
+    "changeColor": "色を{{color}}に変更",
+    "colorName": {
+      "blue": "青",
+      "yellow": "黄",
+      "green": "緑",
+      "purple": "紫",
+      "red": "赤",
+      "lightBlue": "水色",
+      "teal": "青緑",
+      "gray": "灰色"
+    },
     "cancel": "キャンセル",
     "save": "保存",
     "setDefaultTitle": "ツイート時のデフォルトアカウントに設定",
