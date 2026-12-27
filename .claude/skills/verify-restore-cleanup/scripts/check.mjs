@@ -349,6 +349,30 @@ const QUINT = [
     steps: 6,
     expect: D7,
   },
+  {
+    name: "unsaved-no-lost-pending",
+    file: "Cleanup.qnt",
+    main: "unsaved",
+    inv: [D2],
+    steps: 6,
+    expect: null,
+  },
+  {
+    name: "mutation-drop-unsaved",
+    file: "Cleanup.qnt",
+    main: "mutDropUnsaved",
+    inv: [D7],
+    steps: 6,
+    expect: D7,
+  },
+  {
+    name: "mutation-retry-unsaved",
+    file: "Cleanup.qnt",
+    main: "mutRetryUnsaved",
+    inv: [D7],
+    steps: 6,
+    expect: D7,
+  },
 ];
 
 // Alloy の check: "UNSAT" = 反例なし、"SAT" = 反例あり（run は "SAT" = 例がある）

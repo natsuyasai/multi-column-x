@@ -65,10 +65,14 @@ module Cleanup {
 
   // 戻った外部カラムの、進行中の削除を取りやめない（壊し。直す前のコード）
   const MUT_NO_KEEP: bool
-  // 再認証での切り替えを保存できない場合を含めるか
+  // 再認証での切り替えや、カラムを閉じた設定を、まだ保存できていない場合を含めるか
   const UNSAVED: bool
   // 切り替えを保存できていなくても、古い保存先を消す（壊し。直す前のコード）
   const MUT_IGNORE_UNSAVED: bool
+  // 閉じたカラムを外した設定の保存を確かめずに、フォルダを消す（壊し。直す前のコード）
+  const MUT_DROP_UNSAVED: bool
+  // 保存できていない間も、再実行で消す（壊し）
+  const MUT_RETRY_UNSAVED: bool
 
   pure val DIRS = Set("d1", "d2", "d3")
 
@@ -105,7 +109,7 @@ module Cleanup {
   // 作ったが、まだカラムとしてストアに入っていないフォルダ（useColumnAddition の await の間）
   var creating: Set[str]
 
-  // 再認証で手放したが、切り替えを保存できず、ディスクの設定がまだ指している保存先 / それを消したか（D7 用）
+  // 再認証やカラムを閉じる操作で手放したが、まだ保存できず、ディスクの設定が指している保存先 / それを消したか（D7 用）
   var diskRef: Set[str]
   var deletedReferenced: bool
 
@@ -274,14 +278,16 @@ module Cleanup {
       removing' = removing, retryRunning' = retryRunning, todo' = todo, remaining' = remaining,
       ready' = ready,
       startupEffectDone' = startupEffectDone, restoreInProgress' = restoreInProgress,
-      deletedActive' = deletedActive, diskRef' = diskRef, deletedReferenced' = deletedReferenced,
+      deletedActive' = deletedActive, diskRef' = if (UNSAVED) diskRef.union(Set(d)) else diskRef, deletedReferenced' = deletedReferenced,
     }
   }
 
-  // 削除が返る。成功なら予定から外し、失敗なら予定に残す（足し直す）
+  // 削除が返る。成功なら予定から外し、失敗なら予定に残す（足し直す）。
+  // 保存できていなければ消さずに終える（ensureSettingsSaved。失敗と同じく、フォルダも予定も残る）
   action ColumnDropFinish = {
     nondet d = dropping.oneOf()
-    nondet ok = Set(true, false).oneOf()
+    nondet deletes = Set(true, false).oneOf()
+    val ok = deletes and (not(UNSAVED) or MUT_DROP_UNSAVED or not(diskRef.contains(d)))
     all {
       dropping' = dropping.exclude(Set(d)),
       onDisk' = if (ok) onDisk.exclude(Set(d)) else onDisk,
@@ -292,7 +298,7 @@ module Cleanup {
       leftover' = leftover, gone' = gone, removing' = removing, retryRunning' = retryRunning, todo' = todo,
       remaining' = remaining,
       ready' = ready, startupEffectDone' = startupEffectDone,
-      restoreInProgress' = restoreInProgress, deletedActive' = (deletedActive or (ok and active.contains(d))), diskRef' = diskRef, deletedReferenced' = deletedReferenced,
+      restoreInProgress' = restoreInProgress, deletedActive' = (deletedActive or (ok and active.contains(d))), diskRef' = diskRef, deletedReferenced' = (deletedReferenced or (UNSAVED and ok and diskRef.contains(d))),
     }
   }
 
@@ -439,7 +445,9 @@ module Cleanup {
   // 1 件の削除の await が返る。消せたら、その 1 件だけをその場で予定から外す
   action RetryStep = {
     nondet d = todo.oneOf()
-    nondet ok = Set(true, false).oneOf()
+    nondet deletes = Set(true, false).oneOf()
+    // 保存できていない変更が 1 つでもあれば消さない（1 件ごとに確かめる）
+    val ok = deletes and (not(UNSAVED) or MUT_RETRY_UNSAVED or diskRef == Set())
     val rem = if (ok) remaining else remaining.union(Set(d))
     val rest = todo.exclude(Set(d))
     // 消せても、この起動で手放したフォルダは作り直されうるので予定に残す
@@ -455,7 +463,7 @@ module Cleanup {
       onDisk' = if (ok) onDisk.exclude(Set(d)) else onDisk,
       remaining' = rem,
       deletedActive' = (deletedActive or (ok and active.union(adding).union(creating).contains(d))),
-      diskRef' = diskRef, deletedReferenced' = deletedReferenced,
+      diskRef' = diskRef, deletedReferenced' = (deletedReferenced or (UNSAVED and ok and diskRef.contains(d))),
       retryRunning' = rest != Set(),
       pending' =
         if (not(FIX_MERGE)) (if (rest == Set()) rem else pending)
@@ -593,7 +601,8 @@ module current {
     REAPPEAR = false, MUT_FORGET_ON_DELETE = false, MUT_FORGET_ON_RETRY = false,
     REVIVE = false, MUT_KEEP_REVIVED = false, MUT_KEEP_LEFTOVER = false,
     SWEEP = false, MUT_KEEP_REPLACED = false, MUT_LATE_SCAN = false,
-    MUT_NO_KEEP = false, UNSAVED = false, MUT_IGNORE_UNSAVED = false).*
+    MUT_NO_KEEP = false, UNSAVED = false, MUT_IGNORE_UNSAVED = false,
+    MUT_DROP_UNSAVED = false, MUT_RETRY_UNSAVED = false).*
 }
 module currentNoStray {
   import Cleanup(MUT_NO_GUARD = false, FIX_MERGE = true, STRAY = false, ADDING = false,
@@ -601,7 +610,8 @@ module currentNoStray {
     REAPPEAR = false, MUT_FORGET_ON_DELETE = false, MUT_FORGET_ON_RETRY = false,
     REVIVE = false, MUT_KEEP_REVIVED = false, MUT_KEEP_LEFTOVER = false,
     SWEEP = false, MUT_KEEP_REPLACED = false, MUT_LATE_SCAN = false,
-    MUT_NO_KEEP = false, UNSAVED = false, MUT_IGNORE_UNSAVED = false).*
+    MUT_NO_KEEP = false, UNSAVED = false, MUT_IGNORE_UNSAVED = false,
+    MUT_DROP_UNSAVED = false, MUT_RETRY_UNSAVED = false).*
 }
 // 壊し: 使用中ガードを外す
 module mutNoGuard {
@@ -610,7 +620,8 @@ module mutNoGuard {
     REAPPEAR = false, MUT_FORGET_ON_DELETE = false, MUT_FORGET_ON_RETRY = false,
     REVIVE = false, MUT_KEEP_REVIVED = false, MUT_KEEP_LEFTOVER = false,
     SWEEP = false, MUT_KEEP_REPLACED = false, MUT_LATE_SCAN = false,
-    MUT_NO_KEEP = false, UNSAVED = false, MUT_IGNORE_UNSAVED = false).*
+    MUT_NO_KEEP = false, UNSAVED = false, MUT_IGNORE_UNSAVED = false,
+    MUT_DROP_UNSAVED = false, MUT_RETRY_UNSAVED = false).*
 }
 // 壊し: 再実行の終わりに、失敗した分で一覧を丸ごと置き換える（直す前のコード）
 module mutReplaceAll {
@@ -619,7 +630,8 @@ module mutReplaceAll {
     REAPPEAR = false, MUT_FORGET_ON_DELETE = false, MUT_FORGET_ON_RETRY = false,
     REVIVE = false, MUT_KEEP_REVIVED = false, MUT_KEEP_LEFTOVER = false,
     SWEEP = false, MUT_KEEP_REPLACED = false, MUT_LATE_SCAN = false,
-    MUT_NO_KEEP = false, UNSAVED = false, MUT_IGNORE_UNSAVED = false).*
+    MUT_NO_KEEP = false, UNSAVED = false, MUT_IGNORE_UNSAVED = false,
+    MUT_DROP_UNSAVED = false, MUT_RETRY_UNSAVED = false).*
 }
 // 今のコードに、アカウント追加の操作を含めたもの
 module adding {
@@ -628,7 +640,8 @@ module adding {
     REAPPEAR = false, MUT_FORGET_ON_DELETE = false, MUT_FORGET_ON_RETRY = false,
     REVIVE = false, MUT_KEEP_REVIVED = false, MUT_KEEP_LEFTOVER = false,
     SWEEP = false, MUT_KEEP_REPLACED = false, MUT_LATE_SCAN = false,
-    MUT_NO_KEEP = false, UNSAVED = false, MUT_IGNORE_UNSAVED = false).*
+    MUT_NO_KEEP = false, UNSAVED = false, MUT_IGNORE_UNSAVED = false,
+    MUT_DROP_UNSAVED = false, MUT_RETRY_UNSAVED = false).*
 }
 module addingNoStray {
   import Cleanup(MUT_NO_GUARD = false, FIX_MERGE = true, STRAY = false, ADDING = true,
@@ -636,7 +649,8 @@ module addingNoStray {
     REAPPEAR = false, MUT_FORGET_ON_DELETE = false, MUT_FORGET_ON_RETRY = false,
     REVIVE = false, MUT_KEEP_REVIVED = false, MUT_KEEP_LEFTOVER = false,
     SWEEP = false, MUT_KEEP_REPLACED = false, MUT_LATE_SCAN = false,
-    MUT_NO_KEEP = false, UNSAVED = false, MUT_IGNORE_UNSAVED = false).*
+    MUT_NO_KEEP = false, UNSAVED = false, MUT_IGNORE_UNSAVED = false,
+    MUT_DROP_UNSAVED = false, MUT_RETRY_UNSAVED = false).*
 }
 // 壊し: 外部サイトカラムの削除を削除予定に載せない
 module mutDropUnrecorded {
@@ -645,7 +659,8 @@ module mutDropUnrecorded {
     REAPPEAR = false, MUT_FORGET_ON_DELETE = false, MUT_FORGET_ON_RETRY = false,
     REVIVE = false, MUT_KEEP_REVIVED = false, MUT_KEEP_LEFTOVER = false,
     SWEEP = false, MUT_KEEP_REPLACED = false, MUT_LATE_SCAN = false,
-    MUT_NO_KEEP = false, UNSAVED = false, MUT_IGNORE_UNSAVED = false).*
+    MUT_NO_KEEP = false, UNSAVED = false, MUT_IGNORE_UNSAVED = false,
+    MUT_DROP_UNSAVED = false, MUT_RETRY_UNSAVED = false).*
 }
 // 壊し: 再実行が追加中の保存先を飛ばさない
 module mutNoAddingGuard {
@@ -654,7 +669,8 @@ module mutNoAddingGuard {
     REAPPEAR = false, MUT_FORGET_ON_DELETE = false, MUT_FORGET_ON_RETRY = false,
     REVIVE = false, MUT_KEEP_REVIVED = false, MUT_KEEP_LEFTOVER = false,
     SWEEP = false, MUT_KEEP_REPLACED = false, MUT_LATE_SCAN = false,
-    MUT_NO_KEEP = false, UNSAVED = false, MUT_IGNORE_UNSAVED = false).*
+    MUT_NO_KEEP = false, UNSAVED = false, MUT_IGNORE_UNSAVED = false,
+    MUT_DROP_UNSAVED = false, MUT_RETRY_UNSAVED = false).*
 }
 // 壊し: 再実行の終わりに、飛ばした追加中の保存先も一覧から外す
 module mutDropAdding {
@@ -663,7 +679,8 @@ module mutDropAdding {
     REAPPEAR = false, MUT_FORGET_ON_DELETE = false, MUT_FORGET_ON_RETRY = false,
     REVIVE = false, MUT_KEEP_REVIVED = false, MUT_KEEP_LEFTOVER = false,
     SWEEP = false, MUT_KEEP_REPLACED = false, MUT_LATE_SCAN = false,
-    MUT_NO_KEEP = false, UNSAVED = false, MUT_IGNORE_UNSAVED = false).*
+    MUT_NO_KEEP = false, UNSAVED = false, MUT_IGNORE_UNSAVED = false,
+    MUT_DROP_UNSAVED = false, MUT_RETRY_UNSAVED = false).*
 }
 // Linux（削除したフォルダが作り直されうる）。予定に使用中のフォルダが紛れ込む場合を含む / 含まない / 追加の操作も含む
 module reappear {
@@ -672,7 +689,8 @@ module reappear {
     REAPPEAR = true, MUT_FORGET_ON_DELETE = false, MUT_FORGET_ON_RETRY = false,
     REVIVE = false, MUT_KEEP_REVIVED = false, MUT_KEEP_LEFTOVER = false,
     SWEEP = false, MUT_KEEP_REPLACED = false, MUT_LATE_SCAN = false,
-    MUT_NO_KEEP = false, UNSAVED = false, MUT_IGNORE_UNSAVED = false).*
+    MUT_NO_KEEP = false, UNSAVED = false, MUT_IGNORE_UNSAVED = false,
+    MUT_DROP_UNSAVED = false, MUT_RETRY_UNSAVED = false).*
 }
 // 同（紛れ込みなし）
 module reappearNoStray {
@@ -681,7 +699,8 @@ module reappearNoStray {
     REAPPEAR = true, MUT_FORGET_ON_DELETE = false, MUT_FORGET_ON_RETRY = false,
     REVIVE = false, MUT_KEEP_REVIVED = false, MUT_KEEP_LEFTOVER = false,
     SWEEP = false, MUT_KEEP_REPLACED = false, MUT_LATE_SCAN = false,
-    MUT_NO_KEEP = false, UNSAVED = false, MUT_IGNORE_UNSAVED = false).*
+    MUT_NO_KEEP = false, UNSAVED = false, MUT_IGNORE_UNSAVED = false,
+    MUT_DROP_UNSAVED = false, MUT_RETRY_UNSAVED = false).*
 }
 // 同（紛れ込みなし、追加・外部カラムの操作を含む）
 module reappearAdding {
@@ -690,7 +709,8 @@ module reappearAdding {
     REAPPEAR = true, MUT_FORGET_ON_DELETE = false, MUT_FORGET_ON_RETRY = false,
     REVIVE = false, MUT_KEEP_REVIVED = false, MUT_KEEP_LEFTOVER = false,
     SWEEP = false, MUT_KEEP_REPLACED = false, MUT_LATE_SCAN = false,
-    MUT_NO_KEEP = false, UNSAVED = false, MUT_IGNORE_UNSAVED = false).*
+    MUT_NO_KEEP = false, UNSAVED = false, MUT_IGNORE_UNSAVED = false,
+    MUT_DROP_UNSAVED = false, MUT_RETRY_UNSAVED = false).*
 }
 // 壊し: 削除に成功したら予定に残さない（直す前のコード）
 module mutForgetOnDelete {
@@ -699,7 +719,8 @@ module mutForgetOnDelete {
     REAPPEAR = true, MUT_FORGET_ON_DELETE = true, MUT_FORGET_ON_RETRY = false,
     REVIVE = false, MUT_KEEP_REVIVED = false, MUT_KEEP_LEFTOVER = false,
     SWEEP = false, MUT_KEEP_REPLACED = false, MUT_LATE_SCAN = false,
-    MUT_NO_KEEP = false, UNSAVED = false, MUT_IGNORE_UNSAVED = false).*
+    MUT_NO_KEEP = false, UNSAVED = false, MUT_IGNORE_UNSAVED = false,
+    MUT_DROP_UNSAVED = false, MUT_RETRY_UNSAVED = false).*
 }
 // 壊し: 再実行で消せたら、この起動で手放したフォルダも予定から外す
 module mutForgetOnRetry {
@@ -708,7 +729,8 @@ module mutForgetOnRetry {
     REAPPEAR = true, MUT_FORGET_ON_DELETE = false, MUT_FORGET_ON_RETRY = true,
     REVIVE = false, MUT_KEEP_REVIVED = false, MUT_KEEP_LEFTOVER = false,
     SWEEP = false, MUT_KEEP_REPLACED = false, MUT_LATE_SCAN = false,
-    MUT_NO_KEEP = false, UNSAVED = false, MUT_IGNORE_UNSAVED = false).*
+    MUT_NO_KEEP = false, UNSAVED = false, MUT_IGNORE_UNSAVED = false,
+    MUT_DROP_UNSAVED = false, MUT_RETRY_UNSAVED = false).*
 }
 // プリセットで外部カラムが戻る操作を含む（Linux、紛れ込みなし、追加・再認証・外部カラムの操作を含む）
 module revive {
@@ -717,7 +739,8 @@ module revive {
     REAPPEAR = true, MUT_FORGET_ON_DELETE = false, MUT_FORGET_ON_RETRY = false,
     REVIVE = true, MUT_KEEP_REVIVED = false, MUT_KEEP_LEFTOVER = false,
     SWEEP = false, MUT_KEEP_REPLACED = false, MUT_LATE_SCAN = false,
-    MUT_NO_KEEP = false, UNSAVED = false, MUT_IGNORE_UNSAVED = false).*
+    MUT_NO_KEEP = false, UNSAVED = false, MUT_IGNORE_UNSAVED = false,
+    MUT_DROP_UNSAVED = false, MUT_RETRY_UNSAVED = false).*
 }
 // 壊し: 戻った外部カラムのフォルダを削除予定から外さない（直す前のコード）
 module mutKeepRevived {
@@ -726,7 +749,8 @@ module mutKeepRevived {
     REAPPEAR = true, MUT_FORGET_ON_DELETE = false, MUT_FORGET_ON_RETRY = false,
     REVIVE = true, MUT_KEEP_REVIVED = true, MUT_KEEP_LEFTOVER = false,
     SWEEP = false, MUT_KEEP_REPLACED = false, MUT_LATE_SCAN = false,
-    MUT_NO_KEEP = false, UNSAVED = false, MUT_IGNORE_UNSAVED = false).*
+    MUT_NO_KEEP = false, UNSAVED = false, MUT_IGNORE_UNSAVED = false,
+    MUT_DROP_UNSAVED = false, MUT_RETRY_UNSAVED = false).*
 }
 // 壊し: 戻った外部カラムのフォルダを「前回の残り」のままにする
 module mutKeepLeftover {
@@ -735,7 +759,8 @@ module mutKeepLeftover {
     REAPPEAR = true, MUT_FORGET_ON_DELETE = false, MUT_FORGET_ON_RETRY = false,
     REVIVE = true, MUT_KEEP_REVIVED = false, MUT_KEEP_LEFTOVER = true,
     SWEEP = false, MUT_KEEP_REPLACED = false, MUT_LATE_SCAN = false,
-    MUT_NO_KEEP = false, UNSAVED = false, MUT_IGNORE_UNSAVED = false).*
+    MUT_NO_KEEP = false, UNSAVED = false, MUT_IGNORE_UNSAVED = false,
+    MUT_DROP_UNSAVED = false, MUT_RETRY_UNSAVED = false).*
 }
 // 復元での置き換えと、記録の無い残りの掃除を含む（Linux、プリセットでの復活を含む）
 module sweep {
@@ -744,7 +769,8 @@ module sweep {
     REAPPEAR = true, MUT_FORGET_ON_DELETE = false, MUT_FORGET_ON_RETRY = false,
     REVIVE = true, MUT_KEEP_REVIVED = false, MUT_KEEP_LEFTOVER = false,
     SWEEP = true, MUT_KEEP_REPLACED = false, MUT_LATE_SCAN = false,
-    MUT_NO_KEEP = false, UNSAVED = false, MUT_IGNORE_UNSAVED = false).*
+    MUT_NO_KEEP = false, UNSAVED = false, MUT_IGNORE_UNSAVED = false,
+    MUT_DROP_UNSAVED = false, MUT_RETRY_UNSAVED = false).*
 }
 // 壊し: 復元で使われなくなったフォルダを消さない（直す前のコード）
 module mutKeepReplaced {
@@ -753,7 +779,8 @@ module mutKeepReplaced {
     REAPPEAR = true, MUT_FORGET_ON_DELETE = false, MUT_FORGET_ON_RETRY = false,
     REVIVE = true, MUT_KEEP_REVIVED = false, MUT_KEEP_LEFTOVER = false,
     SWEEP = true, MUT_KEEP_REPLACED = true, MUT_LATE_SCAN = false,
-    MUT_NO_KEEP = false, UNSAVED = false, MUT_IGNORE_UNSAVED = false).*
+    MUT_NO_KEEP = false, UNSAVED = false, MUT_IGNORE_UNSAVED = false,
+    MUT_DROP_UNSAVED = false, MUT_RETRY_UNSAVED = false).*
 }
 // 壊し: 掃除の候補を、掃除の時点のディスクから決める
 module mutLateScan {
@@ -762,7 +789,8 @@ module mutLateScan {
     REAPPEAR = true, MUT_FORGET_ON_DELETE = false, MUT_FORGET_ON_RETRY = false,
     REVIVE = true, MUT_KEEP_REVIVED = false, MUT_KEEP_LEFTOVER = false,
     SWEEP = true, MUT_KEEP_REPLACED = false, MUT_LATE_SCAN = true,
-    MUT_NO_KEEP = false, UNSAVED = false, MUT_IGNORE_UNSAVED = false).*
+    MUT_NO_KEEP = false, UNSAVED = false, MUT_IGNORE_UNSAVED = false,
+    MUT_DROP_UNSAVED = false, MUT_RETRY_UNSAVED = false).*
 }
 // 壊し: 戻った外部カラムの、進行中の削除を取りやめない（直す前のコード）
 module mutNoKeep {
@@ -771,7 +799,8 @@ module mutNoKeep {
     REAPPEAR = true, MUT_FORGET_ON_DELETE = false, MUT_FORGET_ON_RETRY = false,
     REVIVE = true, MUT_KEEP_REVIVED = false, MUT_KEEP_LEFTOVER = false,
     SWEEP = false, MUT_KEEP_REPLACED = false, MUT_LATE_SCAN = false,
-    MUT_NO_KEEP = true, UNSAVED = false, MUT_IGNORE_UNSAVED = false).*
+    MUT_NO_KEEP = true, UNSAVED = false, MUT_IGNORE_UNSAVED = false,
+    MUT_DROP_UNSAVED = false, MUT_RETRY_UNSAVED = false).*
 }
 // 再認証での切り替えを保存できない場合を含む
 module unsaved {
@@ -780,7 +809,8 @@ module unsaved {
     REAPPEAR = false, MUT_FORGET_ON_DELETE = false, MUT_FORGET_ON_RETRY = false,
     REVIVE = false, MUT_KEEP_REVIVED = false, MUT_KEEP_LEFTOVER = false,
     SWEEP = false, MUT_KEEP_REPLACED = false, MUT_LATE_SCAN = false,
-    MUT_NO_KEEP = false, UNSAVED = true, MUT_IGNORE_UNSAVED = false).*
+    MUT_NO_KEEP = false, UNSAVED = true, MUT_IGNORE_UNSAVED = false,
+    MUT_DROP_UNSAVED = false, MUT_RETRY_UNSAVED = false).*
 }
 // 壊し: 切り替えを保存できていなくても、古い保存先を消す（直す前のコード）
 module mutIgnoreUnsaved {
@@ -789,5 +819,26 @@ module mutIgnoreUnsaved {
     REAPPEAR = false, MUT_FORGET_ON_DELETE = false, MUT_FORGET_ON_RETRY = false,
     REVIVE = false, MUT_KEEP_REVIVED = false, MUT_KEEP_LEFTOVER = false,
     SWEEP = false, MUT_KEEP_REPLACED = false, MUT_LATE_SCAN = false,
-    MUT_NO_KEEP = false, UNSAVED = true, MUT_IGNORE_UNSAVED = true).*
+    MUT_NO_KEEP = false, UNSAVED = true, MUT_IGNORE_UNSAVED = true,
+    MUT_DROP_UNSAVED = false, MUT_RETRY_UNSAVED = false).*
+}
+// 壊し: 閉じたカラムを外した設定の保存を確かめずに消す（直す前のコード）
+module mutDropUnsaved {
+  import Cleanup(MUT_NO_GUARD = false, FIX_MERGE = true, STRAY = false, ADDING = true,
+    MUT_NO_ADDING_GUARD = false, MUT_DROP_ADDING = false, MUT_DROP_UNRECORDED = false,
+    REAPPEAR = false, MUT_FORGET_ON_DELETE = false, MUT_FORGET_ON_RETRY = false,
+    REVIVE = false, MUT_KEEP_REVIVED = false, MUT_KEEP_LEFTOVER = false,
+    SWEEP = false, MUT_KEEP_REPLACED = false, MUT_LATE_SCAN = false,
+    MUT_NO_KEEP = false, UNSAVED = true, MUT_IGNORE_UNSAVED = false,
+    MUT_DROP_UNSAVED = true, MUT_RETRY_UNSAVED = false).*
+}
+// 壊し: 保存できていない間も再実行で消す
+module mutRetryUnsaved {
+  import Cleanup(MUT_NO_GUARD = false, FIX_MERGE = true, STRAY = false, ADDING = true,
+    MUT_NO_ADDING_GUARD = false, MUT_DROP_ADDING = false, MUT_DROP_UNRECORDED = false,
+    REAPPEAR = false, MUT_FORGET_ON_DELETE = false, MUT_FORGET_ON_RETRY = false,
+    REVIVE = false, MUT_KEEP_REVIVED = false, MUT_KEEP_LEFTOVER = false,
+    SWEEP = false, MUT_KEEP_REPLACED = false, MUT_LATE_SCAN = false,
+    MUT_NO_KEEP = false, UNSAVED = true, MUT_IGNORE_UNSAVED = false,
+    MUT_DROP_UNSAVED = false, MUT_RETRY_UNSAVED = true).*
 }

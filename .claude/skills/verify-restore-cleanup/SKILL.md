@@ -26,7 +26,7 @@ description: バックアップ復元の排他（restoreInProgress と保存チ�
 | D4  | Quint | `D4_AddingRecorded`           | 追加中（ログイン済みで未登録）の保存先は削除予定に載っている                                                                                       | 途中でアプリを閉じると Cookie を含むフォルダが残る             | 成立   |
 | D5  | Quint | `D5_ActiveNotPending`         | 使用中のフォルダは削除予定に載っていない                                                                                                           | プリセットが参照しているログイン情報が、後の起動で消える       | 成立\* |
 | D6  | Quint | `D6_NothingLeftBehind`        | 起動時の掃除が済んだ後は、使わないフォルダは消えているか、削除予定に載っている（以前の版が記録せずに残したもの、復元で使われなくなったものを含む） | 復元のたびにログイン情報が端末に残る                           | 成立   |
-| D7  | Quint | `D7_NeverDeleteReferenced`    | 再認証での切り替えを保存できていない間は、ディスクの設定がまだ指している古い保存先を消さない                                                       | 次の起動で、再認証したアカウントのログイン情報が無くなる       | 成立   |
+| D7  | Quint | `D7_NeverDeleteReferenced`    | 再認証での切り替えや、閉じたカラムを外した設定を保存できていない間は、ディスクの設定がまだ指しているフォルダを消さない                             | 次の起動で、そのアカウントやカラムのログイン情報が無くなる     | 成立   |
 | A1  | Alloy | `A1_PayloadAcceptedByRust`    | TS が組み立てた復元内容は、Rust の再検証（`check_column_reference`）を必ず通る（`newId` が新しい id を返す前提）                                   | 正しい復元が拒否される                                         | 成立   |
 | A2  | Alloy | `A2_CellsUnique`              | 同じ列（本体・各プリセット）の中で `(gridCol, gridRow)` が重ならない                                                                               | 2 つのカラムが同じセルに重なる                                 | 成立   |
 | A3  | Alloy | `A3_Dense`                    | `gridCol` は 1..k、各 `gridCol` の中の `gridRow` は 1..m の連番                                                                                    | `buildGroups` から落ちて表示されないカラムが出る、空き列が残る | 成立   |
@@ -89,34 +89,34 @@ Apalache はポート 8822 でサーバーを開くので、`check.mjs`（や `q
 
 ### `model/Cleanup.qnt`（D1〜D7）
 
-| コード（関数）                                                                                                                                                                                                                                                                  | アクション                                                |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
-| `useColumnRemoval.ts` の WebView 破棄 → `deleteExternalColumnData` の await / `useAccountRemoval.ts` `confirmRemoval`                                                                                                                                                           | `RemoveOwnerStart`                                        |
-| `useColumnRemoval.ts` の `removeColumn` と `addPendingDataDirectoryDeletion`（削除の前。`deleteExternalData`）                                                                                                                                                                  | `ColumnDropStart`（`adding-*` のシナリオ）                |
-| 同 `deleteExternalColumnData` の結果（成功なら予定から外す）                                                                                                                                                                                                                    | `ColumnDropFinish`                                        |
-| 同 失敗時の `addPendingDataDirectoryDeletion` と、続く同期の `removeColumn` / `removeAccount`                                                                                                                                                                                   | `RemoveOwnerFinish`                                       |
-| `useAccountAddition.ts` `startAddAccount` の `beginAddingDataDirectory`（追加中の印と削除予定への登録）                                                                                                                                                                         | `AddStart`                                                |
-| 同 `submitAccountName` の `addAccount` → `commitAddingDataDirectory`                                                                                                                                                                                                            | `AddSubmit`                                               |
-| `accountWindowFlows.ts` `deleteUnusedDataDirectory`（名前入力の取りやめ・ログインウィンドウを閉じる）                                                                                                                                                                           | `AddCancelStart` / `AddCancelFinish`                      |
-| 同 `reauthOnDesktop` の `beginAddingDataDirectory`（新しい保存先）/ 取りやめ・失敗・不一致・アカウントが無いとき / `applyDesktopReauthResult` の `updateAccount` → `commitAddingDataDirectory` → `retireDataDirectory`（同じ同期の中） / 全カラムの作り直し後の古い保存先の削除 | `AddStart` / `AddCancel*` / `ReauthSwitch` / `AddCancel*` |
-| `useAppStore.ts` `loadPreset` の `withoutRestoredColumnDirectories`（`set…` / `add…` / `loadSettings` でも同じ関数で外す）                                                                                                                                                      | `ColumnRestore`（`revive-*` のシナリオ）                  |
-| `useAppStore.ts` `loadPreset` / `applyRestoredSettings` の `keepExternalColumnData` → `external_deletion.rs` `keep`。進行中の削除（`delete`）は `Kept` を返し、画面側は予定を変えない                                                                                           | `ColumnRestore` が `dropping` / `todo` から除く           |
-| `accountWindowFlows.ts` `isSwitchSaved`（切り替えを保存できていなければ、古い保存先を消さず、途中の印と予定を残す）                                                                                                                                                             | `ReauthSwitch` の `diskRef` / `cancellable`               |
-| その後のどれかの保存の成功（ディスクも新しい保存先を指す）                                                                                                                                                                                                                      | `SaveLater`                                               |
-| `external_leftovers.rs` `collect_at_startup`（`setup` での候補の確定）                                                                                                                                                                                                          | `init` の `found`                                         |
-| `usePendingDataDirectoryCleanup.ts` の `scheduleUnreferencedExternalDirectories`（参照の再確認 → 前回の残りの印 → 削除予定。モデルは `take_…` の await を分けない）                                                                                                             | `startupEffect` の `swept`                                |
-| `useColumnAddition.ts` のフォルダの作成（`get_external_column_data_directory`）から `addColumn` まで                                                                                                                                                                            | `ColumnAddStart` / `ColumnAddFinish`                      |
-| `backup.ts` `performRestore` の置き換えと、完了後の `deleteUnreferencedExternalData`                                                                                                                                                                                            | `RestoreReplace` / `ColumnDropFinish`                     |
-| 再実行の `isAddingDataDirectory`（追加・再認証の途中は消さず予定に残す。コードは 1 件ごと、モデルは開始時にまとめて判定）                                                                                                                                                       | `startRetry` の `kept`                                    |
-| `useAccountRemoval.ts` `retryPendingDataDirectoryDeletions` の開始と、使用中で飛ばす判定（飛ばした分はその場で予定から外す）                                                                                                                                                    | `startRetry`（`ManualRetry`）                             |
-| 同 削除の `await` が返る手。消せたら、その 1 件だけをその場で予定から外す（`forget`。失敗と、作り直されうる分は何もしない）                                                                                                                                                     | `RetryStep`                                               |
-| `usePendingDataDirectoryCleanup.ts` の effect の本体（`ranRef` を立てる側）                                                                                                                                                                                                     | `startupEffect`                                           |
-| 同 `ready` が true になる時の評価（復元中なら `ranRef` を立てずに return）                                                                                                                                                                                                      | `Ready`                                                   |
-| `backup.ts` `performRestore` の `beginRestore` / `finally` の `finishRestore`（依存の `restoreInProgress` が変わり effect が再評価される）                                                                                                                                      | `RestoreBegin` / `RestoreFinish`                          |
-| `account.rs` `DELETED_DIR_MAY_REAPPEAR`（Linux だけ true。`delete_account_data` の戻り値、`delete_external_column_data` の `mayReappear`）と、true なら予定に残す各経路                                                                                                         | `REAPPEAR` / `forgetOnDelete`                             |
-| 終了処理中の WebKit が、消したフォルダを作り直す（コードには無い。Linux の実機で観測）                                                                                                                                                                                          | `Reappear`                                                |
-| `leftoverDataDirectories.ts` の記録（設定の読み込み時）と `takeLeftoverDataDirectory`（再実行で消せたとき・使用中で飛ばしたとき）                                                                                                                                               | `leftover`（`init` / `RetryStep` / `startRetry`）         |
-| `dataDirectoryGuard.ts` `isActiveDataDirectory`                                                                                                                                                                                                                                 | `startRetry` の `waits`（使用中を除く）                   |
+| コード（関数）                                                                                                                                                                                                                                                                  | アクション                                                               |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `useColumnRemoval.ts` の WebView 破棄 → `deleteExternalColumnData` の await / `useAccountRemoval.ts` `confirmRemoval`                                                                                                                                                           | `RemoveOwnerStart`                                                       |
+| `useColumnRemoval.ts` の `removeColumn` と `addPendingDataDirectoryDeletion`（削除の前。`deleteExternalData`）                                                                                                                                                                  | `ColumnDropStart`（`adding-*` のシナリオ）                               |
+| 同 `deleteExternalColumnData` の結果（成功なら予定から外す）                                                                                                                                                                                                                    | `ColumnDropFinish`                                                       |
+| 同 失敗時の `addPendingDataDirectoryDeletion` と、続く同期の `removeColumn` / `removeAccount`                                                                                                                                                                                   | `RemoveOwnerFinish`                                                      |
+| `useAccountAddition.ts` `startAddAccount` の `beginAddingDataDirectory`（追加中の印と削除予定への登録）                                                                                                                                                                         | `AddStart`                                                               |
+| 同 `submitAccountName` の `addAccount` → `commitAddingDataDirectory`                                                                                                                                                                                                            | `AddSubmit`                                                              |
+| `accountWindowFlows.ts` `deleteUnusedDataDirectory`（名前入力の取りやめ・ログインウィンドウを閉じる）                                                                                                                                                                           | `AddCancelStart` / `AddCancelFinish`                                     |
+| 同 `reauthOnDesktop` の `beginAddingDataDirectory`（新しい保存先）/ 取りやめ・失敗・不一致・アカウントが無いとき / `applyDesktopReauthResult` の `updateAccount` → `commitAddingDataDirectory` → `retireDataDirectory`（同じ同期の中） / 全カラムの作り直し後の古い保存先の削除 | `AddStart` / `AddCancel*` / `ReauthSwitch` / `AddCancel*`                |
+| `useAppStore.ts` `loadPreset` の `withoutRestoredColumnDirectories`（`set…` / `add…` / `loadSettings` でも同じ関数で外す）                                                                                                                                                      | `ColumnRestore`（`revive-*` のシナリオ）                                 |
+| `useAppStore.ts` `loadPreset` / `applyRestoredSettings` の `keepExternalColumnData` → `external_deletion.rs` `keep`。進行中の削除（`delete`）は `Kept` を返し、画面側は予定を変えない                                                                                           | `ColumnRestore` が `dropping` / `todo` から除く                          |
+| `useAppStore.ts` `ensureSettingsSaved`（再認証の切り替え・カラムを閉じる操作・再実行。保存できていなければ消さず、予定を残す）                                                                                                                                                  | `diskRef`（`ReauthSwitch` / `ColumnDrop*` / `RetryStep`）/ `cancellable` |
+| その後のどれかの保存の成功（ディスクも新しい保存先を指す）                                                                                                                                                                                                                      | `SaveLater`                                                              |
+| `external_leftovers.rs` `collect_at_startup`（`setup` での候補の確定）                                                                                                                                                                                                          | `init` の `found`                                                        |
+| `usePendingDataDirectoryCleanup.ts` の `scheduleUnreferencedExternalDirectories`（参照の再確認 → 前回の残りの印 → 削除予定。モデルは `take_…` の await を分けない）                                                                                                             | `startupEffect` の `swept`                                               |
+| `useColumnAddition.ts` のフォルダの作成（`get_external_column_data_directory`）から `addColumn` まで                                                                                                                                                                            | `ColumnAddStart` / `ColumnAddFinish`                                     |
+| `backup.ts` `performRestore` の置き換えと、完了後の `deleteUnreferencedExternalData`                                                                                                                                                                                            | `RestoreReplace` / `ColumnDropFinish`                                    |
+| 再実行の `isAddingDataDirectory`（追加・再認証の途中は消さず予定に残す。コードは 1 件ごと、モデルは開始時にまとめて判定）                                                                                                                                                       | `startRetry` の `kept`                                                   |
+| `useAccountRemoval.ts` `retryPendingDataDirectoryDeletions` の開始と、使用中で飛ばす判定（飛ばした分はその場で予定から外す）                                                                                                                                                    | `startRetry`（`ManualRetry`）                                            |
+| 同 削除の `await` が返る手。消せたら、その 1 件だけをその場で予定から外す（`forget`。失敗と、作り直されうる分は何もしない）                                                                                                                                                     | `RetryStep`                                                              |
+| `usePendingDataDirectoryCleanup.ts` の effect の本体（`ranRef` を立てる側）                                                                                                                                                                                                     | `startupEffect`                                                          |
+| 同 `ready` が true になる時の評価（復元中なら `ranRef` を立てずに return）                                                                                                                                                                                                      | `Ready`                                                                  |
+| `backup.ts` `performRestore` の `beginRestore` / `finally` の `finishRestore`（依存の `restoreInProgress` が変わり effect が再評価される）                                                                                                                                      | `RestoreBegin` / `RestoreFinish`                                         |
+| `account.rs` `DELETED_DIR_MAY_REAPPEAR`（Linux だけ true。`delete_account_data` の戻り値、`delete_external_column_data` の `mayReappear`）と、true なら予定に残す各経路                                                                                                         | `REAPPEAR` / `forgetOnDelete`                                            |
+| 終了処理中の WebKit が、消したフォルダを作り直す（コードには無い。Linux の実機で観測）                                                                                                                                                                                          | `Reappear`                                                               |
+| `leftoverDataDirectories.ts` の記録（設定の読み込み時）と `takeLeftoverDataDirectory`（再実行で消せたとき・使用中で飛ばしたとき）                                                                                                                                               | `leftover`（`init` / `RetryStep` / `startRetry`）                        |
+| `dataDirectoryGuard.ts` `isActiveDataDirectory`                                                                                                                                                                                                                                 | `startRetry` の `waits`（使用中を除く）                                  |
 
 モデルに無い経路: アカウントの削除（`confirmRemoval`）の確認中・削除中に再認証が完了して、保存先が替わる場合。`removeAccount` の直前にストアの保存先を読み直し、替わっていれば削除予定へ載せてから登録を消し、その後に削除する。単体テスト（`useAccounts.test.ts`）で確かめている。
 
@@ -163,37 +163,39 @@ Apalache はポート 8822 でサーバーを開くので、`check.mjs`（や `q
 
 `mutation-*`（Quint）と `Mut_*`（Alloy）は、コードの守りを外した版で違反が出ることを毎回確かめる。これが違反を出さなくなったら、対応する「成立」は意味を持たない。
 
-| シナリオ                          | 外した守り                                                                  | 違反 |
-| --------------------------------- | --------------------------------------------------------------------------- | ---- |
-| `mutation-skip-flush`             | `performRestore` の `await flushPendingSaves()`                             | R1   |
-| `mutation-check-in-chain`         | `saveSettings` の要求時点の判定（チェーン内で判定する）                     | R2   |
-| `mutation-no-finally`             | 拒否の経路の `finishRestore`                                                | R4   |
-| `mutation-no-deferred-save`       | `finishRestore` で抑止した保存をやり直す処理                                | R3   |
-| `mutation-no-guard`               | 再実行の `isActiveDataDirectory`                                            | D1   |
-| `mutation-no-adding-guard`        | 再実行の `isAddingDataDirectory`                                            | D1   |
-| `mutation-column-drop-unrecorded` | 外部カラムの削除を予定に載せる処理                                          | D2   |
-| `mutation-drop-adding`            | 飛ばした追加中の保存先を予定に残す処理                                      | D4   |
-| `mutation-forget-on-delete`       | 作り直されうるフォルダを、消せても予定に残す処理                            | D2   |
-| `mutation-forget-on-retry`        | 再実行で、この起動で手放したフォルダを予定に残す処理                        | D2   |
-| `mutation-keep-revived`           | 戻った外部カラムのフォルダを予定から外す処理                                | D5   |
-| `mutation-keep-leftover`          | 戻った外部カラムのフォルダの「前回の残り」の印を消す処理                    | D2   |
-| `mutation-keep-replaced`          | 復元で使われなくなったフォルダを消す処理                                    | D6   |
-| `mutation-late-scan`              | 掃除の候補を、画面が動き始める前に決めること                                | D1   |
-| `mutation-no-keep`                | 戻った外部カラムの、進行中の削除を取りやめる処理                            | D1   |
-| `mutation-ignore-unsaved`         | 切り替えを保存できていないとき、古い保存先を消さない処理                    | D7   |
-| `mutation-replace-all`            | 再実行が、消せた 1 件ごとに予定から外すこと（最後に失敗した分で置き換える） | D2   |
-| `Mut_NoRowTiebreak_A2`            | gridRow が同値のときの入力順（安定ソート）                                  | A2   |
-| `Mut_KeepExternalAccount_A1`      | 外部カラムの `accountId` を新しい id に合わせる処理                         | A1   |
-| `Mut_SkipColCompaction_A3`        | gridCol を 1..k に詰める処理                                                | A3   |
-| `Mut_RowDescending_A5`            | gridRow を昇順で詰める処理（降順にする）                                    | A5   |
-| `Mut_NoForbiddenCheck_A4`         | Rust の既存カラムとの id 衝突の検査（`forbidden_ids`）                      | A4   |
+| シナリオ                          | 外した守り                                                                   | 違反 |
+| --------------------------------- | ---------------------------------------------------------------------------- | ---- |
+| `mutation-skip-flush`             | `performRestore` の `await flushPendingSaves()`                              | R1   |
+| `mutation-check-in-chain`         | `saveSettings` の要求時点の判定（チェーン内で判定する）                      | R2   |
+| `mutation-no-finally`             | 拒否の経路の `finishRestore`                                                 | R4   |
+| `mutation-no-deferred-save`       | `finishRestore` で抑止した保存をやり直す処理                                 | R3   |
+| `mutation-no-guard`               | 再実行の `isActiveDataDirectory`                                             | D1   |
+| `mutation-no-adding-guard`        | 再実行の `isAddingDataDirectory`                                             | D1   |
+| `mutation-column-drop-unrecorded` | 外部カラムの削除を予定に載せる処理                                           | D2   |
+| `mutation-drop-adding`            | 飛ばした追加中の保存先を予定に残す処理                                       | D4   |
+| `mutation-forget-on-delete`       | 作り直されうるフォルダを、消せても予定に残す処理                             | D2   |
+| `mutation-forget-on-retry`        | 再実行で、この起動で手放したフォルダを予定に残す処理                         | D2   |
+| `mutation-keep-revived`           | 戻った外部カラムのフォルダを予定から外す処理                                 | D5   |
+| `mutation-keep-leftover`          | 戻った外部カラムのフォルダの「前回の残り」の印を消す処理                     | D2   |
+| `mutation-keep-replaced`          | 復元で使われなくなったフォルダを消す処理                                     | D6   |
+| `mutation-late-scan`              | 掃除の候補を、画面が動き始める前に決めること                                 | D1   |
+| `mutation-no-keep`                | 戻った外部カラムの、進行中の削除を取りやめる処理                             | D1   |
+| `mutation-ignore-unsaved`         | 切り替えを保存できていないとき、古い保存先を消さない処理                     | D7   |
+| `mutation-drop-unsaved`           | 閉じたカラムを外した設定を保存できてからフォルダを消すこと（直す前のコード） | D7   |
+| `mutation-retry-unsaved`          | 保存できていない間は再実行で消さないこと                                     | D7   |
+| `mutation-replace-all`            | 再実行が、消せた 1 件ごとに予定から外すこと（最後に失敗した分で置き換える）  | D2   |
+| `Mut_NoRowTiebreak_A2`            | gridRow が同値のときの入力順（安定ソート）                                   | A2   |
+| `Mut_KeepExternalAccount_A1`      | 外部カラムの `accountId` を新しい id に合わせる処理                          | A1   |
+| `Mut_SkipColCompaction_A3`        | gridCol を 1..k に詰める処理                                                 | A3   |
+| `Mut_RowDescending_A5`            | gridRow を昇順で詰める処理（降順にする）                                     | A5   |
+| `Mut_NoForbiddenCheck_A4`         | Rust の既存カラムとの id 衝突の検査（`forbidden_ids`）                       | A4   |
 
 ## 範囲と前提
 
 調べた範囲（成立はこの範囲のモデルについての結果）:
 
 - Restore: 14 手以内のすべての順序。cfg の変更 2 回、アカウント操作 2 回、復元は 1 回ずつ何度でも（手数の範囲で）
-- Cleanup: フォルダ 3 個、10 手以内のすべての順序（アカウント追加・再認証・プリセットでの復活を含むシナリオ `adding-*` / `mutation-*-adding*` / `reappear-adding-*` / `mutation-forget-*` / `revive-*` / `sweep-*` / `mutation-keep-*` / `mutation-late-scan` / `mutation-no-keep` / `unsaved-*` / `mutation-ignore-unsaved` は 6 手以内。10 手では `verify` が 50 分でも終わらなかった）。削除の成否は毎回非決定。別の操作が割り込めるのは削除の await の間だけ
+- Cleanup: フォルダ 3 個、10 手以内のすべての順序（アカウント追加・再認証・プリセットでの復活を含むシナリオ `adding-*` / `mutation-*-adding*` / `reappear-adding-*` / `mutation-forget-*` / `revive-*` / `sweep-*` / `mutation-keep-*` / `mutation-late-scan` / `mutation-no-keep` / `unsaved-*` / `mutation-*-unsaved` は 6 手以内。10 手では `verify` が 50 分でも終わらなかった）。削除の成否は毎回非決定。別の操作が割り込めるのは削除の await の間だけ
 - RestorePayload: 本体＋プリセット 2 列、カラム 5 個、id 7 個、整数 4 ビット（-8..7、overflow する例は除く）。A3 は 1 列・4 カラム（列の連番は整数の個数の推論が重いため。列どうしは独立）
 
 前提:
@@ -204,7 +206,7 @@ Apalache はポート 8822 でサーバーを開くので、`check.mjs`（や `q
 - `newId`（`crypto.randomUUID`）は既存とも互いとも重ならない（A1 の前提としてだけ置く。A4 は置かない）
 - 起動時の effect と手動の再実行が同時に走る場合は扱わない（`Ready` は再実行中なら済んだものとする）
 - 候補を受け取る await の間に復元が始まると、その起動では掃除しない（次の起動に回す）。D6 はこの場合を扱わない
-- 保存の `invoke` が失敗する場合は、再認証での切り替え（`unsaved-*`）だけを扱う。`settingsSaveBlocked` は扱わない
+- 保存が遅れるか失敗する場合は、再認証での切り替えとカラムを閉じる操作（`unsaved-*`）だけを扱う。`settingsSaveBlocked` は扱わない。Android のログイン状態は、フォルダと一緒に消えるものとして区別しない（消せないときに失敗を返すことは、単体テスト `external_leftovers.rs` で確かめている）
 - 名前を変えた後に消せずに残ったフォルダ（`column-<ID>.deleting-*`）は、別のフォルダとして区別しない。同じフォルダの再実行と起動時の掃除が消すことは、単体テスト（`external_deletion.rs` / `external_leftovers.rs`）で確かめている
 
 含まないもの: 自動リロード・カラム切り替えの `restoreInProgress` ガード、WebView の再生成の中身、Rust のストア層の並行保存（`verify-settings-persistence`）、退避ファイル（snapshot）の世代管理、ACL（`acl_contract.rs` の契約テストが実ファイルを全量検査している）
