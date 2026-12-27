@@ -31,6 +31,7 @@ const plainEntries = [
   "blur_image",
   "sidebar_hide",
   "mobile_area_hide",
+  "safe_area_reset",
   "notification_header_hide",
   "compose_only",
   "compose_dom",

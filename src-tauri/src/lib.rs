@@ -365,6 +365,16 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+/// ログの出力先（標準出力とログファイル）。プラグインの既定と同じ。
+/// 既定に標準出力が含まれるので、`Builder::target` で足すと標準出力に 2 行ずつ出る。
+fn log_targets() -> [tauri_plugin_log::Target; 2] {
+    use tauri_plugin_log::{Target, TargetKind};
+    [
+        Target::new(TargetKind::Stdout),
+        Target::new(TargetKind::LogDir { file_name: None }),
+    ]
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // Tauri の mobile の開発プロキシ（`tauri android dev`）は起動時に reqwest クライアントを作る。
@@ -397,9 +407,7 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(
             tauri_plugin_log::Builder::new()
-                .target(tauri_plugin_log::Target::new(
-                    tauri_plugin_log::TargetKind::Stdout,
-                ))
+                .targets(log_targets())
                 .level(if cfg!(debug_assertions) {
                     log::LevelFilter::Debug
                 } else {

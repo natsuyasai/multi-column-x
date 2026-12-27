@@ -80,6 +80,37 @@ class LinkNavigationTest {
   }
 
   @Test
+  fun `ホームを開いて未ログインのトップページへ移ったら元のページへ戻す`() {
+    for (home in listOf("https://x.com/home", "https://x.com/home/", "https://twitter.com/home")) {
+      assertTrue(home, shouldRecoverFromLogin("https://x.com/", recoveryUrl = home))
+      assertTrue(home, shouldRecoverFromLogin("https://x.com", recoveryUrl = home))
+    }
+  }
+
+  @Test
+  fun `ホーム以外を開いたWebViewではトップページを未ログインとみなさない`() {
+    for (url in listOf("https://x.com/", "https://x.com/notifications", "https://example.com/home")) {
+      assertFalse(url, shouldRecoverFromLogin("https://x.com/", recoveryUrl = url))
+    }
+    assertFalse(shouldRecoverFromLogin("https://example.com/", recoveryUrl = "https://x.com/home"))
+  }
+
+  @Test
+  fun `最初に開いたページのままログイン画面へ移ったら元のページへ戻す`() {
+    val login = "https://x.com/i/jf/onboarding/web?redirect_after_login=%2Fnotifications&mode=login"
+    assertTrue(shouldRecoverAtStart(login, "https://x.com/notifications", canGoBack = false))
+    assertTrue(shouldRecoverAtStart("https://x.com/", "https://x.com/home", canGoBack = false))
+    assertFalse(shouldRecoverAtStart(login, "https://example.com/", canGoBack = false))
+    assertFalse(shouldRecoverAtStart("https://x.com/home", "https://x.com/home", canGoBack = false))
+  }
+
+  @Test
+  fun `利用者がページを移って開いたログイン画面からは戻さない`() {
+    val login = "https://x.com/i/jf/onboarding/web?mode=login"
+    assertFalse(shouldRecoverAtStart(login, "https://x.com/home", canGoBack = true))
+  }
+
+  @Test
   fun `ログイン画面を開くためのWebViewとログイン以外のページでは戻さない`() {
     assertFalse(shouldRecoverFromLogin("https://x.com/login", recoveryUrl = "https://x.com/login"))
     assertFalse(shouldRecoverFromLogin("https://x.com/home", recoveryUrl = "https://x.com/home"))
