@@ -62,6 +62,9 @@ const deletedIds = () =>
     .filter(([cmd]) => cmd === IPC_COMMANDS.DELETE_EXTERNAL_COLUMN_DATA)
     .map(([, args]) => (args as { columnId: string }).columnId);
 
+/** 保存と、その後に始まる削除が済むまで待つ */
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
 describe("どこからも参照されなくなった外部サイトカラムのデータフォルダ", () => {
   beforeEach(() => {
     mockInvoke.mockReset();
@@ -74,7 +77,7 @@ describe("どこからも参照されなくなった外部サイトカラムの�
       [preset("p1", [external("stay")])],
     );
     store().loadPreset("p1");
-    await store().flushPendingSaves();
+    await settle();
     expect(deletedIds()).toEqual(["gone"]);
   });
 
@@ -84,7 +87,7 @@ describe("どこからも参照されなくなった外部サイトカラムの�
       [preset("p1", [column("home", "home")]), preset("p2", [external("ext")])],
     );
     store().loadPreset("p1");
-    await store().flushPendingSaves();
+    await settle();
     expect(deletedIds()).toEqual([]);
   });
 
@@ -97,7 +100,7 @@ describe("どこからも参照されなくなった外部サイトカラムの�
       ],
     );
     store().deletePreset("p1");
-    await store().flushPendingSaves();
+    await settle();
     expect(deletedIds()).toEqual(["gone"]);
   });
 
@@ -125,7 +128,7 @@ describe("どこからも参照されなくなった外部サイトカラムの�
       [preset("p1", [{ ...column("c", "home"), accountId: "removed" }])],
     );
     store().loadPreset("p1");
-    await store().flushPendingSaves();
+    await settle();
     expect(deletedIds()).toEqual([]);
   });
 
@@ -133,7 +136,7 @@ describe("どこからも参照されなくなった外部サイトカラムの�
     setup([], [preset("p1", [external("gone")])]);
     useAppStore.setState({ settingsSaveBlocked: true });
     store().deletePreset("p1");
-    await store().flushPendingSaves();
+    await settle();
     expect(deletedIds()).toEqual([]);
   });
 
@@ -143,7 +146,7 @@ describe("どこからも参照されなくなった外部サイトカラムの�
     });
     setup([], [preset("p1", [external("gone")])]);
     store().deletePreset("p1");
-    await store().flushPendingSaves();
+    await settle();
     expect(deletedIds()).toEqual([]);
   });
 });

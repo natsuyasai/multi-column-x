@@ -103,6 +103,11 @@ interface AppStore {
   applyRestoredSettings: (settings: AppSettings) => void;
   /** これまでに要求された保存がすべて完了するまで待つ。成否は settingsSaveFailed で見る（失敗しても reject しない） */
   flushPendingSaves: () => Promise<void>;
+  /**
+   * これまでの変更を設定ファイルに書き終えるまで待ち、書けたかを返す。失敗していれば一度だけ保存し直す。
+   * 手放したデータは、これが true になってから消すこと。次の起動の設定がまだ使うデータを消すと、ログインが失われる
+   */
+  ensureSettingsSaved: () => Promise<boolean>;
   /** 設定の読み込み・保存の失敗を知らせる文言 */
   settingsLoadNotice: string | null;
   dismissSettingsLoadNotice: () => void;
@@ -217,7 +222,10 @@ function createRestoreSlice(set: SetState, get: GetState) {
           ...settings.globalSettings,
           // 復元しない項目。復元中の変更（再認証で登録された削除予定など）はまだ保存されておらず、
           // 復元結果の値は古いので、メモリの値を残して finishRestore の保存に任せる
-          pendingDataDirectoryDeletions: current.pendingDataDirectoryDeletions,
+          pendingDataDirectoryDeletions: withoutRestoredColumnDirectories(
+            current.pendingDataDirectoryDeletions,
+            settings.columns,
+          ),
           uiScale: current.uiScale,
           hardwareVideoDecodeEnabled: current.hardwareVideoDecodeEnabled,
           h264DownloadPromptDismissed: current.h264DownloadPromptDismissed,
@@ -241,6 +249,13 @@ function createPersistenceSlice(set: SetState, get: GetState) {
     settingsSaveBlocked: false,
     settingsSaveFailed: false,
     flushPendingSaves: () => saveChain,
+    ensureSettingsSaved: async () => {
+      await saveChain;
+      if (get().settingsSaveFailed) await get().saveSettings();
+      const { settingsSaveBlocked, settingsSaveFailed, restoreInProgress } =
+        get();
+      return !settingsSaveBlocked && !settingsSaveFailed && !restoreInProgress;
+    },
 
     loadSettings: async () => {
       try {
@@ -422,24 +437,13 @@ function createGlobalSettingsActions(set: SetState, get: GetState) {
   } satisfies Partial<AppStore>;
 }
 
-/**
- * 参照されなくなった外部サイトカラムのデータフォルダを消す。
- * 保存できていないとディスクの設定はまだ参照しているので、保存に成功してから消す。
- */
+/** 参照されなくなった外部サイトカラムのデータフォルダを消す。参照を外した変更の保存を要求してから呼ぶこと */
 async function deleteOrphanedExternalData(
   get: GetState,
   candidates: Column[],
-  saved: Promise<void>,
 ): Promise<void> {
-  await saved;
+  if (!(await get().ensureSettingsSaved())) return;
   const state = get();
-  if (
-    state.settingsSaveBlocked ||
-    state.settingsSaveFailed ||
-    state.restoreInProgress
-  ) {
-    return;
-  }
   const ids = orphanedExternalColumnIds(
     candidates,
     state.columns,
@@ -461,7 +465,7 @@ async function deleteOrphanedExternalData(
 function createPresetActions(set: SetState, get: GetState) {
   return {
     deleteUnreferencedExternalData: (candidates: Column[]) =>
-      deleteOrphanedExternalData(get, candidates, get().flushPendingSaves()),
+      deleteOrphanedExternalData(get, candidates),
 
     savePreset: (name: string) => {
       const { columns, globalSettings } = get();
@@ -495,7 +499,8 @@ function createPresetActions(set: SetState, get: GetState) {
         },
       }));
       keepExternalColumnData(before, columns);
-      void deleteOrphanedExternalData(get, before, get().saveSettings());
+      get().saveSettings();
+      void deleteOrphanedExternalData(get, before);
     },
 
     deletePreset: (id: string) => {
@@ -506,11 +511,8 @@ function createPresetActions(set: SetState, get: GetState) {
           presets: state.globalSettings.presets.filter((p) => p.id !== id),
         },
       }));
-      void deleteOrphanedExternalData(
-        get,
-        deleted?.columns ?? [],
-        get().saveSettings(),
-      );
+      get().saveSettings();
+      void deleteOrphanedExternalData(get, deleted?.columns ?? []);
     },
   } satisfies Partial<AppStore>;
 }
