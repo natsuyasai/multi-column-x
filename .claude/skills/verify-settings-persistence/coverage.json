@@ -1,5 +1,5 @@
 {
-  "syncCommit": "0f7ce1f1c91e34ba70752994c1308d877f78aa15",
+  "syncCommit": "1ef80a7371bbdcc6dee2b3ca213b07acfee0c0a3",
   "files": [
     "src-tauri/src/commands/settings_file.rs",
     "src-tauri/src/commands/settings.rs",
