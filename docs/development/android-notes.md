@@ -134,7 +134,7 @@ AGP 8.13.2 が引く netty / guava / bouncycastle / commons-compress / jose4j / 
 - 他のアプリへ渡すスキームは、デスクトップと同じ http / https / mailto / tel だけ。
 - ログイン画面からの復帰（最初の URL の読み直し。`shouldRecoverFromLogin`）は、X を開く WebView だけで働く。外部サイトの中の「X でログイン」を戻さないため。
   - 未ログインで開くと、X は**ページを読み込まずに履歴を置き換えて**移る（2026-12-27 実測、ブラウザ）: `/home` → `/`、`/notifications`・`/search` → `/i/jf/onboarding/web?redirect_after_login=…&mode=login`。`/login`・`/i/flow/login` も `/i/jf/onboarding/web?mode=login` へ移る。`onPageFinished` は呼ばれないので、`doUpdateVisitedHistory` でも判定する。
-  - 戻すのは、戻れる履歴が無い（最初に開いたページのままの）ときだけ。利用者が X のメニューからアカウントの追加を開いたときは履歴が増えるので、戻さない。
+  - 戻すのは、戻れる履歴が無い（最初に開いたページのままの）ときだけ。利用者が X のメニューからアカウントの追加を開いたときは履歴が増えるので、戻さない。Chromium は利用者の操作なしで足された履歴を `canGoBack()` に数えないので、CDP などから `pushState` で試すときは操作あり（`userGesture`）にする。
   - ログイン画面はパスを列挙せず、`/i/` 配下でログインの目印（末尾が `login`、`mode=login`、`redirect_after_login`）を持つものとする。`/` は、最初の URL が `/home` のときだけ対象にする（ログイン済みなら `/` は `/home` へ移るので、読み直しても行き先は同じ）。
 
 `addDocumentStartJavaScript` も一致するすべてのフレームで動くため、init script は `topFrameOnly` で包む。関数で包むので、トップレベルの `var` はグローバルにならない（受け渡しは `window` のプロパティで行う）。
