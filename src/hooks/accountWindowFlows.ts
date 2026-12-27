@@ -346,17 +346,6 @@ const closeWindow = (label: string) =>
 const deleteReauthDirectory = (dataDirectory: string) =>
   deleteUnusedDataDirectory(dataDirectory, "startReauth:deleteAccountData");
 
-/** 保存先の切り替えが設定ファイルに書かれたか。失敗していれば一度だけ保存し直す */
-async function isSwitchSaved(): Promise<boolean> {
-  await useAppStore.getState().flushPendingSaves();
-  if (useAppStore.getState().settingsSaveFailed) {
-    await useAppStore.getState().saveSettings();
-  }
-  const { settingsSaveBlocked, settingsSaveFailed, restoreInProgress } =
-    useAppStore.getState();
-  return !settingsSaveBlocked && !settingsSaveFailed && !restoreInProgress;
-}
-
 async function applyDesktopReauthResult(
   account: Account,
   {
@@ -403,7 +392,9 @@ async function applyDesktopReauthResult(
   } finally {
     // 書かれていなければ、次の起動の設定は古い保存先を指す。消すとログインを失うので、
     // 印を付けたまま（この起動では消さない）削除予定に残し、保存できていれば次の起動で消す
-    if (await isSwitchSaved()) await deleteReauthDirectory(oldDataDirectory);
+    if (await useAppStore.getState().ensureSettingsSaved()) {
+      await deleteReauthDirectory(oldDataDirectory);
+    }
   }
   if (verdict === "skip") {
     showReauthNotice(i18n.t("accounts:notice.reauthSkipped"));

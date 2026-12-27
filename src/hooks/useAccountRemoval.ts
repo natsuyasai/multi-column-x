@@ -134,6 +134,7 @@ export function useAccountRemoval({
    * 追加中の保存先は削除せず、予定に残す。
    * この起動で手放したフォルダは、消しても作り直されうる環境（Linux）では予定に残し、次の起動で外す。
    * 予定から外せるのは、前回までの起動から残っているものだけ。
+   * 設定を保存できていなければ、保存済みの設定がまだ使うデータかもしれないので、何も消さない。
    */
   const retryPendingDataDirectoryDeletions = useCallback(async (): Promise<{
     remaining: number;
@@ -149,6 +150,7 @@ export function useAccountRemoval({
     let remaining = 0;
     for (const dir of attempted) {
       if (isAddingDataDirectory(dir)) continue;
+      const saved = await useAppStore.getState().ensureSettingsSaved();
       // 前の削除を待つ間にアカウント・カラム・予定が変わりうるので、1件ごとに読み直す
       const {
         accounts: currentAccounts,
@@ -159,6 +161,10 @@ export function useAccountRemoval({
       if (isActiveDataDirectory(dir, currentAccounts, currentColumns)) {
         takeLeftoverDataDirectory(dir);
         forget(dir);
+        continue;
+      }
+      if (!saved) {
+        remaining += 1;
         continue;
       }
       try {

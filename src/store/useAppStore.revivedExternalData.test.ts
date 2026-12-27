@@ -184,6 +184,16 @@ describe("プリセットで戻した外部サイトカラムのデータフォ�
     expect(heldIds()).toEqual(["x"]);
   });
 
+  it("バックアップの復元で戻したカラムのフォルダは削除予定から外れ、ほかの予定は残る", () => {
+    setup([], [dirOf("x"), dirOf("z")]);
+    store().applyRestoredSettings({
+      accounts: [],
+      columns: [external("x")],
+      globalSettings: DEFAULT_GLOBAL_SETTINGS,
+    });
+    expect(pending()).toEqual([dirOf("z")]);
+  });
+
   it("削除を取りやめたとき、別のプリセットへ移った後でも削除予定に載せない", async () => {
     let finish!: (result: ReturnType<typeof outcomeOf>) => void;
     onDelete(() => new Promise((resolve) => (finish = resolve)));

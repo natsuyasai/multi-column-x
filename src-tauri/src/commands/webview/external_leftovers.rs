@@ -107,49 +107,79 @@ pub async fn take_unreferenced_external_directories(
         .collect())
 }
 
-/// 保存済みの設定（`settings.json`）のどのカラム・プリセット・アカウントも `column_id` を使っていないか。
-/// 確かめられなければ false。設定ストアではなくファイルを読むのは、保存に失敗してもストアは新しい値のまま残り、
+/// 保存済みの設定（`settings.json`）での、外部サイトカラムのログイン状態の使われ方。
+#[cfg(any(test, target_os = "android"))]
+#[derive(Debug, PartialEq)]
+enum SavedUse {
+    Unused,
+    /// 閉じてあるが、プリセット（かアカウント）が使っている。
+    Elsewhere,
+    /// 現在の配置にある。
+    InLayout,
+}
+
+/// 確かめられなければ None。設定ストアではなくファイルを読むのは、保存に失敗してもストアは新しい値のまま残り、
 /// 次の起動で戻ってくるカラムを「使っていない」と取り違えるため。
 #[cfg(any(test, target_os = "android"))]
-fn is_unreferenced_on_disk(app_data: &Path, column_id: &str) -> bool {
-    let read = || {
-        let text = std::fs::read_to_string(app_data.join(SETTINGS_FILE)).ok()?;
-        let file: Value = serde_json::from_str(&text).ok()?;
-        let settings = file.get(APP_SETTINGS_KEY)?;
-        let uses = |list: &Value| {
-            list.as_array().map(|items| {
-                items.iter().any(|item| {
-                    ["id", "accountId"]
-                        .iter()
-                        .any(|key| item.get(key).and_then(Value::as_str) == Some(column_id))
-                })
+fn saved_use(app_data: &Path, column_id: &str) -> Option<SavedUse> {
+    let text = std::fs::read_to_string(app_data.join(SETTINGS_FILE)).ok()?;
+    let file: Value = serde_json::from_str(&text).ok()?;
+    let settings = file.get(APP_SETTINGS_KEY)?;
+    let uses = |list: &Value| {
+        list.as_array().map(|items| {
+            items.iter().any(|item| {
+                ["id", "accountId"]
+                    .iter()
+                    .any(|key| item.get(key).and_then(Value::as_str) == Some(column_id))
             })
-        };
-        let mut used = uses(settings.get("accounts")?)? || uses(settings.get("columns")?)?;
-        // プリセットは、一度も保存していない設定には無い
-        if let Some(presets) = settings.pointer("/globalSettings/presets") {
-            for preset in presets.as_array()? {
-                used |= uses(preset.get("columns")?)?;
-            }
-        }
-        Some(!used)
+        })
     };
-    read().unwrap_or(false)
+    let in_layout = uses(settings.get("columns")?)?;
+    let mut elsewhere = uses(settings.get("accounts")?)?;
+    // プリセットは、一度も保存していない設定には無い
+    if let Some(presets) = settings.pointer("/globalSettings/presets") {
+        for preset in presets.as_array()? {
+            elsewhere |= uses(preset.get("columns")?)?;
+        }
+    }
+    Some(match (in_layout, elsewhere) {
+        (true, _) => SavedUse::InLayout,
+        (false, true) => SavedUse::Elsewhere,
+        (false, false) => SavedUse::Unused,
+    })
 }
 
 /// Android のログイン状態は WebView Profile（`account-<カラム ID>`）にあり、フォルダを消しても残る。
 /// 保存済みの設定が使っていないカラムのものなら消してもらう。閉じただけでプリセットに残るカラムの分は消さない。
 #[cfg(target_os = "android")]
 pub(crate) fn forget_session(app_data: &Path, data_dir: &Path) -> Result<(), String> {
-    let column_id = data_dir
+    forget_session_with(
+        app_data,
+        data_dir,
+        crate::android_bridge::schedule_profile_deletion,
+    )
+}
+
+/// 消してよいと確かめられないときは Err にする。黙って成功を返すと、削除予定からも外れて、消す手段が無くなる。
+#[cfg(any(test, target_os = "android"))]
+fn forget_session_with(
+    app_data: &Path,
+    data_dir: &Path,
+    schedule: impl FnOnce(&str) -> Result<(), String>,
+) -> Result<(), String> {
+    let name = data_dir
         .file_name()
         .and_then(|name| name.to_str()?.strip_prefix(EXTERNAL_COLUMN_DIR_PREFIX))
-        .map(|id| name_before_deletion(id).unwrap_or(id));
-    match column_id {
-        Some(id) if is_unreferenced_on_disk(app_data, id) => {
-            crate::android_bridge::schedule_profile_deletion(id)
-        }
-        _ => Ok(()),
+        .ok_or("not an external column directory")?;
+    let before = name_before_deletion(name);
+    let column_id = before.unwrap_or(name);
+    match saved_use(app_data, column_id) {
+        Some(SavedUse::Unused) => schedule(column_id),
+        Some(SavedUse::Elsewhere) => Ok(()),
+        // 名前を変えた後に残ったフォルダは、カラムが配置に戻っていても消してよい。ログイン状態は戻ったカラムのもの
+        Some(SavedUse::InLayout) if before.is_some() => Ok(()),
+        Some(SavedUse::InLayout) => Err("the saved layout still has the column".to_string()),
+        None => Err("failed to read the saved settings".to_string()),
     }
 }
 
@@ -318,30 +348,72 @@ mod tests {
         }
     }
 
+    /// 消すよう頼んだ結果と、実際に消すことになった ID
+    fn forget(fixture: &Fixture, dir: &Path) -> (bool, Option<String>) {
+        let mut scheduled = None;
+        let result = forget_session_with(fixture.0.path(), dir, |id| {
+            scheduled = Some(id.to_string());
+            Ok(())
+        });
+        (result.is_ok(), scheduled)
+    }
+
     #[test]
-    fn 保存済みの設定が使っていないカラムだけを使っていないと判定する() {
+    fn 保存済みの設定が使っていないカラムのログイン状態だけを消す() {
         let fixture = Fixture::new();
-        let unreferenced = |id| is_unreferenced_on_disk(fixture.0.path(), id);
-        assert!(unreferenced(OLD));
-        assert!(!unreferenced(USED));
-        assert!(!unreferenced(PRESET));
+        let gone = (true, Some(OLD.to_string()));
+        assert_eq!(forget(&fixture, &fixture.dir(OLD)), gone);
+        // 名前を変えた後のフォルダでも、元のカラムのものを消す
+        let renamed = fixture.dir(&format!("{OLD}.deleting-0123"));
+        assert_eq!(forget(&fixture, &renamed), gone);
+        // プリセットだけが使うものは、残すのが正しい結果
+        assert_eq!(forget(&fixture, &fixture.dir(PRESET)), (true, None));
 
         // 削除予定にフォルダのパスが載っていても、使っていることにはしない
         let mut closing = settings();
         closing["globalSettings"]["pendingDataDirectoryDeletions"] =
             json!([fixture.dir(OLD).to_string_lossy()]);
         fixture.write("settings.json", &json!({ "appSettings": closing }));
-        assert!(unreferenced(OLD));
+        assert_eq!(forget(&fixture, &fixture.dir(OLD)), gone);
 
         let mut accounts = settings();
         accounts["accounts"] = json!([{ "id": OLD }]);
         fixture.write("settings.json", &json!({ "appSettings": accounts }));
-        assert!(!unreferenced(OLD));
+        assert_eq!(forget(&fixture, &fixture.dir(OLD)), (true, None));
     }
 
     #[test]
-    fn 保存済みの設定を確かめられないときは使っていないと判定しない() {
+    fn 保存済みの配置に残るカラムのログイン状態は消さず成功にもしない() {
         let fixture = Fixture::new();
+        assert_eq!(forget(&fixture, &fixture.dir(USED)), (false, None));
+    }
+
+    #[test]
+    fn 配置に戻ったカラムの名前を変えたまま残ったフォルダは失敗にせずログイン状態を残す() {
+        let fixture = Fixture::new();
+        let renamed = fixture.dir(&format!("{USED}.deleting-0123"));
+        assert_eq!(forget(&fixture, &renamed), (true, None));
+    }
+
+    #[test]
+    fn 予約できなければ成功にしない() {
+        let fixture = Fixture::new();
+        let result = forget_session_with(fixture.0.path(), &fixture.dir(OLD), |_| {
+            Err("失敗".to_string())
+        });
+        assert_eq!(result, Err("失敗".to_string()));
+    }
+
+    #[test]
+    fn 保存済みの設定を確かめられないときは消さず成功にもしない() {
+        let fixture = Fixture::new();
+        let refused = |label: &str| {
+            assert_eq!(
+                forget(&fixture, &fixture.dir(OLD)),
+                (false, None),
+                "{label}"
+            );
+        };
         for broken in [
             json!({}),
             json!({ "appSettings": {} }),
@@ -351,11 +423,11 @@ mod tests {
             } }),
         ] {
             fixture.write("settings.json", &broken);
-            assert!(!is_unreferenced_on_disk(fixture.0.path(), OLD), "{broken}");
+            refused(&broken.to_string());
         }
         fs::write(fixture.0.path().join("settings.json"), "{ 途中").unwrap();
-        assert!(!is_unreferenced_on_disk(fixture.0.path(), OLD));
+        refused("途中で切れている");
         fs::remove_file(fixture.0.path().join("settings.json")).unwrap();
-        assert!(!is_unreferenced_on_disk(fixture.0.path(), OLD));
+        refused("ファイルが無い");
     }
 }

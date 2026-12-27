@@ -76,6 +76,7 @@ function showDeletionFailure(): void {
  * （WebView がフォルダを使用中のため）。消せなければ利用者に知らせる。
  * カラムは先にストアから外れているので、途中でアプリが終了しても次回起動時に削除できるよう、
  * 削除予定に載せてから始め、消せたら外す。
+ * カラムを外した設定を保存できていなければ、次の起動で戻ってくるので消さない（予定に残し、後で消す）。
  */
 async function deleteExternalData(
   column: Column,
@@ -89,6 +90,7 @@ async function deleteExternalData(
   });
   if (directory) addPendingDataDirectoryDeletion(directory);
   await webviewDestroyed;
+  if (!(await useAppStore.getState().ensureSettingsSaved())) return;
   // 待つ間にプリセットの読み込みで戻ったカラムのデータは消さない
   if (isColumnInStore(column.id)) return;
   try {

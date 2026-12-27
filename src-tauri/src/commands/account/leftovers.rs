@@ -2,6 +2,7 @@
 //!
 //! Android のログイン状態は WebView Profile にあり、アカウントを消した時点で消せなかったもの
 //! （以前の版で削除したアカウント、ログインの途中でアプリが終了したアカウント）が残る。
+//! 外部サイトのカラムのログイン状態も同じ名前の付け方なので、閉じたときに消せなかったものはここで消える。
 //! 使用中のログインを消すと利用者はログインし直すしかないため、少しでも判定できないときは何も消さない。
 use std::collections::HashSet;
 use std::path::Path;
@@ -77,8 +78,9 @@ impl StartupMaterials {
                 plan.discard.push(id.clone());
             }
         }
-        // 登録が 1 件も無い設定は、失われた結果かもしれないため、持ち主の無いものを判定しない
-        if known.registered_count == 0 {
+        // 設定が無いのは、失われた結果かもしれないため、持ち主の無いものを判定しない。
+        // 登録が 0 件というだけでは止めない（外部サイトのカラムだけを使う端末で、消す手段が無くなる）
+        if !known.has_settings {
             return plan;
         }
         for id in device_ids.iter().chain(&self.data_dir_ids) {
@@ -146,8 +148,8 @@ fn remove_data_dirs(app_data: &Path, account_ids: &[String]) -> Result<(), Strin
 /// 設定に現れるアカウント。現在の設定だけでなく、直前の世代と壊れた設定の退避も含む
 /// （利用者が手で戻せるものを消さないため）。
 struct KnownAccounts {
-    /// いまの設定の登録アカウントの数。
-    registered_count: usize,
+    /// 保存済みの設定があるか。まだ一度も保存していない端末では false。
+    has_settings: bool,
     /// いまの設定の登録アカウントと、カラムが使うアカウント。
     registered: Vec<String>,
     accounts: HashSet<String>,
@@ -167,18 +169,18 @@ impl KnownAccounts {
             return None;
         }
         let files = read_all_generations(app_data).ok()?;
-        let (registered_count, registered) = match parse_stored_settings(stored) {
+        let (has_settings, registered) = match parse_stored_settings(stored) {
             ParsedSettings::Loaded(settings) => {
                 let accounts = settings.accounts.iter().map(|a| a.id.clone());
                 let used = settings.columns.iter().map(|c| c.account_id.clone());
-                (settings.accounts.len(), accounts.chain(used).collect())
+                (true, accounts.chain(used).collect())
             }
             // まだ一度も保存していない端末。ファイルがあるのに中身が無いのは、失われたのかもしれない
-            ParsedSettings::Missing if files.is_empty() => (0, Vec::new()),
+            ParsedSettings::Missing if files.is_empty() => (false, Vec::new()),
             ParsedSettings::Missing | ParsedSettings::Invalid { .. } => return None,
         };
         let mut known = Self {
-            registered_count,
+            has_settings,
             registered,
             accounts: HashSet::new(),
             used: HashSet::new(),
@@ -427,9 +429,35 @@ mod tests {
     }
 
     #[test]
-    fn 登録アカウントが無いときは持ち主の無いものを消さない() {
+    fn 登録アカウントが無くてもどの設定にも無いものだけを消す() {
+        let preset = json!({ "id": "p", "name": "p", "columns": [column(B, "external")] });
+        let device = Device::with(settings(&[], vec![column(A, "external")], vec![preset]));
+        device.write(
+            "settings.json.20260101-000000.bak",
+            &settings(&[C], vec![], vec![]).to_string(),
+        );
+        assert_eq!(device.discarded(&[A, B, C, LEFTOVER]), vec![LEFTOVER]);
+    }
+
+    #[test]
+    fn 最後のカラムを閉じて何も無くなった設定でも残ったものを消す() {
         let device = Device::with(settings(&[], vec![], vec![]));
-        assert!(device.discarded(&[B]).is_empty());
+        assert_eq!(device.discarded(&[LEFTOVER]), vec![LEFTOVER]);
+    }
+
+    #[test]
+    fn 登録アカウントが無く設定を確定できないときは何も消さない() {
+        let mut device = Device::with(settings(&[], vec![], vec![]));
+        device.recovery = SettingsRecovery::Restored;
+        assert!(device.discarded(&[LEFTOVER]).is_empty(), "前の世代に戻した");
+        device.recovery = SettingsRecovery::Healthy;
+        device.stored = None;
+        assert!(device.discarded(&[LEFTOVER]).is_empty(), "中身が無い");
+        std::fs::remove_file(device.dir.path().join("settings.json")).unwrap();
+        assert!(
+            device.discarded(&[LEFTOVER]).is_empty(),
+            "まだ保存していない"
+        );
     }
 
     #[test]
@@ -461,7 +489,7 @@ mod tests {
     fn 追加の途中で終わったアカウントは登録が無くても消す() {
         let device = Device::with(settings(&[], vec![], vec![]));
         record_addition(device.dir.path(), B).unwrap();
-        assert_eq!(device.discarded(&[B, C]), vec![B.to_string()]);
+        assert_eq!(device.discarded(&[]), vec![B.to_string()]);
     }
 
     #[test]
@@ -592,6 +620,28 @@ mod tests {
                 for id in device.discarded(&ids) {
                     prop_assert!(!registered.contains(&id));
                 }
+            }
+
+            /// 登録アカウントが無くても、配置とプリセットの外部サイトのカラムが使うものは残し、ほかは消す。
+            #[test]
+            fn 外部サイトのカラムが使うものだけが残る(
+                shown in proptest::collection::hash_set(any::<u128>(), 0..5),
+                kept in proptest::collection::hash_set(any::<u128>(), 0..5),
+                others in proptest::collection::hash_set(any::<u128>(), 0..5),
+            ) {
+                let columns = |ids: &HashSet<u128>| -> Vec<Value> {
+                    ids.iter().map(|n| column(&id(*n), "external")).collect()
+                };
+                let preset = json!({ "id": "p", "name": "p", "columns": columns(&kept) });
+                let device = Device::with(settings(&[], columns(&shown), vec![preset]));
+                let used: HashSet<u128> = shown.union(&kept).copied().collect();
+                let on_device: Vec<String> =
+                    used.union(&others).map(|n| id(*n)).collect();
+                let ids: Vec<&str> = on_device.iter().map(String::as_str).collect();
+                let discarded: HashSet<String> = device.discarded(&ids).into_iter().collect();
+                let expected: HashSet<String> =
+                    others.difference(&used).map(|n| id(*n)).collect();
+                prop_assert_eq!(discarded, expected);
             }
         }
     }
