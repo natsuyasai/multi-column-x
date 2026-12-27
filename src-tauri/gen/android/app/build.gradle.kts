@@ -113,7 +113,7 @@ dependencies {
   testImplementation("org.mockito:mockito-core:5.25.0")
   // プロパティベーステスト。JUnit4 の @Test 内から
   // runBlocking 経由で forAll/checkAll を呼ぶ（kotest のテストランナーは使わない）。
-  testImplementation("io.kotest:kotest-property:6.2.7")
+  testImplementation("io.kotest:kotest-property:6.3.0")
   androidTestImplementation("androidx.test.ext:junit:1.3.0")
   androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
 }
