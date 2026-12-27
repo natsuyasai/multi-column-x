@@ -1598,6 +1598,10 @@ describe("useAccounts 再認証の保存先と削除予定", () => {
       accounts: [makeReauthAccount("123")],
       columns: [],
       isMobile: false,
+      settingsSaveBlocked: false,
+      settingsSaveFailed: false,
+      settingsLoadNotice: null,
+      restoreInProgress: false,
       globalSettings: {
         ...useAppStore.getState().globalSettings,
         pendingDataDirectoryDeletions: [],
@@ -1661,6 +1665,67 @@ describe("useAccounts 再認証の保存先と削除予定", () => {
     });
     expect(deletedDirs()).toEqual([OLD_DATA_DIRECTORY]);
     expect(pending()).toEqual([]);
+  });
+
+  describe("切り替えた設定を保存できなかったとき", () => {
+    /** save_settings の結果を順に決める（尽きたら成功） */
+    function failSaves(count: number) {
+      const base = mockInvoke.getMockImplementation()!;
+      let left = count;
+      mockInvoke.mockImplementation(async (cmd, args) => {
+        if (cmd === "save_settings" && left-- > 0) throw new Error("disk full");
+        return base(cmd, args);
+      });
+    }
+
+    it("古い保存先を消さず、この起動の再実行でも消さない", async () => {
+      const { result, done } = await openReauth(async () => {});
+      failSaves(Infinity);
+      await act(async () => {
+        completeLogin();
+        await done;
+      });
+      await act(async () => {
+        await result.current.retryPendingDataDirectoryDeletions();
+      });
+
+      expect(deletedDirs()).toEqual([]);
+      expect(pending()).toEqual([OLD_DATA_DIRECTORY]);
+      expect(useAppStore.getState().accounts[0].dataDirectory).toBe(
+        NEW_DATA_DIRECTORY,
+      );
+    });
+
+    it("保存し直して成功すれば、古い保存先を消す", async () => {
+      const reload = createDeferred<void>();
+      const { done } = await openReauth(() => reload.promise);
+      failSaves(Infinity);
+      await act(async () => {
+        completeLogin();
+        await flushMicrotasks();
+      });
+      mockInvoke.mockImplementation(async (cmd) =>
+        cmd === "delete_account_data" ? false : undefined,
+      );
+      await act(async () => {
+        reload.resolve();
+        await done;
+      });
+      expect(deletedDirs()).toEqual([OLD_DATA_DIRECTORY]);
+      expect(pending()).toEqual([]);
+    });
+
+    it("バックアップの復元中で保存していないときも、古い保存先を消さない", async () => {
+      const { done } = await openReauth(async () => {});
+      await act(async () => {
+        useAppStore.getState().beginRestore();
+        completeLogin();
+        await done;
+      });
+      expect(deletedDirs()).toEqual([]);
+      expect(pending()).toEqual([OLD_DATA_DIRECTORY]);
+      act(() => useAppStore.getState().finishRestore());
+    });
   });
 
   it("全カラムの作り直しに失敗しても、古い保存先を削除する", async () => {
