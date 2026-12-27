@@ -1,6 +1,7 @@
 //! カラム WebView の作成・削除・リサイズ・Cookie 切替。
 #[cfg(all(desktop, not(target_os = "linux")))]
 use super::builder::account_child_webview;
+use super::external_deletion::{self, Deletion};
 #[cfg(target_os = "linux")]
 use super::external_link;
 #[cfg(desktop)]
@@ -251,49 +252,41 @@ pub(crate) fn is_external_column_data_dir(path: &Path, app_data: &Path) -> bool 
     is_safe_column_id(id) && path.parent() == Some(app_data.join(EXTERNAL_COLUMNS_DIR).as_path())
 }
 
-/// 削除できたら None、再試行しても消せなければ削除予定に登録すべきパス文字列を返す。
-/// 削除処理 `remove` は注入できる（テストで失敗を再現するため）。
-async fn delete_external_dir_with_retry<F>(
-    data_dir: &Path,
-    attempts: u32,
-    interval: std::time::Duration,
-    remove: F,
-) -> Option<String>
-where
-    F: Fn(&Path) -> std::io::Result<()>,
-{
-    let result = crate::commands::account::retry_with_delay(attempts, interval, || async {
-        if data_dir.exists() {
-            remove(data_dir)
-        } else {
-            Ok(())
-        }
-    })
-    .await;
-    match result {
-        Ok(()) => None,
-        Err(e) => {
-            log::warn!(
-                "[delete_external_column_data] failed after retries {}: {e}",
-                data_dir.display()
-            );
-            Some(data_dir.to_string_lossy().to_string())
+/// 外部カラムのデータの削除の結果。画面側が、削除予定と失敗の案内を決めるために使う。
+#[derive(Debug, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ExternalDataOutcome {
+    /// 消した。もう消す必要は無い。
+    Deleted,
+    /// 消したが作り直されうるので、次の起動でもう一度消す（Linux）。
+    MayReappear,
+    /// 途中でカラムが戻った。その後にまた閉じられていることもあるので、削除予定を変えてはいけない。
+    Kept,
+    /// 消せなかった。
+    Failed,
+}
+
+impl ExternalDataOutcome {
+    fn new(deletion: Deletion, may_reappear: bool) -> Self {
+        match deletion {
+            Deletion::Deleted if may_reappear => Self::MayReappear,
+            Deletion::Deleted => Self::Deleted,
+            Deletion::Kept => Self::Kept,
+            Deletion::Failed => Self::Failed,
         }
     }
 }
 
-/// 削除予定に登録すべきパスを決める。消せなかったときのほか、消せても作り直されうるときも登録する。
-fn external_dir_to_schedule(
-    undeleted: Option<String>,
-    data_dir: &Path,
-    may_reappear: bool,
-) -> Option<String> {
-    undeleted.or_else(|| may_reappear.then(|| data_dir.to_string_lossy().into_owned()))
+#[derive(Debug, serde::Serialize)]
+pub struct ExternalDataDeletion {
+    directory: String,
+    outcome: ExternalDataOutcome,
 }
 
 /// external カラム（アカウント非依存の任意URLカラム）専用のデータディレクトリを解決する。
 /// カラムIDごとに固有のディレクトリを作成し、WebView のセッション（Cookie等）を
 /// 他のカラム・アカウントと完全に分離する。
+/// これから使うことも知らせるので、同じフォルダの進行中の削除は取りやめになる。
 #[tauri::command]
 pub async fn get_external_column_data_directory(
     caller: tauri::Webview,
@@ -307,44 +300,49 @@ pub async fn get_external_column_data_directory(
     let app_data = app.path().app_data_dir().map_err(|e| e.to_string())?;
     let data_dir = external_column_data_dir(&app_data, &column_id)
         .ok_or_else(|| "invalid column id".to_string())?;
-    std::fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
+    external_deletion::keep(&data_dir).map_err(|e| e.to_string())?;
     Ok(data_dir.to_string_lossy().to_string())
 }
 
 /// external カラム専用のデータディレクトリを削除する。column_id から Rust 側でパスを
 /// 組み立てるため、呼び出し元（TS 側）は任意パスを直接指定できない。ディレクトリが
 /// 存在しない場合は何もしない（カラム追加前にキャンセルされた場合など）。
-/// WebView2 は破棄直後もフォルダを掴むことがあるため再試行し、それでも消せなければ
-/// 削除予定に登録すべきパスを返す。Linux では、消せても WebKit が作り直しうるため必ず返す。
+/// WebView2 は破棄直後もフォルダを掴むことがあるため再試行する。
+/// 待つ間にカラムが戻ってきたら（`get_external_column_data_directory`）消さずに残す。
 #[tauri::command]
 pub async fn delete_external_column_data(
     caller: tauri::Webview,
     app: AppHandle,
     column_id: String,
-) -> Result<Option<String>, String> {
+) -> Result<ExternalDataDeletion, String> {
     crate::commands::require_main_caller(&caller)?;
     let app_data = app.path().app_data_dir().map_err(|e| e.to_string())?;
     let data_dir = external_column_data_dir(&app_data, &column_id)
         .ok_or_else(|| "invalid column id".to_string())?;
-    let undeleted = delete_external_dir_with_retry(
-        &data_dir,
-        crate::commands::account::DELETE_RETRY_MAX_ATTEMPTS,
-        crate::commands::account::DELETE_RETRY_INTERVAL,
-        |p| std::fs::remove_dir_all(p),
-    )
-    .await;
-    // 消せなければ削除予定に載せ、次の起動の再実行（delete_account_data）でやり直す
+    let deletion = delete_external_data(&app_data, &data_dir).await;
+    Ok(ExternalDataDeletion {
+        directory: data_dir.to_string_lossy().into_owned(),
+        outcome: ExternalDataOutcome::new(
+            deletion,
+            crate::commands::account::DELETED_DIR_MAY_REAPPEAR,
+        ),
+    })
+}
+
+/// 外部カラムのフォルダを消す。Android では、ログイン状態のある WebView Profile も消してもらう。
+pub(crate) async fn delete_external_data(app_data: &Path, data_dir: &Path) -> Deletion {
+    let deletion = external_deletion::delete(data_dir).await;
+    // 頼めなければ失敗として扱う。削除予定に載り、次の起動の再実行でやり直す
     #[cfg(target_os = "android")]
-    let undeleted = undeleted.or_else(|| {
-        let failed = super::external_leftovers::forget_session(&app_data, &data_dir).err()?;
-        log::warn!("[delete_external_column_data] failed to forget the session: {failed}");
-        Some(data_dir.to_string_lossy().into_owned())
-    });
-    Ok(external_dir_to_schedule(
-        undeleted,
-        &data_dir,
-        crate::commands::account::DELETED_DIR_MAY_REAPPEAR,
-    ))
+    if deletion == Deletion::Deleted {
+        if let Err(e) = super::external_leftovers::forget_session(app_data, data_dir) {
+            log::warn!("failed to forget the session of an external column: {e}");
+            return Deletion::Failed;
+        }
+    }
+    #[cfg(not(target_os = "android"))]
+    let _ = app_data;
+    deletion
 }
 
 /// WebView2 のプロセスの異常終了のうち、カラム全体が表示できなくなり作り直しが要るものか。
@@ -947,99 +945,19 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn 外部カラムのデータフォルダが存在すれば削除されnoneを返す() {
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path().join("external_columns").join("column-a");
-        std::fs::create_dir_all(dir.join("Default")).unwrap();
-        std::fs::write(dir.join("Default").join("Cookies"), b"x").unwrap();
-        let result = delete_external_dir_with_retry(&dir, 5, std::time::Duration::ZERO, |p| {
-            std::fs::remove_dir_all(p)
-        })
-        .await;
-        assert_eq!(result, None);
-        assert!(!dir.exists());
-    }
-
-    #[tokio::test]
-    async fn 外部カラムのデータフォルダが元から無ければnoneを返す() {
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path().join("external_columns").join("column-none");
-        let result = delete_external_dir_with_retry(&dir, 5, std::time::Duration::ZERO, |p| {
-            std::fs::remove_dir_all(p)
-        })
-        .await;
-        assert_eq!(result, None);
-    }
-
     #[test]
-    fn 作り直されうる環境では外部カラムのフォルダを削除できても予定に載せるパスを返す() {
-        let dir = Path::new("/app/external_columns/column-a");
-        assert_eq!(
-            external_dir_to_schedule(None, dir, true),
-            Some("/app/external_columns/column-a".to_string())
-        );
-        assert_eq!(external_dir_to_schedule(None, dir, false), None);
-    }
-
-    #[test]
-    fn 外部カラムのフォルダを消せなければ環境によらず予定に載せるパスを返す() {
-        let dir = Path::new("/app/external_columns/column-a");
-        for may_reappear in [true, false] {
-            assert_eq!(
-                external_dir_to_schedule(Some("undeleted".to_string()), dir, may_reappear),
-                Some("undeleted".to_string())
-            );
+    fn 外部カラムのデータの削除結果を画面側の名前で返す() {
+        for (deletion, may_reappear, expected) in [
+            (Deletion::Deleted, false, "deleted"),
+            (Deletion::Deleted, true, "mayReappear"),
+            (Deletion::Kept, true, "kept"),
+            (Deletion::Failed, true, "failed"),
+        ] {
+            let outcome = ExternalDataOutcome::new(deletion, may_reappear);
+            assert_eq!(serde_json::to_value(outcome).unwrap(), expected);
         }
     }
 
-    #[tokio::test]
-    async fn 使用中で二回失敗した後に削除できればnoneを返す() {
-        use std::sync::atomic::{AtomicU32, Ordering};
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path().join("column-a");
-        std::fs::create_dir_all(&dir).unwrap();
-        let calls = AtomicU32::new(0);
-        let result = delete_external_dir_with_retry(
-            &dir,
-            crate::commands::account::DELETE_RETRY_MAX_ATTEMPTS,
-            std::time::Duration::ZERO,
-            |p| {
-                if calls.fetch_add(1, Ordering::SeqCst) < 2 {
-                    Err(std::io::Error::other("locked"))
-                } else {
-                    std::fs::remove_dir_all(p)
-                }
-            },
-        )
-        .await;
-        assert_eq!(result, None);
-        assert_eq!(calls.load(Ordering::SeqCst), 3);
-    }
-
-    #[tokio::test]
-    async fn 全ての再試行が失敗したらフォルダのパスをsomeで返す() {
-        use std::sync::atomic::{AtomicU32, Ordering};
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path().join("column-a");
-        std::fs::create_dir_all(&dir).unwrap();
-        let calls = AtomicU32::new(0);
-        let result = delete_external_dir_with_retry(
-            &dir,
-            crate::commands::account::DELETE_RETRY_MAX_ATTEMPTS,
-            std::time::Duration::ZERO,
-            |_| {
-                calls.fetch_add(1, Ordering::SeqCst);
-                Err(std::io::Error::other("locked"))
-            },
-        )
-        .await;
-        assert_eq!(result, Some(dir.to_string_lossy().to_string()));
-        assert_eq!(
-            calls.load(Ordering::SeqCst),
-            crate::commands::account::DELETE_RETRY_MAX_ATTEMPTS
-        );
-    }
     use crate::commands::settings::ColumnSettings;
 
     fn column(page_type: &str) -> ColumnData {

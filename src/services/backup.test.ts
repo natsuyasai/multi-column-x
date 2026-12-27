@@ -10,6 +10,7 @@ import {
   performRestore,
   readBackup,
 } from "@/services/backup";
+import type { ExternalDataDeletion } from "@/services/externalColumn";
 import { useAppStore } from "@/store/useAppStore";
 import { DEFAULT_COLUMN_SETTINGS, DEFAULT_GLOBAL_SETTINGS } from "@/types";
 import type { Account, AppSettings, Column } from "@/types";
@@ -401,7 +402,10 @@ describe("復元で使われなくなった外部サイトカラムのデータ�
   /** 復元に成功し、削除には remove で応える */
   const respond = (
     restored: ReturnType<typeof restoredSettings>,
-    remove: () => Promise<string | null> = async () => null,
+    remove: () => Promise<ExternalDataDeletion> = async () => ({
+      directory: "/data/external_columns/column-ext-old",
+      outcome: "deleted",
+    }),
   ) =>
     mockInvoke.mockImplementation(async (cmd) => {
       if (cmd === IPC_COMMANDS.APPLY_RESTORE) return restored;
@@ -438,7 +442,12 @@ describe("復元で使われなくなった外部サイトカラムのデータ�
       restoredSettings(),
       () =>
         new Promise((resolve) =>
-          finish.push(() => resolve("/data/external_columns/column-ext-old")),
+          finish.push(() =>
+            resolve({
+              directory: "/data/external_columns/column-ext-old",
+              outcome: "failed",
+            }),
+          ),
         ),
     );
     await expect(

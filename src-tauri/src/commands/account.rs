@@ -1,3 +1,4 @@
+use crate::commands::webview::external_deletion::Deletion;
 #[cfg(desktop)]
 use crate::ipc_constants::events;
 #[cfg(any(test, desktop))]
@@ -695,12 +696,18 @@ pub async fn delete_account_data(
     if !is_safe_deletable_data_dir(&path, &app_data) {
         return Err("invalid account data directory".to_string());
     }
+    if crate::commands::webview::is_external_column_data_dir(&path, &app_data) {
+        return match crate::commands::webview::delete_external_data(&app_data, &path).await {
+            Deletion::Deleted => Ok(DELETED_DIR_MAY_REAPPEAR),
+            // 途中でカラムが戻った。その後にまた閉じられていることもあるので、削除予定を外させない
+            Deletion::Kept => Ok(true),
+            Deletion::Failed => Err(format!("failed to delete {}", path.display())),
+        };
+    }
     // Android のログイン状態は WebView Profile にあり、フォルダを消しても残る
     #[cfg(target_os = "android")]
     if let Some(account_id) = account_id_from_data_dir(&path, &app_data) {
         crate::android_bridge::schedule_profile_deletion(account_id)?;
-    } else if crate::commands::webview::is_external_column_data_dir(&path, &app_data) {
-        crate::commands::webview::external_leftovers::forget_session(&app_data, &path)?;
     }
     retry_with_delay(DELETE_RETRY_MAX_ATTEMPTS, DELETE_RETRY_INTERVAL, || async {
         if path.exists() {

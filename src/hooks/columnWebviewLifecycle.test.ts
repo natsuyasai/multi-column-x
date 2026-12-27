@@ -97,10 +97,14 @@ beforeEach(() => {
   pending = new Map();
   held = new Set();
   mockInvoke.mockImplementation((command) => {
-    const value =
-      command === IPC_COMMANDS.GET_EXTERNAL_COLUMN_DATA_DIRECTORY
-        ? "/data/external"
-        : null;
+    const responses: Record<string, unknown> = {
+      [IPC_COMMANDS.GET_EXTERNAL_COLUMN_DATA_DIRECTORY]: "/data/external",
+      [IPC_COMMANDS.DELETE_EXTERNAL_COLUMN_DATA]: {
+        directory: "/data/external",
+        outcome: "deleted",
+      },
+    };
+    const value = responses[command] ?? null;
     if (!held.has(command)) return Promise.resolve(value);
     return new Promise((resolve) => {
       const waiting = pending.get(command) ?? [];

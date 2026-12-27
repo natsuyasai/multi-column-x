@@ -7,6 +7,7 @@ import { removeColumnWebview } from "@/services/columnWebview";
 import {
   deleteExternalColumnData,
   isExternalColumn,
+  needsLaterDeletion,
   resolveColumnDataDirectory,
 } from "@/services/externalColumn";
 import { isColumnInStore, useAppStore } from "@/store/useAppStore";
@@ -77,13 +78,13 @@ async function deleteExternalData(
   // 待つ間にプリセットの読み込みで戻ったカラムのデータは消さない
   if (isColumnInStore(column.id)) return;
   try {
-    const undeleted = await deleteExternalColumnData(column.id);
-    if (undeleted) {
-      // 消せなかった、または消しても作り直されうる（Linux）フォルダは次回起動時に削除する
-      addPendingDataDirectoryDeletion(undeleted);
-    } else if (directory) {
+    const { directory: target, outcome } = await deleteExternalColumnData(
+      column.id,
+    );
+    if (needsLaterDeletion(outcome)) addPendingDataDirectoryDeletion(target);
+    if (outcome === "deleted") {
       setPendingDataDirectoryDeletions((dirs) =>
-        dirs.filter((d) => d !== directory),
+        dirs.filter((d) => d !== target),
       );
     }
   } catch (e) {
