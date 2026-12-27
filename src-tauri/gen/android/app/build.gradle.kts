@@ -106,7 +106,7 @@ dependencies {
   // BridgeMessages.kt が org.json.JSONObject を使う。android.jar の org.json はスタブ
   // （unitTests.isReturnDefaultValues 下でもメソッド本体が空）で JVM 単体テストでは動かないため、
   // 実装を持つ org.json:json を testImplementation で追加しテストクラスパス上で優先させる。
-  testImplementation("org.json:json:20260814")
+  testImplementation("org.json:json:20261213")
   // mockito-core は mockito-kotlin が推移的に要求する版より新しい版を明示する
   // （5.x は inline mock maker が既定で、MotionEvent 等の final クラスをモックできる）。
   testImplementation("org.mockito.kotlin:mockito-kotlin:6.4.0")
