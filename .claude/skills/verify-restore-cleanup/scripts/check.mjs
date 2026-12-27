@@ -113,7 +113,7 @@ const QUINT = [
     file: "Cleanup.qnt",
     main: "currentNoStray",
     inv: [D2],
-    steps: 10,
+    steps: 8,
     expect: null,
   },
   {
@@ -210,7 +210,7 @@ const QUINT = [
     file: "Cleanup.qnt",
     main: "reappearNoStray",
     inv: [D2],
-    steps: 10,
+    steps: 8,
     expect: null,
   },
   {

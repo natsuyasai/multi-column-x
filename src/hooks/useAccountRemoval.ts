@@ -81,40 +81,39 @@ export function useAccountRemoval({
     //    （Windows の WebView2 はカラムWebViewが使用中のフォルダをロックするため）。
     await removeColumnWebviewsOf(removing);
 
-    // 3. 保存先データフォルダを削除する。失敗しても致命的にはせず、
-    //    再実行対象として記録した上でアカウント自体は削除する。
-    //    消せても作り直されうるなら、次の起動で消せるよう記録する（失敗ではないので通知しない）。
-    try {
-      if (await deleteAccountData(pending.dataDirectory)) {
-        addPendingDataDirectoryDeletion(pending.dataDirectory);
-      }
-    } catch (e) {
-      logError("confirmRemoval:deleteAccountData")(e);
-      addPendingDataDirectoryDeletion(pending.dataDirectory);
-      setAccountNotice({
-        title: i18n.t("accounts:notice.removeFailedTitle"),
-        // Linux の設定画面は、この起動で手放したフォルダを再実行の対象に出さない
-        message:
-          currentPlatformName() === "linux"
-            ? i18n.t("accounts:notice.removeFailedRetryOnLaunchMessage")
-            : i18n.t("accounts:notice.removeFailedMessage"),
-      });
-    }
-
-    // 4. 確認や削除を待つ間に再認証が終わっていると、保存先が替わっている。登録を消すとどこからも
-    //    参照されなくなるので、先に削除予定へ載せてから消す。
+    // 3. 保存先を削除予定に載せてから、登録を消す。途中でアプリが終了しても、次の起動で消せる。
+    //    確認や破棄を待つ間に再認証が終わっていると保存先が替わっているので、新しい方も消す。
     const latest = useAppStore
       .getState()
       .accounts.find((a) => a.id === pending.id)?.dataDirectory;
-    const replaced = latest !== undefined && latest !== pending.dataDirectory;
-    if (replaced) addPendingDataDirectoryDeletion(latest);
+    const directories = [
+      ...new Set([pending.dataDirectory, latest ?? pending.dataDirectory]),
+    ];
+    directories.forEach(addPendingDataDirectoryDeletion);
     removeAccount(pending.id);
-    if (replaced) {
-      await deleteUnusedDataDirectory(
-        latest,
-        "confirmRemoval:deleteReauthenticatedData",
+
+    // 4. 登録を消した設定を保存できてから、保存先を消す。保存できていないと、次の起動でアカウントが戻るので、
+    //    消さずに予定へ残す（保存の失敗は、保存側の通知が知らせる）。
+    //    再認証の途中の保存先は、カラムの作り直しがまだ使っている。再認証の側が終わりに消す。
+    if (!(await useAppStore.getState().ensureSettingsSaved())) return;
+    let allDeleted = true;
+    for (const dir of directories) {
+      if (isAddingDataDirectory(dir)) continue;
+      const deleted = await deleteUnusedDataDirectory(
+        dir,
+        "confirmRemoval:deleteAccountData",
       );
+      allDeleted = allDeleted && deleted;
     }
+    if (allDeleted) return;
+    setAccountNotice({
+      title: i18n.t("accounts:notice.removeFailedTitle"),
+      // Linux の設定画面は、この起動で手放したフォルダを再実行の対象に出さない
+      message:
+        currentPlatformName() === "linux"
+          ? i18n.t("accounts:notice.removeFailedRetryOnLaunchMessage")
+          : i18n.t("accounts:notice.removeFailedMessage"),
+    });
   }, [
     pendingRemoval,
     setPendingRemoval,

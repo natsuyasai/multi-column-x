@@ -1,5 +1,5 @@
 {
-  "syncCommit": "1ef80a7371bbdcc6dee2b3ca213b07acfee0c0a3",
+  "syncCommit": "40bda02d03a8e846e6dd758adec7ea387ec7900e",
   "files": [
     "src/store/useAppStore.ts",
     "src/store/leftoverDataDirectories.ts",
