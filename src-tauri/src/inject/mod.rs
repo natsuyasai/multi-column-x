@@ -250,6 +250,7 @@ fn script_parts(params: &InitScriptParams) -> Vec<Cow<'static, str>> {
         Cow::Borrowed(keyboard_shortcut),
         Cow::Borrowed(sidebar_hide),
         Cow::Borrowed(mobile_area_hide),
+        Cow::Borrowed(safe_area_reset_script(params.is_mobile)),
         Cow::Borrowed(notification_header_hide),
         compose_only,
         Cow::Borrowed(video_long_press_menu),
@@ -274,6 +275,12 @@ fn compose_column_script(enabled: bool, is_mobile: bool) -> Cow<'static, str> {
         include_str!("compose_dom.js"),
         include_str!("compose_spotlight.js")
     ))
+}
+
+/// Android で、X が画面端の余白（ステータスバーなど）の分だけ空ける空白を打ち消すスクリプト。
+/// カラムは画面端に無く、ポップアップの画面全体も余白の内側にあるため、どちらにも要らない。
+pub fn safe_area_reset_script(enabled: bool) -> &'static str {
+    include_if(enabled, include_str!("safe_area_reset.js"))
 }
 
 /// Linux（WebKitGTK）で X のページの ASCII（数字・#・スペース）が Noto Color Emoji で描かれ、
@@ -941,6 +948,21 @@ mod tests {
         params.is_mobile = true;
         let script = build_init_script(&params);
         assert!(script.contains("TopNavBar"));
+    }
+
+    #[test]
+    fn 安全領域の余白の打ち消しはandroidのカラムとポップアップにだけ入る() {
+        const MARKER: &str = "multi-column-x-safe-area-reset-style";
+        let mut params = default_params();
+        assert!(!build_init_script(&params).contains(MARKER));
+        params.is_mobile = true;
+        assert_eq!(build_init_script(&params).matches(MARKER).count(), 1);
+
+        assert!(safe_area_reset_script(true).contains(MARKER));
+        assert_eq!(safe_area_reset_script(false), "");
+        // ポップアップでは popup.rs の build_popup_init が足す
+        let base = build_popup_init_script("[]", "acc1", "", true, "ja");
+        assert!(!base.contains(MARKER));
     }
 
     #[test]

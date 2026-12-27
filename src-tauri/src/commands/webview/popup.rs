@@ -211,6 +211,7 @@ pub(super) fn build_popup_init(
         label_prefix,
         cfg!(desktop),
     ));
+    init_script.push_str(crate::inject::safe_area_reset_script(cfg!(mobile)));
     init_script.push_str(crate::inject::emoji_font_fix_script(cfg!(
         target_os = "linux"
     )));
