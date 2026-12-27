@@ -133,19 +133,21 @@ export function deleteAccountData(dataDirectory: string): Promise<boolean> {
 
 /**
  * 使わなくなった保存先（ログイン済み Cookie を含みうる）を削除する。削除予定に登録してから呼ぶこと。
- * 消せれば削除予定から外し、消せないか作り直されうるなら削除予定に残す。
+ * 消せれば削除予定から外し、消せないか作り直されうるなら削除予定に残す。戻り値は、消せたか。
  */
 export async function deleteUnusedDataDirectory(
   dataDirectory: string,
   logTag: string,
-): Promise<void> {
+): Promise<boolean> {
   addingDataDirectories.delete(dataDirectory);
   try {
     const mayReappear = await deleteAccountData(dataDirectory);
     if (!mayReappear) removePendingDeletion(dataDirectory);
+    return true;
   } catch (e) {
     logError(logTag)(e);
     useAppStore.getState().addPendingDataDirectoryDeletion(dataDirectory);
+    return false;
   }
 }
 
