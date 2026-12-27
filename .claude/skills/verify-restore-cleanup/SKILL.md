@@ -193,7 +193,7 @@ Apalache はポート 8822 でサーバーを開くので、`check.mjs`（や `q
 調べた範囲（成立はこの範囲のモデルについての結果）:
 
 - Restore: 14 手以内のすべての順序。cfg の変更 2 回、アカウント操作 2 回、復元は 1 回ずつ何度でも（手数の範囲で）
-- Cleanup: フォルダ 3 個、10 手以内のすべての順序（アカウント追加・再認証・プリセットでの復活を含むシナリオ `adding-*` / `mutation-*-adding*` / `reappear-adding-*` / `mutation-forget-*` / `revive-*` / `sweep-*` / `mutation-keep-*` / `mutation-late-scan` / `mutation-no-keep` / `unsaved-*` / `mutation-*-unsaved` は 6 手以内。10 手では `verify` が 50 分でも終わらなかった）。削除の成否は毎回非決定。別の操作が割り込めるのは削除の await の間だけ
+- Cleanup: フォルダ 3 個、10 手以内のすべての順序（アカウント追加・再認証・プリセットでの復活を含むシナリオ `adding-*` / `mutation-*-adding*` / `reappear-adding-*` / `mutation-forget-*` / `revive-*` / `sweep-*` / `mutation-keep-*` / `mutation-late-scan` / `mutation-no-keep` / `unsaved-*` / `mutation-*-unsaved` は 6 手以内。10 手では `verify` が 50 分でも終わらなかった）。`finding-lost-pending` と `reappear-lost-pending` は 8 手以内（持ち主の削除を「外す」と「消す」の 2 手に分けたため重く、10 手では前者だけで約 30 分かかる）。削除の成否は毎回非決定。別の操作が割り込めるのは削除の await の間だけ
 - RestorePayload: 本体＋プリセット 2 列、カラム 5 個、id 7 個、整数 4 ビット（-8..7、overflow する例は除く）。A3 は 1 列・4 カラム（列の連番は整数の個数の推論が重いため。列どうしは独立）
 
 前提:
