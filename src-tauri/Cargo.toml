@@ -81,7 +81,7 @@ libc = "0.2"
 [target.'cfg(windows)'.dependencies]
 webview2-com = "=0.39.1"
 # 拡張機能 API ブリッジ（HSTRING / Interface::cast / BOOL）用。webview2-com 0.39.1 と同一バージョン系。
-windows-core = "0.62"
+windows-core = "0.101"
 # 拡大表示ウィンドウをフォーカスを奪わずに表示し、前面ウィンドウを調べる Win32 API。
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
 
