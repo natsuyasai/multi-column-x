@@ -54,6 +54,9 @@
   },
   "notice": {
     "addFailedTitle": "カラムの追加",
-    "addFailedMessage": "カラムを表示できませんでした。再読み込みするか、追加し直してください。"
+    "addFailedMessage": "カラムを表示できませんでした。再読み込みするか、追加し直してください。",
+    "removeFailedTitle": "カラムの削除",
+    "removeFailedMessage": "外部サイトのカラムのデータフォルダを削除できませんでした。アプリ設定の「データフォルダの削除を再実行」から後で削除できます。",
+    "removeFailedRetryOnLaunchMessage": "外部サイトのカラムのデータフォルダを削除できませんでした。次にアプリを起動したときに、自動でもう一度削除します。"
   }
 }

@@ -54,6 +54,9 @@
   },
   "notice": {
     "addFailedTitle": "Add column",
-    "addFailedMessage": "Could not show the column. Reload it, or add it again."
+    "addFailedMessage": "Could not show the column. Reload it, or add it again.",
+    "removeFailedTitle": "Delete column",
+    "removeFailedMessage": "Could not delete the data folder of the external site column. You can delete it later with “Retry deleting data folders” in the app settings.",
+    "removeFailedRetryOnLaunchMessage": "Could not delete the data folder of the external site column. The app will try again automatically the next time it starts."
   }
 }
