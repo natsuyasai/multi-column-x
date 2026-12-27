@@ -210,8 +210,8 @@ fn column_init_script_params<'a>(
 
 /// column_id がファイルパスとして安全か（パス区切り文字・親ディレクトリ参照を含まないか）を判定する。
 /// IPC 経由で任意の文字列を受け取る `column_id` に対するパストラバーサル対策の純粋関数部分。
-const EXTERNAL_COLUMNS_DIR: &str = "external_columns";
-const EXTERNAL_COLUMN_DIR_PREFIX: &str = "column-";
+pub(super) const EXTERNAL_COLUMNS_DIR: &str = "external_columns";
+pub(super) const EXTERNAL_COLUMN_DIR_PREFIX: &str = "column-";
 
 fn is_safe_column_id(column_id: &str) -> bool {
     !column_id.is_empty()
@@ -333,6 +333,13 @@ pub async fn delete_external_column_data(
         |p| std::fs::remove_dir_all(p),
     )
     .await;
+    // 消せなければ削除予定に載せ、次の起動の再実行（delete_account_data）でやり直す
+    #[cfg(target_os = "android")]
+    let undeleted = undeleted.or_else(|| {
+        let failed = super::external_leftovers::forget_session(&app_data, &data_dir).err()?;
+        log::warn!("[delete_external_column_data] failed to forget the session: {failed}");
+        Some(data_dir.to_string_lossy().into_owned())
+    });
     Ok(external_dir_to_schedule(
         undeleted,
         &data_dir,

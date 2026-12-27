@@ -251,3 +251,106 @@ describe("usePendingDataDirectoryCleanup", () => {
     expect(pending()).toEqual([]);
   });
 });
+
+describe("起動時に見つけた、参照されていない外部カラムのデータフォルダ", () => {
+  const dirOf = (id: string) => `/app/external_columns/column-${id}`;
+  /** 削除は消せても作り直されうる（Linux と同じ） */
+  let mayReappear: boolean;
+  let found: string[];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mayReappear = false;
+    found = [dirOf("old")];
+    mockInvoke.mockImplementation(async (cmd) => {
+      if (cmd === "take_unreferenced_external_directories") return found;
+      if (cmd === "delete_account_data") return mayReappear;
+      return undefined;
+    });
+    useAppStore.setState({
+      accounts: [],
+      columns: [],
+      restoreInProgress: false,
+      settingsSaveBlocked: false,
+    });
+    setPending([]);
+  });
+
+  const deletedDirs = () =>
+    deleteCalls().map(
+      ([, args]) => (args as { dataDirectory: string }).dataDirectory,
+    );
+  const settle = () => act(async () => new Promise((r) => setTimeout(r, 10)));
+
+  it("カラムの復元が終わってから削除し、削除予定に残さない", async () => {
+    const { rerender } = renderCleanup(false);
+    await settle();
+    expect(mockInvoke).not.toHaveBeenCalled();
+
+    rerender({ ready: true });
+    await settle();
+    expect(deletedDirs()).toEqual([dirOf("old")]);
+    expect(pending()).toEqual([]);
+  });
+
+  it("前回の起動の残りなので、作り直されうる環境でも削除予定に残さない", async () => {
+    mayReappear = true;
+    renderCleanup(true);
+    await settle();
+    expect(deletedDirs()).toEqual([dirOf("old")]);
+    expect(pending()).toEqual([]);
+  });
+
+  it("消せなければ削除予定に残す", async () => {
+    mockInvoke.mockImplementation(async (cmd) => {
+      if (cmd === "take_unreferenced_external_directories") return found;
+      if (cmd === "delete_account_data") throw new Error("locked");
+      return undefined;
+    });
+    renderCleanup(true);
+    await settle();
+    expect(pending()).toEqual([dirOf("old")]);
+  });
+
+  it("カラムかプリセットが参照しているものは消さない", async () => {
+    found = [dirOf("shown"), dirOf("preset"), dirOf("old")];
+    useAppStore.setState((state) => ({
+      columns: [makeExternalColumn("shown")],
+      globalSettings: {
+        ...state.globalSettings,
+        presets: [
+          { id: "p", name: "p", columns: [makeExternalColumn("preset")] },
+        ],
+      },
+    }));
+    renderCleanup(true);
+    await settle();
+    expect(deletedDirs()).toEqual([dirOf("old")]);
+    useAppStore.setState((state) => ({
+      globalSettings: { ...state.globalSettings, presets: [] },
+    }));
+  });
+
+  it("設定を読めなかった起動では探さない", async () => {
+    useAppStore.setState({ settingsSaveBlocked: true });
+    renderCleanup(true);
+    await settle();
+    expect(mockInvoke).not.toHaveBeenCalled();
+    useAppStore.setState({ settingsSaveBlocked: false });
+  });
+
+  it("探している間に復元が始まったら、次の起動に回す", async () => {
+    mockInvoke.mockImplementation(async (cmd) => {
+      if (cmd === "take_unreferenced_external_directories") {
+        useAppStore.setState({ restoreInProgress: true });
+        return found;
+      }
+      return undefined;
+    });
+    renderCleanup(true);
+    await settle();
+    expect(deletedDirs()).toEqual([]);
+    expect(pending()).toEqual([]);
+    useAppStore.setState({ restoreInProgress: false });
+  });
+});

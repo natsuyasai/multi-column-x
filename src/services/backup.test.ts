@@ -374,6 +374,119 @@ describe("performRestore（復元の全体手順）", () => {
   });
 });
 
+describe("復元で使われなくなった外部サイトカラムのデータフォルダ", () => {
+  const external = (id: string): Column => ({
+    ...makeColumn(id, id),
+    pageType: "external",
+  });
+  const deletedIds = () =>
+    mockInvoke.mock.calls
+      .filter(([cmd]) => cmd === IPC_COMMANDS.DELETE_EXTERNAL_COLUMN_DATA)
+      .map(([, args]) => (args as { columnId: string }).columnId);
+  const recreate = async (apply: () => void) => apply();
+
+  beforeEach(() => {
+    useAppStore.setState((state) => ({
+      columns: [external("ext-old"), makeColumn("x-old", "acc-1")],
+      globalSettings: {
+        ...state.globalSettings,
+        pendingDataDirectoryDeletions: [],
+        presets: [{ id: "p", name: "p", columns: [external("ext-preset")] }],
+      },
+      settingsSaveBlocked: false,
+      settingsSaveFailed: false,
+    }));
+  });
+
+  /** 復元に成功し、削除には remove で応える */
+  const respond = (
+    restored: ReturnType<typeof restoredSettings>,
+    remove: () => Promise<string | null> = async () => null,
+  ) =>
+    mockInvoke.mockImplementation(async (cmd) => {
+      if (cmd === IPC_COMMANDS.APPLY_RESTORE) return restored;
+      if (cmd === IPC_COMMANDS.DELETE_EXTERNAL_COLUMN_DATA) return remove();
+      return undefined;
+    });
+
+  it("置き換えられた配置とプリセットの外部カラムのデータを、復元の完了後に削除する", async () => {
+    respond(restoredSettings());
+    let deletedDuringRestore = -1;
+    await performRestore(makeContent(), { A: "acc-1" }, async (apply) => {
+      apply();
+      await Promise.resolve();
+      deletedDuringRestore = deletedIds().length;
+    });
+
+    expect(deletedDuringRestore).toBe(0);
+    await vi.waitFor(() =>
+      expect(deletedIds()).toEqual(["ext-old", "ext-preset"]),
+    );
+  });
+
+  it("復元後も同じ ID で参照される外部カラムのデータは削除しない", async () => {
+    const restored = restoredSettings();
+    restored.columns = [external("ext-old")];
+    respond(restored);
+    await performRestore(makeContent(), { A: "acc-1" }, recreate);
+    await vi.waitFor(() => expect(deletedIds()).toEqual(["ext-preset"]));
+  });
+
+  it("削除が終わらなくても復元は完了し、消せなかった分は削除予定に載る", async () => {
+    const finish: (() => void)[] = [];
+    respond(
+      restoredSettings(),
+      () =>
+        new Promise((resolve) =>
+          finish.push(() => resolve("/data/external_columns/column-ext-old")),
+        ),
+    );
+    await expect(
+      performRestore(makeContent(), { A: "acc-1" }, recreate),
+    ).resolves.toEqual({ status: "ok" });
+
+    await vi.waitFor(() => expect(finish).toHaveLength(1));
+    finish[0]();
+    await vi.waitFor(() =>
+      expect(
+        useAppStore.getState().globalSettings.pendingDataDirectoryDeletions,
+      ).toEqual(["/data/external_columns/column-ext-old"]),
+    );
+  });
+
+  it("カラムの作り直しに失敗しても、復元後の設定で使わないデータは削除する", async () => {
+    respond(restoredSettings());
+    await performRestore(makeContent(), { A: "acc-1" }, async () => {
+      throw new Error("remove failed");
+    });
+    await vi.waitFor(() =>
+      expect(deletedIds()).toEqual(["ext-old", "ext-preset"]),
+    );
+  });
+
+  it("復元の途中で入れ替わった配置の外部カラムのデータも削除する", async () => {
+    respond(restoredSettings());
+    await performRestore(makeContent(), { A: "acc-1" }, async (apply) => {
+      // 先に始まっていたプリセットの読み込みが、復元の置換より前に終わる
+      useAppStore.setState({ columns: [external("ext-late")] });
+      apply();
+    });
+    await vi.waitFor(() =>
+      expect(deletedIds()).toEqual(["ext-old", "ext-preset", "ext-late"]),
+    );
+  });
+
+  it("復元が拒否されたら何も削除しない", async () => {
+    mockInvoke.mockImplementation(async (cmd) => {
+      if (cmd === IPC_COMMANDS.APPLY_RESTORE) throw { kind: "io" };
+      return undefined;
+    });
+    await performRestore(makeContent(), { A: "acc-1" }, recreate);
+    await useAppStore.getState().flushPendingSaves();
+    expect(deletedIds()).toEqual([]);
+  });
+});
+
 describe("backfillXUserIds（既存アカウントの X ユーザー ID の後追い補完）", () => {
   beforeEach(() => {
     useAppStore.setState({

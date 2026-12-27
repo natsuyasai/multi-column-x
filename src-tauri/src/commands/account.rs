@@ -699,6 +699,8 @@ pub async fn delete_account_data(
     #[cfg(target_os = "android")]
     if let Some(account_id) = account_id_from_data_dir(&path, &app_data) {
         crate::android_bridge::schedule_profile_deletion(account_id)?;
+    } else if crate::commands::webview::is_external_column_data_dir(&path, &app_data) {
+        crate::commands::webview::external_leftovers::forget_session(&app_data, &path)?;
     }
     retry_with_delay(DELETE_RETRY_MAX_ATTEMPTS, DELETE_RETRY_INTERVAL, || async {
         if path.exists() {

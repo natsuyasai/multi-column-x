@@ -11,7 +11,7 @@ use std::{fs, io};
 use serde_json::Value;
 
 use crate::commands::settings::{parse_stored_settings, ParsedSettings};
-use crate::commands::settings_file::{SettingsRecovery, SETTINGS_FILE};
+use crate::commands::settings_file::{read_all_generations, SettingsRecovery};
 
 /// ログインの途中のアカウント ID の記録（1 行に 1 つ）。
 const ADDITIONS_FILE: &str = "pending_account_additions.txt";
@@ -93,7 +93,7 @@ impl StartupMaterials {
 /// `setup` で材料を集める。
 #[cfg(target_os = "android")]
 pub(crate) fn collect_at_startup(app: &tauri::AppHandle) -> Option<StartupMaterials> {
-    use crate::commands::settings_file::{SettingsRecoveryState, APP_SETTINGS_KEY};
+    use crate::commands::settings_file::{SettingsRecoveryState, APP_SETTINGS_KEY, SETTINGS_FILE};
     use tauri::Manager;
     use tauri_plugin_store::StoreExt;
 
@@ -166,7 +166,7 @@ impl KnownAccounts {
         if recovery != Some(&SettingsRecovery::Healthy) {
             return None;
         }
-        let files = settings_files(app_data).ok()?;
+        let files = read_all_generations(app_data).ok()?;
         let (registered_count, registered) = match parse_stored_settings(stored) {
             ParsedSettings::Loaded(settings) => {
                 let accounts = settings.accounts.iter().map(|a| a.id.clone());
@@ -235,28 +235,6 @@ fn strings<'a>(values: impl IntoIterator<Item = &'a Value>, key: &str) -> Vec<St
         .into_iter()
         .filter_map(|value| value.get(key)?.as_str().map(String::from))
         .collect()
-}
-
-/// 設定ファイルのすべての世代（`settings.json`、`.prev`、`.tmp`、`.bak`）の中身を読む。
-/// 1 つでも読めなければ Err（そこにあるアカウントを守れないため）。
-fn settings_files(app_data: &Path) -> io::Result<Vec<String>> {
-    let entries = match fs::read_dir(app_data) {
-        Ok(entries) => entries,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(e) => return Err(e),
-    };
-    let mut files = Vec::new();
-    for entry in entries {
-        let entry = entry?;
-        if entry
-            .file_name()
-            .to_string_lossy()
-            .starts_with(SETTINGS_FILE)
-        {
-            files.push(String::from_utf8_lossy(&fs::read(entry.path())?).into_owned());
-        }
-    }
-    Ok(files)
 }
 
 /// `account-<id>` という名前のフォルダの ID を返す。読めなければ空。

@@ -34,8 +34,15 @@
 - 流れ: TS が `restoreInProgress` を立てて自動保存・自動更新・アカウント追加／再認証を止め、積まれた保存の完了を待ってから、ペイロードを組み立てる（`accountId` / プリセット内 / `defaultAccountId` の差し替え、全カラム `id` の再採番、グリッド正規化）。Rust `apply_restore` は現在の `appSettings` を読み、再検証（上限・URL・`id` の安全性・アカウント参照）→ **退避** → `store.set` → `save_store_atomically`（1 回）の順で、保存失敗時はメモリ上のストアも元に戻す。失敗なら旧 WebView に触れずに終了、成功なら旧 WebView 破棄 → `applyRestoredSettings`（保存しない）→ WebView 再生成。`restoreInProgress` の解除は `finally`。
 - `saveSettings` は **要求時点**で `restoreInProgress` を判定する（チェーン内で判定すると、復元直前に積んだ保存が黙って捨てられる）。`settingsSaveBlocked` の判定は従来どおりチェーン内。復元中に抑止した保存があれば、`finishRestore` で `restoreInProgress` を解除した後に1回発行する（復元中に完了したアカウント追加・再認証の結果を保存するため。`apply_restore` は accounts をディスクの現行値のまま保つ）。
 - `accounts`・`windowBounds`・削除待ち一覧は Rust が現行値を保つ（ペイロードの同名項目は型に無いので無視される）。
-- 外部カラム（`pageType === "external"`）は `accountId == id`。再採番で `accountId` も新 `id` に合わせる。旧外部カラムのデータディレクトリは削除しない（退避から戻すと旧 `id` が復活するため）。
+- 外部カラム（`pageType === "external"`）は `accountId == id`。再採番で `accountId` も新 `id` に合わせる。使われなくなった旧外部カラムのデータディレクトリは、復元の完了後に削除する（下記）。
 - 復元先の既存カラムと同じ `id` はペイロード検証で拒否する（外部カラムのデータディレクトリ共有を防ぐ）。
+
+### 使われなくなった外部カラムのデータフォルダ
+
+- 復元は全カラムの `id` を採番し直すので、以前の外部カラムのフォルダ（ログイン情報を含む）は必ず参照されなくなる。`performRestore` が、置き換え前の配置と全プリセットの外部カラムを控え、`restoreInProgress` を解除した後に、参照の無いものを消す（プリセットの読み込み・削除と同じ `deleteOrphanedExternalData`）。復元が拒否されたら何も消さない。削除の完了は待たない。消せなければ削除予定に載せる。
+- 控えは、開始時と置換の直前の 2 回取る。先に始まっていたプリセットの読み込みが、その間に配置を変えうるため。
+- **退避（snapshot）から手で戻すと、外部サイトのカラムはログアウトした状態になる。** 以前は、そのためにフォルダを残していた。戻す操作はアプリ内に無く、残したフォルダを消す手段も無かったので、消す方を選んだ（ユーザー判断、2026-12-27）。
+- 以前の版の復元で残ったフォルダと、復元の直後の終了などで消せなかったフォルダは、起動時の掃除で消す（`external-column-data-cleanup-notes.md`）。
 
 ## 退避（snapshot）
 

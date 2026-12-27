@@ -14,22 +14,23 @@ description: バックアップ復元の排他（restoreInProgress と保存チ�
 
 ## 守りたい約束
 
-| ID  | 道具  | 性質                          | 約束                                                                                                                                    | 破れたときの害                                                 | 現状   |
-| --- | ----- | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- | ------ |
-| R1  | Quint | `R1_RestoreNotOverwritten`    | 復元前に積まれた保存が、`apply_restore` の書いた内容を古い内容で上書きしない                                                            | 復元したはずの設定が古い設定に戻る                             | 成立   |
-| R2  | Quint | `R2_NoSilentDrop`             | 復元の直前に要求された保存が、黙って捨てられない                                                                                        | 復元前の最後の変更が消える                                     | 成立   |
-| R3  | Quint | `R3_QuiescentConsistent`      | 復元・保存・アカウント操作がすべて終わったら、ディスクとメモリが一致する                                                                | アカウントの追加・再認証の結果が次の起動で消える               | 成立   |
-| R4  | Quint | `R4_FlagReleased`             | 復元していなければ `restoreInProgress` は立っていない                                                                                   | 以後の保存・自動更新・アカウント追加がすべて止まる             | 成立   |
-| D1  | Quint | `D1_NeverDeleteActive`        | 削除予定の再実行は、使用中のフォルダを削除しない                                                                                        | 生きているアカウント・外部カラムのログイン情報が消える         | 成立   |
-| D2  | Quint | `D2_NoLostPending`            | 持ち主を消したのにディスクに残るフォルダは、削除予定に必ず載っている                                                                    | Cookie を含むフォルダが二度と削除されない                      | 成立\* |
-| D3  | Quint | `D3_StartupCleanupRuns`       | 起動の準備ができ、復元中でなければ、起動時の削除は済んでいる                                                                            | 削除予定がその起動では処理されない                             | 成立   |
-| D4  | Quint | `D4_AddingRecorded`           | 追加中（ログイン済みで未登録）の保存先は削除予定に載っている                                                                            | 途中でアプリを閉じると Cookie を含むフォルダが残る             | 成立   |
-| D5  | Quint | `D5_ActiveNotPending`         | 使用中のフォルダは削除予定に載っていない                                                                                                | プリセットが参照しているログイン情報が、後の起動で消える       | 成立\* |
-| A1  | Alloy | `A1_PayloadAcceptedByRust`    | TS が組み立てた復元内容は、Rust の再検証（`check_column_reference`）を必ず通る（`newId` が新しい id を返す前提）                        | 正しい復元が拒否される                                         | 成立   |
-| A2  | Alloy | `A2_CellsUnique`              | 同じ列（本体・各プリセット）の中で `(gridCol, gridRow)` が重ならない                                                                    | 2 つのカラムが同じセルに重なる                                 | 成立   |
-| A3  | Alloy | `A3_Dense`                    | `gridCol` は 1..k、各 `gridCol` の中の `gridRow` は 1..m の連番                                                                         | `buildGroups` から落ちて表示されないカラムが出る、空き列が残る | 成立   |
-| A4  | Alloy | `A4_ExternalDataDirNotShared` | Rust の再検証を通った復元内容なら、外部カラムのデータフォルダ（`column-<id>`）を出力どうしでも既存カラムとも共有しない（id は縛らない） | 別のカラムとログイン状態を共有する                             | 成立   |
-| A5  | Alloy | `A5_RelativeOrderKept`        | 入力での左右・上下の関係を保つ                                                                                                          | 復元後のカラムの並びが崩れる                                   | 成立   |
+| ID  | 道具  | 性質                          | 約束                                                                                                                                               | 破れたときの害                                                 | 現状   |
+| --- | ----- | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- | ------ |
+| R1  | Quint | `R1_RestoreNotOverwritten`    | 復元前に積まれた保存が、`apply_restore` の書いた内容を古い内容で上書きしない                                                                       | 復元したはずの設定が古い設定に戻る                             | 成立   |
+| R2  | Quint | `R2_NoSilentDrop`             | 復元の直前に要求された保存が、黙って捨てられない                                                                                                   | 復元前の最後の変更が消える                                     | 成立   |
+| R3  | Quint | `R3_QuiescentConsistent`      | 復元・保存・アカウント操作がすべて終わったら、ディスクとメモリが一致する                                                                           | アカウントの追加・再認証の結果が次の起動で消える               | 成立   |
+| R4  | Quint | `R4_FlagReleased`             | 復元していなければ `restoreInProgress` は立っていない                                                                                              | 以後の保存・自動更新・アカウント追加がすべて止まる             | 成立   |
+| D1  | Quint | `D1_NeverDeleteActive`        | 削除予定の再実行は、使用中のフォルダを削除しない                                                                                                   | 生きているアカウント・外部カラムのログイン情報が消える         | 成立   |
+| D2  | Quint | `D2_NoLostPending`            | 持ち主を消したのにディスクに残るフォルダは、削除予定に必ず載っている                                                                               | Cookie を含むフォルダが二度と削除されない                      | 成立\* |
+| D3  | Quint | `D3_StartupCleanupRuns`       | 起動の準備ができ、復元中でなければ、起動時の削除は済んでいる                                                                                       | 削除予定がその起動では処理されない                             | 成立   |
+| D4  | Quint | `D4_AddingRecorded`           | 追加中（ログイン済みで未登録）の保存先は削除予定に載っている                                                                                       | 途中でアプリを閉じると Cookie を含むフォルダが残る             | 成立   |
+| D5  | Quint | `D5_ActiveNotPending`         | 使用中のフォルダは削除予定に載っていない                                                                                                           | プリセットが参照しているログイン情報が、後の起動で消える       | 成立\* |
+| D6  | Quint | `D6_NothingLeftBehind`        | 起動時の掃除が済んだ後は、使わないフォルダは消えているか、削除予定に載っている（以前の版が記録せずに残したもの、復元で使われなくなったものを含む） | 復元のたびにログイン情報が端末に残る                           | 成立   |
+| A1  | Alloy | `A1_PayloadAcceptedByRust`    | TS が組み立てた復元内容は、Rust の再検証（`check_column_reference`）を必ず通る（`newId` が新しい id を返す前提）                                   | 正しい復元が拒否される                                         | 成立   |
+| A2  | Alloy | `A2_CellsUnique`              | 同じ列（本体・各プリセット）の中で `(gridCol, gridRow)` が重ならない                                                                               | 2 つのカラムが同じセルに重なる                                 | 成立   |
+| A3  | Alloy | `A3_Dense`                    | `gridCol` は 1..k、各 `gridCol` の中の `gridRow` は 1..m の連番                                                                                    | `buildGroups` から落ちて表示されないカラムが出る、空き列が残る | 成立   |
+| A4  | Alloy | `A4_ExternalDataDirNotShared` | Rust の再検証を通った復元内容なら、外部カラムのデータフォルダ（`column-<id>`）を出力どうしでも既存カラムとも共有しない（id は縛らない）            | 別のカラムとログイン状態を共有する                             | 成立   |
+| A5  | Alloy | `A5_RelativeOrderKept`        | 入力での左右・上下の関係を保つ                                                                                                                     | 復元後のカラムの並びが崩れる                                   | 成立   |
 
 \* D2 と D5 は、起動時に読んだ予定に使用中のフォルダが紛れ込まない場合（`currentNoStray` など）のシナリオで調べている。紛れ込みがある場合（`current`）の D2 は、以前は 4 手で反例が出たが、再実行が 1 件ごとに予定から外すようになってからは 6 手以内に反例が無い（2026-12-26 に手で実行。シナリオには入れていない）。D5 は、紛れ込みがあれば定義上成り立たない。
 
@@ -85,7 +86,7 @@ Apalache はポート 8822 でサーバーを開くので、`check.mjs`（や `q
 | `replaceColumnsAndRecreate(apply)` の `applyRestoredSettings` と `finally` の `finishRestore`                                                              | `RecreateAndFinish`                                |
 | `finishRestore` の、`restoreInProgress` 解除後に抑止した保存を 1 回やり直す `saveSettings`（拒否の経路も同じ）                                             | `finishSave`                                       |
 
-### `model/Cleanup.qnt`（D1〜D5）
+### `model/Cleanup.qnt`（D1〜D6）
 
 | コード（関数）                                                                                                                                                                                                                                                                  | アクション                                                |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
@@ -98,6 +99,10 @@ Apalache はポート 8822 でサーバーを開くので、`check.mjs`（や `q
 | `accountWindowFlows.ts` `deleteUnusedDataDirectory`（名前入力の取りやめ・ログインウィンドウを閉じる）                                                                                                                                                                           | `AddCancelStart` / `AddCancelFinish`                      |
 | 同 `reauthOnDesktop` の `beginAddingDataDirectory`（新しい保存先）/ 取りやめ・失敗・不一致・アカウントが無いとき / `applyDesktopReauthResult` の `updateAccount` → `commitAddingDataDirectory` → `retireDataDirectory`（同じ同期の中） / 全カラムの作り直し後の古い保存先の削除 | `AddStart` / `AddCancel*` / `ReauthSwitch` / `AddCancel*` |
 | `useAppStore.ts` `loadPreset` の `withoutRestoredColumnDirectories`（`set…` / `add…` / `loadSettings` でも同じ関数で外す）                                                                                                                                                      | `ColumnRestore`（`revive-*` のシナリオ）                  |
+| `external_leftovers.rs` `collect_at_startup`（`setup` での候補の確定）                                                                                                                                                                                                          | `init` の `found`                                         |
+| `usePendingDataDirectoryCleanup.ts` の `scheduleUnreferencedExternalDirectories`（参照の再確認 → 前回の残りの印 → 削除予定。モデルは `take_…` の await を分けない）                                                                                                             | `startupEffect` の `swept`                                |
+| `useColumnAddition.ts` のフォルダの作成（`get_external_column_data_directory`）から `addColumn` まで                                                                                                                                                                            | `ColumnAddStart` / `ColumnAddFinish`                      |
+| `backup.ts` `performRestore` の置き換えと、完了後の `deleteUnreferencedExternalData`                                                                                                                                                                                            | `RestoreReplace` / `ColumnDropFinish`                     |
 | 再実行の `isAddingDataDirectory`（追加・再認証の途中は消さず予定に残す。コードは 1 件ごと、モデルは開始時にまとめて判定）                                                                                                                                                       | `startRetry` の `kept`                                    |
 | `useAccountRemoval.ts` `retryPendingDataDirectoryDeletions` の開始と、使用中で飛ばす判定（飛ばした分はその場で予定から外す）                                                                                                                                                    | `startRetry`（`ManualRetry`）                             |
 | 同 削除の `await` が返る手。消せたら、その 1 件だけをその場で予定から外す（`forget`。失敗と、作り直されうる分は何もしない）                                                                                                                                                     | `RetryStep`                                               |
@@ -111,7 +116,7 @@ Apalache はポート 8822 でサーバーを開くので、`check.mjs`（や `q
 
 モデルに無い経路: アカウントの削除（`confirmRemoval`）の確認中・削除中に再認証が完了して、保存先が替わる場合。`removeAccount` の直前にストアの保存先を読み直し、替わっていれば削除予定へ載せてから登録を消し、その後に削除する。単体テスト（`useAccounts.test.ts`）で確かめている。
 
-モデルに無い経路: プリセットの読み込み・削除で参照が無くなった外部カラムの削除（`useAppStore.ts` `deleteOrphanedExternalData`）。`useColumnRemoval` と違い、持ち主を消して保存した**後に**フォルダを消すので、その間（最大で約 1 秒）にアプリが終了すると予定に載らずに残る。順番を逆にすると、保存できなかったときに参照中のデータを失う。
+モデルに無い経路: プリセットの読み込み・削除で参照が無くなった外部カラムの削除（`useAppStore.ts` `deleteOrphanedExternalData`。復元の後に呼ぶ分は `RestoreReplace`）。`useColumnRemoval` と違い、持ち主を消して保存した**後に**フォルダを消すので、その間（最大で約 1 秒）にアプリが終了すると予定に載らずに残る（後の起動の掃除が見つけて消す）。順番を逆にすると、保存できなかったときに参照中のデータを失う。
 
 ### `model/RestorePayload.als`（A1〜A5）
 
@@ -168,6 +173,8 @@ Apalache はポート 8822 でサーバーを開くので、`check.mjs`（や `q
 | `mutation-forget-on-retry`        | 再実行で、この起動で手放したフォルダを予定に残す処理                        | D2   |
 | `mutation-keep-revived`           | 戻った外部カラムのフォルダを予定から外す処理                                | D5   |
 | `mutation-keep-leftover`          | 戻った外部カラムのフォルダの「前回の残り」の印を消す処理                    | D2   |
+| `mutation-keep-replaced`          | 復元で使われなくなったフォルダを消す処理                                    | D6   |
+| `mutation-late-scan`              | 掃除の候補を、画面が動き始める前に決めること                                | D1   |
 | `mutation-replace-all`            | 再実行が、消せた 1 件ごとに予定から外すこと（最後に失敗した分で置き換える） | D2   |
 | `Mut_NoRowTiebreak_A2`            | gridRow が同値のときの入力順（安定ソート）                                  | A2   |
 | `Mut_KeepExternalAccount_A1`      | 外部カラムの `accountId` を新しい id に合わせる処理                         | A1   |
@@ -180,7 +187,7 @@ Apalache はポート 8822 でサーバーを開くので、`check.mjs`（や `q
 調べた範囲（成立はこの範囲のモデルについての結果）:
 
 - Restore: 14 手以内のすべての順序。cfg の変更 2 回、アカウント操作 2 回、復元は 1 回ずつ何度でも（手数の範囲で）
-- Cleanup: フォルダ 3 個、10 手以内のすべての順序（アカウント追加・再認証・プリセットでの復活を含むシナリオ `adding-*` / `mutation-*-adding*` / `reappear-adding-*` / `mutation-forget-*` / `revive-*` / `mutation-keep-*` は 6 手以内。10 手では `verify` が 50 分でも終わらなかった）。削除の成否は毎回非決定。別の操作が割り込めるのは削除の await の間だけ
+- Cleanup: フォルダ 3 個、10 手以内のすべての順序（アカウント追加・再認証・プリセットでの復活を含むシナリオ `adding-*` / `mutation-*-adding*` / `reappear-adding-*` / `mutation-forget-*` / `revive-*` / `sweep-*` / `mutation-keep-*` / `mutation-late-scan` は 6 手以内。10 手では `verify` が 50 分でも終わらなかった）。削除の成否は毎回非決定。別の操作が割り込めるのは削除の await の間だけ
 - RestorePayload: 本体＋プリセット 2 列、カラム 5 個、id 7 個、整数 4 ビット（-8..7、overflow する例は除く）。A3 は 1 列・4 カラム（列の連番は整数の個数の推論が重いため。列どうしは独立）
 
 前提:
@@ -190,6 +197,7 @@ Apalache はポート 8822 でサーバーを開くので、`check.mjs`（や `q
 - 新しいフォルダの ID は毎回新しい。手放したフォルダが再び使われるのは、プリセットの読み込みで外部カラムが戻るときだけ（`ColumnRestore`。`revive-*` 以外のシナリオには含めない）。削除を送ってから結果が返るまで（最大で約 1 秒）に戻る場合は扱わない。このときは、戻ったカラムのログイン情報が消えうる。起動時に読んだ予定には使用中のフォルダが紛れ込みうる（`current`。以前の版が残した場合への備え。外部カラムの分は、設定の読み込み時に外れる）
 - `newId`（`crypto.randomUUID`）は既存とも互いとも重ならない（A1 の前提としてだけ置く。A4 は置かない）
 - 起動時の effect と手動の再実行が同時に走る場合は扱わない（`Ready` は再実行中なら済んだものとする）
+- 候補を受け取る await の間に復元が始まると、その起動では掃除しない（次の起動に回す）。D6 はこの場合を扱わない
 - 保存の `invoke` が失敗する場合、`settingsSaveBlocked` は扱わない
 
 含まないもの: 自動リロード・カラム切り替えの `restoreInProgress` ガード、WebView の再生成の中身、Rust のストア層の並行保存（`verify-settings-persistence`）、退避ファイル（snapshot）の世代管理、ACL（`acl_contract.rs` の契約テストが実ファイルを全量検査している）

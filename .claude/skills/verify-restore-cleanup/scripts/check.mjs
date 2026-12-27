@@ -37,6 +37,7 @@ const D2 = "D2_NoLostPending";
 const D3 = "D3_StartupCleanupRuns";
 const D4 = "D4_AddingRecorded";
 const D5 = "D5_ActiveNotPending";
+const D6 = "D6_NothingLeftBehind";
 
 // expect: null = 違反なし。性質名 = その違反が出る（記録済みの指摘、または壊しの検出）
 // step: 次の状態を作るアクション（省略時は step。壊しを別のアクションで表すときに使う）
@@ -274,6 +275,46 @@ const QUINT = [
     inv: [D2],
     steps: 6,
     expect: D2,
+  },
+  {
+    name: "sweep-guard",
+    file: "Cleanup.qnt",
+    main: "sweep",
+    inv: [D1],
+    steps: 6,
+    expect: null,
+  },
+  {
+    name: "sweep-nothing-left",
+    file: "Cleanup.qnt",
+    main: "sweep",
+    inv: [D6],
+    steps: 6,
+    expect: null,
+  },
+  {
+    name: "sweep-not-pending",
+    file: "Cleanup.qnt",
+    main: "sweep",
+    inv: [D5],
+    steps: 6,
+    expect: null,
+  },
+  {
+    name: "mutation-keep-replaced",
+    file: "Cleanup.qnt",
+    main: "mutKeepReplaced",
+    inv: [D6],
+    steps: 6,
+    expect: D6,
+  },
+  {
+    name: "mutation-late-scan",
+    file: "Cleanup.qnt",
+    main: "mutLateScan",
+    inv: [D1],
+    steps: 6,
+    expect: D1,
   },
 ];
 
