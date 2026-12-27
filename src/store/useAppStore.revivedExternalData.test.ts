@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { IPC_COMMANDS } from "@/constants/ipc";
 import { useAccountRemoval } from "@/hooks/useAccountRemoval";
 import { useColumnRemoval } from "@/hooks/useColumnRemoval";
+import type { ExternalDataOutcome } from "@/services/externalColumn";
 import {
   DEFAULT_COLUMN_SETTINGS,
   DEFAULT_GLOBAL_SETTINGS,
@@ -57,7 +58,7 @@ function setup(columns: Column[], pendingDirs: string[] = []) {
   });
 }
 
-/** 削除の要求への応答を差し替える。Linux では消せてもパスを返す（作り直されうるため） */
+/** 削除の要求への応答を差し替える */
 function onDelete(respond: () => Promise<unknown>) {
   mockInvoke.mockImplementation(async (cmd, args) => {
     if (cmd === IPC_COMMANDS.GET_EXTERNAL_COLUMN_DATA_DIRECTORY) {
@@ -73,10 +74,21 @@ function onDelete(respond: () => Promise<unknown>) {
   });
 }
 
+/** 使うことを知らせたカラム */
+const heldIds = () =>
+  mockInvoke.mock.calls
+    .filter(([cmd]) => cmd === IPC_COMMANDS.GET_EXTERNAL_COLUMN_DATA_DIRECTORY)
+    .map(([, args]) => (args as { columnId: string }).columnId);
+
 const deleteCalls = () =>
   mockInvoke.mock.calls.filter(
     ([cmd]) => cmd === IPC_COMMANDS.DELETE_EXTERNAL_COLUMN_DATA,
   );
+
+const outcomeOf = (id: string, outcome: ExternalDataOutcome) => ({
+  directory: dirOf(id),
+  outcome,
+});
 
 function renderColumnRemoval() {
   const { result } = renderHook(() =>
@@ -114,7 +126,7 @@ describe("プリセットで戻した外部サイトカラムのデータフォ�
   beforeEach(() => {
     vi.clearAllMocks();
     recordLeftoverDataDirectories([], [], []);
-    onDelete(async () => null);
+    onDelete(async () => outcomeOf("x", "deleted"));
   });
 
   it("戻したカラムのフォルダは削除予定から外れ、別のプリセットへ移っても載らない", () => {
@@ -134,16 +146,76 @@ describe("プリセットで戻した外部サイトカラムのデータフォ�
   });
 
   it("削除の完了を待つ間に戻したカラムのフォルダは、完了後も削除予定に入らない", async () => {
-    let finish!: (dir: string) => void;
+    let finish!: (result: ReturnType<typeof outcomeOf>) => void;
     onDelete(() => new Promise((resolve) => (finish = resolve)));
     setup([external("x")]);
     const removed = renderColumnRemoval()("x");
     await vi.waitFor(() => expect(deleteCalls()).toHaveLength(1));
 
     store().loadPreset("with-x");
-    finish(dirOf("x"));
+    finish(outcomeOf("x", "mayReappear"));
     await removed;
 
+    expect(pending()).toEqual([]);
+  });
+
+  it("戻したカラムのフォルダを使うことを、WebView の作成を待たずに知らせる", () => {
+    setup([external("y")]);
+    mockInvoke.mockClear();
+    store().loadPreset("with-x");
+    expect(heldIds()).toEqual(["x"]);
+  });
+
+  it("使い続けるカラムについては知らせない", () => {
+    setup([external("x")]);
+    mockInvoke.mockClear();
+    store().loadPreset("with-x");
+    expect(heldIds()).toEqual([]);
+  });
+
+  it("バックアップの復元で戻したカラムも、使うことをすぐに知らせる", () => {
+    setup([external("y")]);
+    mockInvoke.mockClear();
+    store().applyRestoredSettings({
+      accounts: [],
+      columns: [external("x")],
+      globalSettings: DEFAULT_GLOBAL_SETTINGS,
+    });
+    expect(heldIds()).toEqual(["x"]);
+  });
+
+  it("削除を取りやめたとき、別のプリセットへ移った後でも削除予定に載せない", async () => {
+    let finish!: (result: ReturnType<typeof outcomeOf>) => void;
+    onDelete(() => new Promise((resolve) => (finish = resolve)));
+    setup([external("x")]);
+    const removed = renderColumnRemoval()("x");
+    await vi.waitFor(() => expect(deleteCalls()).toHaveLength(1));
+
+    store().loadPreset("with-x");
+    store().loadPreset("without-x");
+    finish(outcomeOf("x", "kept"));
+    await removed;
+
+    expect(pending()).toEqual([]);
+  });
+
+  it("削除を取りやめたとき、戻してまた閉じたカラムの削除予定は残る", async () => {
+    const finish: ((result: ReturnType<typeof outcomeOf>) => void)[] = [];
+    onDelete(() => new Promise((resolve) => finish.push(resolve)));
+    setup([external("x")]);
+    const remove = renderColumnRemoval();
+    const first = remove("x");
+    await vi.waitFor(() => expect(finish).toHaveLength(1));
+    store().loadPreset("with-x");
+    const second = remove("x");
+    await vi.waitFor(() => expect(finish).toHaveLength(2));
+
+    finish[0](outcomeOf("x", "kept"));
+    await first;
+    expect(pending()).toEqual([dirOf("x")]);
+
+    finish[1](outcomeOf("x", "deleted"));
+    await second;
     expect(pending()).toEqual([]);
   });
 
@@ -193,7 +265,7 @@ describe("プリセットで戻した外部サイトカラムのデータフォ�
       }
       // 閉じたカラムのフォルダは消せずに残る
       if (cmd === IPC_COMMANDS.DELETE_EXTERNAL_COLUMN_DATA) {
-        return Promise.resolve(dirOf("x"));
+        return Promise.resolve(outcomeOf("x", "failed"));
       }
       return base(cmd, args);
     });

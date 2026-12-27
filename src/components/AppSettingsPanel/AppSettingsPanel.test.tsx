@@ -2273,21 +2273,84 @@ describe("AppSettingsPanel 削除保留データフォルダの再実行", () =>
     const onRetryDataDirectoryDeletion = vi
       .fn()
       .mockResolvedValue({ remaining: 0 });
-    render(
+    const panel = (count: number) => (
       <AppSettingsPanel
         {...defaultProps}
-        pendingDataDirectoryDeletionCount={1}
+        pendingDataDirectoryDeletionCount={count}
         onRetryDataDirectoryDeletion={onRetryDataDirectoryDeletion}
-      />,
+      />
     );
+    const { rerender } = render(panel(1));
     openCategory("メンテナンス");
     fireEvent.click(
       screen.getByRole("button", { name: "データフォルダの削除を再実行" }),
     );
     expect(onRetryDataDirectoryDeletion).toHaveBeenCalledTimes(1);
+    rerender(panel(0));
     expect(
       await screen.findByText("データフォルダを削除しました"),
     ).toBeInTheDocument();
+  });
+
+  it("全件成功して残りが0件になっても成功の表示は残り、設定を開き直すと消える", async () => {
+    const panel = (count: number) => (
+      <AppSettingsPanel
+        {...defaultProps}
+        pendingDataDirectoryDeletionCount={count}
+        onRetryDataDirectoryDeletion={vi
+          .fn()
+          .mockResolvedValue({ remaining: 0 })}
+      />
+    );
+    const { rerender, unmount } = render(panel(2));
+    openCategory("メンテナンス");
+    fireEvent.click(
+      screen.getByRole("button", { name: "データフォルダの削除を再実行" }),
+    );
+    // 1 件ずつ予定から外れるので、結果が出る前に 0 件になる
+    rerender(panel(0));
+    expect(screen.getByRole("button", { name: "削除中..." })).toBeDisabled();
+
+    expect(
+      await screen.findByText("データフォルダを削除しました"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/削除できなかった/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "データフォルダの削除を再実行" }),
+    ).not.toBeInTheDocument();
+
+    unmount();
+    render(panel(0));
+    openCategory("メンテナンス");
+    expect(
+      screen.queryByText("データフォルダを削除しました"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("成功した後に別の削除に失敗したら、件数と再実行に戻る", async () => {
+    const panel = (count: number) => (
+      <AppSettingsPanel
+        {...defaultProps}
+        pendingDataDirectoryDeletionCount={count}
+        onRetryDataDirectoryDeletion={vi
+          .fn()
+          .mockResolvedValue({ remaining: 0 })}
+      />
+    );
+    const { rerender } = render(panel(1));
+    openCategory("メンテナンス");
+    fireEvent.click(
+      screen.getByRole("button", { name: "データフォルダの削除を再実行" }),
+    );
+    rerender(panel(0));
+    await screen.findByText("データフォルダを削除しました");
+    rerender(panel(1));
+    expect(
+      screen.getByRole("button", { name: "データフォルダの削除を再実行" }),
+    ).toBeEnabled();
+    expect(
+      screen.queryByText("データフォルダを削除しました"),
+    ).not.toBeInTheDocument();
   });
 
   it("再実行して一部失敗すると残数の失敗メッセージが表示される", async () => {
@@ -4296,16 +4359,18 @@ describe("AppSettingsPanel デザイン原則（アクセシビリティ）", ()
     });
 
     it("データフォルダの削除に成功したときは成功の記号が付く", async () => {
-      render(
+      const panel = (count: number) => (
         <AppSettingsPanel
           {...defaultProps}
-          pendingDataDirectoryDeletionCount={1}
-        />,
+          pendingDataDirectoryDeletionCount={count}
+        />
       );
+      const { rerender } = render(panel(1));
       openCategory("メンテナンス");
       fireEvent.click(
         screen.getByRole("button", { name: "データフォルダの削除を再実行" }),
       );
+      rerender(panel(0));
       await screen.findByText("データフォルダを削除しました");
       expect(markOf("データフォルダを削除しました")).toHaveAttribute(
         "data-kind",

@@ -104,7 +104,10 @@ describe("どこからも参照されなくなった外部サイトカラムの�
   it("消せなかったフォルダは削除予定に登録される", async () => {
     mockInvoke.mockImplementation(async (cmd) =>
       cmd === IPC_COMMANDS.DELETE_EXTERNAL_COLUMN_DATA
-        ? "/data/external_columns/column-gone"
+        ? {
+            directory: "/data/external_columns/column-gone",
+            outcome: "failed",
+          }
         : undefined,
     );
     setup([], [preset("p1", [external("gone")])]);

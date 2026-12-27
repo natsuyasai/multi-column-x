@@ -1,6 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
+import { platform } from "@tauri-apps/plugin-os";
 import { renderHook, act } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import i18n from "@/i18n";
 import { OFFSCREEN } from "../constants/ipc";
 import {
   recordColumnBuild,
@@ -14,7 +16,9 @@ import {
 import { useAppStore } from "../store/useAppStore";
 import type { Account, Column } from "../types";
 import { DEFAULT_COLUMN_SETTINGS, DEFAULT_GLOBAL_SETTINGS } from "../types";
+import { useAccountNoticeReceiver } from "./accountNoticeChannel";
 import { resetColumnRebuildQueue } from "./columnRebuildQueue";
+import type { AccountNotice } from "./useAccounts";
 import { useColumns } from "./useColumns";
 import { useSettingsApplyHandlers } from "./useSettingsApplyHandlers";
 
@@ -34,13 +38,14 @@ vi.mock("@tauri-apps/plugin-os", () => ({
 // resolveColumnDataDirectory は内部で invoke（IPC）を呼ぶため、実際の挙動を
 // 模したデフォルト実装でモックする（既存アカウント検索ロジックのテストは維持しつつ、
 // external カラムのテストではこのモックを上書きして解決済みパスを返させる）。
-vi.mock("../services/externalColumn", () => ({
+vi.mock("../services/externalColumn", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../services/externalColumn")>()),
   isExternalColumn: vi.fn((column: Column) => column.pageType === "external"),
   resolveColumnDataDirectory: vi.fn(
     async (column: Column, accounts: Account[]) =>
       accounts.find((a) => a.id === column.accountId)?.dataDirectory,
   ),
-  deleteExternalColumnData: vi.fn(async () => null),
+  deleteExternalColumnData: vi.fn(),
 }));
 
 // calculateGridBounds のテストは src/lib/gridLayout.test.ts へ移動した
@@ -1472,6 +1477,7 @@ describe("useColumns desktop recreateColumnWebview", () => {
 });
 
 describe("useColumns handleRemoveColumn external", () => {
+  const directory = "/app/external_columns/column-col-external";
   const mockInvoke = vi.mocked(invoke);
 
   function makeColumn(overrides: Partial<Column> & Pick<Column, "id">): Column {
@@ -1489,10 +1495,17 @@ describe("useColumns handleRemoveColumn external", () => {
     };
   }
 
+  afterEach(() => {
+    vi.mocked(platform).mockReturnValue("windows");
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     mockInvoke.mockResolvedValue(undefined);
-    mockDeleteExternalColumnData.mockResolvedValue(null);
+    mockDeleteExternalColumnData.mockResolvedValue({
+      directory,
+      outcome: "deleted",
+    });
     useAppStore.setState({
       accounts: [],
       columns: [
@@ -1549,34 +1562,60 @@ describe("useColumns handleRemoveColumn external", () => {
     ).toEqual([]);
   });
 
-  it("削除関数がnullを返したとき削除保留に登録しない", async () => {
-    mockDeleteExternalColumnData.mockResolvedValue(null);
+  /** 外部カラムを閉じて、削除予定と、出た案内を返す */
+  async function removeExternalColumn() {
+    const notices: AccountNotice[] = [];
+    renderHook(() =>
+      useAccountNoticeReceiver((notice) => notices.push(notice)),
+    );
     const { result } = renderHook(() => useColumns());
-
     await act(async () => {
       await result.current.handleRemoveColumn("col-external");
     });
+    const { columns, globalSettings } = useAppStore.getState();
+    expect(columns.map((c) => c.id)).toEqual(["col-home"]);
+    return { pending: globalSettings.pendingDataDirectoryDeletions, notices };
+  }
 
-    expect(
-      useAppStore.getState().globalSettings.pendingDataDirectoryDeletions,
-    ).toEqual([]);
-  });
+  it.each([
+    ["deleted", []],
+    ["mayReappear", [directory]],
+    ["kept", []],
+  ] as const)(
+    "削除の結果が %s のときは案内を出さず、削除予定は %j になる",
+    async (outcome, pending) => {
+      mockDeleteExternalColumnData.mockResolvedValue({ directory, outcome });
+      expect(await removeExternalColumn()).toEqual({ pending, notices: [] });
+    },
+  );
 
-  it("削除関数がパスを返したとき削除保留に登録しカラム自体は削除される", async () => {
-    const undeleted = "/app/external_columns/column-col-external";
-    mockDeleteExternalColumnData.mockResolvedValue(undeleted);
-    const { result } = renderHook(() => useColumns());
+  it.each([
+    ["windows", "columns:notice.removeFailedMessage"],
+    // この起動で手放したフォルダは、Linux の設定画面からは再実行できない
+    ["linux", "columns:notice.removeFailedRetryOnLaunchMessage"],
+  ] as const)(
+    "データを消せなかったときは削除予定に載せて案内する（%s）",
+    async (name, message) => {
+      // 描画の時点から Linux にすると、カラムの独立ウィンドウの処理まで動く
+      mockDeleteExternalColumnData.mockImplementation(async () => {
+        vi.mocked(platform).mockReturnValue(name);
+        return { directory, outcome: "failed" };
+      });
+      expect(await removeExternalColumn()).toEqual({
+        pending: [directory],
+        notices: [
+          {
+            title: i18n.t("columns:notice.removeFailedTitle"),
+            message: i18n.t(message),
+          },
+        ],
+      });
+    },
+  );
 
-    await act(async () => {
-      await result.current.handleRemoveColumn("col-external");
-    });
-
-    expect(
-      useAppStore.getState().globalSettings.pendingDataDirectoryDeletions,
-    ).toContain(undeleted);
-    expect(
-      useAppStore.getState().columns.some((c) => c.id === "col-external"),
-    ).toBe(false);
+  it("削除を頼めなかったときも案内する", async () => {
+    mockDeleteExternalColumnData.mockRejectedValue("ipc error");
+    expect((await removeExternalColumn()).notices).toHaveLength(1);
   });
 });
 

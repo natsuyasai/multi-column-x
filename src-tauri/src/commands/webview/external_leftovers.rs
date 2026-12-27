@@ -10,6 +10,7 @@ use tauri::Manager;
 use tauri_plugin_store::StoreExt;
 
 use super::column::{EXTERNAL_COLUMNS_DIR, EXTERNAL_COLUMN_DIR_PREFIX};
+use super::external_deletion::name_before_deletion;
 use crate::commands::settings::{parse_stored_settings, ParsedSettings};
 use crate::commands::settings_file::{
     read_all_generations, SettingsRecovery, SettingsRecoveryState, APP_SETTINGS_KEY, SETTINGS_FILE,
@@ -29,9 +30,38 @@ pub(crate) fn collect_at_startup<R: tauri::Runtime>(
             .try_state::<SettingsRecoveryState>()
             .and_then(|state| state.0.lock().ok()?.clone());
         let stored = app.store(SETTINGS_FILE).ok()?.get(APP_SETTINGS_KEY);
-        find_unreferenced(&app_data, recovery.as_ref(), stored)
+        let mut found = find_half_deleted(&app_data);
+        found.extend(find_unreferenced(&app_data, recovery.as_ref(), stored).unwrap_or_default());
+        Some(found)
     };
     ExternalLeftovers(Mutex::new(found().unwrap_or_default()))
+}
+
+/// `external_columns` にあるフォルダのうち、カラム ID（名前から接頭辞を除いたもの）が条件に合うものを返す。
+fn external_dirs(app_data: &Path, matches: impl Fn(&str) -> bool) -> Option<Vec<PathBuf>> {
+    let entries = std::fs::read_dir(app_data.join(EXTERNAL_COLUMNS_DIR)).ok()?;
+    let found = entries
+        .filter_map(Result::ok)
+        // リンクはたどらない（file_type はリンク先を見ない）
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+        .filter(|entry| {
+            entry
+                .file_name()
+                .to_str()
+                .and_then(|name| name.strip_prefix(EXTERNAL_COLUMN_DIR_PREFIX))
+                .is_some_and(&matches)
+        })
+        .map(|entry| entry.path())
+        .collect();
+    Some(found)
+}
+
+/// 削除の途中で終了して残ったフォルダを返す。名前を変えた後なので、設定がどうであっても、もう使われない。
+fn find_half_deleted(app_data: &Path) -> Vec<PathBuf> {
+    external_dirs(app_data, |id| {
+        name_before_deletion(id).is_some_and(|id| uuid::Uuid::try_parse(id).is_ok())
+    })
+    .unwrap_or_default()
 }
 
 /// どの世代の設定にも ID が現れない、外部サイトカラムのデータフォルダを返す。判定できなければ None。
@@ -57,21 +87,9 @@ fn find_unreferenced(
     // 解析せずに文字列として探すので、壊れていても、参照の種類が増えても漏れない
     let generations = read_all_generations(app_data).ok()?;
     let is_mentioned = |id: &str| generations.iter().any(|text| text.contains(id));
-    let found = std::fs::read_dir(app_data.join(EXTERNAL_COLUMNS_DIR))
-        .ok()?
-        .filter_map(Result::ok)
-        // リンクはたどらない（file_type はリンク先を見ない）
-        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
-        .filter(|entry| {
-            let name = entry.file_name();
-            let id = name
-                .to_str()
-                .and_then(|name| name.strip_prefix(EXTERNAL_COLUMN_DIR_PREFIX));
-            id.is_some_and(|id| uuid::Uuid::try_parse(id).is_ok() && !is_mentioned(id))
-        })
-        .map(|entry| entry.path())
-        .collect();
-    Some(found)
+    external_dirs(app_data, |id| {
+        uuid::Uuid::try_parse(id).is_ok() && !is_mentioned(id)
+    })
 }
 
 /// 起動時に見つけた、参照されていない外部サイトカラムのデータフォルダを返す。2 回目以降は空
@@ -125,7 +143,8 @@ fn is_unreferenced_on_disk(app_data: &Path, column_id: &str) -> bool {
 pub(crate) fn forget_session(app_data: &Path, data_dir: &Path) -> Result<(), String> {
     let column_id = data_dir
         .file_name()
-        .and_then(|name| name.to_str()?.strip_prefix(EXTERNAL_COLUMN_DIR_PREFIX));
+        .and_then(|name| name.to_str()?.strip_prefix(EXTERNAL_COLUMN_DIR_PREFIX))
+        .map(|id| name_before_deletion(id).unwrap_or(id));
     match column_id {
         Some(id) if is_unreferenced_on_disk(app_data, id) => {
             crate::android_bridge::schedule_profile_deletion(id)
@@ -195,6 +214,18 @@ mod tests {
     #[test]
     fn どこからも参照されないフォルダだけを見つける() {
         let fixture = Fixture::new();
+        assert_eq!(fixture.find(), Some(vec![fixture.dir(OLD)]));
+    }
+
+    #[test]
+    fn 削除の途中で残ったフォルダは設定にidが現れても見つける() {
+        let fixture = Fixture::new();
+        let left = fixture.dir(&format!("{PRESET}.deleting-0123"));
+        for dir in [&left, &fixture.dir("memo.deleting-0123")] {
+            fs::create_dir(dir).unwrap();
+        }
+        assert_eq!(find_half_deleted(fixture.0.path()), [left]);
+        // 参照されないフォルダの方には混ざらない
         assert_eq!(fixture.find(), Some(vec![fixture.dir(OLD)]));
     }
 

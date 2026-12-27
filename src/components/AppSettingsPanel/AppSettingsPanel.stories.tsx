@@ -341,6 +341,21 @@ export const PendingDataDirectoryDeletion: Story = {
     pendingDataDirectoryDeletionCount: 1,
     onRetryDataDirectoryDeletion: fn(async () => ({ remaining: 0 })),
   },
+  // アプリと同じく、消せたら件数を 0 にする
+  render: function Render(args) {
+    const [count, setCount] = useState(args.pendingDataDirectoryDeletionCount);
+    return (
+      <AppSettingsPanel
+        {...args}
+        pendingDataDirectoryDeletionCount={count}
+        onRetryDataDirectoryDeletion={async () => {
+          const result = await args.onRetryDataDirectoryDeletion();
+          setCount(result.remaining);
+          return result;
+        }}
+      />
+    );
+  },
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
     await openCategory(canvas, "メンテナンス");

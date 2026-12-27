@@ -5,7 +5,11 @@ import { IPC_COMMANDS } from "../constants/ipc";
 import { sortByOrder } from "../lib/columnOrder";
 import { isExternalColumnDataDirectory } from "../lib/dataDirectoryGuard";
 import { logError } from "../lib/log";
-import { deleteExternalColumnData } from "../services/externalColumn";
+import {
+  deleteExternalColumnData,
+  keepExternalColumnData,
+  needsLaterDeletion,
+} from "../services/externalColumn";
 import type {
   Account,
   ApiRateLimitBucket,
@@ -204,7 +208,8 @@ function createRestoreSlice(set: SetState, get: GetState) {
       saveDeferredDuringRestore = false;
       void get().saveSettings();
     },
-    applyRestoredSettings: (settings: AppSettings) =>
+    applyRestoredSettings: (settings: AppSettings) => {
+      keepExternalColumnData(get().columns, settings.columns);
       set(({ globalSettings: current }) => ({
         columns: sortByOrder(settings.columns.map(migrateColumn)),
         globalSettings: {
@@ -217,7 +222,8 @@ function createRestoreSlice(set: SetState, get: GetState) {
           hardwareVideoDecodeEnabled: current.hardwareVideoDecodeEnabled,
           h264DownloadPromptDismissed: current.h264DownloadPromptDismissed,
         },
-      })),
+      }));
+    },
   } satisfies Partial<AppStore>;
 }
 
@@ -440,12 +446,14 @@ async function deleteOrphanedExternalData(
     state.globalSettings.presets,
   );
   for (const id of ids) {
-    const undeleted = await deleteExternalColumnData(id).catch((e) => {
+    const result = await deleteExternalColumnData(id).catch((e) => {
       logError("deleteOrphanedExternalData")(e);
       return null;
     });
     // 使用中などで消せなかったフォルダは次回起動時に消す
-    if (undeleted) get().addPendingDataDirectoryDeletion(undeleted);
+    if (result && needsLaterDeletion(result.outcome)) {
+      get().addPendingDataDirectoryDeletion(result.directory);
+    }
   }
 }
 
@@ -486,6 +494,7 @@ function createPresetActions(set: SetState, get: GetState) {
           ),
         },
       }));
+      keepExternalColumnData(before, columns);
       void deleteOrphanedExternalData(get, before, get().saveSettings());
     },
 

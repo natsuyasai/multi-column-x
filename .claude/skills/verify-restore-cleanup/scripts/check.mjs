@@ -38,6 +38,7 @@ const D3 = "D3_StartupCleanupRuns";
 const D4 = "D4_AddingRecorded";
 const D5 = "D5_ActiveNotPending";
 const D6 = "D6_NothingLeftBehind";
+const D7 = "D7_NeverDeleteReferenced";
 
 // expect: null = 違反なし。性質名 = その違反が出る（記録済みの指摘、または壊しの検出）
 // step: 次の状態を作るアクション（省略時は step。壊しを別のアクションで表すときに使う）
@@ -315,6 +316,38 @@ const QUINT = [
     inv: [D1],
     steps: 6,
     expect: D1,
+  },
+  {
+    name: "mutation-no-keep",
+    file: "Cleanup.qnt",
+    main: "mutNoKeep",
+    inv: [D1],
+    steps: 6,
+    expect: D1,
+  },
+  {
+    name: "unsaved-switch",
+    file: "Cleanup.qnt",
+    main: "unsaved",
+    inv: [D7],
+    steps: 6,
+    expect: null,
+  },
+  {
+    name: "unsaved-recorded",
+    file: "Cleanup.qnt",
+    main: "unsaved",
+    inv: [D4],
+    steps: 6,
+    expect: null,
+  },
+  {
+    name: "mutation-ignore-unsaved",
+    file: "Cleanup.qnt",
+    main: "mutIgnoreUnsaved",
+    inv: [D7],
+    steps: 6,
+    expect: D7,
   },
 ];
 

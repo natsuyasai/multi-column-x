@@ -1,16 +1,20 @@
 // src/hooks/useColumnRemoval.ts
 // カラム削除（WebView 破棄・external カラムの保存先削除・削除後の再配置）。useColumns の内部フック
 import { useCallback, useEffect } from "react";
+import i18n from "@/i18n";
 import { sortByOrder } from "@/lib/columnOrder";
+import { currentPlatformName } from "@/lib/extensionsSupport";
 import { logError } from "@/lib/log";
 import { removeColumnWebview } from "@/services/columnWebview";
 import {
   deleteExternalColumnData,
   isExternalColumn,
+  needsLaterDeletion,
   resolveColumnDataDirectory,
 } from "@/services/externalColumn";
 import { isColumnInStore, useAppStore } from "@/store/useAppStore";
 import type { Column } from "@/types";
+import { showAccountNotice } from "./accountNoticeChannel";
 import { mobileLayoutForViewport } from "./useMobileColumns";
 
 type ColumnsRemovingListener = (removedIds: string[]) => void;
@@ -56,9 +60,20 @@ interface ColumnRemovalDeps {
   getWindowStartId: () => string | null;
 }
 
+function showDeletionFailure(): void {
+  showAccountNotice({
+    title: i18n.t("columns:notice.removeFailedTitle"),
+    // Linux の設定画面は、この起動で手放したフォルダを再実行の対象に出さない
+    message:
+      currentPlatformName() === "linux"
+        ? i18n.t("columns:notice.removeFailedRetryOnLaunchMessage")
+        : i18n.t("columns:notice.removeFailedMessage"),
+  });
+}
+
 /**
  * external カラム専用の保存先ディレクトリを、WebView を破棄してから削除する
- * （WebView がフォルダを使用中のため）。失敗してもログのみ。
+ * （WebView がフォルダを使用中のため）。消せなければ利用者に知らせる。
  * カラムは先にストアから外れているので、途中でアプリが終了しても次回起動時に削除できるよう、
  * 削除予定に載せてから始め、消せたら外す。
  */
@@ -77,17 +92,19 @@ async function deleteExternalData(
   // 待つ間にプリセットの読み込みで戻ったカラムのデータは消さない
   if (isColumnInStore(column.id)) return;
   try {
-    const undeleted = await deleteExternalColumnData(column.id);
-    if (undeleted) {
-      // 消せなかった、または消しても作り直されうる（Linux）フォルダは次回起動時に削除する
-      addPendingDataDirectoryDeletion(undeleted);
-    } else if (directory) {
+    const { directory: target, outcome } = await deleteExternalColumnData(
+      column.id,
+    );
+    if (needsLaterDeletion(outcome)) addPendingDataDirectoryDeletion(target);
+    if (outcome === "deleted") {
       setPendingDataDirectoryDeletions((dirs) =>
-        dirs.filter((d) => d !== directory),
+        dirs.filter((d) => d !== target),
       );
     }
+    if (outcome === "failed") showDeletionFailure();
   } catch (e) {
     logError("handleRemoveColumn:deleteExternalColumnData")(e);
+    showDeletionFailure();
   }
 }
 
