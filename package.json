@@ -89,7 +89,7 @@
     "knip": "^6.55.0",
     "playwright": "^1.66.0",
     "prettier": "^3.10.2",
-    "sass-embedded": "^1.109.0",
+    "sass-embedded": "^2.2.0",
     "storybook": "^11.0.5",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.75.0",
