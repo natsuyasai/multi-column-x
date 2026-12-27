@@ -53,6 +53,10 @@ export const MaintenanceSections: React.FC<MaintenanceSectionsProps> = ({
   onRetryDataDirectoryDeletion,
 }) => {
   const { t } = useTranslation();
+  const hasPendingDeletion = pendingDataDirectoryDeletionCount > 0;
+  // 消せたものから予定を外れるので、すべて成功すると件数は先に 0 になる。結果を見せるまで節を残す
+  const deletionSucceeded =
+    !hasPendingDeletion && dataDirectoryDeletionRetryResult === "success";
   return (
     <>
       <section className={styles.section}>
@@ -69,28 +73,34 @@ export const MaintenanceSections: React.FC<MaintenanceSectionsProps> = ({
         </button>
       </section>
 
-      {pendingDataDirectoryDeletionCount > 0 && (
+      {(hasPendingDeletion ||
+        retryingDataDirectoryDeletion ||
+        deletionSucceeded) && (
         <section className={styles.section}>
           <h3 className={styles.sectionTitle}>
             {t("settings:info.dataDir.title")}
           </h3>
-          <p className={styles.hint}>
-            {t("settings:info.dataDir.pending", {
-              count: pendingDataDirectoryDeletionCount,
-            })}
-          </p>
-          <button
-            type="button"
-            className={styles.applyAllBtn}
-            onClick={onRetryDataDirectoryDeletion}
-            disabled={retryingDataDirectoryDeletion}
-          >
-            {retryingDataDirectoryDeletion
-              ? t("settings:info.dataDir.deleting")
-              : t("settings:info.dataDir.retry")}
-          </button>
-          {dataDirectoryDeletionRetryResult === "success" && (
+          {hasPendingDeletion && (
             <p className={styles.hint}>
+              {t("settings:info.dataDir.pending", {
+                count: pendingDataDirectoryDeletionCount,
+              })}
+            </p>
+          )}
+          {(hasPendingDeletion || retryingDataDirectoryDeletion) && (
+            <button
+              type="button"
+              className={styles.applyAllBtn}
+              onClick={onRetryDataDirectoryDeletion}
+              disabled={retryingDataDirectoryDeletion}
+            >
+              {retryingDataDirectoryDeletion
+                ? t("settings:info.dataDir.deleting")
+                : t("settings:info.dataDir.retry")}
+            </button>
+          )}
+          {deletionSucceeded && !retryingDataDirectoryDeletion && (
+            <p role="status" className={styles.hint}>
               <StatusMark kind="success" />
               {t("settings:info.dataDir.success")}
             </p>
