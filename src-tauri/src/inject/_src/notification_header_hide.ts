@@ -7,7 +7,8 @@
 
     const style = document.createElement("style");
     style.id = STYLE_ID;
-    style.textContent = `div:has(a[data-testid="settingsAppBar"][href="/settings/notifications"]):not(:has(nav[aria-label="通知タイムライン"])) { display: none !important; }`;
+    // 設定リンクを含む div のうち、タブ列やナビも含む外側の div は除く（aria-label は表示言語で変わるので使わない）
+    style.textContent = `div:has(a[data-testid="settingsAppBar"][href="/settings/notifications"]):not(:has(nav, [role="tablist"])) { display: none !important; }`;
     document.head.appendChild(style);
   }
 

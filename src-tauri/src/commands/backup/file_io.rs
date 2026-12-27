@@ -76,8 +76,16 @@ pub(crate) async fn save_backup_file(
         return Ok(false);
     };
     let path = path.into_path().map_err(io_error)?;
-    tokio::fs::write(&path, bytes).await.map_err(io_error)?;
+    tokio::task::spawn_blocking(move || write_backup(&path, &bytes))
+        .await
+        .map_err(io_error)??;
     Ok(true)
+}
+
+/// 書き終えてから保存先を置き換える。途中で失敗しても、上書き対象だった旧バックアップは残る。
+#[cfg(desktop)]
+fn write_backup(path: &Path, bytes: &[u8]) -> Result<(), BackupError> {
+    crate::video::staged_file::replace_with(path, bytes).map_err(io_error)
 }
 
 #[cfg(desktop)]
@@ -250,4 +258,25 @@ pub(crate) async fn pick_backup_file(
     };
     let _ = std::fs::remove_file(&temp);
     result
+}
+
+#[cfg(all(test, desktop))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn 既存のバックアップには直接書き込まず書き終えてから置き換える() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.mcxbackup.json");
+        std::fs::write(&path, b"old backup").unwrap();
+        // 元のファイルの実体を別名で残し、直接書き込まれたかを調べる
+        let original = dir.path().join("original");
+        std::fs::hard_link(&path, &original).unwrap();
+
+        assert!(write_backup(&path, b"new").is_ok());
+
+        assert_eq!(std::fs::read(&path).unwrap(), b"new");
+        assert_eq!(std::fs::read(&original).unwrap(), b"old backup");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
 }

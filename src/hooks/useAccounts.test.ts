@@ -8,6 +8,7 @@ import { IPC_EVENTS } from "../constants/ipc";
 import { useAppStore } from "../store/useAppStore";
 import { DEFAULT_COLUMN_SETTINGS } from "../types";
 import type { Column } from "../types";
+import { isAddingDataDirectory } from "./accountWindowFlows";
 import { useAccounts } from "./useAccounts";
 
 function makeColumn(overrides: Partial<Column> & Pick<Column, "id">): Column {
@@ -27,6 +28,9 @@ function makeColumn(overrides: Partial<Column> & Pick<Column, "id">): Column {
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(),
 }));
+
+const mockPlatform = vi.hoisted(() => vi.fn(() => "windows"));
+vi.mock("@tauri-apps/plugin-os", () => ({ platform: mockPlatform }));
 
 // listen に渡されたコールバックを捕捉して手動発火できるようにする
 const listenCallbacks = new Map<
@@ -559,6 +563,29 @@ describe("useAccounts confirmRemoval（カラム削除・削除保留の記録�
     });
 
     expect(result.current.accountNotice?.title).toBe("アカウントの削除");
+  });
+
+  it("Linux で保存先の削除に失敗したときは、設定画面ではなく次の起動での自動削除を案内する", async () => {
+    // Linux の設定画面は、この起動で手放したフォルダを再実行の対象に出さない
+    mockPlatform.mockReturnValue("linux");
+    setupAccountsAndColumns();
+    mockInvoke.mockImplementation(async (cmd) => {
+      if (cmd === "delete_account_data") throw new Error("locked");
+      return undefined;
+    });
+    const { result } = renderHook(() => useAccounts());
+
+    act(() => {
+      result.current.removeAccount("acc-1");
+    });
+    await act(async () => {
+      await result.current.confirmRemoval();
+    });
+    mockPlatform.mockReturnValue("windows");
+
+    expect(result.current.accountNotice?.message).toBe(
+      "アカウントのデータフォルダを削除できませんでした。次にアプリを起動したときに、自動でもう一度削除します。",
+    );
   });
 
   it("保存先の削除に成功したときは通知されず再実行対象に記録されない", async () => {
@@ -1248,6 +1275,41 @@ describe("useAccounts (desktop reauth)", () => {
     expect(result.current.accountNotice).toBeNull();
   });
 
+  it("再認証後の旧保存先が作り直されうるときは、削除できても削除保留リストに記録され通知は表示されない", async () => {
+    useAppStore.setState({
+      accounts: [makeReauthAccount("123")],
+      isMobile: false,
+      globalSettings: {
+        ...useAppStore.getState().globalSettings,
+        pendingDataDirectoryDeletions: [],
+      },
+    });
+    mockInvoke.mockImplementation(async (cmd) => {
+      if (cmd === "reauth_account_window") return reauthWindowResult;
+      if (cmd === "delete_account_data") return true;
+      return undefined;
+    });
+    const { result } = renderHook(() =>
+      useAccounts(vi.fn().mockResolvedValue(undefined)),
+    );
+
+    await act(async () => {
+      const reauthPromise = result.current.startReauth("acc-1");
+      await flushMicrotasks();
+      fireListenEvent(IPC_EVENTS.ACCOUNT_REAUTH_COMPLETE, {
+        accountId: "acc-1",
+        xUserId: "123",
+        newDataDirectory: NEW_DATA_DIRECTORY,
+      });
+      await reauthPromise;
+    });
+
+    expect(
+      useAppStore.getState().globalSettings.pendingDataDirectoryDeletions,
+    ).toEqual([OLD_DATA_DIRECTORY]);
+    expect(result.current.accountNotice).toBeNull();
+  });
+
   it("再認証後の保存先の削除に成功したとき削除保留リストには何も追加されない", async () => {
     useAppStore.setState({
       accounts: [makeReauthAccount("123")],
@@ -1512,6 +1574,221 @@ describe("useAccounts (desktop reauth)", () => {
       ),
     ).toHaveLength(1);
   });
+});
+
+describe("useAccounts 再認証の保存先と削除予定", () => {
+  const pending = () =>
+    useAppStore.getState().globalSettings.pendingDataDirectoryDeletions;
+  const deletedDirs = () =>
+    mockInvoke.mock.calls
+      .filter(([cmd]) => cmd === "delete_account_data")
+      .map(([, args]) => (args as { dataDirectory: string }).dataDirectory);
+  /** Linux と同じく、消せても作り直されうる（true）か */
+  let mayReappear: boolean;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mayReappear = false;
+    mockInvoke.mockImplementation(async (cmd) => {
+      if (cmd === "reauth_account_window") return reauthWindowResult;
+      if (cmd === "delete_account_data") return mayReappear;
+      return undefined;
+    });
+    useAppStore.setState({
+      accounts: [makeReauthAccount("123")],
+      columns: [],
+      isMobile: false,
+      settingsSaveBlocked: false,
+      settingsSaveFailed: false,
+      settingsLoadNotice: null,
+      restoreInProgress: false,
+      globalSettings: {
+        ...useAppStore.getState().globalSettings,
+        pendingDataDirectoryDeletions: [],
+      },
+    });
+  });
+
+  /** 再認証の画面を開いたところまで進める。戻り値で完了を待つ */
+  async function openReauth(reload?: () => Promise<void>) {
+    const { result } = renderHook(() => useAccounts(reload));
+    let done: Promise<void> = Promise.resolve();
+    await act(async () => {
+      done = result.current.startReauth("acc-1");
+      await flushMicrotasks();
+    });
+    return { result, done };
+  }
+
+  const completeLogin = () =>
+    fireListenEvent(IPC_EVENTS.ACCOUNT_REAUTH_COMPLETE, {
+      accountId: "acc-1",
+      xUserId: "123",
+    });
+
+  it("ログイン画面を開いている間、新しい保存先は削除予定に載り、再実行では消えない", async () => {
+    const { result, done } = await openReauth();
+    expect(pending()).toEqual([NEW_DATA_DIRECTORY]);
+    expect(isAddingDataDirectory(NEW_DATA_DIRECTORY)).toBe(true);
+
+    await act(async () => {
+      await result.current.retryPendingDataDirectoryDeletions();
+    });
+    expect(deletedDirs()).toEqual([]);
+    expect(pending()).toEqual([NEW_DATA_DIRECTORY]);
+
+    await act(async () => {
+      fireDestroyedEvent("reauth-acc-1");
+      await done;
+    });
+    expect(deletedDirs()).toEqual([NEW_DATA_DIRECTORY]);
+    expect(pending()).toEqual([]);
+  });
+
+  it("全カラムを作り直している間、古い保存先は削除予定に載り、再実行では消えない", async () => {
+    const reload = createDeferred<void>();
+    const { result, done } = await openReauth(() => reload.promise);
+    await act(async () => {
+      completeLogin();
+      await flushMicrotasks();
+    });
+    expect(pending()).toEqual([OLD_DATA_DIRECTORY]);
+    expect(isAddingDataDirectory(OLD_DATA_DIRECTORY)).toBe(true);
+    await act(async () => {
+      await result.current.retryPendingDataDirectoryDeletions();
+    });
+    expect(deletedDirs()).toEqual([]);
+
+    await act(async () => {
+      reload.resolve();
+      await done;
+    });
+    expect(deletedDirs()).toEqual([OLD_DATA_DIRECTORY]);
+    expect(pending()).toEqual([]);
+  });
+
+  describe("切り替えた設定を保存できなかったとき", () => {
+    /** save_settings の結果を順に決める（尽きたら成功） */
+    function failSaves(count: number) {
+      const base = mockInvoke.getMockImplementation()!;
+      let left = count;
+      mockInvoke.mockImplementation(async (cmd, args) => {
+        if (cmd === "save_settings" && left-- > 0) throw new Error("disk full");
+        return base(cmd, args);
+      });
+    }
+
+    it("古い保存先を消さず、この起動の再実行でも消さない", async () => {
+      const { result, done } = await openReauth(async () => {});
+      failSaves(Infinity);
+      await act(async () => {
+        completeLogin();
+        await done;
+      });
+      await act(async () => {
+        await result.current.retryPendingDataDirectoryDeletions();
+      });
+
+      expect(deletedDirs()).toEqual([]);
+      expect(pending()).toEqual([OLD_DATA_DIRECTORY]);
+      expect(useAppStore.getState().accounts[0].dataDirectory).toBe(
+        NEW_DATA_DIRECTORY,
+      );
+    });
+
+    it("保存し直して成功すれば、古い保存先を消す", async () => {
+      const reload = createDeferred<void>();
+      const { done } = await openReauth(() => reload.promise);
+      failSaves(Infinity);
+      await act(async () => {
+        completeLogin();
+        await flushMicrotasks();
+      });
+      mockInvoke.mockImplementation(async (cmd) =>
+        cmd === "delete_account_data" ? false : undefined,
+      );
+      await act(async () => {
+        reload.resolve();
+        await done;
+      });
+      expect(deletedDirs()).toEqual([OLD_DATA_DIRECTORY]);
+      expect(pending()).toEqual([]);
+    });
+
+    it("バックアップの復元中で保存していないときも、古い保存先を消さない", async () => {
+      const { done } = await openReauth(async () => {});
+      await act(async () => {
+        useAppStore.getState().beginRestore();
+        completeLogin();
+        await done;
+      });
+      expect(deletedDirs()).toEqual([]);
+      expect(pending()).toEqual([OLD_DATA_DIRECTORY]);
+      act(() => useAppStore.getState().finishRestore());
+    });
+  });
+
+  it("全カラムの作り直しに失敗しても、古い保存先を削除する", async () => {
+    const { done } = await openReauth(async () => {
+      throw new Error("reload failed");
+    });
+    await act(async () => {
+      completeLogin();
+      await done;
+    });
+    expect(deletedDirs()).toEqual([OLD_DATA_DIRECTORY]);
+    expect(isAddingDataDirectory(OLD_DATA_DIRECTORY)).toBe(false);
+  });
+
+  it("ログイン画面を開いたままアカウントを削除したら、ログインの完了後に新しい保存先を消す", async () => {
+    const reload = vi.fn().mockResolvedValue(undefined);
+    const { result, done } = await openReauth(reload);
+    act(() => result.current.removeAccount("acc-1"));
+    await act(async () => {
+      await result.current.confirmRemoval();
+    });
+    await act(async () => {
+      completeLogin();
+      await done;
+    });
+
+    expect(mockInvoke).toHaveBeenCalledWith("close_window", {
+      label: "reauth-acc-1",
+    });
+    expect(deletedDirs()).toEqual([OLD_DATA_DIRECTORY, NEW_DATA_DIRECTORY]);
+    expect(pending()).toEqual([]);
+    expect(reload).not.toHaveBeenCalled();
+    expect(result.current.accountNotice).toBeNull();
+  });
+
+  it.each([
+    ["消せる環境では消えて予定に残らない", false, []],
+    [
+      "作り直されうる環境では消したうえで予定に残る",
+      true,
+      [NEW_DATA_DIRECTORY],
+    ],
+  ])(
+    "削除の確認中に再認証が完了したアカウントの新しい保存先は、%s",
+    async (_, reappears, expected) => {
+      mayReappear = reappears;
+      const { result, done } = await openReauth(async () => {});
+      act(() => result.current.removeAccount("acc-1"));
+      await act(async () => {
+        completeLogin();
+        await done;
+      });
+      await act(async () => {
+        await result.current.confirmRemoval();
+      });
+
+      expect(useAppStore.getState().accounts).toEqual([]);
+      expect(deletedDirs()).toContain(NEW_DATA_DIRECTORY);
+      expect(pending().filter((dir) => dir === NEW_DATA_DIRECTORY)).toEqual(
+        expected,
+      );
+    },
+  );
 });
 
 describe("useAccounts (mobile reauth)", () => {

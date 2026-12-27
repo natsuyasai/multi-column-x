@@ -18,6 +18,18 @@ describe("AccountNameDialog", () => {
     expect(screen.getByLabelText("アカウント名")).toHaveValue("アカウント 1");
   });
 
+  it("アカウント名は100文字を超えて入力できない", () => {
+    render(
+      <AccountNameDialog
+        defaultValue="アカウント1"
+        title="アカウント名を入力"
+        onSubmit={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("textbox")).toHaveAttribute("maxlength", "100");
+  });
+
   it("確定でonSubmitに入力値が渡される", () => {
     const onSubmit = vi.fn();
     render(

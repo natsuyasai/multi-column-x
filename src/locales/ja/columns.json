@@ -18,6 +18,7 @@
       "custom": "カスタムURL",
       "external": "外部URL（アカウント非依存）"
     },
+    "accountRequiredHint": "ほかの種類は、アカウントを追加すると選べます。",
     "homeTabName": "タブ名（任意）",
     "homeTabNamePlaceholder": "例: フォロー中",
     "searchQuery": "検索クエリ",
@@ -26,6 +27,7 @@
     "listIdPlaceholder": "例: 1234567890",
     "url": "URL",
     "urlPlaceholder": "https://x.com/...",
+    "urlInvalid": "http または https の URL を入力してください（{{max}}文字まで）。",
     "externalHint": "アカウントに依存しない専用セッションで開きます。カスタムCSS以外の設定は無効になります。",
     "label": "表示名（任意）",
     "labelPlaceholder": "例: 仕事用",
@@ -49,5 +51,12 @@
     "reloadPage": "ページを再読み込み",
     "settings": "設定",
     "close": "カラムを閉じる"
+  },
+  "notice": {
+    "addFailedTitle": "カラムの追加",
+    "addFailedMessage": "カラムを表示できませんでした。再読み込みするか、追加し直してください。",
+    "removeFailedTitle": "カラムの削除",
+    "removeFailedMessage": "外部サイトのカラムのデータフォルダを削除できませんでした。アプリ設定の「データフォルダの削除を再実行」から後で削除できます。",
+    "removeFailedRetryOnLaunchMessage": "外部サイトのカラムのデータフォルダを削除できませんでした。次にアプリを起動したときに、自動でもう一度削除します。"
   }
 }

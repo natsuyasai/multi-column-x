@@ -14,6 +14,13 @@ import { isColumnInStore } from "@/store/useAppStore";
 import { useAutoReloadStore } from "@/store/useAutoReloadStore";
 import type { Account, Column } from "@/types";
 
+/** 起動時のカラムの作成に失敗したとき、作り直すまでの待ち時間 */
+const CREATE_RETRY_DELAY_MS = 1000;
+
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 /**
  * アクティブカラムを末尾に並べ替えた配列を返す（他の相対順は保つ）。
  * Kotlin 側 activeColumnWebViewId は最後の showColumnWebView で決まるため、
@@ -186,12 +193,23 @@ export function createMobileColumnCreator({
           accounts,
         );
         if (dataDirectory === undefined) return;
-        const layout = getLayout();
-        const createBounds =
-          bounds ?? layout[column.id] ?? orderLayout[column.id];
-        await createColumnWebview(column, dataDirectory, createBounds).catch(
-          logError("restoreMobileColumns:createColumnWebview"),
-        );
+        const currentBounds = () =>
+          getLayout()[column.id] ?? orderLayout[column.id];
+        let createBounds = bounds ?? currentBounds();
+        try {
+          await createColumnWebview(column, dataDirectory, createBounds);
+        } catch (error) {
+          logError("restoreMobileColumns:createColumnWebview")(error);
+          // 端末の処理が詰まると、作成は時間切れで取り消される。起動時の作成はほかに機会が無く、
+          // 空白のまま残るため 1 回だけ作り直す。何度も失敗するカラムで残りの作成を止めない
+          await wait(CREATE_RETRY_DELAY_MS);
+          if (!isColumnInStore(column.id)) return;
+          // 待つ間に選択が変わったかもしれないため、いまの配置で作る
+          createBounds = currentBounds();
+          await createColumnWebview(column, dataDirectory, createBounds).catch(
+            logError("restoreMobileColumns:retryCreateColumnWebview"),
+          );
+        }
         // 作成中にダイアログが開いた場合、ダイアログ側の退避は作成前（存在しない WebView）に
         // 当たって空振りしている。表示位置で作ったこのカラムをここで退避し直す。
         const offscreen = getOffscreenLayout?.()[column.id];

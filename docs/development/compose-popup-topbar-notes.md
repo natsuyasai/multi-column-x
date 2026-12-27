@@ -10,14 +10,22 @@
 
 - プログラムから確実に破棄する経路（置換・失敗時フォールバック・アプリ終了）は `destroy()` を使うこと。
 - `prevent_close` を使う常駐ウィンドウを新設したら、`src-tauri/src/lib.rs` のメインウィンドウ `CloseRequested` ハンドラ（`on_main_window_close_requested`）に明示 `destroy()` を必ず追加すること。忘れると不可視ウィンドウが残りアプリプロセスが終了しなくなる。
-- ポップアップ（`popup-`）は `prevent_close` を使わない独立 `WebviewWindow` のため `close()` で閉じる（`destroy()` は不要）。メイン終了時の後始末は純粋関数 `windows_to_close_on_main_exit`（`src-tauri/src/lib.rs`）で決める。コンポーズは全 OS で destroy、ポップアップは全デスクトップ OS で close、カラムは Linux のみ close（Windows/macOS は子 WebView）。
+- ポップアップ（`popup-`）は `prevent_close` を使わない独立 `WebviewWindow` のため `close()` で閉じる（`destroy()` は不要）。メイン終了時の後始末は純粋関数 `windows_to_close_on_main_exit`（`src-tauri/src/lib.rs`）で決める。コンポーズは全 OS で destroy、ポップアップは全デスクトップ OS で close、拡張機能ページ（`extension-`）とアカウント追加・再認証（`add-account-`）も同じく close、カラムは Linux のみ close（Windows/macOS は子 WebView）。
 - 公式設定ポップアップの閉鎖通知の誤発火を防ぐため、追跡解除（`official_settings_popup_label = None`）はポップアップを閉じる前に行うこと（契約テストあり）。
+
+## 投稿ウィンドウの二重生成の防止
+
+「使い回すか作り直すかの判定」から「登録」までの間、`AppState::lock_compose_creation` を持ち続ける。`AppState.compose` のロックは生成中に放す必要があり（持ったままだと、メインスレッドの同期コマンドと互いに待つ）、それだけでは重なった操作が両方とも「常駐なし」と判定して 2 つ作る。アカウント切替も同じロックを取り、待っている間に自分が常駐でなくなっていれば作らずに断る。ウィンドウの生成はメインスレッドの処理を待つので、**メインスレッドでこのロックを取らないこと**。
 
 ## ウィンドウ位置・サイズ永続化
 
 - 実際に起きた事故と教訓: 当初案は `settings["globalSettings"]["windowBounds"]` のみを書き換える JSON 直接パッチ方式（他フィールド非破壊）だったが、実装過程で `AppSettingsData` 構造体に一度デシリアライズしてから再シリアライズする read-modify-write 方式に変わった。これが「フロント側の非同期 `saveSettings` 完了前にウィンドウを閉じると、直前のカラム設定（customCSS・NGワードなど）が古いスナップショットで上書き消失する」という実バグを引き起こしている（修正コミット: ウィンドウ終了時の `windowBounds` 保存を他フィールド非破壊にする対応）。
   - **教訓**: `CloseRequested` ハンドラで設定を保存する処理は、フロント側の非同期保存とレース条件になり得るため、対象フィールドのみを触るピンポイント更新（`merge_window_bounds` のような純粋関数）にすること。構造体経由のフル書き戻しは、他プロセス・他タイミングの書き込みと競合して危険。
 - 起動時のウィンドウ位置復元は `available_monitors()` と照合し、保存位置がどのモニター矩形にも収まっていなければ位置復元をスキップする（マルチモニター構成を解除したときに画面外へ飛ぶのを防ぐため）。サイズは `max(600, ...)` / `max(400, ...)` で最小値をクランプする。
+
+- 保存するのは、メインウィンドウの `CloseRequested`・`relaunch_app`・更新のインストール前（`save_window_state`）の3か所。再起動と更新は `CloseRequested` を通らない。Windows の更新は、updater プラグインがインストーラの起動直後に `std::process::exit(0)` するため `relaunch_app` にも到達しない。
+  - ポップアップの記憶は終了時の処理（`record_on_main_exit`）を使い、「終了中」の印が立つ。`save_window_state` は更新が失敗して使い続ける場合に備えて印を戻す。
+  - `save_window_state` は、ダウンロードとインストールの間に呼ぶ（`updater.ts` が `download()` と `install()` を分けている理由）。`downloadAndInstall()` の前に呼ぶと、ダウンロード中に動かした位置が残らない。
 
 ### inner / outer の使い分け（再起動で枠分大きくなる問題）
 
@@ -28,6 +36,7 @@
 ## ポップアップ（投稿・アカウントセッション切り替え）
 
 - Tauri v2 の `WebviewWindow` は作成後に `data_directory` を変更できない。そのためポップアップのアカウント（セッション）切り替えは「現在ウィンドウを `close()` → 同位置・同サイズで新ウィンドウを再作成」という設計になっている。同種のセッション切り替え UI を今後作る際は必ずこの制約に当たる。
+- **切替後に `target_href`（読み込み後に自動でクリックするリンク）を渡すのは、写真・動画のページだけ。** 投稿の個別ページなどにはページ自身へのリンク（投稿時刻）があり、現在の URL をそのまま渡すと「クリック → 読み込み → クリック」を約 0.4 秒ごとに繰り返す。
 - ツールバー高さ（40px）は inject 側の定数（`popup_toolbar.ts` の `TOOLBAR_HEIGHT`）と、コンポーズウィンドウの高さ（`compose.rs` の `COMPOSE_WINDOW_HEIGHT` = コンテンツ 540px + ツールバー 40px）の**両方にマジックナンバーとして重複**している。ツールバー高さを変更する場合は両方を同期する必要があり、キーボードショートカット追加時の複数箇所同期と同種のデグレしやすいポイント。`popup_toolbar_space.ts` は高さを定数で持たず、`window.__mcxReserveToolbarSpace(toolbar, TOOLBAR_HEIGHT, addEndSpace)` の引数で受け取るので、重複箇所は増えていない。
 - ツールバーは inject スクリプト（`popup_toolbar.ts`）が DOM の下端に `position: fixed; bottom: 0; z-index: 99999` で注入する方式。これは同一 WebView 内への注入なので z-index が機能する。親子 WebView 間で z-index が機能しない（`CLAUDE.md` 記載）話とは別の話であり、混同しないこと。
 
@@ -149,4 +158,3 @@ TopBar のカラム並び替え（dnd-kit によるドラッグ）の詳細は [
 - 記憶は `CloseRequested`（`close()` 経由のセッション切替・Esc を含む）で、閉じる時点のモードを読んで行う。最小化・最大化・全画面では記憶しない。アプリ終了時は最後にフォーカスしたポップアップ 1 つだけを先に記憶し、終了中フラグで個々の閉鎖での上書きを止める。
 - 復元は `visible(false)` で作成 → `set_position(Physical)` → `set_size(Physical)` → `show()`（builder の論理値だと混在 DPI でずれるため）。画面外判定は `window_geometry::is_on_any_monitor`（メインウィンドウの復元と共通）、下限 400x300 論理 px は記憶位置のモニターの倍率で換算する。
 - 保存の書き手が増えるため、`save_store_atomically` は写しの取得を `SAVE_LOCK` の内側で行う（`settings-file-crash-safety-notes.md`）。
-- 既存の `get_popup_bounds` は物理値を論理値として渡しており、倍率 100% 以外で 50px 内側にならない。本機能では直していない（「従来どおり」の挙動を変えないため）。

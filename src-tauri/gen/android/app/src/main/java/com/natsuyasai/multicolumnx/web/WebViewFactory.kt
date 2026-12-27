@@ -15,7 +15,9 @@ import com.natsuyasai.multicolumnx.account.WebViewProfiles
 import com.natsuyasai.multicolumnx.account.getCookieProfileName
 import com.natsuyasai.multicolumnx.account.needsCookieFallback
 import com.natsuyasai.multicolumnx.account.parseCookieString
+import com.natsuyasai.multicolumnx.account.writeXCookies
 import com.natsuyasai.multicolumnx.popup.PopupHelperSlot
+import com.natsuyasai.multicolumnx.util.isOpenableExternally
 import java.io.File
 
 /**
@@ -68,6 +70,8 @@ class WebViewFactory(
     wv.settings.javaScriptEnabled = true
     wv.settings.domStorageEnabled = true
     wv.settings.setSupportMultipleWindows(true)
+    // 意図的に、期限切れのキャッシュも通信より優先して使う（再起動後の読み込みを速くするため）。
+    // 詳細: docs/development/android-notes.md「カラムとポップアップのキャッシュ」
     wv.settings.cacheMode = WebSettings.LOAD_CACHE_ELSE_NETWORK
     if (!profileApplied) {
       // api.x.com は x.com とは別ホストのため、サードパーティ Cookie 送信を許可する。
@@ -80,7 +84,8 @@ class WebViewFactory(
       // http/https サイトを開き、その上にも popup_toolbar（閉じる・アカウント切替 UI）が
       // この init script で描画されるため、X 系オリジンに絞るとツールバーが消えて閉じられなくなる。
       // ネイティブブリッジは別途 addWebMessageListener で X 系オリジンに限定している（BridgeOrigins.kt）。
-      WebViewCompat.addDocumentStartJavaScript(wv, initScript, setOf("*"))
+      // iframe でも動く API のため、トップフレーム以外では何もしないように包む。
+      WebViewCompat.addDocumentStartJavaScript(wv, topFrameOnly(initScript), setOf("*"))
     }
     return ConfiguredWebView(wv, profileApplied)
   }
@@ -132,23 +137,26 @@ class WebViewFactory(
 
     val cookieManager = CookieManager.getInstance()
     cookieManager.removeAllCookies {
-      for (cookie in cookies) {
-        cookieManager.setCookie("https://x.com", cookie)
-        cookieManager.setCookie("https://twitter.com", cookie)
-      }
+      writeXCookies(cookieManager, cookies)
       cookieManager.flush()
       Log.d(TAG, "setCookieForAccount: set cookies for $accountId")
       onComplete()
     }
   }
 
-  // 指定 URL をシステムデフォルトブラウザで開く。
+  // 指定 URL（許可したスキームのみ）をシステムデフォルトのブラウザなどで開く。
   private fun openUrlInBrowser(url: String) {
+    // 新しいウィンドウのリンク（ExternalLinkWebChromeClient）からも呼ばれるため、ここでも確かめる
+    if (!isOpenableExternally(url)) {
+      Log.w(TAG, "openUrlInBrowser: ignored a url with a disallowed scheme")
+      return
+    }
+    // 例外のメッセージには URL が含まれるため、種類だけを記録する
     try {
       val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
       context.startActivity(intent)
     } catch (e: Exception) {
-      Log.w(TAG, "openUrlInBrowser: failed to open $url: ${e.message}")
+      Log.w(TAG, "openUrlInBrowser: failed: ${e.javaClass.simpleName}")
     }
   }
 

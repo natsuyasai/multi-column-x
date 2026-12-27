@@ -149,6 +149,24 @@ describe("inject/mobile_area_hide のapplyHeaderHeightSync", () => {
     expect(header.style.height).toBe("40px");
   });
 
+  it("DOMの変化が続いていても最大500msほどで再適用される", async () => {
+    const header = addHeader();
+    const tablist = addTablist(40);
+    await importMobileAreaHide();
+    Object.defineProperty(tablist, "offsetHeight", {
+      value: 60,
+      configurable: true,
+    });
+
+    const startedAt = performance.now();
+    while (performance.now() - startedAt < 900) {
+      document.body.appendChild(document.createElement("div"));
+      await wait(20);
+    }
+
+    expect(header.style.height).toBe("60px");
+  });
+
   it("setup経由でMutationObserverによるDOM変化時にも再適用される", async () => {
     const header = addHeader();
     const tablist = addTablist(40);
@@ -272,9 +290,11 @@ describe("inject/mobile_area_hide のapplyLayersHide", () => {
       hideTweetInputEnabled: false,
       hideHeaderEnabled: false,
     } as MultiColumnXConfig;
-    window.__multiColumnX.applyLayersHide!();
+    document.body.appendChild(document.createElement("div"));
 
-    expect(composeButton.style.display).toBe("");
+    await vi.waitFor(() => {
+      expect(composeButton.style.display).toBe("");
+    });
   });
 
   it("hideHeaderEnabledがtrueからfalseに変わったとき、非表示にしていたヘッダー要素を再表示する", async () => {
@@ -288,18 +308,11 @@ describe("inject/mobile_area_hide のapplyLayersHide", () => {
       hideTweetInputEnabled: false,
       hideHeaderEnabled: false,
     } as MultiColumnXConfig;
-    window.__multiColumnX.applyLayersHide!();
+    document.body.appendChild(document.createElement("div"));
 
-    expect(bottomBar.style.display).toBe("");
-  });
-
-  it("window.__multiColumnX.applyLayersHideが公開されている", async () => {
-    setConfig({ hideTweetInputEnabled: true, hideHeaderEnabled: true });
-    addLayersTarget();
-
-    await importMobileAreaHide();
-
-    expect(typeof window.__multiColumnX.applyLayersHide).toBe("function");
+    await vi.waitFor(() => {
+      expect(bottomBar.style.display).toBe("");
+    });
   });
 });
 
@@ -442,57 +455,5 @@ describe("inject/mobile_area_hide の狭い画面へ切り替えた後のレイ�
     await vi.waitFor(() => {
       expect(flexDirectionOf(parent)).toBe("column");
     });
-  });
-});
-
-describe("inject/mobile_area_hide の安全領域の余白の打ち消し", () => {
-  const SAFE_AREA_STYLE_ID = "multi-column-x-safe-area-reset-style";
-  const SAFE_AREA_VARIABLES = [
-    "--safe-area-top",
-    "--safe-area-right",
-    "--safe-area-bottom",
-    "--safe-area-left",
-  ];
-
-  beforeEach(() => {
-    document.head.innerHTML = "";
-    document.body.innerHTML = "";
-    delete window.__multiColumnXConfig;
-  });
-
-  afterEach(() => {
-    createdObservers.forEach((observer) => observer.disconnect());
-    createdObservers.clear();
-  });
-
-  it("安全領域の4変数を0pxに上書きするstyleが1本挿入される", async () => {
-    await importMobileAreaHide();
-
-    const styles = document.querySelectorAll(`#${SAFE_AREA_STYLE_ID}`);
-
-    expect(styles).toHaveLength(1);
-    for (const name of SAFE_AREA_VARIABLES) {
-      expect(styles[0].textContent).toContain(`${name}:0px !important`);
-    }
-  });
-
-  it("ページの内容が変化してもstyleは重複して挿入されない", async () => {
-    await importMobileAreaHide();
-
-    document.body.appendChild(document.createElement("div"));
-    await new Promise((resolve) => setTimeout(resolve, 200));
-
-    expect(document.querySelectorAll(`#${SAFE_AREA_STYLE_ID}`)).toHaveLength(1);
-  });
-
-  it("設定値に依存せず挿入される", async () => {
-    window.__multiColumnXConfig = {
-      hideTweetInputEnabled: false,
-      hideHeaderEnabled: false,
-    } as typeof window.__multiColumnXConfig;
-
-    await importMobileAreaHide();
-
-    expect(document.getElementById(SAFE_AREA_STYLE_ID)).not.toBeNull();
   });
 });

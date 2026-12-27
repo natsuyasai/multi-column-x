@@ -5,6 +5,16 @@
     "empty": "No accounts",
     "nameLabel": "Account name",
     "changeColor": "Change color to {{color}}",
+    "colorName": {
+      "blue": "blue",
+      "yellow": "yellow",
+      "green": "green",
+      "purple": "purple",
+      "red": "red",
+      "lightBlue": "light blue",
+      "teal": "teal",
+      "gray": "gray"
+    },
     "cancel": "Cancel",
     "save": "Save",
     "setDefaultTitle": "Set as the default account for posting",
@@ -24,7 +34,9 @@
   },
   "noAccounts": {
     "message": "Add an account first",
-    "openManager": "Open account manager"
+    "openManager": "Open account manager",
+    "addExternalColumn": "Add an external URL column",
+    "close": "Close"
   },
   "defaultName": "Account {{n}}",
   "notice": {
@@ -33,6 +45,9 @@
     "reauthMismatch": "You signed in with a different account from the registered one, so the session was not updated.",
     "reauthSkipped": "This was the first re-authentication, so the identity check was skipped and the account identifier was recorded.",
     "removeFailedTitle": "Delete account",
-    "removeFailedMessage": "Could not delete the account's data folder. You can delete it later with “Retry deleting data folders” in the app settings."
+    "removeFailedMessage": "Could not delete the account's data folder. You can delete it later with “Retry deleting data folders” in the app settings.",
+    "removeFailedRetryOnLaunchMessage": "Could not delete the account's data folder. The app will try again automatically the next time it starts.",
+    "addFailedTitle": "Add account",
+    "addFailedMessage": "Could not add the account. Please try again."
   }
 }

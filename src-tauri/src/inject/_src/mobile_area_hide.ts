@@ -34,8 +34,6 @@
     }
   }
 
-  window.__multiColumnX = window.__multiColumnX || ({} as MultiColumnXAPI);
-
   const COMPOSE_LINK_SELECTOR = 'a[href="/compose/post"]';
 
   // #layers 配下の div のうち position:absolute の子要素を複数持つものを探し、
@@ -87,8 +85,6 @@
     }
   }
 
-  window.__multiColumnX.applyLayersHide = applyLayersHide;
-
   // header[role='banner'] の高さを div[role='tablist'] の高さに同期する
   function applyHeaderHeightSync(): void {
     const header = document.querySelector<HTMLElement>("header[role='banner']");
@@ -120,34 +116,30 @@
     document.head.appendChild(style);
   }
 
-  const SAFE_AREA_STYLE_ID = "multi-column-x-safe-area-reset-style";
-
-  // 刷新後の X は viewport-fit=cover と env(safe-area-inset-*) の変数（--safe-area-*）を
-  // body の余白・ヘッダの上余白・ページ高さに使う。Android の WebView はカラムが画面端に
-  // 無くてもステータスバー等の inset を報告するため、タブ列の上に空白が残る。
-  // 旧 X はこの変数を使っていなかった（事実上 0）ので、0 に上書きして旧版の位置へ戻す。
-  function applySafeAreaReset(): void {
-    if (document.getElementById(SAFE_AREA_STYLE_ID)) return;
-
-    const style = document.createElement("style");
-    style.id = SAFE_AREA_STYLE_ID;
-    style.textContent = `:root { --safe-area-top:0px !important; --safe-area-right:0px !important; --safe-area-bottom:0px !important; --safe-area-left:0px !important; }`;
-    document.head.appendChild(style);
-  }
-
   function apply(): void {
     applyNarrowLayoutFix();
-    applySafeAreaReset();
     applyTopNavHide();
     applyLayersHide();
     applyHeaderHeightSync();
   }
 
+  const APPLY_DELAY_MS = 100;
+  // DOM の変化が続いて後ろへ延び続けるときも、最初の変化からこの時間で必ず適用する
+  const APPLY_MAX_WAIT_MS = 500;
   let applyTimer: ReturnType<typeof setTimeout> | undefined;
+  let applyDeadline: number | null = null;
 
   function scheduleApply(): void {
+    const now = Date.now();
+    applyDeadline ??= now + APPLY_MAX_WAIT_MS;
     clearTimeout(applyTimer);
-    applyTimer = setTimeout(apply, 100);
+    applyTimer = setTimeout(
+      () => {
+        applyDeadline = null;
+        apply();
+      },
+      Math.max(0, Math.min(APPLY_DELAY_MS, applyDeadline - now)),
+    );
   }
 
   // 共有DOM監視ハブ(dom_observer.ts, window.__mcxDomObserver)経由でDOM変化を購読する。

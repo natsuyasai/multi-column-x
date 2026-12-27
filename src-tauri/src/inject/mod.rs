@@ -250,6 +250,7 @@ fn script_parts(params: &InitScriptParams) -> Vec<Cow<'static, str>> {
         Cow::Borrowed(keyboard_shortcut),
         Cow::Borrowed(sidebar_hide),
         Cow::Borrowed(mobile_area_hide),
+        Cow::Borrowed(safe_area_reset_script(params.is_mobile)),
         Cow::Borrowed(notification_header_hide),
         compose_only,
         Cow::Borrowed(video_long_press_menu),
@@ -276,19 +277,54 @@ fn compose_column_script(enabled: bool, is_mobile: bool) -> Cow<'static, str> {
     ))
 }
 
+/// Android で、X が画面端の余白（ステータスバーなど）の分だけ空ける空白を打ち消すスクリプト。
+/// カラムは画面端に無く、ポップアップの画面全体も余白の内側にあるため、どちらにも要らない。
+pub fn safe_area_reset_script(enabled: bool) -> &'static str {
+    include_if(enabled, include_str!("safe_area_reset.js"))
+}
+
 /// Linux（WebKitGTK）で X のページの ASCII（数字・#・スペース）が Noto Color Emoji で描かれ、
 /// 字送りが広がるのを防ぐスクリプト。`enabled` が false なら空文字列。
 pub fn emoji_font_fix_script(enabled: bool) -> &'static str {
     include_if(enabled, include_str!("emoji_font_fix.js"))
 }
 
+/// 表示中のページが X のものかの判定（JS の式）。起動スクリプトはページを移るたびに動くため、実行時に見る。
+/// `isXHostname`（popup_toolbar.ts）・`is_x_hostname`（commands/webview/popup.rs）と同じホストを対象にする。
+const IS_X_PAGE: &str =
+    r#"location.protocol==="https:"&&/^(?:.+\.)?(?:x|twitter)\.com$/.test(location.hostname)"#;
+
+/// X 以外のページで動かす最小限のスクリプト（カスタム CSS だけ）。
+///
+/// - 設定の変更は `window.__multiColumnXConfig` があるページへ NG ワードを書き込む（`applyNgWords`）。
+///   ページが同名の変数を用意して受け取れないよう、未定義のまま固定する。
+/// - 更新の操作は `triggerReload` を呼ぶため、手動の更新で先頭へ戻すだけの関数を置く。
+fn minimal_script(custom_css: &str) -> String {
+    format!(
+        "Object.defineProperty(window,\"{config}\",{{value:undefined}});\n{css}\n\
+         window.{api}.triggerReload=function(toTop){{if(toTop)window.scrollTo(0,0);}};{call}",
+        config = globals::MULTI_COLUMN_X_CONFIG,
+        api = globals::MULTI_COLUMN_X,
+        css = include_str!("custom_css.js"),
+        call = custom_css_call(custom_css).unwrap_or_default(),
+    )
+}
+
+/// `x_script` を X のページでだけ動かし、それ以外のページでは最小限のスクリプトに替える。
+///
+/// カラムは「カスタム URL」やリンクの移動で外部サイトも表示する。NG ワードなどの設定を
+/// そのページのスクリプトから読ませないため、判定を先頭に置く。
+/// ブロックではなく関数で包むのは、連結した各スクリプトの同名のトップレベル宣言を許すため。
+fn only_on_x_pages(x_script: &str, custom_css: &str) -> String {
+    format!(
+        "(function(){{\nif(!({IS_X_PAGE})){{\n{}\nreturn;\n}}\n{x_script}\n}})();",
+        minimal_script(custom_css)
+    )
+}
+
 pub fn build_init_script(params: &InitScriptParams) -> String {
     if params.minimal_injection {
-        let mut script = include_str!("custom_css.js").to_string();
-        if let Some(call) = custom_css_call(params.custom_css) {
-            script.push_str(&call);
-        }
-        return script;
+        return minimal_script(params.custom_css);
     }
 
     let config = config_script(params);
@@ -308,7 +344,7 @@ pub fn build_init_script(params: &InitScriptParams) -> String {
         script.push_str(&call);
     }
 
-    script
+    only_on_x_pages(&script, params.custom_css)
 }
 
 pub fn build_popup_init_script(
@@ -528,6 +564,48 @@ mod tests {
             mobile_swipe_area_offset: 0,
             language: "ja",
         }
+    }
+
+    /// 起動スクリプトのうち、X 以外のページで動く部分（先頭の判定から return まで）と、その後ろ。
+    fn split_at_gate(script: &str) -> (&str, &str) {
+        let gate = format!("(function(){{\nif(!({IS_X_PAGE})){{\n");
+        script
+            .strip_prefix(gate.as_str())
+            .expect("起動スクリプトの先頭でページを判定していない")
+            .split_once("\nreturn;\n}\n")
+            .expect("X 以外のページで処理を終えていない")
+    }
+
+    #[test]
+    fn x以外のページで動く部分には設定とx用のスクリプトが含まれない() {
+        let words = vec!["ひみつの語".to_string()];
+        let ids = vec!["hidden_user".to_string()];
+        let mut params = default_params();
+        params.ng_words = &words;
+        params.whitelist_words = &words;
+        params.global_repost_hidden_user_ids = &ids;
+        params.custom_css = ".foo{color:red}";
+        let script = build_init_script(&params);
+        let (outside_x, on_x) = split_at_gate(&script);
+
+        for secret in ["ひみつの語", "hidden_user", "__mcxXDom", IMAGE_POPUP_MARKER] {
+            assert!(!outside_x.contains(secret), "{secret}");
+            assert!(on_x.contains(secret), "{secret}");
+        }
+        assert!(outside_x.contains(r#"applyCustomCSS(".foo{color:red}");"#));
+    }
+
+    #[test]
+    fn 外部サイトのカラムには最小限のスクリプトだけが入る() {
+        let words = vec!["ひみつの語".to_string()];
+        let mut params = default_params();
+        params.minimal_injection = true;
+        params.ng_words = &words;
+        params.custom_css = ".foo{color:red}";
+        let script = build_init_script(&params);
+
+        assert_eq!(script, minimal_script(".foo{color:red}"));
+        assert!(!script.contains("ひみつの語"));
     }
 
     #[test]
@@ -873,6 +951,21 @@ mod tests {
     }
 
     #[test]
+    fn 安全領域の余白の打ち消しはandroidのカラムとポップアップにだけ入る() {
+        const MARKER: &str = "multi-column-x-safe-area-reset-style";
+        let mut params = default_params();
+        assert!(!build_init_script(&params).contains(MARKER));
+        params.is_mobile = true;
+        assert_eq!(build_init_script(&params).matches(MARKER).count(), 1);
+
+        assert!(safe_area_reset_script(true).contains(MARKER));
+        assert_eq!(safe_area_reset_script(false), "");
+        // ポップアップでは popup.rs の build_popup_init が足す
+        let base = build_popup_init_script("[]", "acc1", "", true, "ja");
+        assert!(!base.contains(MARKER));
+    }
+
+    #[test]
     fn build_init_script_desktop_excludes_mobile_area_hide() {
         let script = build_init_script(&default_params()); // is_mobile: false
         assert!(!script.contains("TopNavBar"));
@@ -1102,7 +1195,7 @@ mod tests {
         assert!(script.contains("applyCustomCSS"));
         assert!(!script.contains("multi-column-x-header-customizer-root"));
         assert!(!script.contains("recheckNgWords"));
-        assert!(!script.contains("__multiColumnXConfig"));
+        assert!(!script.contains("window.__multiColumnXConfig = "));
     }
 
     #[test]
@@ -1145,10 +1238,11 @@ mod tests {
     #[test]
     fn build_init_scriptで共有domobserverハブが他のどのスクリプトよりも先頭に連結される() {
         let script = build_init_script(&default_params());
-        let hub_pos = script
+        let (_, on_x) = split_at_gate(&script);
+        let hub_pos = on_x
             .find("__mcxDomObserver")
             .expect("dom observer hub marker not found");
-        let config_pos = script
+        let config_pos = on_x
             .find("__multiColumnXConfig")
             .expect("config marker not found");
         assert!(hub_pos < config_pos);

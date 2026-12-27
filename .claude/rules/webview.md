@@ -10,6 +10,8 @@ paths:
 
 # WebView・ウィンドウ・ブラウザ拡張機能
 
+拡大表示のウィンドウ（`commands/media_preview/`）を変えるときは `docs/development/media-preview-notes.md` を読む。
+
 ## builder
 
 - カラム / ポップアップ / コンポーズは `commands/webview/builder.rs` のヘルパー（`account_webview_window` / `account_child_webview`）で生成し、`Builder::new` を直接書かない。例外は Linux のカラム独立ウィンドウだけ

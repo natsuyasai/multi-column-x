@@ -65,8 +65,15 @@ export function suggestMapping(
   return mapping;
 }
 
-/** 紐づけが 1 件以上あるときだけ復元を実行できる */
-export function canExecuteRestore(mapping: RestoreMapping): boolean {
+/**
+ * 紐づけが 1 件以上あるときだけ復元を実行できる（紐づけ忘れでカラムを失わないため）。
+ * アカウントを含まないバックアップは紐づけるものが無いので、外部カラムがあれば実行できる。
+ */
+export function canExecuteRestore(
+  content: Pick<BackupContent, "accounts" | "columns">,
+  mapping: RestoreMapping,
+): boolean {
+  if (content.accounts.length === 0) return content.columns.some(isExternal);
   return Object.values(mapping).some((target) => target != null);
 }
 

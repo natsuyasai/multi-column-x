@@ -2,6 +2,7 @@ import React, { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { ModalDialog } from "@/components/ModalDialog/ModalDialog";
 import { joinClassNames } from "@/lib/joinClassNames";
+import { NAME_MAX_LENGTH } from "@/store/backupLimits";
 import CloseIcon from "../../assets/icons/close.svg?react";
 import StarOutlineIcon from "../../assets/icons/star-outline.svg?react";
 import StarIcon from "../../assets/icons/star.svg?react";
@@ -12,6 +13,18 @@ import {
   useAccountLabelEditing,
   type UpdateAccount,
 } from "./useAccountLabelEditing";
+
+/** 色の読み上げ名（辞書の accounts:manager.colorName）。ACCOUNT_COLORS に色を足すときはここと辞書にも追加する */
+const ACCOUNT_COLOR_NAMES = {
+  "#1d9bf0": "blue",
+  "#e5c07b": "yellow",
+  "#98c379": "green",
+  "#c678dd": "purple",
+  "#e06c75": "red",
+  "#61afef": "lightBlue",
+  "#56b6c2": "teal",
+  "#abb2bf": "gray",
+} as const;
 
 interface AccountManagerProps {
   accounts: Account[];
@@ -56,6 +69,7 @@ const AccountEditItem: React.FC<AccountEditItemProps> = ({
           className={styles.editInput}
           value={draftLabel}
           onChange={(e) => onDraftLabelChange(e.target.value)}
+          maxLength={NAME_MAX_LENGTH}
         />
         <div className={styles.colorSwatches}>
           {ACCOUNT_COLORS.map((color) => (
@@ -70,7 +84,9 @@ const AccountEditItem: React.FC<AccountEditItemProps> = ({
               onClick={() => onUpdateAccount(account.id, { color })}
               aria-pressed={account.color === color}
               aria-label={t("accounts:manager.changeColor", {
-                color,
+                color: t(
+                  `accounts:manager.colorName.${ACCOUNT_COLOR_NAMES[color as keyof typeof ACCOUNT_COLOR_NAMES]}`,
+                ),
               })}
             />
           ))}

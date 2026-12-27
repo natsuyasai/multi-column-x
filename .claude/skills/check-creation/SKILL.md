@@ -13,7 +13,7 @@ argument-hint: "（省略可）絞り込みたいチェック対象。省略時�
 ```bash
 pnpm format                      # TS / Rust / Kotlin。TS だけなら format:ts
 pnpm exec prettier --check .     # CI と同じ。docs・md だけの変更でも必ず実行する
-pnpm typecheck
+pnpm typecheck                   # src/ と inject（tsconfig.inject.json。テストも含む）
 pnpm lint
 pnpm lint:unused
 pnpm build:inject                # pnpm test と Rust のビルドが成果物を読むため先に実行する
@@ -32,5 +32,5 @@ pnpm build
 | `src-tauri/`（Rust）     | `pnpm lint:rust` と `cargo test --manifest-path src-tauri/Cargo.toml`（どちらも `build:inject` の後）。必要なら `pnpm tauri:build`                                   |
 | `src-tauri/gen/android/` | `cd src-tauri/gen/android && ./gradlew.bat ktlintCheck :app:testUniversalDebugUnitTest`。`MainActivity` の変更はリリースビルド（`pnpm tauri:android:build`）でも確認 |
 
-- CI の Rust ジョブは Ubuntu のみ。`#[cfg(windows)]` / `#[cfg(target_os = "macos")]` を変えたら、ローカルの clippy / cargo test が唯一の検証になる
+- CI は Ubuntu と Windows で clippy / cargo test、Android ターゲット（`aarch64-linux-android`）でテストも含めた clippy を実行する（警告で失敗する。テストの実行は対象外）。`#[cfg(target_os = "macos")]` を変えたら、ローカルの clippy / cargo test が唯一の検証になる
 - Linux 限定のコードを Windows で確認するときは `linux-wsl-test` スキル

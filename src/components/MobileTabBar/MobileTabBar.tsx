@@ -106,6 +106,8 @@ const TabItem: React.FC<TabItemProps> = ({
         fireLongPress();
       }}
       onTouchStart={(e) => {
+        // 長押し後に click が発火しない端末では抑止が残り、次のタップが無視されるため、ここで戻す
+        suppressNextClick.current = false;
         const t = e.touches[0];
         touchStartPos.current = { x: t.clientX, y: t.clientY };
         longPressTimer.current = setTimeout(fireLongPress, 500);

@@ -21,6 +21,8 @@ export const IPC_COMMANDS = {
   EVAL_IN_WEBVIEW: "eval_in_webview",
   GET_EXTERNAL_COLUMN_DATA_DIRECTORY: "get_external_column_data_directory",
   DELETE_EXTERNAL_COLUMN_DATA: "delete_external_column_data",
+  TAKE_UNREFERENCED_EXTERNAL_DIRECTORIES:
+    "take_unreferenced_external_directories",
 
   // ポップアップ
   OPEN_POPUP_WINDOW: "open_popup_window",
@@ -44,7 +46,6 @@ export const IPC_COMMANDS = {
 
   // モバイル
   REPORT_WEBVIEW_SCROLL: "report_webview_scroll",
-  GET_MOBILE_INSETS: "get_mobile_insets",
   SET_COLUMN_COOKIES: "set_column_cookies",
   IS_WEBVIEW_PROFILE_SUPPORTED: "is_webview_profile_supported",
 
@@ -89,6 +90,8 @@ export const IPC_COMMANDS = {
 
   // アプリ再起動（デスクトップ）
   RELAUNCH_APP: "relaunch_app",
+  // 更新のインストール前のウィンドウ位置の保存（デスクトップ）
+  SAVE_WINDOW_STATE: "save_window_state",
 
   // ブラウザ拡張機能（Windows のみ）
   LIST_EXTENSIONS: "list_extensions",
@@ -107,8 +110,6 @@ export const IPC_EVENTS = {
   ACCOUNT_LOGIN_COMPLETE: "account-login-complete",
   /** WebView 横スクロール量（inject script → TS listen） */
   WEBVIEW_SCROLL: "webview-scroll",
-  /** 最前面ポップアップを閉じる（Android JNI → TS listen） */
-  CLOSE_TOPMOST_POPUP: "close-topmost-popup",
   /** 新着投稿カウント（inject script invoke → TS listen）{ label, count } */
   WEBVIEW_NEW_POSTS_COUNT: "webview-new-posts-count",
   /** キーボードショートカット（inject script invoke → TS listen）キー種別文字列 */
@@ -119,8 +120,6 @@ export const IPC_EVENTS = {
   COLUMN_WEBVIEW_FOCUSED: "column-webview-focused",
   /** 再認証完了（desktop: Rust emit → TS listen）payload { accountId, xUserId }。account-login-complete とは別イベント。 */
   ACCOUNT_REAUTH_COMPLETE: "account-reauth-complete",
-  /** 動画ダウンロード進捗（desktop: Rust emit_to → TS listen）payload { fileIndex, fileCount, current, total, phase } */
-  VIDEO_DOWNLOAD_PROGRESS: "video-download-progress",
   /** APIレート制限残量通知（inject script invoke → TS listen）{ label, bucketKey, limit, remaining, reset } */
   WEBVIEW_API_RATE_LIMIT: "webview-api-rate-limit",
   /** タイムライン取得の応答通知（inject script invoke → TS listen）{ label, accountId, status, limit, remaining, reset } */
@@ -139,8 +138,6 @@ export const IPC_EVENTS = {
   OFFICIAL_SETTINGS_POPUP_CLOSED: "official-settings-popup-closed",
   /** 投稿ウィンドウのピンが押された通知（desktop: Rust emit_to → TS listen）payload=boolean */
   COMPOSE_KEEP_OPEN_REQUESTED: "compose-keep-open-requested",
-  /** ピンの値の配布（desktop: Rust emit_to → inject listen）payload=boolean */
-  COMPOSE_KEEP_OPEN_CHANGED: "compose-keep-open-changed",
 } as const;
 
 /** WebView / ウィンドウラベルのプレフィックスと生成ヘルパー */
@@ -169,19 +166,6 @@ export const WEBVIEW_SCRIPTS = {
   /** 手動更新用（スクロール位置にかかわらず先頭へ戻して更新する。ダブルタップ・先頭スクロールボタン・手動更新・設定適用・公式設定配布で使う） */
   SCROLL_TOP_AND_RELOAD:
     "window.__multiColumnX && window.__multiColumnX.triggerReload(true);",
-
-  /** ヘッダー非表示・投稿欄非表示の有効/無効をそれぞれ切り替える（設定を__multiColumnXConfigにも反映し即時適用する） */
-  applyAreaVisibility: (
-    hideHeaderEnabled: boolean,
-    hideTweetInputEnabled: boolean,
-  ) =>
-    `if(window.__multiColumnXConfig){window.__multiColumnXConfig.hideHeaderEnabled=${hideHeaderEnabled};window.__multiColumnXConfig.hideTweetInputEnabled=${hideTweetInputEnabled};}window.__multiColumnX&&window.__multiColumnX.applyAreaVisibility&&window.__multiColumnX.applyAreaVisibility(${hideHeaderEnabled}, ${hideTweetInputEnabled});window.__multiColumnX&&window.__multiColumnX.applyLayersHide&&window.__multiColumnX.applyLayersHide();`,
-
-  /** カスタム CSS を適用する */
-  applyCustomCSS: (css: string) => {
-    const escaped = css.replace(/`/g, "\\`");
-    return `(function(){var el=document.getElementById('__custom_css__');if(!el){el=document.createElement('style');el.id='__custom_css__';document.head.appendChild(el);}el.textContent=\`${escaped}\`;})();`;
-  },
 
   /**
    * x.com の localforage (IndexedDB "localforage" / store "keyvaluepairs") の
@@ -226,16 +210,6 @@ export const WEBVIEW_SCRIPTS = {
     const globalRepost = JSON.stringify(globalRepostHiddenUserIds);
     return `if(window.__multiColumnXConfig){window.__multiColumnXConfig.ngWords=${ng};window.__multiColumnXConfig.globalNgWords=${global};window.__multiColumnXConfig.repostHiddenUserIds=${repost};window.__multiColumnXConfig.globalRepostHiddenUserIds=${globalRepost};}window.__multiColumnX&&window.__multiColumnX.recheckNgWords&&window.__multiColumnX.recheckNgWords();`;
   },
-
-  /** ホワイトリストを動的に更新し、表示中のツイートにも即時適用する */
-  applyWhitelist: (whitelistEnabled: boolean, whitelistWords: string[]) => {
-    const words = JSON.stringify(whitelistWords);
-    return `if(window.__multiColumnXConfig){window.__multiColumnXConfig.whitelistEnabled=${whitelistEnabled};window.__multiColumnXConfig.whitelistWords=${words};}window.__multiColumnX&&window.__multiColumnX.recheckNgWords&&window.__multiColumnX.recheckNgWords();`;
-  },
-
-  /** ホームタイムライン「前回の境目へ戻る」ボタンの有効/無効を動的に更新し、即時反映する（非ホームカラムでは関数が無いためno-op） */
-  applyReturnToLastRead: (enabled: boolean) =>
-    `if(window.__multiColumnXConfig){window.__multiColumnXConfig.returnToLastReadEnabled=${enabled};}window.__multiColumnX&&window.__multiColumnX.setReturnToLastReadEnabled&&window.__multiColumnX.setReturnToLastReadEnabled(${enabled});`,
 
   /**
    * 注入UI（window.__mcxI18n）の表示言語を切り替え、表示中の文言を即時に再適用する。

@@ -1,6 +1,6 @@
 // src-tauri/src/state.rs
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 pub struct WebviewRegistry {
     pub entries: HashMap<String, WebviewEntry>,
@@ -12,6 +12,63 @@ pub struct WebviewEntry {
     #[allow(dead_code)]
     pub account_id: String,
     pub data_directory: String,
+}
+
+/// 開いているポップアップ（`popup-`）のラベルと、そのセッションのアカウント。
+/// ページの自己申告に頼らず、送信元のポップアップからアカウントを解決するために使う。
+/// `WebviewRegistry` に入れないのは、そちらを拡張機能の同期などがカラムの一覧として使うため。
+#[derive(Default)]
+pub struct PopupAccounts {
+    accounts: HashMap<String, String>,
+}
+
+impl PopupAccounts {
+    /// アカウントが決まらないポップアップ（空の ID）は記録しない。
+    pub fn register(&mut self, label: &str, account_id: &str) {
+        if !account_id.is_empty() {
+            self.accounts
+                .insert(label.to_string(), account_id.to_string());
+        }
+    }
+
+    pub fn unregister(&mut self, label: &str) {
+        self.accounts.remove(label);
+    }
+
+    pub fn account_of(&self, label: &str) -> Option<&str> {
+        self.accounts.get(label).map(String::as_str)
+    }
+
+    /// このアカウントのポップアップが 1 つでも開いているか。
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+    pub fn has_account(&self, account_id: &str) -> bool {
+        self.accounts.values().any(|id| id == account_id)
+    }
+}
+
+/// カラム WebView の作成・削除をラベルごとに 1 件ずつにする排他。
+/// Tauri は WebView を作成の完了後に表へ登録するため、作成中に同じラベルを操作すると、
+/// 削除は何も閉じずに成功し、作成は重複検査を通って 2 枚目ができる。
+#[derive(Default)]
+pub struct ColumnOperationLocks {
+    locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+}
+
+impl ColumnOperationLocks {
+    /// 先に取った処理の完了を待って排他を取る。返り値を破棄すると解放する。
+    /// 表のロックは排他を待つ前に放す（await をまたいで持たない）。
+    pub async fn acquire(&self, label: &str) -> tokio::sync::OwnedMutexGuard<()> {
+        let lock = {
+            let mut locks = self
+                .locks
+                .lock()
+                .expect("column operation locks mutex poisoned");
+            // 使われていない分（表だけが持つもの）を捨て、削除済みカラムの分を溜めない
+            locks.retain(|_, lock| Arc::strong_count(lock) > 1);
+            Arc::clone(locks.entry(label.to_string()).or_default())
+        };
+        lock.lock_owned().await
+    }
 }
 
 /// 常駐コンポーズ WebView の状態（デスクトップ / Android 共通）。
@@ -55,7 +112,11 @@ pub fn is_persistent_compose_label(compose: Option<&ComposeSession>, label: &str
 
 pub struct AppState {
     pub registry: Mutex<WebviewRegistry>,
+    pub popup_accounts: Mutex<PopupAccounts>,
+    pub column_operations: ColumnOperationLocks,
     pub compose: Mutex<Option<ComposeSession>>,
+    /// 投稿ウィンドウの作り直しを直列にするロック。`lock_compose_creation` で取る。
+    compose_creation: Mutex<()>,
     /// 投稿ウィンドウのピンの値の写し。保存元はメインウィンドウの設定で、未受信なら None。
     #[cfg(desktop)]
     pub compose_keep_open: Mutex<Option<bool>>,
@@ -76,7 +137,10 @@ impl AppState {
             registry: Mutex::new(WebviewRegistry {
                 entries: HashMap::new(),
             }),
+            popup_accounts: Mutex::new(PopupAccounts::default()),
+            column_operations: ColumnOperationLocks::default(),
             compose: Mutex::new(None),
+            compose_creation: Mutex::new(()),
             #[cfg(desktop)]
             compose_keep_open: Mutex::new(None),
             official_settings_popup_label: Mutex::new(None),
@@ -85,6 +149,18 @@ impl AppState {
             #[cfg(desktop)]
             popup_bounds_exiting: std::sync::atomic::AtomicBool::new(false),
         }
+    }
+}
+
+impl AppState {
+    /// 常駐の投稿ウィンドウの「使い回すか作り直すかの判定」から「登録」までの間、持ち続けるロックを取る。
+    /// 生成中は `compose` のロックを放すため、これが無いと重なった操作が 2 つ目の常駐ウィンドウを作る。
+    /// 生成はメインスレッドの処理を待つので、メインスレッド（ウィンドウイベント・同期コマンド）では取らないこと。
+    pub fn lock_compose_creation(&self) -> MutexGuard<'_, ()> {
+        // 守る値を持たないため、生成中にパニックしても次の操作を続けられる
+        self.compose_creation
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -114,6 +190,8 @@ impl WebviewRegistry {
         self.entries.get(label).map(|e| e.account_id.as_str())
     }
 
+    /// Android はアカウント ID でセッションを分けるため使わない。
+    #[cfg(any(test, not(target_os = "android")))]
     pub fn get_data_directory(&self, label: &str) -> Option<&str> {
         self.entries.get(label).map(|e| e.data_directory.as_str())
     }
@@ -153,6 +231,36 @@ mod tests {
         WebviewRegistry {
             entries: HashMap::new(),
         }
+    }
+
+    #[tokio::test]
+    async fn 同じlabelの操作は先の操作が終わるまで待つ() {
+        let locks = ColumnOperationLocks::default();
+        let first = locks.acquire("column-1").await;
+        let mut second = Box::pin(locks.acquire("column-1"));
+        let wait = std::time::Duration::from_millis(20);
+        assert!(tokio::time::timeout(wait, second.as_mut()).await.is_err());
+        drop(first);
+        assert!(tokio::time::timeout(wait, second).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn 別のlabelの操作は待たない() {
+        let locks = ColumnOperationLocks::default();
+        let _first = locks.acquire("column-1").await;
+        let wait = std::time::Duration::from_millis(20);
+        assert!(tokio::time::timeout(wait, locks.acquire("column-2"))
+            .await
+            .is_ok());
+    }
+
+    #[tokio::test]
+    async fn 終わった操作のlabelは次の操作のときに表から消える() {
+        let locks = ColumnOperationLocks::default();
+        drop(locks.acquire("column-1").await);
+        let _second = locks.acquire("column-2").await;
+        let labels: Vec<String> = locks.locks.lock().unwrap().keys().cloned().collect();
+        assert_eq!(labels, vec!["column-2".to_string()]);
     }
 
     #[test]
@@ -236,6 +344,28 @@ mod tests {
         registry.unregister("col-1");
         assert_eq!(registry.get_account_id("col-1"), None);
         assert_eq!(registry.get_account_id("col-2"), Some("account-2"));
+    }
+
+    #[test]
+    fn 開いているポップアップのアカウントだけを引ける() {
+        let mut popups = PopupAccounts::default();
+        popups.register("popup-1", "account-1");
+        assert_eq!(popups.account_of("popup-1"), Some("account-1"));
+        assert_eq!(popups.account_of("column-1"), None);
+        assert!(popups.has_account("account-1"));
+        assert!(!popups.has_account("account-2"));
+
+        popups.unregister("popup-1");
+        assert_eq!(popups.account_of("popup-1"), None);
+        assert!(!popups.has_account("account-1"));
+    }
+
+    #[test]
+    fn アカウントが決まらないポップアップは記録されない() {
+        let mut popups = PopupAccounts::default();
+        popups.register("popup-1", "");
+        assert_eq!(popups.account_of("popup-1"), None);
+        assert!(!popups.has_account(""));
     }
 
     #[test]

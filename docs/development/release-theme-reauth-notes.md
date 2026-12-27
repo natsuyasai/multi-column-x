@@ -8,21 +8,25 @@
 - IPC 定数の TS/Rust コード生成一本化も、契約テスト（fixture 比較）方式で十分と判断し見送っている。
 - 設定の既定値の同期（Rust / TS / 契約テスト）は CLAUDE.md のとおり。`defaultScrollPosRestoreEnabled` は欠落時も新規インストール時と同じ `false`。
 
+- **リリースビルドでも tauri の `devtools` を有効にしている**（`src-tauri/Cargo.toml`）。Linux の WebKit インスペクタ（`WEBKIT_INSPECTOR_HTTP_SERVER`）は、リリースビルドではこの feature が無いと開かず、リリース前試験で配布物そのものを調べられなくなるため。試験用の feature に分けると、試験したビルドと配布するビルドが別物になる。利用者が自分の端末で開発者ツールを開けるだけで、ページ側から使える機能は増えない。
+- **`chrono` の unmaintained の勧告（RUSTSEC-2026-0543）は許容している**: `m3u8-rs` 経由の依存で、最新の 6.0.1（2026-12-26 時点）でも必須。脆弱性ではなく保守終了の通知で、`cargo audit` は警告として扱う。使うのは HLS プレイリストの日時タグ（RFC 3339）の解析だけ。`m3u8-rs` が `chrono` を外した版を出したら更新する。
+
 ## リリース CI / 自動更新
 
 - Windows/Linux の desktop ビルドジョブが同一 Release に更新用 JSON を書き込むため、両プラットフォーム分の情報が正しくマージされるかは構成変更のたびに要確認（ジョブの実行順序や生成方式次第で片方しか反映されない懸念がある）。片方が丸ごと欠けた場合は、後続の `rewrite-updater-json` ジョブが必須キーの欠落として失敗する。
-- **`latest.json` の URL 書き換え**: tauri-action v1 が作る `latest.json` の `url` は `api.github.com/repos/…/releases/assets/<id>` になり（無効化する input は無い）、利用者の更新ダウンロードが未認証 API の上限（60 回/時/IP）を消費する。この枠はアプリの新着情報取得や Android の更新確認とも共有する。そのため `release.yml` の `rewrite-updater-json` ジョブ（デスクトップの全ビルド後に 1 回）で `scripts/updaterJson.mjs` を実行し、`https://github.com/…/releases/latest/download/<ファイル名>` へ書き換える。
+- **`latest.json` の URL 書き換え**: tauri-action v1 が作る `latest.json` の `url` は `api.github.com/repos/…/releases/assets/<id>` になり（無効化する input は無い）、利用者の更新ダウンロードが未認証 API の上限（60 回/時/IP）を消費する。この枠はアプリの新着情報取得や Android の更新確認とも共有する。そのため `release.yml` の `rewrite-updater-json` ジョブ（デスクトップの全ビルド後に 1 回）で `scripts/updaterJson.mjs` を実行し、`https://github.com/…/releases/latest/download/<ファイル名>` へ書き換える。同じジョブで、デスクトップの更新ダイアログに出る `notes` にリリース本文を入れる（tauri-action に `releaseId` だけを渡すと空になる）。
   - **書き換え方式を選んだ理由**: `latest.json` を自前で生成すると、プラットフォームキーと署名の対応付けを保守し続けることになる（例: `linux-x86_64-deb` が欠けると deb 版は AppImage 用の `linux-x86_64` を参照する）。URL だけを書き換えれば、キーと署名は action が作ったものがそのまま通る。
   - **失敗側に倒す**: 知らない形の URL、アセット一覧に無い ID、必須キー（`REQUIRED_PLATFORMS`。`tauri.conf.json` の `bundle.targets` に対応）の欠落はジョブを失敗させる。tauri-action や `bundle.targets` を変えて失敗した場合は、生成内容を確認してから書き換え側を直す。
-  - **このジョブが成功するまで下書きを公開しない**: リリースは常に draft で作られ、人が手で公開するまで利用者には届かない。ただしジョブが赤くても公開の操作は止められないので、公開前に必ず結果を確認する。失敗した時点で下書きの状態は次のどちらかになる。
+  - **全ジョブが成功するまで下書きを公開しない**（最後に動く `publish-release` の成功が目印）: このジョブは `android` を待たないため、これだけの成功で公開すると APK が無いことがあり、Android では新しい版があるのに「最新のバージョンです」と表示される。リリースは常に draft で作られ、人が手で公開するまで利用者には届かない。ただしジョブが赤くても公開の操作は止められないので、公開前に必ず結果を確認する。このジョブが失敗した時点で、下書きの状態は次のどちらかになる。
     - 書き換えで失敗（削除の前）: `latest.json` は `api.github.com` の URL のまま。公開しても更新はできるが、レート制限の対象になる。
     - 削除に成功してアップロードに失敗: `latest.json` が無い。公開すると `releases/latest/download/latest.json` が 404 になり、**全利用者の更新確認が失敗する**。
+  - **本文を手直ししたら再実行する**: `notes` はジョブが動いた時点の本文なので、下書きの本文を直したら公開前にこのジョブだけを再実行する。`create-release` から再実行すると、本文が自動生成の内容に戻る。
   - **再実行**: 書き換え済みの URL はそのまま通る。削除と再アップロードの間で失敗して `latest.json` が無くなった場合は、`desktop` ジョブを Windows と Linux の両方とも再実行する（片方だけだと、もう片方の項目が無い `latest.json` になり必須キーの欠落で失敗する）。
   - **アップロード時の content-type は `application/octet-stream`**: tauri-action は既存の `latest.json` を読み込んでマージするため、`application/json` で上げると `desktop` ジョブの再実行で読み込みに失敗する。
   - **URL はタグ固定にしない**: `releases/latest/download/` は、下書き公開時にタグ名を変えても壊れない。その代わり、更新の確認からダウンロードまでの間に次のリリースを公開すると 404 になる。
 - `scripts/fixtures/latest-v0.9.3.json` は公開済みの実物で、書き換え結果の正解データとして使う。tauri-action v1 の入力側の形式はソースから読み取ったもので、実リリースでの確認は別途必要（`tauri-action-v1/integration-test.md`）。
 - **Release ワークフローを試せるブランチ**: `release` 環境はデプロイを `main` / `develop` ブランチと `v*` タグに限っている。それ以外のブランチで手動実行すると、`create-release` はタグと下書きを作るが、`desktop` と `android` は開始前に拒否される。ワークフローの変更を実際に確かめるには `develop` に入れてから実行する。
-- Linux の自動更新対象は AppImage のみ（deb/rpm パッケージは Tauri updater 非対応）。
+- **Linux のアプリ内更新は AppImage だけ**。Tauri の updater 自体は deb にも対応していて、`latest.json` の `linux-x86_64-deb` を選び `pkexec dpkg -i` まで実行する。`dpkg -i` は増えた依存パッケージを入れないため使わず、deb 版ではリリースページを開く（`src/services/updater.ts` が `getBundleType()` で判定する）。`linux-x86_64-deb` のキーは消さない。消すと deb 版が AppImage 用の `linux-x86_64` を参照する。
 - リリース CI のデスクトップビルドは Windows と Linux のみ（macOS は対象外）。Windows のコード署名は行わない方針（SmartScreen 等の警告は許容している）。
 
 ## CI のキャッシュ
@@ -57,6 +61,7 @@
 ## 更新進捗表示
 
 - Android（mobile）側は Kotlin から JS へのバイト単位進捗通知チャネルが無く、大改修になるため対象外と判断している。ダウンロード開始を1回通知するだけの簡易対応に留まっている。
+- **Windows でインストーラを起動できなかったときは、アプリを起動し直す。** updater プラグインは起動（`ShellExecuteW`）の直前に `cleanup_before_exit` を呼び、全ウィンドウを隠して設定ストアも閉じるが、起動に失敗しても戻さない。画面が無く、設定も保存できないまま残るため、`updater.ts` がメインウィンドウの非表示を目印に `relaunch_app` を呼び、次の起動で失敗を知らせる。署名の検証などその前の失敗ではウィンドウが残るので、ダイアログに失敗を出すだけにする。
 - リリースを作らずに更新を試験する手順・設計（UI モック / ローカル配信）は [updater-test-notes.md](updater-test-notes.md) を参照。
 
 ## 更新後ダイアログ（WhatsNew）の複数バージョン表示
@@ -76,9 +81,9 @@
 
 - **背景**: 既存アカウントの `dataDirectory` を再利用してログイン画面を開くと、既存 Cookie が残って実質「新規ログイン」にならない。そのため以下の設計にしている。
 - **設計の核心**: 空の一時プロファイル／一時 `dataDirectory` で完全に新規のログインを行い、Cookie による同一性照合を行った上で、一致または初回（未登録）の場合のみ対象アカウントへ上書きコミットする。不一致・失敗・キャンセル時は元セッションを一切変更せず温存する。
-- desktop はストア上の `dataDirectory` を差し替えて WebView 群を再生成するだけで新セッションに切り替わる（カラムは常にアカウントの `dataDirectory` を参照する設計のため）。旧ディレクトリの削除は、Windows の WebView2 がウィンドウ生存中プロファイルフォルダをロックするため、ウィンドウを閉じた後にベストエフォートで実行する（失敗しても致命的ではなく、孤児ディレクトリの残留を許容する設計）。
+- desktop はストア上の `dataDirectory` を差し替えて WebView 群を再生成するだけで新セッションに切り替わる（カラムは常にアカウントの `dataDirectory` を参照する設計のため）。旧ディレクトリの削除は、Windows の WebView2 がウィンドウ生存中プロファイルフォルダをロックするため、全カラムを作り直した後に実行する（失敗しても致命的ではなく、削除予定に残して次の起動で消す）。
 - JNI シグネチャ変更を避ける工夫として、一時プロファイル ID は Kotlin 内部で生成し、既存の呼び出しインタフェースのシグネチャ自体は変更していない。これにより ProGuard keep ルールの追加同期を回避している。
 - 再認証まわりを触る際は、次の3点の方針を前提として踏まえること。
-  - mobile 側の一時プロファイルの後始末: `AddAccount.kt` の `finishReauthWithSentinel` が `WebViewProfiles.deleteProfile` で削除するが、使用中などの失敗は握りつぶすベストエフォート実装であり、「確実な」後始末は意図的に目指していない（desktop の孤児ディレクトリ許容と同じ設計判断）。
+  - mobile 側の一時プロファイルの後始末: 読み込み済みのプロファイルは同じプロセスの中では消せない。`AddAccount.kt` の `finishReauthWithSentinel` は `WebViewProfiles.clearSession` でログイン状態だけを消し、プロファイル自体は次の起動時に `deleteLeftovers` が `reauth-tmp-` をまとめて消す。
   - Cookie クリアの非同期完了待ち: `commitReauthCookies`（`AddAccount.kt`）は `cm.removeAllCookies { ... }` のコールバック内で新しい Cookie の `setCookie` / `flush` を行っており、クリア完了を待ってから注入する実装になっている。
-  - desktop 側の新ディレクトリ削除リトライ: `delete_account_data`（`src-tauri/src/commands/account.rs`）自体は `retry_with_delay` で最大5回・200ms間隔のリトライを行う。さらに再認証で不要になったディレクトリ（キャンセル・取得失敗・不一致時の新ディレクトリ、成功時の旧ディレクトリ）を消す `startReauth` 内の `deleteDataDirectory`（`src/hooks/useAccounts.ts`）は、失敗時に `logError` した上で `addPendingDataDirectoryDeletion` により `pendingDataDirectoryDeletions`（保留キュー）へ積む。通常のアカウント削除（`confirmRemoval`）と同じく、設定画面の「データフォルダの削除を再実行」から再試行できる。
+  - desktop 側の使わない保存先（キャンセル・取得失敗・不一致時の新しい保存先、成功時の古い保存先）: 途中でアプリが終了しても残らないよう、削除を始める前に削除予定（`pendingDataDirectoryDeletions`）へ載せ、消せたら外す（`accountWindowFlows.ts` の `deleteUnusedDataDirectory`）。`delete_account_data` は最大5回・200ms間隔で再試行する。消せなければ予定に残り、次の起動で自動で再実行される。Linux では、消せても作り直されうるので必ず残す。Windows では設定画面の「データフォルダの削除を再実行」からも試せる（Linux の設定画面には、この起動で手放した分は出ない）。詳細は [external-column-data-cleanup-notes.md](external-column-data-cleanup-notes.md)。

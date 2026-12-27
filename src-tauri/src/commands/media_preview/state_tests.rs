@@ -1170,3 +1170,31 @@ fn 音なしの動画でも再生開始は要求元へ一度だけ知らせる()
 
     assert_eq!(notifications, 1);
 }
+
+#[test]
+fn 拡大ページのウィンドウを破棄したら要求元に閉じたことを知らせる() {
+    let mut state = State::default();
+    show(&mut state, COLUMN, 1, PreviewKind::Photo);
+
+    assert_eq!(
+        state.handle(Input::PageGone),
+        vec![
+            Effect::Hide,
+            Effect::NotifyClosed {
+                source: COLUMN.to_string(),
+                request_id: 1
+            }
+        ]
+    );
+    assert!(!state.has_session());
+    assert_eq!(state.handle(Input::PageGone), vec![]);
+}
+
+#[test]
+fn 描画の指示を受け取った通知だけでは表示しない() {
+    let mut state = State::default();
+    let generation = generation_of(&show(&mut state, COLUMN, 1, PreviewKind::Photo));
+
+    assert_eq!(page(&mut state, generation, PageEvent::Received), vec![]);
+    assert!(state.has_session());
+}

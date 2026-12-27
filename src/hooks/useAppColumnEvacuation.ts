@@ -50,6 +50,7 @@ function isAnyDialogOpen(open: Record<string, boolean>): boolean {
 /**
  * ダイアログ表示・TopBar 開閉・アプリUI倍率の変化に応じたカラム WebView の退避/復元と、
  * モバイルスワイプバーの同期。
+ * 戻り値は、退避の対象になるダイアログ・ポップオーバーが 1 つでも開いているか。
  */
 export function useAppColumnEvacuation({
   store,
@@ -61,7 +62,7 @@ export function useAppColumnEvacuation({
   apiRateLimitPopoverOpen,
   autoReloadPausePopoverOpen,
   resolvedTheme,
-}: UseAppColumnEvacuationArgs): void {
+}: UseAppColumnEvacuationArgs): boolean {
   // ダイアログ表示中は列WebViewをオフスクリーンへ退避（native WebViewはz-indexを無視するため）
   // 更新ポップアップ・アカウント名入力ダイアログも同様に退避対象に含める。
   const anyDialogOpen = isAnyDialogOpen({
@@ -91,4 +92,6 @@ export function useAppColumnEvacuation({
     hideColumnWebviews: columnsApi.hideColumnWebviews,
     recalculateAllBounds: columnsApi.recalculateAllBounds,
   });
+
+  return anyDialogOpen;
 }

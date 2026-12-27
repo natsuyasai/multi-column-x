@@ -22,13 +22,27 @@
 
 ファイル 5 MiB / アカウント 50 / カラム 200 / プリセット 50 / ラベル 100 文字 / `customUrl` 2048 文字 / `customCSS` 100,000 文字 / 文字列配列 1000 件 × 各 500 文字。`external` と `custom` カラムの `customUrl` は http/https のみ（同じ `resolve_url` に流れるため両方に適用）。NG ワード（正規表現構文）とリポスト非表示ユーザー ID は JS の `RegExp` 依存のため TS（`validateBackupLists`）で既存と同じ基準で検証する。
 
+### 書き出しの補正と検証
+
+- 読み込みは 1 件でも上限・URL の検証を通らないとファイル全体を拒否する。入力欄に検証や文字数の制限が無かった版で保存された設定でも読み込めるよう、`build_export` が補正してから書き出す: スキームの無い URL は `https://` を補い、直せない URL は省く（カラムは残す）。アカウント名・プリセット名は 100 文字に切る。
+- 補正しきれない内容（件数の超過など）は、`encode_export` が生成したバイト列を `parse_backup` に通してエラーにする。復元しようとして初めて使えないと分かるファイルを作らないため。読み込み側に検証を足せば、書き出し側にも自動で効く。
+- 入力欄の上限は `src/store/backupLimits.ts`（`format.rs` の `MAX_*` との一致をテストで検査）。URL の判定手順は `normalizeCustomUrl`（TS）と `exportable_url`（Rust）で同じにする。
+- 直前の保存に失敗しているときは一度だけ保存し直し、それでも失敗なら書き出しを中止する（`exportBackup`）。Rust は保存済みの設定を書き出すので、そのまま続けると古い内容のバックアップが成功に見える。
+
 ## 復元の手順と責務分担
 
 - 流れ: TS が `restoreInProgress` を立てて自動保存・自動更新・アカウント追加／再認証を止め、積まれた保存の完了を待ってから、ペイロードを組み立てる（`accountId` / プリセット内 / `defaultAccountId` の差し替え、全カラム `id` の再採番、グリッド正規化）。Rust `apply_restore` は現在の `appSettings` を読み、再検証（上限・URL・`id` の安全性・アカウント参照）→ **退避** → `store.set` → `save_store_atomically`（1 回）の順で、保存失敗時はメモリ上のストアも元に戻す。失敗なら旧 WebView に触れずに終了、成功なら旧 WebView 破棄 → `applyRestoredSettings`（保存しない）→ WebView 再生成。`restoreInProgress` の解除は `finally`。
 - `saveSettings` は **要求時点**で `restoreInProgress` を判定する（チェーン内で判定すると、復元直前に積んだ保存が黙って捨てられる）。`settingsSaveBlocked` の判定は従来どおりチェーン内。復元中に抑止した保存があれば、`finishRestore` で `restoreInProgress` を解除した後に1回発行する（復元中に完了したアカウント追加・再認証の結果を保存するため。`apply_restore` は accounts をディスクの現行値のまま保つ）。
 - `accounts`・`windowBounds`・削除待ち一覧は Rust が現行値を保つ（ペイロードの同名項目は型に無いので無視される）。
-- 外部カラム（`pageType === "external"`）は `accountId == id`。再採番で `accountId` も新 `id` に合わせる。旧外部カラムのデータディレクトリは削除しない（退避から戻すと旧 `id` が復活するため）。
+- 外部カラム（`pageType === "external"`）は `accountId == id`。再採番で `accountId` も新 `id` に合わせる。使われなくなった旧外部カラムのデータディレクトリは、復元の完了後に削除する（下記）。
 - 復元先の既存カラムと同じ `id` はペイロード検証で拒否する（外部カラムのデータディレクトリ共有を防ぐ）。
+
+### 使われなくなった外部カラムのデータフォルダ
+
+- 復元は全カラムの `id` を採番し直すので、以前の外部カラムのフォルダ（ログイン情報を含む）は必ず参照されなくなる。`performRestore` が、置き換え前の配置と全プリセットの外部カラムを控え、`restoreInProgress` を解除した後に、参照の無いものを消す（プリセットの読み込み・削除と同じ `deleteOrphanedExternalData`）。復元が拒否されたら何も消さない。削除の完了は待たない。消せなければ削除予定に載せる。
+- 控えは、開始時と置換の直前の 2 回取る。先に始まっていたプリセットの読み込みが、その間に配置を変えうるため。
+- **退避（snapshot）から手で戻すと、外部サイトのカラムはログアウトした状態になる。** 以前は、そのためにフォルダを残していた。戻す操作はアプリ内に無く、残したフォルダを消す手段も無かったので、消す方を選んだ（ユーザー判断、2026-12-27）。
+- 以前の版の復元で残ったフォルダと、復元の直後の終了などで消せなかったフォルダは、起動時の掃除で消す（`external-column-data-cleanup-notes.md`）。
 
 ## 退避（snapshot）
 
@@ -38,7 +52,7 @@
 
 ## ファイル入出力（4 プラットフォーム）
 
-- desktop は Rust のファイル I/O（`read_limited` で上限 + 1 バイト打ち切り）。
+- desktop は Rust のファイル I/O（`read_limited` で上限 + 1 バイト打ち切り）。書き出しは同じフォルダの一時ファイル（`.mcx-*.part`）に書き終えてから置き換える（`video/staged_file.rs`。動画の保存と共用）。`settings_file::atomic_write` は一時ファイル名が固定なので、利用者が選んだフォルダには使わない。
 - Android: Kotlin の SAF（`CreateDocument` / `OpenDocument`）。`registerForActivityResult` は Activity 生成前に呼ぶ必要があるためプロパティ初期化子で登録する。読込は Kotlin が上限を超えた時点でコピーを打ち切り（`copyWithLimit`）、Rust が `read_limited` で再検査する（二重防御）。完了は `AppBridge.onBackupFileResult(status, detail)` → `file_io::deliver_bridge_result` → 待受（oneshot、10 分でタイムアウト）。
   - 画面（Activity）の作り直しと要求が重なると、破棄済みの画面でランチャーを起動して例外になりアプリが落ちる。`startBackupExport` / `startBackupImport` は `runOnUiThread` の中で `BackupRequestStarter` を通し、画面が破棄済み・終了中、または `launch` が例外のときは、保留中の要求（一時ファイルのパス・コピー先と上限）を戻して `onBackupFileResult("interrupted", "")` を 1 回だけ通知する。Rust は `BridgeResult::Interrupted` を `into_wait_outcome` で「ファイル選択が中断された」エラー（`selectionCancelled`）にして待ちを終える。利用者のキャンセル（`cancelled`）はエラーにしない。起動に成功した後の通知は各ランチャーのコールバックだけが担う（二重に通知しない）。
   - 同じ理由で、WebView の `onShowFileChooser`（`startFileChooser`）も `launch` の例外すべてを受け止め、コールバックを null で解決する。自分で解決したときは `true` を返す（以前の `ActivityNotFoundException` の分岐は `false` だったが、`false` だと WebView 側でも解決されて二重になるおそれがあるため揃えた）。

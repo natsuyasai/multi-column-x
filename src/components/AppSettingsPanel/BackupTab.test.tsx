@@ -112,7 +112,7 @@ describe("BackupTab 初期表示", () => {
     expect(props.onPickFile).toHaveBeenCalledTimes(1);
   });
 
-  it("設定の読み込み失敗で保存が止まっているときは読み込みを無効にして理由を表示する", () => {
+  it("設定の読み込み失敗で保存が止まっているときは書き出しと読み込みを無効にして理由を表示する", () => {
     renderTab({ saveBlocked: true });
 
     expect(
@@ -123,7 +123,7 @@ describe("BackupTab 初期表示", () => {
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "バックアップを書き出す" }),
-    ).toBeEnabled();
+    ).toBeDisabled();
   });
 
   it("処理結果のメッセージを表示する", () => {
@@ -304,7 +304,7 @@ describe("BackupTab 日本語表示の文言", () => {
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        "設定を読み込めていないため、バックアップの読み込みと復元はできません。アプリを再起動してください。",
+        "設定を読み込めていないため、バックアップの書き出し・読み込み・復元はできません。アプリを再起動してください。",
       ),
     ).toBeInTheDocument();
     expect(
@@ -573,5 +573,29 @@ describe("BackupTab デザイン原則（アクセシビリティ）", () => {
     fireEvent.click(execute);
 
     expect(props.onExecute).not.toHaveBeenCalled();
+  });
+});
+
+describe("BackupTab アカウントを含まないバックアップの復元", () => {
+  it("ログイン済みのアカウントが無くても、警告を出さずに確認へ進める", () => {
+    const props = renderTab({
+      accounts: [],
+      step: "mapping",
+      content: {
+        ...content,
+        accounts: [],
+        columns: [column("ext", "ext", "external")],
+      },
+    });
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "このバックアップにアカウントは含まれていません。外部URLのカラムと設定を復元します。",
+      ),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "確認へ進む" }));
+    expect(props.onProceedToConfirm).toHaveBeenCalledOnce();
   });
 });

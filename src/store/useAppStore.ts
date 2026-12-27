@@ -3,7 +3,13 @@ import { create, type StoreApi } from "zustand";
 import i18n from "@/i18n";
 import { IPC_COMMANDS } from "../constants/ipc";
 import { sortByOrder } from "../lib/columnOrder";
+import { isExternalColumnDataDirectory } from "../lib/dataDirectoryGuard";
 import { logError } from "../lib/log";
+import {
+  deleteExternalColumnData,
+  keepExternalColumnData,
+  needsLaterDeletion,
+} from "../services/externalColumn";
 import type {
   Account,
   ApiRateLimitBucket,
@@ -14,11 +20,45 @@ import type {
   LoadSettingsResult,
 } from "../types";
 import { DEFAULT_GLOBAL_SETTINGS } from "../types";
+import {
+  recordLeftoverDataDirectories,
+  takeLeftoverDataDirectory,
+} from "./leftoverDataDirectories";
+import { orphanedExternalColumnIds } from "./orphanedExternalColumns";
+import { loadablePresetColumns } from "./presetColumns";
 
 /** 設定の読み込み失敗時にユーザーへ見せる通知文（退避先があればそのパスを含める） */
 function loadFailedNotice(backupPath: string | null): string {
   if (!backupPath) return i18n.t("messages:settings.loadFailed.withoutBackup");
   return i18n.t("messages:settings.loadFailed.withBackup", { backupPath });
+}
+
+/** 存在しないアカウントを指す既定アカウントの指定を外す（指定が無ければ先頭のアカウントが既定になる） */
+function withoutMissingDefaultAccount(
+  globalSettings: GlobalSettings,
+  accounts: Account[],
+): GlobalSettings {
+  const id = globalSettings.defaultAccountId;
+  if (!id || accounts.some((a) => a.id === id)) return globalSettings;
+  return { ...globalSettings, defaultAccountId: undefined };
+}
+
+/**
+ * 削除予定から、存在する外部サイトカラムのフォルダを外す。閉じたカラムはプリセットの読み込みで
+ * 同じフォルダのまま戻りうる。載せたままだと、別のプリセットへ移って使用中でなくなったときに、
+ * プリセットがまだ参照しているログイン情報ごと消える。
+ * アカウントの保存先は外さない（登録を消す前に削除予定へ載せるため）。
+ */
+function withoutRestoredColumnDirectories(
+  dirs: string[],
+  columns: Column[],
+): string[] {
+  const restored = dirs.filter((dir) =>
+    isExternalColumnDataDirectory(dir, columns),
+  );
+  // この起動で使うので、前回の起動の残りではなくなる
+  restored.forEach(takeLeftoverDataDirectory);
+  return dirs.filter((dir) => !restored.includes(dir));
 }
 
 export function migrateColumn(
@@ -52,6 +92,8 @@ interface AppStore {
   globalSettings: GlobalSettings;
   isLoaded: boolean;
   settingsSaveBlocked: boolean;
+  /** 直近の保存が失敗したか（ディスクの内容が画面より古い） */
+  settingsSaveFailed: boolean;
   /** バックアップ復元の実行中。true の間は自動保存を発行しない */
   restoreInProgress: boolean;
   beginRestore: () => void;
@@ -59,8 +101,14 @@ interface AppStore {
   finishRestore: () => void;
   /** 復元結果をメモリへ反映する（保存は発行しない。ディスクは apply_restore が更新済み）。accounts は置き換えない */
   applyRestoredSettings: (settings: AppSettings) => void;
-  /** これまでに要求された保存がすべて完了するまで待つ */
+  /** これまでに要求された保存がすべて完了するまで待つ。成否は settingsSaveFailed で見る（失敗しても reject しない） */
   flushPendingSaves: () => Promise<void>;
+  /**
+   * これまでの変更を設定ファイルに書き終えるまで待ち、書けたかを返す。失敗していれば一度だけ保存し直す。
+   * 手放したデータは、これが true になってから消すこと。次の起動の設定がまだ使うデータを消すと、ログインが失われる
+   */
+  ensureSettingsSaved: () => Promise<boolean>;
+  /** 設定の読み込み・保存の失敗を知らせる文言 */
   settingsLoadNotice: string | null;
   dismissSettingsLoadNotice: () => void;
   topBarExpanded: boolean;
@@ -97,6 +145,11 @@ interface AppStore {
   savePreset: (name: string) => void;
   loadPreset: (id: string) => void;
   deletePreset: (id: string) => void;
+  /**
+   * candidates のうち、どこからも参照されなくなった外部サイトカラムのデータフォルダを消す。
+   * これまでに要求された保存の完了を待ち、保存できていなければ何もしない
+   */
+  deleteUnreferencedExternalData: (candidates: Column[]) => Promise<void>;
 }
 
 // saveSettings の直列化用チェーン。呼び出しごとにこのチェーンへ連結し、
@@ -105,6 +158,8 @@ interface AppStore {
 let saveChain: Promise<void> = Promise.resolve();
 // 復元中に抑止した保存の要求があったか。finishRestore で1回だけやり直す。
 let saveDeferredDuringRestore = false;
+// 続いている保存の失敗を、利用者に知らせ済みか。変更のたびに同じ通知を出さないために持つ。
+let saveFailureNotified = false;
 
 type SetState = StoreApi<AppStore>["setState"];
 type GetState = StoreApi<AppStore>["getState"];
@@ -158,15 +213,33 @@ function createRestoreSlice(set: SetState, get: GetState) {
       saveDeferredDuringRestore = false;
       void get().saveSettings();
     },
-    applyRestoredSettings: (settings: AppSettings) =>
-      set({
+    applyRestoredSettings: (settings: AppSettings) => {
+      keepExternalColumnData(get().columns, settings.columns);
+      set(({ globalSettings: current }) => ({
         columns: sortByOrder(settings.columns.map(migrateColumn)),
         globalSettings: {
           ...DEFAULT_GLOBAL_SETTINGS,
           ...settings.globalSettings,
+          // 復元しない項目。復元中の変更（再認証で登録された削除予定など）はまだ保存されておらず、
+          // 復元結果の値は古いので、メモリの値を残して finishRestore の保存に任せる
+          pendingDataDirectoryDeletions: withoutRestoredColumnDirectories(
+            current.pendingDataDirectoryDeletions,
+            settings.columns,
+          ),
+          uiScale: current.uiScale,
+          hardwareVideoDecodeEnabled: current.hardwareVideoDecodeEnabled,
+          h264DownloadPromptDismissed: current.h264DownloadPromptDismissed,
         },
-      }),
+      }));
+    },
   } satisfies Partial<AppStore>;
+}
+
+/** 保存の失敗が続いている間に 1 回だけ知らせる。表示中の通知は上書きせず、次の失敗で知らせる */
+function notifySaveFailure(set: SetState, get: GetState) {
+  if (saveFailureNotified || get().settingsLoadNotice !== null) return;
+  saveFailureNotified = true;
+  set({ settingsLoadNotice: i18n.t("messages:settings.saveFailed") });
 }
 
 /** 設定ファイルの読み込みと、直列化された保存 */
@@ -174,19 +247,40 @@ function createPersistenceSlice(set: SetState, get: GetState) {
   return {
     isLoaded: false,
     settingsSaveBlocked: false,
+    settingsSaveFailed: false,
     flushPendingSaves: () => saveChain,
+    ensureSettingsSaved: async () => {
+      await saveChain;
+      if (get().settingsSaveFailed) await get().saveSettings();
+      const { settingsSaveBlocked, settingsSaveFailed, restoreInProgress } =
+        get();
+      return !settingsSaveBlocked && !settingsSaveFailed && !restoreInProgress;
+    },
 
     loadSettings: async () => {
       try {
         const { settings, loadFailed, backupPath } =
           await invoke<LoadSettingsResult>(IPC_COMMANDS.LOAD_SETTINGS);
+        recordLeftoverDataDirectories(
+          settings.globalSettings?.pendingDataDirectoryDeletions ?? [],
+          settings.accounts,
+          settings.columns,
+        );
         set({
           accounts: settings.accounts,
           columns: sortByOrder(settings.columns.map(migrateColumn)),
-          globalSettings: {
-            ...DEFAULT_GLOBAL_SETTINGS,
-            ...settings.globalSettings,
-          },
+          // 以前の版では、アカウントを削除しても既定の指定が残っていた
+          globalSettings: withoutMissingDefaultAccount(
+            {
+              ...DEFAULT_GLOBAL_SETTINGS,
+              ...settings.globalSettings,
+              pendingDataDirectoryDeletions: withoutRestoredColumnDirectories(
+                settings.globalSettings?.pendingDataDirectoryDeletions ?? [],
+                settings.columns,
+              ),
+            },
+            settings.accounts,
+          ),
           isLoaded: true,
           settingsSaveBlocked: false,
           settingsLoadNotice: loadFailed ? loadFailedNotice(backupPath) : null,
@@ -214,9 +308,17 @@ function createPersistenceSlice(set: SetState, get: GetState) {
       saveChain = saveChain.then(async () => {
         if (get().settingsSaveBlocked) return;
         const { accounts, columns, globalSettings } = get();
-        await invoke(IPC_COMMANDS.SAVE_SETTINGS, {
-          settings: { accounts, columns, globalSettings },
-        }).catch(logError("saveSettings"));
+        try {
+          await invoke(IPC_COMMANDS.SAVE_SETTINGS, {
+            settings: { accounts, columns, globalSettings },
+          });
+          saveFailureNotified = false;
+          if (get().settingsSaveFailed) set({ settingsSaveFailed: false });
+        } catch (e) {
+          logError("saveSettings")(e);
+          set({ settingsSaveFailed: true });
+          notifySaveFailure(set, get);
+        }
       });
       return saveChain;
     },
@@ -246,9 +348,16 @@ function createAccountActions(set: SetState, get: GetState) {
     },
 
     removeAccount: (id: string) => {
-      set((state) => ({
-        accounts: state.accounts.filter((a) => a.id !== id),
-      }));
+      set((state) => {
+        const accounts = state.accounts.filter((a) => a.id !== id);
+        return {
+          accounts,
+          globalSettings: withoutMissingDefaultAccount(
+            state.globalSettings,
+            accounts,
+          ),
+        };
+      });
       get().saveSettings();
     },
   } satisfies Partial<AppStore>;
@@ -297,23 +406,10 @@ function createGlobalSettingsActions(set: SetState, get: GetState) {
   return {
     globalSettings: DEFAULT_GLOBAL_SETTINGS,
 
-    addPendingDataDirectoryDeletion: (dir: string) => {
-      set((state) => {
-        if (state.globalSettings.pendingDataDirectoryDeletions.includes(dir)) {
-          return state;
-        }
-        return {
-          globalSettings: {
-            ...state.globalSettings,
-            pendingDataDirectoryDeletions: [
-              ...state.globalSettings.pendingDataDirectoryDeletions,
-              dir,
-            ],
-          },
-        };
-      });
-      get().saveSettings();
-    },
+    addPendingDataDirectoryDeletion: (dir: string) =>
+      get().setPendingDataDirectoryDeletions((current) =>
+        current.includes(dir) ? current : [...current, dir],
+      ),
 
     setPendingDataDirectoryDeletions: (
       dirs: string[] | ((current: string[]) => string[]),
@@ -321,10 +417,12 @@ function createGlobalSettingsActions(set: SetState, get: GetState) {
       set((state) => ({
         globalSettings: {
           ...state.globalSettings,
-          pendingDataDirectoryDeletions:
+          pendingDataDirectoryDeletions: withoutRestoredColumnDirectories(
             typeof dirs === "function"
               ? dirs(state.globalSettings.pendingDataDirectoryDeletions)
               : dirs,
+            state.columns,
+          ),
         },
       }));
       get().saveSettings();
@@ -339,9 +437,36 @@ function createGlobalSettingsActions(set: SetState, get: GetState) {
   } satisfies Partial<AppStore>;
 }
 
+/** 参照されなくなった外部サイトカラムのデータフォルダを消す。参照を外した変更の保存を要求してから呼ぶこと */
+async function deleteOrphanedExternalData(
+  get: GetState,
+  candidates: Column[],
+): Promise<void> {
+  if (!(await get().ensureSettingsSaved())) return;
+  const state = get();
+  const ids = orphanedExternalColumnIds(
+    candidates,
+    state.columns,
+    state.globalSettings.presets,
+  );
+  for (const id of ids) {
+    const result = await deleteExternalColumnData(id).catch((e) => {
+      logError("deleteOrphanedExternalData")(e);
+      return null;
+    });
+    // 使用中などで消せなかったフォルダは次回起動時に消す
+    if (result && needsLaterDeletion(result.outcome)) {
+      get().addPendingDataDirectoryDeletion(result.directory);
+    }
+  }
+}
+
 /** カラム構成のプリセットの保存・読み込み・削除（変更のたびに保存する） */
 function createPresetActions(set: SetState, get: GetState) {
   return {
+    deleteUnreferencedExternalData: (candidates: Column[]) =>
+      deleteOrphanedExternalData(get, candidates),
+
     savePreset: (name: string) => {
       const { columns, globalSettings } = get();
       const preset: ColumnPreset = {
@@ -357,14 +482,29 @@ function createPresetActions(set: SetState, get: GetState) {
     },
 
     loadPreset: (id: string) => {
-      const { globalSettings } = get();
+      const { accounts, columns: before, globalSettings } = get();
       const preset = globalSettings.presets.find((p) => p.id === id);
       if (!preset) return;
-      set({ columns: preset.columns.map((c) => ({ ...c })) });
+      const columns = loadablePresetColumns(preset, accounts);
+      // 1 件も読み込めないプリセットで、現在の配置を消さない
+      if (columns.length === 0 && preset.columns.length > 0) return;
+      set((state) => ({
+        columns: columns.map((c) => ({ ...c })),
+        globalSettings: {
+          ...state.globalSettings,
+          pendingDataDirectoryDeletions: withoutRestoredColumnDirectories(
+            state.globalSettings.pendingDataDirectoryDeletions,
+            columns,
+          ),
+        },
+      }));
+      keepExternalColumnData(before, columns);
       get().saveSettings();
+      void deleteOrphanedExternalData(get, before);
     },
 
     deletePreset: (id: string) => {
+      const deleted = get().globalSettings.presets.find((p) => p.id === id);
       set((state) => ({
         globalSettings: {
           ...state.globalSettings,
@@ -372,6 +512,7 @@ function createPresetActions(set: SetState, get: GetState) {
         },
       }));
       get().saveSettings();
+      void deleteOrphanedExternalData(get, deleted?.columns ?? []);
     },
   } satisfies Partial<AppStore>;
 }

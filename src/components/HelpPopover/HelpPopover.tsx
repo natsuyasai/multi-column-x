@@ -2,6 +2,7 @@ import React, { useCallback, useId, useRef, useState } from "react";
 import { useAndroidBackHandler } from "@/hooks/useAndroidBackHandler";
 import { useOutsideClick } from "@/hooks/useOutsideClick";
 import styles from "./HelpPopover.module.scss";
+import { usePopoverFit } from "./usePopoverFit";
 
 interface HelpPopoverProps {
   /** トリガーボタンの aria-label / title、ポップオーバーの aria-label に使う */
@@ -16,7 +17,9 @@ export const HelpPopover: React.FC<HelpPopoverProps> = ({
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
   const popoverId = useId();
+  usePopoverFit(containerRef, popoverRef, isOpen);
 
   const close = () => setIsOpen(false);
 
@@ -64,6 +67,7 @@ export const HelpPopover: React.FC<HelpPopoverProps> = ({
       </button>
       {isOpen && (
         <div
+          ref={popoverRef}
           id={popoverId}
           className={styles.popover}
           role="dialog"

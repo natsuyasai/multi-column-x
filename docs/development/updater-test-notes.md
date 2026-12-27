@@ -21,16 +21,18 @@
   - pubkey: 試験用の鍵
   - `dangerousInsecureTransportProtocol: true`（tauri-plugin-updater は既定で http の取得先を拒否するため）
   - CSP の `connect-src` に 8787 のオリジン 3 つを追加
+- **`requireSignedVersion` は試験ビルドにも効く**: 重ね設定は `plugins.updater` のうち上に挙げたキーだけを差し替えるため、本番と同じ検証になる。署名の版は tauri-cli が書き込み、`latest.json` の `version` と違う場合や署名に版が無い場合は適用に失敗する。v0.8.6 以前の署名には版が無いので、それらの成果物を更新先として配信する試験はできない。この設定が無いと、`latest.json` の `version` だけを上げて v0.8.6 以前の正規の成果物を渡す巻き戻しを防げない。
 - **本番鍵を使わない**: (B) の試験用の鍵は使い捨てで、本番の鍵（`.tauri-keys/`）は参照しない。成果物の署名は `TAURI_SIGNING_PRIVATE_KEY` で試験用の鍵を渡す。(C) は本番の**公開鍵**で本物の署名を検証するだけで、秘密鍵はどこにも要らない。
 - **Android の APK URL 許可はコンパイル時に決める**: `install_apk_update` は自リポジトリの GitHub Releases の URL だけを許可する（`src-tauri/src/commands/update.rs`）。ローカル配信の `http://{localhost,127.0.0.1,10.0.2.2}:8787/download/` は cargo feature `updater-test`（既定は無効）のときだけ追加で許可する。実行時の切り替えにしないのは、本番バイナリに許可経路を残さないため。main ウィンドウ限定と sha256 検証はそのまま。
 - **リリース情報の取得先**: Android は JS から GitHub Releases API を fetch するため、`VITE_UPDATER_RELEASE_API_BASE` で取得先を差し替える（`src/lib/githubRelease.ts` の `releasesApiBase()`）。Android WebView（`http://tauri.localhost`）からのクロスオリジン fetch になるため、サーバーは全応答に `Access-Control-Allow-Origin: *` を付ける。偽 GitHub Releases API は `releases/latest`（1 件）と `releases?per_page=30`（一覧。試験版 1 件だけの配列で、`draft` / `prerelease` は `false`）を返す。更新後ダイアログ（前回から今回までのリリースノート）は一覧を使う。バージョン指定の `releases/tags/v<version>` は呼び元が無くなったため配信しない（404）。
 - **サーバーは LAN に公開しない**: `127.0.0.1` と `::1` だけで待ち受ける（`localhost` が IPv6 に解決される環境に対応するため）。`/download/` は成果物ディレクトリ直下のファイル名だけを受け付け、区切り文字・`..` を拒否する。
-- **契約テスト**: `scripts/updater-test/productionConfig.contract.test.ts` で次の 4 点を固定している。
+- **契約テスト**: `scripts/updater-test/productionConfig.contract.test.ts` で次の 5 点を固定している。
   - 本番の pubkey / endpoints が変わっていない
   - 平文 HTTP を許可していない
+  - 署名に版が入っていることを必須にしている（`requireSignedVersion`）
   - `updater-test` が既定で無効
   - `release.yml` がモック・取得先差し替え・feature・重ね設定のいずれも使わない
-- **CI の `latest.json` 書き換えは対象外**: ローカル配信は `latest.json` を `manifest.mjs` で作るため、リリース CI の URL 書き換え（`scripts/updaterJson.mjs`）は通らない。書き換えは単体テストと、`scripts/releaseWorkflow.contract.test.ts` のワークフロー検査で確認する。
+- **CI の `latest.json` 書き換えは対象外**: ローカル配信は `latest.json` を `manifest.mjs` で作るため、リリース CI の書き換え（`scripts/updaterJson.mjs`。URL と、リリース本文を入れる `notes`）は通らない。(C) も `notes` より下書きの本文を優先するため、`notes` の抜けは更新ダイアログの見た目では分からない。書き換えは単体テストと、`scripts/releaseWorkflow.contract.test.ts` のワークフロー検査で確認する。
 
 ## (C) 下書きリリースでの更新試験の設計判断
 

@@ -15,3 +15,6 @@ docs/guide/public/google*.html
 
 # pnpm のロックファイル（pnpm が生成した形式のまま扱う）
 pnpm-lock.yaml
+
+# Tauri の Android ビルドが生成する設定のコピー（git 未追跡）
+src-tauri/gen/android/app/src/main/assets/tauri.conf.json

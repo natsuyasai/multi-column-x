@@ -62,6 +62,62 @@ describe("inject/context_menu の表示言語", () => {
   });
 });
 
+describe("inject/context_menu のリンクの解決", () => {
+  const invokeMock = vi.fn(() => Promise.resolve<unknown>(undefined));
+
+  afterEach(() => {
+    document.getElementById("tv-context-menu")?.remove();
+    document.body.innerHTML = "";
+    invokeMock.mockClear();
+    window.__TAURI__ = undefined;
+  });
+
+  function rightClick(href: string): MouseEvent {
+    const link = document.createElement("a");
+    link.setAttribute("href", href);
+    document.body.appendChild(link);
+    const event = new MouseEvent("contextmenu", {
+      bubbles: true,
+      cancelable: true,
+    });
+    link.dispatchEvent(event);
+    return event;
+  }
+
+  it.each([
+    "mailto:a@example.com",
+    "tel:0123",
+    "JavaScript:void(0)",
+    "https://[",
+  ])(
+    "http(s) として開けないリンク（%s）では独自メニューを出さず既定の動作も止めない",
+    (href) => {
+      const event = rightClick(href);
+
+      expect(document.getElementById("tv-context-menu")).toBeNull();
+      expect(event.defaultPrevented).toBe(false);
+    },
+  );
+
+  it.each([
+    ["/user/status/1", "https://x.com/user/status/1"],
+    ["//example.com/a", "https://example.com/a"],
+    ["https://example.com/b", "https://example.com/b"],
+  ])("リンク（%s）を絶対 URL にして開く", (href, url) => {
+    window.__TAURI__ = { core: { invoke: invokeMock } };
+    rightClick(href);
+
+    document
+      .querySelector("#tv-context-menu > div")!
+      .dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+
+    expect(invokeMock).toHaveBeenCalledWith("open_link_popup_window", {
+      accountId: null,
+      url,
+    });
+  });
+});
+
 const MENU_WIDTH = 230;
 const MENU_HEIGHT = 40;
 

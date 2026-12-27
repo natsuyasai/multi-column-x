@@ -1,5 +1,5 @@
 /**
- * 自動更新用 latest.json の URL 書き換えロジック
+ * 自動更新用 latest.json の書き換えロジック（URL と更新内容）
  * @module updaterJson
  */
 
@@ -99,6 +99,8 @@ const parseDownloadedJson = (data) => {
 
 /**
  * GitHub API（actions/github-script の github）を使い、下書きリリースの latest.json を書き換えて上げ直す。
+ * notes（デスクトップの更新ダイアログに出る更新内容）には、実行した時点のリリース本文を入れる。
+ * 後から本文を手直しした場合は、このジョブを再実行すると取り込める。
  *
  * @param {{ github: any; owner: string; repo: string; releaseId: number }} params
  * @returns {Promise<any>} 書き換え後の latest.json
@@ -130,7 +132,13 @@ export const rewriteReleaseUpdaterJson = async ({
   );
   const latestJson = parseDownloadedJson(data);
   // 書き換えを先に行う。ここで失敗した場合は削除もアップロードもしない。
-  const result = rewriteUpdaterJson(latestJson, assets, { owner, repo });
+  const rewritten = rewriteUpdaterJson(latestJson, assets, { owner, repo });
+  const { data: release } = await github.rest.repos.getRelease({
+    owner,
+    repo,
+    release_id: releaseId,
+  });
+  const result = { ...rewritten, notes: release.body ?? "" };
   // 書き換え済み（ジョブの再実行）なら上げ直さない
   if (JSON.stringify(result) === JSON.stringify(latestJson)) return result;
   await github.rest.repos.deleteReleaseAsset({

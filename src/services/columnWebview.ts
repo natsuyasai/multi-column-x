@@ -1,10 +1,19 @@
 // src/services/columnWebview.ts
 // カラム WebView に対する Tauri IPC 呼び出しを集約するサービス層
 import { invoke } from "@tauri-apps/api/core";
-import { clearColumnBuild, recordColumnBuild } from "@/lib/columnBuildRegistry";
+import {
+  clearColumnBuild,
+  isColumnBuilt,
+  recordColumnBuild,
+} from "@/lib/columnBuildRegistry";
 import { columnBuildSignature } from "@/lib/columnBuildSignature";
-import { clearColumnLost, markColumnLost } from "@/lib/lostColumnRegistry";
-import { useAppStore } from "@/store/useAppStore";
+import {
+  clearColumnLost,
+  isColumnLost,
+  markColumnLost,
+} from "@/lib/lostColumnRegistry";
+import { serializeByKey } from "@/lib/serializeByKey";
+import { isColumnInStore, useAppStore } from "@/store/useAppStore";
 import {
   IPC_COMMANDS,
   WEBVIEW_LABELS,
@@ -20,19 +29,47 @@ function isWebviewAlreadyExists(error: unknown): boolean {
   return /webview with label .* already exists/.test(message);
 }
 
+// 作成中の WebView は Tauri に未登録で、その間の破棄は何も閉じずに成功し、次の作成は重複検査を通る。
+// 重ねると同じラベルの WebView が 2 枚できて片方を消せなくなるため、カラムごとに 1 件ずつ実行する。
+const runInTurn = serializeByKey();
+
 /**
- * カラム WebView を作成する。
+ * カラム WebView を作成する（同じカラムの作成・破棄が実行中なら、その完了後に始める）。
+ * 作成を待つ間に削除されたカラムは作らず、作成中に削除されたカラムは作成後に破棄する。
  * 全体設定は Rust が永続化済みの settings.json から読むため、作成前に保存完了を待つ。
+ * カラムの設定は、要求時ではなく自分の番が来た時点のストアの値を埋め込む。
  * 作成に成功したら、埋め込んだ設定の署名を記録する（失敗時は記録しない）。
  * 作成を要求する時点で失われた記録を消し、モバイルで失敗したら付け直す。
  * 成功時には消さない（応答待ちの間に届いたクラッシュの記録を守るため）。
  */
-export async function createColumnWebview(
+export function createColumnWebview(
   column: Column,
   dataDirectory: string,
   bounds: ColumnBounds,
 ): Promise<void> {
-  await useAppStore.getState().flushPendingSaves();
+  return runInTurn(column.id, () => createNow(column, dataDirectory, bounds));
+}
+
+async function createNow(
+  requested: Column,
+  requestedDirectory: string,
+  bounds: ColumnBounds,
+): Promise<void> {
+  // 待つ間に変わった全体設定は、Rust が読む時点で保存されているとは限らない。
+  // 署名には待つ前の値を使い、ずれたら「古い」側に倒す（作り直しで直る）。
+  const { globalSettings, flushPendingSaves } = useAppStore.getState();
+  await flushPendingSaves();
+  const { columns, accounts, isMobile } = useAppStore.getState();
+  const column = columns.find((c) => c.id === requested.id);
+  // アカウントが変わったカラムは保存先が合わない。差し替えた側が作り直す
+  if (!column || column.accountId !== requested.accountId) return;
+  // 待つ間に再認証が終わると保存先が変わる。前の保存先で作ると古いログインのまま残る
+  const dataDirectory =
+    accounts.find((a) => a.id === column.accountId)?.dataDirectory ??
+    requestedDirectory;
+  // Android は既にある WebView への作成を何もせずに成功とするため、記録を書き換えないよう送らない
+  if (isMobile && isColumnBuilt(column.id) && !isColumnLost(column.id)) return;
+  const signature = columnBuildSignature(column, globalSettings);
   clearColumnLost(column.id);
   try {
     await invoke(IPC_COMMANDS.CREATE_COLUMN_WEBVIEW, {
@@ -41,16 +78,18 @@ export async function createColumnWebview(
   } catch (error) {
     // メイン UI だけが読み直されると、作成済みの記録は消えるが WebView は残る。
     // 既にある WebView は作成済みとして記録し直す（記録が無いと自動更新が延期され続ける）
-    const mobile = useAppStore.getState().isMobile;
-    if (mobile || !isWebviewAlreadyExists(error)) {
-      if (mobile) markColumnLost(column.id);
+    if (isMobile || !isWebviewAlreadyExists(error)) {
+      if (isMobile && isColumnInStore(column.id)) markColumnLost(column.id);
       throw error;
     }
+    // 記録があるなら、今ある WebView を作ったときの署名が正しい。今回の設定では作っていない
+    if (isColumnBuilt(column.id)) return;
   }
-  recordColumnBuild(
-    column.id,
-    columnBuildSignature(column, useAppStore.getState().globalSettings),
-  );
+  if (!isColumnInStore(column.id)) {
+    await removeNow(column.id);
+    return;
+  }
+  recordColumnBuild(column.id, signature);
 }
 
 /** カラム WebView の位置・サイズを更新する */
@@ -63,8 +102,23 @@ export async function resizeColumnWebview(
   });
 }
 
-/** カラム WebView を削除する */
-export async function removeColumnWebview(columnId: string): Promise<void> {
+/** カラム WebView を削除する（同じカラムの作成が実行中なら、その完了後に始める） */
+export function removeColumnWebview(columnId: string): Promise<void> {
+  return runInTurn(columnId, () => removeNow(columnId));
+}
+
+/**
+ * ストアから外れたのに WebView が残っているカラムを破棄する。
+ * 自分の番が来るまでに破棄された・ストアに戻されたカラムには何もしない。
+ */
+export function discardOrphanedColumnWebview(columnId: string): Promise<void> {
+  return runInTurn(columnId, async () => {
+    if (!isColumnBuilt(columnId) || isColumnInStore(columnId)) return;
+    await removeNow(columnId);
+  });
+}
+
+async function removeNow(columnId: string): Promise<void> {
   // invoke の結果によらず、失われた状態は解消する（失敗しても消えた状態でよい）
   clearColumnLost(columnId);
   await invoke(IPC_COMMANDS.REMOVE_COLUMN_WEBVIEW, { columnId });

@@ -8,6 +8,7 @@ mod actor;
 mod cache;
 mod layout;
 mod page;
+mod page_watch;
 mod request;
 mod source_area;
 mod state;

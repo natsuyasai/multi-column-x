@@ -87,10 +87,9 @@
 
   function observeDOMChanges(): void {
     new MutationObserver((mutations) => {
-      for (const mutation of mutations) {
-        if (mutation.type === "childList" && mutation.addedNodes.length > 0) {
-          setSmallImage();
-        }
+      // 走査は全文書が対象なので、変化の件数によらず 1 回の通知につき 1 回にする
+      if (mutations.some((mutation) => mutation.addedNodes.length > 0)) {
+        setSmallImage();
       }
     }).observe(document.body, { childList: true, subtree: true });
   }

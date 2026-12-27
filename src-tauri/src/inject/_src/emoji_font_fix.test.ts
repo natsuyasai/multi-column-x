@@ -19,14 +19,30 @@ function ensureHead(): void {
 }
 
 describe("inject/emoji_font_fix", () => {
+  const observers: MutationObserver[] = [];
+
   beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      "MutationObserver",
+      class extends MutationObserver {
+        constructor(callback: MutationCallback) {
+          super(callback);
+          observers.push(this);
+        }
+      },
+    );
     ensureHead();
     document.head.innerHTML = "";
     document.body.innerHTML = "";
   });
 
+  // 監視とタイマーを残すと、テスト環境の破棄後に document を触って実行全体が失敗扱いになる
   afterEach(() => {
+    observers.splice(0).forEach((observer) => observer.disconnect());
+    vi.clearAllTimers();
     vi.useRealTimers();
+    vi.unstubAllGlobals();
   });
 
   it("起動したページに絵文字フォントの対象からascii範囲を外すstyleが1つだけ入る", async () => {
@@ -53,7 +69,6 @@ describe("inject/emoji_font_fix", () => {
   });
 
   it("xの画面更新でstyleが消えてもいれ直される", async () => {
-    vi.useFakeTimers();
     await importEmojiFontFix();
     const style = document.getElementById(STYLE_ID);
     expect(style).not.toBeNull();

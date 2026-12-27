@@ -164,10 +164,14 @@ describe("normalizeGridPositions プロパティ", () => {
 });
 
 describe("canExecuteRestore プロパティ", () => {
-  it("1 件でも紐づけがあるときだけ実行できる", () => {
+  it("アカウントを含むバックアップは、1 件でも紐づけがあるときだけ実行できる", () => {
     fc.assert(
       fc.property(mappingArb, (mapping) => {
-        expect(canExecuteRestore(mapping)).toBe(
+        const content = {
+          accounts: [{ backupAccountId: "A", label: "A", color: "#000" }],
+          columns: [],
+        };
+        expect(canExecuteRestore(content, mapping)).toBe(
           Object.values(mapping).some((t) => t !== null),
         );
       }),

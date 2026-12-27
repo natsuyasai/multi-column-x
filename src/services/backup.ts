@@ -54,9 +54,20 @@ export function normalizeBackupFile(raw: RawBackupFile): BackupContent {
 /**
  * 現在の設定をバックアップファイルとして書き出す。保存先の選択をキャンセルしたら false。
  * 直前の変更が保存済みの状態を書き出すため、保留中の保存の完了を待ってから呼ぶ。
+ * 保存に失敗していれば一度だけ保存し直し、それでも失敗なら古い内容を書き出さずに中止する。
+ * 起動時に設定を読めなかったとき（保存を止めている状態）は、ストアが空なので書き出さない。
  */
 export async function exportBackup(): Promise<boolean> {
+  if (useAppStore.getState().settingsSaveBlocked) {
+    throw { kind: "io", code: "settingsNotSaved" } satisfies BackupErrorInfo;
+  }
   await useAppStore.getState().flushPendingSaves();
+  if (useAppStore.getState().settingsSaveFailed) {
+    await useAppStore.getState().saveSettings();
+  }
+  if (useAppStore.getState().settingsSaveFailed) {
+    throw { kind: "io", code: "settingsNotSaved" } satisfies BackupErrorInfo;
+  }
   return invoke<boolean>(IPC_COMMANDS.EXPORT_BACKUP);
 }
 
@@ -100,6 +111,12 @@ export type RestoreOutcome =
 /** 現在のカラム WebView を破棄し、apply でストアを更新してから WebView を作り直す処理 */
 export type ReplaceColumnsAndRecreate = (apply: () => void) => Promise<void>;
 
+/** 現在の配置と、すべてのプリセットのカラム */
+function allColumns(): Column[] {
+  const { columns, globalSettings } = useAppStore.getState();
+  return [...columns, ...globalSettings.presets.flatMap((p) => p.columns)];
+}
+
 /**
  * 復元の全体手順。
  * 1. 復元中フラグを立てる（自動保存・自動更新・アカウント追加／再認証を止める）
@@ -107,6 +124,8 @@ export type ReplaceColumnsAndRecreate = (apply: () => void) => Promise<void>;
  * 3. apply_restore（Rust が退避 → 置換 → アトミック保存）。失敗したら旧 WebView に触れず終了
  * 4. 旧 WebView 破棄 → ストア置換（保存しない）→ WebView 再生成
  * 5. フラグを下ろす
+ * 6. 復元で使われなくなった外部サイトカラムのデータフォルダを消す（完了を待たない）。
+ *    全カラムの ID を採番し直すので、消さないと復元のたびにログイン情報が端末に残る
  */
 export async function performRestore(
   content: BackupContent,
@@ -116,6 +135,7 @@ export async function performRestore(
   const store = useAppStore.getState();
   store.beginRestore();
   let outcome: RestoreOutcome;
+  const replaced: Column[] = [];
   try {
     await store.flushPendingSaves();
     let restored: AppSettings;
@@ -125,9 +145,12 @@ export async function performRestore(
       outcome = { status: "rejected", error: toBackupErrorInfo(e) };
       return outcome;
     }
+    replaced.push(...allColumns());
     let applied = false;
     const apply = () => {
       applied = true;
+      // 先に始まっていたプリセットの読み込みで、ここまでの間に配置が変わりうる
+      replaced.push(...allColumns());
       useAppStore.getState().applyRestoredSettings(restored);
     };
     try {
@@ -142,6 +165,7 @@ export async function performRestore(
     return outcome;
   } finally {
     useAppStore.getState().finishRestore();
+    void useAppStore.getState().deleteUnreferencedExternalData(replaced);
   }
 }
 

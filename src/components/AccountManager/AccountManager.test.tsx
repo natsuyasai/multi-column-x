@@ -89,10 +89,31 @@ describe("AccountManager", () => {
       />,
     );
     fireEvent.click(screen.getByLabelText("アカウントA を編集"));
-    fireEvent.click(screen.getByLabelText("色を #e5c07b に変更"));
+    fireEvent.click(screen.getByLabelText("色を黄に変更"));
     expect(onUpdateAccount).toHaveBeenCalledWith("acc-1", {
       color: "#e5c07b",
     });
+  });
+
+  it("色ボタンは色名で読み上げられ16進コードを含まない", () => {
+    render(
+      <AccountManager
+        accounts={mockAccounts}
+        onAddAccount={vi.fn()}
+        onRemoveAccount={vi.fn()}
+        onSetDefault={vi.fn()}
+        onUpdateAccount={vi.fn()}
+        onClose={vi.fn()}
+        onReauthAccount={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByLabelText("アカウントA を編集"));
+    for (const name of ["青", "黄", "緑", "紫", "赤", "水色", "青緑", "灰色"]) {
+      expect(
+        screen.getByRole("button", { name: `色を${name}に変更` }),
+      ).toBeInTheDocument();
+    }
+    expect(screen.queryByRole("button", { name: /#/ })).not.toBeInTheDocument();
   });
 
   it("削除ボタンでonRemoveAccountが呼ばれる", () => {
@@ -302,13 +323,13 @@ describe("AccountManager", () => {
 
       expect(
         screen.getByRole("button", {
-          name: "色を #1d9bf0 に変更",
+          name: "色を青に変更",
           pressed: true,
         }),
       ).toBeInTheDocument();
       expect(
         screen.getByRole("button", {
-          name: "色を #e5c07b に変更",
+          name: "色を黄に変更",
           pressed: false,
         }),
       ).toBeInTheDocument();

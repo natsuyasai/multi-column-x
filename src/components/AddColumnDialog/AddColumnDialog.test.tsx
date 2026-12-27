@@ -363,34 +363,102 @@ describe("AddColumnDialog", () => {
     );
   });
 
-  it("アカウントが0件でも外部urlは追加ボタンが有効になる", async () => {
-    render(
-      <AddColumnDialog
-        accounts={[]}
-        globalSettings={mockGlobalSettings}
-        existingColumns={[]}
-        onAdd={vi.fn()}
-        onCancel={vi.fn()}
-      />,
-    );
-    await userEvent.selectOptions(
-      screen.getByLabelText("ページタイプ"),
-      "外部URL（アカウント非依存）",
-    );
-    expect(screen.getByRole("button", { name: "追加" })).not.toBeDisabled();
+  describe("アカウントが0件のとき", () => {
+    function renderWithoutAccounts(onAdd = vi.fn()) {
+      render(
+        <AddColumnDialog
+          accounts={[]}
+          globalSettings={mockGlobalSettings}
+          existingColumns={[]}
+          onAdd={onAdd}
+          onCancel={vi.fn()}
+        />,
+      );
+      return onAdd;
+    }
+
+    it("外部URLが選ばれた状態で開き、URL欄にフォーカスが当たる", () => {
+      renderWithoutAccounts();
+      expect(screen.getByLabelText("ページタイプ")).toHaveDisplayValue(
+        "外部URL（アカウント非依存）",
+      );
+      expect(screen.getByLabelText("URL")).toHaveFocus();
+    });
+
+    it("アカウントが要る種類は選べず、理由が選択欄の説明になる", () => {
+      renderWithoutAccounts();
+      const enabled = screen
+        .getAllByRole("option")
+        .filter((option) => !(option as HTMLOptionElement).disabled);
+      expect(enabled.map((option) => option.textContent)).toEqual([
+        "外部URL（アカウント非依存）",
+      ]);
+      expect(screen.getByLabelText("ページタイプ")).toHaveAccessibleDescription(
+        "ほかの種類は、アカウントを追加すると選べます。",
+      );
+    });
+
+    it("開いている間にアカウントが登録されたら、そのアカウントのカラムを追加できる", async () => {
+      const onAdd = vi.fn();
+      const dialog = (accounts: Account[]) => (
+        <AddColumnDialog
+          accounts={accounts}
+          globalSettings={mockGlobalSettings}
+          existingColumns={[]}
+          onAdd={onAdd}
+          onCancel={vi.fn()}
+        />
+      );
+      const { rerender } = render(dialog([]));
+      rerender(dialog(mockAccounts));
+      await userEvent.selectOptions(
+        screen.getByLabelText("ページタイプ"),
+        "ホーム",
+      );
+      expect(screen.getByLabelText("アカウント")).toHaveValue(
+        mockAccounts[0].id,
+      );
+      await userEvent.click(screen.getByRole("button", { name: "追加" }));
+      expect(onAdd).toHaveBeenCalledWith(
+        expect.objectContaining({
+          pageType: "home",
+          accountId: mockAccounts[0].id,
+        }),
+      );
+    });
+
+    it("URLを入力して追加すると、アカウントに紐付かないカラムになる", async () => {
+      const onAdd = renderWithoutAccounts();
+      await userEvent.type(
+        screen.getByLabelText("URL"),
+        "https://example.com/",
+      );
+      await userEvent.click(screen.getByRole("button", { name: "追加" }));
+      const column = onAdd.mock.calls[0][0] as Column;
+      expect(column).toMatchObject({
+        pageType: "external",
+        customUrl: "https://example.com/",
+      });
+      expect(column.accountId).toBe(column.id);
+    });
   });
 
-  it("アカウントが0件で外部url以外の場合は追加ボタンが無効になる", () => {
+  it("アカウントがあれば、すべての種類を選べて理由は出ない", () => {
     render(
       <AddColumnDialog
-        accounts={[]}
+        accounts={mockAccounts}
         globalSettings={mockGlobalSettings}
         existingColumns={[]}
         onAdd={vi.fn()}
         onCancel={vi.fn()}
       />,
     );
-    expect(screen.getByRole("button", { name: "追加" })).toBeDisabled();
+    screen
+      .getAllByRole("option")
+      .forEach((option) => expect(option).toBeEnabled());
+    expect(
+      screen.getByLabelText("ページタイプ"),
+    ).not.toHaveAccessibleDescription();
   });
 
   it("表示名を入力して追加するとonAddに渡るcolumn.labelがその値になる", async () => {
@@ -718,17 +786,6 @@ describe("AddColumnDialog", () => {
       expect(opener).toHaveFocus();
       opener.remove();
     });
-
-    it("アカウントが0件のとき追加ボタンは無効でクリックしても onAdd が呼ばれない", () => {
-      const onAdd = vi.fn();
-      renderDialog({ accounts: [], onAdd });
-
-      const submit = screen.getByRole("button", { name: "追加" });
-      expect(submit).toBeDisabled();
-      fireEvent.click(submit);
-
-      expect(onAdd).not.toHaveBeenCalled();
-    });
   });
 });
 
@@ -789,5 +846,94 @@ describe("AddColumnDialog の表示言語", () => {
     expect(screen.getByText("Add column")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Add" })).toBeInTheDocument();
     expect(screen.queryByText("カラムを追加")).not.toBeInTheDocument();
+  });
+});
+
+describe("AddColumnDialog の URL の検証", () => {
+  const renderWithUrl = async (pageType: string, url: string) => {
+    const onAdd = vi.fn<(column: Column) => void>();
+    render(
+      <AddColumnDialog
+        accounts={mockAccounts}
+        globalSettings={mockGlobalSettings}
+        existingColumns={[]}
+        onAdd={onAdd}
+        onCancel={vi.fn()}
+      />,
+    );
+    await userEvent.selectOptions(
+      screen.getByRole("combobox", { name: "ページタイプ" }),
+      pageType,
+    );
+    fireEvent.change(screen.getByLabelText("URL"), { target: { value: url } });
+    await userEvent.click(screen.getByRole("button", { name: "追加" }));
+    return onAdd;
+  };
+
+  it.each(["custom", "external"])(
+    "%s でスキームの無い URL を入れると https を補って追加される",
+    async (pageType) => {
+      const onAdd = await renderWithUrl(pageType, "example.com");
+      expect(onAdd).toHaveBeenCalledWith(
+        expect.objectContaining({ customUrl: "https://example.com" }),
+      );
+    },
+  );
+
+  it.each(["custom", "external"])(
+    "%s で使えない URL を入れると追加されずエラーが表示される",
+    async (pageType) => {
+      const onAdd = await renderWithUrl(pageType, "javascript:alert(1)");
+      expect(onAdd).not.toHaveBeenCalled();
+      const input = screen.getByLabelText("URL");
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "http または https の URL",
+      );
+      expect(input).toHaveAttribute("aria-invalid", "true");
+      expect(input).toHaveAccessibleDescription(/http または https の URL/);
+    },
+  );
+
+  it("エラーの後に入力を変えるとエラーが消える", async () => {
+    await renderWithUrl("external", "tauri");
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("URL"), {
+      target: { value: "tauri.app" },
+    });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("URL のエラーがあってもほかのページタイプに変えれば追加できる", async () => {
+    const onAdd = await renderWithUrl("external", "tauri");
+    await userEvent.selectOptions(
+      screen.getByRole("combobox", { name: "ページタイプ" }),
+      "home",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "追加" }));
+    expect(onAdd).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["home", "タブ名（任意）"],
+    ["search", "検索クエリ"],
+    ["list", "リストID"],
+  ])("%s の入力欄は500文字を超えて入力できない", async (pageType, label) => {
+    render(
+      <AddColumnDialog
+        accounts={mockAccounts}
+        globalSettings={mockGlobalSettings}
+        existingColumns={[]}
+        onAdd={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+    await userEvent.selectOptions(
+      screen.getByRole("combobox", { name: "ページタイプ" }),
+      pageType,
+    );
+    expect(screen.getByRole("textbox", { name: label })).toHaveAttribute(
+      "maxlength",
+      "500",
+    );
   });
 });

@@ -10,21 +10,24 @@ use crate::commands::settings_file::SETTINGS_FILE;
 pub(crate) const REEXEC_GUARD_ENV: &str = "MULTI_COLUMN_X_LD_PATH_PRIMED";
 
 /// XDG Base Directory仕様に基づき、アプリのデータディレクトリを計算する（純粋関数）。
-/// `tauri::Manager::path().app_data_dir()` と同じ規則（$XDG_DATA_HOME、無ければ
-/// $HOME/.local/share 配下にアプリ識別子のディレクトリ）だが、Tauri の App を構築する
-/// 前（`run()` の冒頭）に呼べるよう独立実装する。
+/// `tauri::Manager::path().app_data_dir()` と同じ規則（$XDG_DATA_HOME が絶対パスならそれ、
+/// 空・相対パス・未設定なら $HOME/.local/share 配下にアプリ識別子のディレクトリ）だが、
+/// Tauri の App を構築する前（`run()` の冒頭）に呼べるよう独立実装する。
 pub(crate) fn compute_app_data_dir(xdg_data_home: Option<&str>, home: Option<&str>) -> PathBuf {
     let base = xdg_data_home
         .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
         .or_else(|| home.map(|h| PathBuf::from(h).join(".local/share")))
         .unwrap_or_else(|| PathBuf::from("."));
     base.join("com.natsuyasai.multicolumnx")
 }
 
 fn linux_app_data_dir() -> PathBuf {
+    // `home_dir()` は Tauri（dirs）と同じく、空の HOME を無視して passwd のホームを使う。
+    let home = std::env::home_dir();
     compute_app_data_dir(
         std::env::var("XDG_DATA_HOME").ok().as_deref(),
-        std::env::var("HOME").ok().as_deref(),
+        home.as_deref().and_then(Path::to_str),
     )
 }
 
@@ -137,6 +140,11 @@ pub(crate) fn ensure_openh264_ld_library_path() {
         return;
     }
     let dir = openh264_lib_dir();
+    // 相対パスを LD_LIBRARY_PATH に入れると、起動した場所にある .so を読み込みうる。
+    if !dir.is_absolute() {
+        warn_before_logger_ready("the openh264 library directory is not absolute; skipped");
+        return;
+    }
     if let Err(e) = std::fs::create_dir_all(&dir) {
         warn_before_logger_ready(&format!(
             "failed to create the openh264 library directory: {e}"
@@ -213,6 +221,17 @@ mod tests {
             result,
             PathBuf::from("/home/user/.local/share/com.natsuyasai.multicolumnx")
         );
+    }
+
+    #[test]
+    fn xdg_data_homeが空文字や相対パスの場合は無視してhome_local_shareを使う() {
+        for value in ["", "rel/data", "./data", "../data"] {
+            assert_eq!(
+                compute_app_data_dir(Some(value), Some("/home/user")),
+                PathBuf::from("/home/user/.local/share/com.natsuyasai.multicolumnx"),
+                "XDG_DATA_HOME={value:?}"
+            );
+        }
     }
 
     #[test]

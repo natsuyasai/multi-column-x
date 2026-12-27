@@ -1,10 +1,12 @@
 import React, { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ModalDialog } from "@/components/ModalDialog/ModalDialog";
+import { COLUMN_TEXT_MAX_LENGTH, URL_MAX_LENGTH } from "@/store/backupLimits";
 import type { Account, Column, GlobalSettings, PageType } from "../../types";
 import { COLUMN_LABEL_MAX_LENGTH } from "../../types";
 import styles from "./AddColumnDialog.module.scss";
 import { buildNewColumn } from "./buildNewColumn";
+import { normalizeCustomUrl } from "./normalizeCustomUrl";
 
 interface AddColumnDialogProps {
   accounts: Account[];
@@ -19,6 +21,54 @@ interface TextFieldState {
   onChange: (value: string) => void;
 }
 
+interface CustomUrlFieldProps extends TextFieldState {
+  id: string;
+  invalid: boolean;
+  /** 外部サイト向けの注意書きを出す */
+  isExternal: boolean;
+  /** ダイアログを開いたときにフォーカスする */
+  autoFocus: boolean;
+}
+
+/** カスタム URL・外部サイトの URL の入力欄 */
+const CustomUrlField: React.FC<CustomUrlFieldProps> = ({
+  id,
+  value,
+  onChange,
+  invalid,
+  isExternal,
+  autoFocus,
+}) => {
+  const { t } = useTranslation();
+  const errorId = `${id}-error`;
+  return (
+    <div className={styles.field}>
+      <label className={styles.label} htmlFor={id}>
+        {t("columns:addDialog.url")}
+      </label>
+      <input
+        id={id}
+        className={styles.input}
+        data-autofocus={autoFocus ? "" : undefined}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={t("columns:addDialog.urlPlaceholder")}
+        aria-invalid={invalid}
+        aria-describedby={invalid ? errorId : undefined}
+        required
+      />
+      {invalid && (
+        <p id={errorId} role="alert" className={styles.error}>
+          {t("columns:addDialog.urlInvalid", { max: URL_MAX_LENGTH })}
+        </p>
+      )}
+      {isExternal && (
+        <p className={styles.hint}>{t("columns:addDialog.externalHint")}</p>
+      )}
+    </div>
+  );
+};
+
 interface PageTypeFieldsProps {
   pageType: PageType;
   isExternal: boolean;
@@ -26,7 +76,7 @@ interface PageTypeFieldsProps {
   homeTabName: TextFieldState;
   searchQuery: TextFieldState;
   listId: TextFieldState;
-  customUrl: TextFieldState;
+  customUrl: TextFieldState & { invalid: boolean; autoFocus: boolean };
 }
 
 /** ページタイプごとの入力欄（ホームのタブ名・検索クエリ・リストID・URL） */
@@ -58,6 +108,7 @@ const PageTypeFields: React.FC<PageTypeFieldsProps> = ({
             value={homeTabName.value}
             onChange={(e) => homeTabName.onChange(e.target.value)}
             placeholder={t("columns:addDialog.homeTabNamePlaceholder")}
+            maxLength={COLUMN_TEXT_MAX_LENGTH}
           />
         </div>
       )}
@@ -73,6 +124,7 @@ const PageTypeFields: React.FC<PageTypeFieldsProps> = ({
             value={searchQuery.value}
             onChange={(e) => searchQuery.onChange(e.target.value)}
             placeholder={t("columns:addDialog.searchQueryPlaceholder")}
+            maxLength={COLUMN_TEXT_MAX_LENGTH}
             required
           />
         </div>
@@ -89,28 +141,18 @@ const PageTypeFields: React.FC<PageTypeFieldsProps> = ({
             value={listId.value}
             onChange={(e) => listId.onChange(e.target.value)}
             placeholder={t("columns:addDialog.listIdPlaceholder")}
+            maxLength={COLUMN_TEXT_MAX_LENGTH}
             required
           />
         </div>
       )}
 
       {(pageType === "custom" || isExternal) && (
-        <div className={styles.field}>
-          <label className={styles.label} htmlFor={fieldId("custom-url")}>
-            {t("columns:addDialog.url")}
-          </label>
-          <input
-            id={fieldId("custom-url")}
-            className={styles.input}
-            value={customUrl.value}
-            onChange={(e) => customUrl.onChange(e.target.value)}
-            placeholder={t("columns:addDialog.urlPlaceholder")}
-            required
-          />
-          {isExternal && (
-            <p className={styles.hint}>{t("columns:addDialog.externalHint")}</p>
-          )}
-        </div>
+        <CustomUrlField
+          id={fieldId("custom-url")}
+          {...customUrl}
+          isExternal={isExternal}
+        />
       )}
     </>
   );
@@ -119,6 +161,8 @@ const PageTypeFields: React.FC<PageTypeFieldsProps> = ({
 interface PageTypeSelectFieldProps {
   id: string;
   value: PageType;
+  /** アカウントが1件も無い（アカウントが要る種類を選べない） */
+  noAccounts: boolean;
   onChange: (value: PageType) => void;
 }
 
@@ -126,9 +170,11 @@ interface PageTypeSelectFieldProps {
 const PageTypeSelectField: React.FC<PageTypeSelectFieldProps> = ({
   id,
   value,
+  noAccounts,
   onChange,
 }) => {
   const { t } = useTranslation();
+  const hintId = `${id}-hint`;
   return (
     <div className={styles.field}>
       <label className={styles.label} htmlFor={id}>
@@ -139,21 +185,35 @@ const PageTypeSelectField: React.FC<PageTypeSelectFieldProps> = ({
         className={styles.select}
         value={value}
         onChange={(e) => onChange(e.target.value as PageType)}
+        aria-describedby={noAccounts ? hintId : undefined}
       >
-        <option value="home">{t("columns:pageType.home")}</option>
-        <option value="notifications">
+        <option value="home" disabled={noAccounts}>
+          {t("columns:pageType.home")}
+        </option>
+        <option value="notifications" disabled={noAccounts}>
           {t("columns:pageType.notifications")}
         </option>
-        <option value="search">{t("columns:pageType.search")}</option>
-        <option value="list">{t("columns:pageType.list")}</option>
-        <option value="custom">
+        <option value="search" disabled={noAccounts}>
+          {t("columns:pageType.search")}
+        </option>
+        <option value="list" disabled={noAccounts}>
+          {t("columns:pageType.list")}
+        </option>
+        <option value="custom" disabled={noAccounts}>
           {t("columns:addDialog.pageTypeOption.custom")}
         </option>
         <option value="external">
           {t("columns:addDialog.pageTypeOption.external")}
         </option>
-        <option value="compose">{t("columns:pageType.compose")}</option>
+        <option value="compose" disabled={noAccounts}>
+          {t("columns:pageType.compose")}
+        </option>
       </select>
+      {noAccounts && (
+        <p id={hintId} className={styles.hint}>
+          {t("columns:addDialog.accountRequiredHint")}
+        </p>
+      )}
     </div>
   );
 };
@@ -169,20 +229,36 @@ export const AddColumnDialog: React.FC<AddColumnDialogProps> = ({
   const uid = useId();
   const fieldId = (name: string) => `${uid}-${name}`;
 
-  const [accountId, setAccountId] = useState(accounts[0]?.id ?? "");
-  const [pageType, setPageType] = useState<PageType>("home");
+  // 開いている間にアカウントが登録・削除されうるので、選択が一覧に無ければ先頭を使う
+  const [selectedAccountId, setSelectedAccountId] = useState("");
+  const accountId = accounts.some((a) => a.id === selectedAccountId)
+    ? selectedAccountId
+    : (accounts[0]?.id ?? "");
+  // 外部サイトのカラムだけは、アカウントが無くても追加できる
+  const noAccounts = accounts.length === 0;
+  const [pageType, setPageType] = useState<PageType>(
+    noAccounts ? "external" : "home",
+  );
   const [homeTabName, setHomeTabName] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [listId, setListId] = useState("");
   const [customUrl, setCustomUrl] = useState("");
+  const [customUrlInvalid, setCustomUrlInvalid] = useState(false);
   const [label, setLabel] = useState("");
 
   // Column ではなく選択中の pageType 文字列だけを扱うため isExternalColumn は使えない
   // eslint-disable-next-line no-restricted-syntax -- フォームの選択値（Column 未作成）の判定のため
   const isExternal = pageType === "external";
 
+  const needsUrl = pageType === "custom" || isExternal;
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const url = needsUrl ? normalizeCustomUrl(customUrl) : "";
+    if (url === null) {
+      setCustomUrlInvalid(true);
+      return;
+    }
     onAdd(
       buildNewColumn({
         id: crypto.randomUUID(),
@@ -192,7 +268,7 @@ export const AddColumnDialog: React.FC<AddColumnDialogProps> = ({
           homeTabName,
           searchQuery,
           listId,
-          customUrl,
+          customUrl: url,
           label,
         },
         isExternal,
@@ -223,7 +299,7 @@ export const AddColumnDialog: React.FC<AddColumnDialogProps> = ({
               className={styles.select}
               data-autofocus=""
               value={accountId}
-              onChange={(e) => setAccountId(e.target.value)}
+              onChange={(e) => setSelectedAccountId(e.target.value)}
             >
               {accounts.map((a) => (
                 <option key={a.id} value={a.id}>
@@ -237,6 +313,7 @@ export const AddColumnDialog: React.FC<AddColumnDialogProps> = ({
         <PageTypeSelectField
           id={fieldId("page-type")}
           value={pageType}
+          noAccounts={noAccounts}
           onChange={setPageType}
         />
 
@@ -247,7 +324,15 @@ export const AddColumnDialog: React.FC<AddColumnDialogProps> = ({
           homeTabName={{ value: homeTabName, onChange: setHomeTabName }}
           searchQuery={{ value: searchQuery, onChange: setSearchQuery }}
           listId={{ value: listId, onChange: setListId }}
-          customUrl={{ value: customUrl, onChange: setCustomUrl }}
+          customUrl={{
+            value: customUrl,
+            onChange: (value) => {
+              setCustomUrl(value);
+              setCustomUrlInvalid(false);
+            },
+            invalid: customUrlInvalid,
+            autoFocus: noAccounts,
+          }}
         />
 
         <div className={styles.field}>
@@ -269,11 +354,7 @@ export const AddColumnDialog: React.FC<AddColumnDialogProps> = ({
           <button type="button" className={styles.cancelBtn} onClick={onCancel}>
             {t("columns:addDialog.cancel")}
           </button>
-          <button
-            type="submit"
-            className={styles.submitBtn}
-            disabled={!isExternal && accounts.length === 0}
-          >
+          <button type="submit" className={styles.submitBtn}>
             {t("columns:addDialog.submit")}
           </button>
         </div>

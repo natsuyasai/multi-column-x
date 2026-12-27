@@ -39,6 +39,7 @@ The main features are as follows.
 - **Auto-refresh** — Each column is reloaded automatically at a fixed interval (refresh is skipped while you are scrolling).
 - **Fine-grained per-column settings** — Configure the auto-refresh interval, hiding the header, muted words / allowlist, hiding reposts, image shrinking and blurring, custom CSS, and more for each column individually.
 - **Popup display** — Open images, videos, and links in a separate window.
+- **Media preview** — Rest the cursor on (desktop) or long-press (Android) an image, video or GIF to see it larger (off by default). → [Media preview](./settings#media-preview)
 - **Extensions (Windows only)** — Load Chrome / Edge extensions and use them in the columns of all accounts. → [Extensions](./settings#extensions-advanced)
 - **Backup and restore** — Export account information, column layout, and settings to a file and restore them later. → [Backup and restore](./settings#backup-and-restore-advanced)
 - **App auto-update** — When a new version is released, you can update from within the app (except for the Linux deb version).

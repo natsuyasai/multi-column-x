@@ -28,12 +28,37 @@ describe("リリースワークフローは latest.json の url を書き換え�
     expect(needsOf("publish-release")).toContain("rewrite-updater-json");
   });
 
+  it("最後のジョブは全ジョブの成功を待ち、公開済みのリリースを下書きへ戻さない", () => {
+    expect(needsOf("publish-release")).toEqual([
+      "create-release",
+      "desktop",
+      "android",
+      "rewrite-updater-json",
+    ]);
+    expect(releaseJob("publish-release")).not.toContain("updateRelease");
+    expect(releaseJob("publish-release")).not.toMatch(/draft:/);
+  });
+
   it("書き換え先の URL はアプリが latest.json を取得する場所と同じ", () => {
     const conf = JSON.parse(readRepoFile("src-tauri", "tauri.conf.json"));
 
     expect(conf.plugins.updater.endpoints[0]).toBe(
       `${publicDownloadPrefix({ owner: "natsuyasai", repo: "multi-column-x" })}latest.json`,
     );
+  });
+});
+
+describe("リリースワークフローは CI が成功したコミットだけをビルドする", () => {
+  it("タグと下書きを作る前に CI の成功を確認し、ビルドはそのジョブを待つ", () => {
+    const job = releaseJob("create-release");
+    const gate = job.indexOf("await waitForCiSuccess(");
+
+    expect(gate).toBeGreaterThanOrEqual(0);
+    expect(gate).toBeLessThan(job.indexOf("createRef("));
+    expect(gate).toBeLessThan(job.indexOf("createRelease("));
+    expect(job).toMatch(/^      actions: read$/m);
+    expect(needsOf("desktop")).toContain("create-release");
+    expect(needsOf("android")).toContain("create-release");
   });
 });
 

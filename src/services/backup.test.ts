@@ -10,6 +10,7 @@ import {
   performRestore,
   readBackup,
 } from "@/services/backup";
+import type { ExternalDataDeletion } from "@/services/externalColumn";
 import { useAppStore } from "@/store/useAppStore";
 import { DEFAULT_COLUMN_SETTINGS, DEFAULT_GLOBAL_SETTINGS } from "@/types";
 import type { Account, AppSettings, Column } from "@/types";
@@ -141,6 +142,50 @@ describe("exportBackup / readBackup", () => {
       IPC_COMMANDS.SAVE_SETTINGS,
       IPC_COMMANDS.EXPORT_BACKUP,
     ]);
+  });
+
+  it("保存に失敗し、保存し直しても失敗するなら書き出さずにエラーにする", async () => {
+    mockInvoke.mockImplementation(async (cmd) => {
+      if (cmd === IPC_COMMANDS.SAVE_SETTINGS) throw "disk full";
+      return true;
+    });
+    useAppStore.getState().updateColumn("old-1", { width: 500 });
+
+    await expect(exportBackup()).rejects.toEqual({
+      kind: "io",
+      code: "settingsNotSaved",
+    });
+    expect(mockInvoke).not.toHaveBeenCalledWith(IPC_COMMANDS.EXPORT_BACKUP);
+  });
+
+  it("起動時に設定を読めず保存を止めているときは、書き出さずにエラーにする", async () => {
+    // ストアは空のまま。書き出すと、空のバックアップで既存のファイルを上書きしうる
+    mockInvoke.mockResolvedValue(true);
+    useAppStore.setState({
+      settingsSaveBlocked: true,
+      settingsSaveFailed: false,
+    });
+
+    await expect(exportBackup()).rejects.toEqual({
+      kind: "io",
+      code: "settingsNotSaved",
+    });
+    expect(mockInvoke).not.toHaveBeenCalled();
+    useAppStore.setState({ settingsSaveBlocked: false });
+  });
+
+  it("保存に失敗していても、保存し直して成功すれば書き出す", async () => {
+    let failures = 1;
+    mockInvoke.mockImplementation(async (cmd) => {
+      if (cmd === IPC_COMMANDS.SAVE_SETTINGS && failures-- > 0) {
+        throw "disk full";
+      }
+      return true;
+    });
+    useAppStore.getState().updateColumn("old-1", { width: 500 });
+
+    await expect(exportBackup()).resolves.toBe(true);
+    expect(saveCalls()).toHaveLength(2);
   });
 
   it("読み込みで選択をキャンセルしたら null を返す", async () => {
@@ -327,6 +372,127 @@ describe("performRestore（復元の全体手順）", () => {
     await useAppStore.getState().flushPendingSaves();
 
     expect(saveCalls()).toHaveLength(1);
+  });
+});
+
+describe("復元で使われなくなった外部サイトカラムのデータフォルダ", () => {
+  const external = (id: string): Column => ({
+    ...makeColumn(id, id),
+    pageType: "external",
+  });
+  const deletedIds = () =>
+    mockInvoke.mock.calls
+      .filter(([cmd]) => cmd === IPC_COMMANDS.DELETE_EXTERNAL_COLUMN_DATA)
+      .map(([, args]) => (args as { columnId: string }).columnId);
+  const recreate = async (apply: () => void) => apply();
+
+  beforeEach(() => {
+    useAppStore.setState((state) => ({
+      columns: [external("ext-old"), makeColumn("x-old", "acc-1")],
+      globalSettings: {
+        ...state.globalSettings,
+        pendingDataDirectoryDeletions: [],
+        presets: [{ id: "p", name: "p", columns: [external("ext-preset")] }],
+      },
+      settingsSaveBlocked: false,
+      settingsSaveFailed: false,
+    }));
+  });
+
+  /** 復元に成功し、削除には remove で応える */
+  const respond = (
+    restored: ReturnType<typeof restoredSettings>,
+    remove: () => Promise<ExternalDataDeletion> = async () => ({
+      directory: "/data/external_columns/column-ext-old",
+      outcome: "deleted",
+    }),
+  ) =>
+    mockInvoke.mockImplementation(async (cmd) => {
+      if (cmd === IPC_COMMANDS.APPLY_RESTORE) return restored;
+      if (cmd === IPC_COMMANDS.DELETE_EXTERNAL_COLUMN_DATA) return remove();
+      return undefined;
+    });
+
+  it("置き換えられた配置とプリセットの外部カラムのデータを、復元の完了後に削除する", async () => {
+    respond(restoredSettings());
+    let deletedDuringRestore = -1;
+    await performRestore(makeContent(), { A: "acc-1" }, async (apply) => {
+      apply();
+      await Promise.resolve();
+      deletedDuringRestore = deletedIds().length;
+    });
+
+    expect(deletedDuringRestore).toBe(0);
+    await vi.waitFor(() =>
+      expect(deletedIds()).toEqual(["ext-old", "ext-preset"]),
+    );
+  });
+
+  it("復元後も同じ ID で参照される外部カラムのデータは削除しない", async () => {
+    const restored = restoredSettings();
+    restored.columns = [external("ext-old")];
+    respond(restored);
+    await performRestore(makeContent(), { A: "acc-1" }, recreate);
+    await vi.waitFor(() => expect(deletedIds()).toEqual(["ext-preset"]));
+  });
+
+  it("削除が終わらなくても復元は完了し、消せなかった分は削除予定に載る", async () => {
+    const finish: (() => void)[] = [];
+    respond(
+      restoredSettings(),
+      () =>
+        new Promise((resolve) =>
+          finish.push(() =>
+            resolve({
+              directory: "/data/external_columns/column-ext-old",
+              outcome: "failed",
+            }),
+          ),
+        ),
+    );
+    await expect(
+      performRestore(makeContent(), { A: "acc-1" }, recreate),
+    ).resolves.toEqual({ status: "ok" });
+
+    await vi.waitFor(() => expect(finish).toHaveLength(1));
+    finish[0]();
+    await vi.waitFor(() =>
+      expect(
+        useAppStore.getState().globalSettings.pendingDataDirectoryDeletions,
+      ).toEqual(["/data/external_columns/column-ext-old"]),
+    );
+  });
+
+  it("カラムの作り直しに失敗しても、復元後の設定で使わないデータは削除する", async () => {
+    respond(restoredSettings());
+    await performRestore(makeContent(), { A: "acc-1" }, async () => {
+      throw new Error("remove failed");
+    });
+    await vi.waitFor(() =>
+      expect(deletedIds()).toEqual(["ext-old", "ext-preset"]),
+    );
+  });
+
+  it("復元の途中で入れ替わった配置の外部カラムのデータも削除する", async () => {
+    respond(restoredSettings());
+    await performRestore(makeContent(), { A: "acc-1" }, async (apply) => {
+      // 先に始まっていたプリセットの読み込みが、復元の置換より前に終わる
+      useAppStore.setState({ columns: [external("ext-late")] });
+      apply();
+    });
+    await vi.waitFor(() =>
+      expect(deletedIds()).toEqual(["ext-old", "ext-preset", "ext-late"]),
+    );
+  });
+
+  it("復元が拒否されたら何も削除しない", async () => {
+    mockInvoke.mockImplementation(async (cmd) => {
+      if (cmd === IPC_COMMANDS.APPLY_RESTORE) throw { kind: "io" };
+      return undefined;
+    });
+    await performRestore(makeContent(), { A: "acc-1" }, recreate);
+    await useAppStore.getState().flushPendingSaves();
+    expect(deletedIds()).toEqual([]);
   });
 });
 

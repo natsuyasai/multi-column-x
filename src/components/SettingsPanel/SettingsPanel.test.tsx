@@ -1530,6 +1530,30 @@ describe("SettingsPanel タブ分割", () => {
     );
   });
 
+  // 欄が画面に無い間はブラウザの min / max の検証が働かない
+  it("間隔と幅に範囲外の値を入れて別のタブから適用すると補正した値が渡される", async () => {
+    const onApply = vi.fn();
+    const col = {
+      ...mockColumn,
+      settings: { ...baseSettings, autoReloadEnabled: true },
+    };
+    render(<SettingsPanel {...defaultProps} column={col} onApply={onApply} />);
+    fireEvent.change(screen.getByLabelText("更新間隔（秒）"), {
+      target: { value: "60.5" },
+    });
+    fireEvent.change(screen.getByLabelText("幅（px）"), {
+      target: { value: "5000" },
+    });
+    openTab("表示");
+    await userEvent.click(screen.getByRole("button", { name: "適用" }));
+    expect(onApply).toHaveBeenCalledWith(
+      "col-1",
+      expect.objectContaining({ autoReloadInterval: 61 }),
+      1200,
+      undefined,
+    );
+  });
+
   it("タブを切り替えても編集中の値は保持され1回の適用でまとめて保存される", async () => {
     const onApply = vi.fn();
     const col = {

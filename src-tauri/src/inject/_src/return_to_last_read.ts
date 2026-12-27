@@ -50,8 +50,15 @@ function tr(key: string, params?: Record<string, string | number>): string {
   ]);
 
   let state: ReturnState = INITIAL_RETURN_STATE;
-  let enabled = window.__multiColumnXConfig?.returnToLastReadEnabled ?? false;
+  const enabled = window.__multiColumnXConfig?.returnToLastReadEnabled ?? false;
+  // 先頭に表示中の投稿（次の更新で基準になる）と、それを読んだタブ。
   let topSnapshot: string[] = [];
+  let snapshotTab: string | null = null;
+  // タブを切り替えた直後は、前のタブの一覧がまだ DOM に残っている。その並びを覚えておき、
+  // 一覧が入れ替わるまで取り込まない。2 つのタブの先頭が同じこともあるので、時間でも打ち切る。
+  const STALE_LIST_MAX_MS = 5000;
+  let staleList: { tab: string | null; ids: string[]; until: number } | null =
+    null;
   let searching = false;
   // 写真閲覧後の位置復元中（待機＋探索）。render() の可視判定には混ぜない
   // （「探しています…」ボタンを出さないため）。他機能との排他にだけ使う。
@@ -275,7 +282,13 @@ function tr(key: string, params?: Record<string, string | number>): string {
     ) {
       return;
     }
-    topSnapshot = selectAnchorIds(readTimelineIds(section));
+    const ids = selectAnchorIds(readTimelineIds(section));
+    if (staleList) {
+      const isStale = ids.join() === staleList.ids.join();
+      if (isStale && Date.now() < staleList.until) return;
+      staleList = null;
+    }
+    topSnapshot = ids;
     dispatch({ type: "topUpdated", topIds: topSnapshot });
   }
 
@@ -303,19 +316,36 @@ function tr(key: string, params?: Record<string, string | number>): string {
     }
   }
 
+  /** 選択中のタブの変化を反映し、タブ名を返す。 */
+  function syncSelectedTab(): string | null {
+    const tabName = currentTabName();
+    // タブバーが再描画中などで一時的に見つからない（null になる）ときに反映すると、実際には
+    // タブが変わっていないのに基準が破棄されてしまう。
+    if (tabName === null) return null;
+    dispatch({ type: "tabChanged", tabName });
+    if (snapshotTab !== null && tabName !== snapshotTab) {
+      const until = Date.now() + STALE_LIST_MAX_MS;
+      if (topSnapshot.length > 0) {
+        staleList = { tab: snapshotTab, ids: topSnapshot, until };
+      } else if (staleList?.tab === tabName) {
+        // 一覧が入れ替わる前に元のタブへ戻った。残っているのはこのタブの一覧
+        staleList = null;
+      } else if (staleList) {
+        staleList.until = until;
+      }
+      topSnapshot = [];
+    }
+    snapshotTab = tabName;
+    return tabName;
+  }
+
   function onDomOrScroll(source: "dom" | "scroll"): void {
     if (!enabled || !isHomePath()) {
       render();
       return;
     }
 
-    // タブバーが再描画中などで一時的に見つからない（currentTabName() が null になる）
-    // ときに tabChanged を dispatch すると、実際にはタブが変わっていないのに
-    // 基準が破棄されてしまうため、null のときは dispatch しない。
-    const tabName = currentTabName();
-    if (tabName !== null) {
-      dispatch({ type: "tabChanged", tabName });
-    }
+    syncSelectedTab();
 
     const section = timelineSection();
     const scrollingElement = document.scrollingElement;
@@ -334,7 +364,8 @@ function tr(key: string, params?: Record<string, string | number>): string {
   }
 
   function handleUserInput(event: Event): void {
-    if (isFromButton(event.target)) return;
+    // 自動更新が送るタッチ（プルの再現）は利用者の操作ではない
+    if (window.__mcxOwnInput || isFromButton(event.target)) return;
     lastUserInputAt = Date.now();
   }
 
@@ -392,7 +423,11 @@ function tr(key: string, params?: Record<string, string | number>): string {
 
   // --- 探索 ---
 
-  function buildSearchDeps(): SearchDeps {
+  function hasUserInputSinceSearch(): boolean {
+    return lastUserInputAt > searchStartedAt;
+  }
+
+  function buildSearchDeps(isInterrupted: () => boolean): SearchDeps {
     const getSection = (): Element | null => timelineSection();
     const getScroller = (): Element | null => document.scrollingElement;
     return {
@@ -408,7 +443,7 @@ function tr(key: string, params?: Record<string, string | number>): string {
       getViewportHeight: () => window.innerHeight,
       getScrollHeight: () => getScroller()?.scrollHeight ?? 0,
       wait: (ms: number) => new Promise((resolve) => setTimeout(resolve, ms)),
-      isInterrupted: () => lastUserInputAt > searchStartedAt,
+      isInterrupted,
       scrollIdToTop: (id: string) => {
         const section = getSection();
         const scroller = getScroller();
@@ -430,7 +465,18 @@ function tr(key: string, params?: Record<string, string | number>): string {
     render();
 
     const anchorIds = state.anchorIds;
-    const deps = buildSearchDeps();
+    let searchTab = currentTabName();
+    // 移った先のページやタブを動かさないよう、利用者の操作のほかにページ・タブ・表示の変化でも止める
+    const deps = buildSearchDeps(() => {
+      const tab = currentTabName();
+      searchTab ??= tab;
+      return (
+        hasUserInputSinceSearch() ||
+        !isHomePath() ||
+        document.hidden ||
+        (tab !== null && tab !== searchTab)
+      );
+    });
 
     try {
       const result = await searchReturnTarget(anchorIds, deps);
@@ -485,14 +531,19 @@ function tr(key: string, params?: Record<string, string | number>): string {
 
     photoRestoring = true;
     searchStartedAt = Date.now();
+    const isInterrupted = (): boolean =>
+      hasUserInputSinceSearch() || !isHomePath();
     try {
       const ready = await waitForTimelineReady({
         isReady: isTimelineReady,
-        shouldAbort: () => lastUserInputAt > searchStartedAt || !isHomePath(),
+        shouldAbort: isInterrupted,
         wait: (ms: number) => new Promise((resolve) => setTimeout(resolve, ms)),
       });
       if (ready !== "ready") return;
-      const result = await searchReturnTarget([id], buildSearchDeps());
+      const result = await searchReturnTarget(
+        [id],
+        buildSearchDeps(isInterrupted),
+      );
       if (result.kind === "notFound") {
         showToast(tr("lastRead.notFound"));
       }
@@ -552,36 +603,17 @@ function tr(key: string, params?: Record<string, string | number>): string {
     };
   }
 
-  // --- 公開 API / triggerReload のラップ ---
+  // --- 更新の記録 / triggerReload のラップ ---
 
   function recordReload(): void {
     if (!enabled || !isHomePath() || isAnySearching()) return;
-    const tabName = currentTabName();
-    // タブバーが一時的に見つからない（tabName === null）ときに tabChanged を
-    // dispatch すると基準が誤って破棄されるため、null のときは dispatch しない。
-    // reload イベントの tabName に null を渡すこと自体は問題ない。
-    if (tabName !== null) {
-      dispatch({ type: "tabChanged", tabName });
-    }
+    const tabName = syncSelectedTab();
     dispatch({ type: "reload", snapshot: topSnapshot, tabName });
     render();
   }
 
   window.__multiColumnX =
     window.__multiColumnX || ({} as Window["__multiColumnX"]);
-
-  window.__multiColumnX.setReturnToLastReadEnabled = (value: boolean): void => {
-    enabled = value;
-    if (!value) {
-      dispatch({ type: "disabled" });
-      render();
-      return;
-    }
-    // 有効化した直後、DOM変化を待たずに先頭スナップショットを即時取得する。
-    // これを呼ばないと、有効化後に一度もDOM変化/スクロールが起きないまま
-    // 更新された場合に基準が記録されない（onDomOrScroll は render() も行う）。
-    onDomOrScroll("dom");
-  };
 
   const originalTriggerReload = window.__multiColumnX.triggerReload;
   if (originalTriggerReload) {
@@ -612,15 +644,11 @@ function tr(key: string, params?: Record<string, string | number>): string {
       ["touchstart", handleUserInput, passiveCaptureOptions],
       ["touchmove", handleUserInput, passiveCaptureOptions],
       ["mousedown", handleUserInput, passiveCaptureOptions],
-      [
-        "keydown",
-        handleKeydown as EventListenerOrEventListenerObject,
-        passiveCaptureOptions,
-      ],
-      ["click", handlePhotoLinkClick, captureOptions],
-      ["click", handleRefreshClick, passiveCaptureOptions],
-      ["touchstart", handlePullStart, passiveCaptureOptions],
-      ["touchend", handlePullEnd, passiveCaptureOptions],
+      ["keydown", handleKeydown as EventListener, passiveCaptureOptions],
+      ["click", handlePhotoLinkClick as EventListener, captureOptions],
+      ["click", handleRefreshClick as EventListener, passiveCaptureOptions],
+      ["touchstart", handlePullStart as EventListener, passiveCaptureOptions],
+      ["touchend", handlePullEnd as EventListener, passiveCaptureOptions],
     ];
     for (const [type, handler, options] of listeners) {
       window.addEventListener(type, handler, options);

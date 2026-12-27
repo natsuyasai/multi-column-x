@@ -10,13 +10,6 @@ interface MultiColumnXAPI {
   triggerReload: (scrollToTop?: boolean) => void;
   /** カスタム CSS を適用する */
   applyCustomCSS: (css: string) => void;
-  /** ヘッダー非表示・投稿欄非表示の有効/無効をそれぞれ切り替える */
-  applyAreaVisibility: (
-    hideHeaderEnabled: boolean,
-    hideTweetInputEnabled: boolean,
-  ) => void;
-  /** ホームタイムライン「前回の境目へ戻る」ボタンの有効/無効を即時切り替える */
-  setReturnToLastReadEnabled?: (enabled: boolean) => void;
 }
 
 /** カラム WebView に inject される設定オブジェクト (window.__multiColumnXConfig) */

@@ -189,8 +189,7 @@ export type ReturnEvent =
   | { type: "tabChanged"; tabName: string | null }
   | { type: "targetSeenByUser" }
   | { type: "returnFinished" }
-  | { type: "dismissed" }
-  | { type: "disabled" };
+  | { type: "dismissed" };
 
 /**
  * 戻り先が消費済み（ユーザーが目視した／戻り操作が完了した／閉じられた）
@@ -237,9 +236,6 @@ export function reduceReturnState(
     case "dismissed":
       return markConsumed(state);
 
-    case "disabled":
-      return INITIAL_RETURN_STATE;
-
     default:
       return state;
   }
@@ -254,7 +250,7 @@ export interface SearchDeps {
   getViewportHeight(): number;
   getScrollHeight(): number;
   wait(ms: number): Promise<void>;
-  /** 探索開始後のユーザー入力があったか */
+  /** 探索をやめるべきか（開始後のユーザー入力や、ページ・タブの変化） */
   isInterrupted(): boolean;
   /** DOM にあれば上端へ合わせて true */
   scrollIdToTop(id: string): boolean;
@@ -425,6 +421,7 @@ async function returnToBottomSingle(
   if (picked === null) return null;
   deps.setScrollTop(picked.seen.scrollTop);
   await deps.wait(opts.stepWaitMs);
+  if (deps.isInterrupted()) return { kind: "interrupted" };
   deps.scrollIdToTop(picked.id);
   return { kind: "found", id: picked.id, fallback: true };
 }
@@ -471,6 +468,9 @@ export async function searchReturnTarget(
     if (stepResult === "interrupted") return { kind: "interrupted" };
     if (stepResult === "end") break;
   }
+
+  // 末尾で待っている間にページやタブが変わっていたら、移った先の位置を動かさない
+  if (deps.isInterrupted()) return { kind: "interrupted" };
 
   const fallback = await returnToBottomSingle(singles.seen, deps, opts);
   if (fallback !== null) return fallback;

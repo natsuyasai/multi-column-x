@@ -95,6 +95,17 @@
   }
 }
 
+.loading {
+  font-size: t.$font-size-sm;
+  color: var(--mcx-text-secondary);
+  margin: 0;
+
+  // 表示していない間は、並びの間隔を作らない
+  &:empty {
+    position: absolute;
+  }
+}
+
 .empty {
   font-size: t.$font-size-sm;
   color: var(--mcx-text-muted);
@@ -148,19 +159,25 @@
   @include m.android-tap-target;
 
   @include m.hover-capable {
-    &:hover {
+    &:hover:not(:disabled) {
       background: var(--mcx-surface-hover);
       color: var(--mcx-text);
     }
   }
 
-  &:active {
+  &:active:not(:disabled) {
     background: var(--mcx-surface-hover);
     border-color: var(--mcx-text-tertiary);
   }
 
   &:focus-visible {
     @include m.focus-ring;
+  }
+
+  &:disabled {
+    border-color: var(--mcx-border-subtle);
+    color: var(--mcx-text-muted);
+    cursor: not-allowed;
   }
 }
 
@@ -177,18 +194,24 @@
   @include m.android-tap-target;
 
   @include m.hover-capable {
-    &:hover {
+    &:hover:not(:disabled) {
       background: var(--mcx-danger-bg);
       color: var(--mcx-danger);
     }
   }
 
-  &:active {
+  &:active:not(:disabled) {
     background: var(--mcx-danger-bg);
     border-color: var(--mcx-danger);
   }
 
   &:focus-visible {
     @include m.focus-ring;
+  }
+
+  &:disabled {
+    border-color: var(--mcx-border-subtle);
+    color: var(--mcx-text-muted);
+    cursor: not-allowed;
   }
 }

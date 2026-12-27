@@ -3,7 +3,7 @@
 // PC の投稿ウィンドウだけの操作。下部バー（popup_toolbar.ts が作る）に足す。
 // 投稿欄のページ判定は compose_dom.ts のハブを使う。
 // 投稿の送信が終わった後に閉じる操作と、Esc で閉じる操作もここで受け持つ。
-// コマンド名定数の一覧は constants.ts、イベント名は src/constants/ipc.ts を参照
+// コマンド名定数の一覧は constants.ts を参照
 import { createComposeAutoClose } from "./compose_autoclose_logic";
 import { installComposeSendWatch } from "./compose_send_watch";
 import { keepToolbarAttached } from "./compose_toolbar_keeper";
@@ -14,7 +14,6 @@ import { keepToolbarAttached } from "./compose_toolbar_keeper";
   const HOME_URL = "https://x.com/home";
   const GET_COMPOSE_KEEP_OPEN = "get_compose_keep_open";
   const SET_COMPOSE_KEEP_OPEN = "set_compose_keep_open";
-  const COMPOSE_KEEP_OPEN_CHANGED = "compose-keep-open-changed";
   const CLOSE_POPUP_WINDOW = "close_popup_window";
   const BUTTON_STYLE = [
     "background: #253341",
@@ -109,15 +108,6 @@ import { keepToolbarAttached } from "./compose_toolbar_keeper";
     return window.__TAURI_INTERNALS__?.metadata?.currentWebview?.label;
   }
 
-  async function listenKeepOpen(button: HTMLButtonElement): Promise<void> {
-    const label = ownLabel();
-    await window.__TAURI__?.event?.listen<boolean>(
-      COMPOSE_KEEP_OPEN_CHANGED,
-      (event) => receiveKeepOpen(button, event.payload),
-      label ? { target: label } : undefined,
-    );
-  }
-
   function createPinButton(): HTMLButtonElement {
     const button = document.createElement("button");
     button.type = "button";
@@ -136,7 +126,8 @@ import { keepToolbarAttached } from "./compose_toolbar_keeper";
   function addPinButton(toolbar: HTMLElement): void {
     const button = createPinButton();
     toolbar.appendChild(button);
-    listenKeepOpen(button).catch(logFailure);
+    window.__mcxOnComposeKeepOpenChanged = (enabled) =>
+      receiveKeepOpen(button, enabled);
     loadKeepOpen(button);
   }
 

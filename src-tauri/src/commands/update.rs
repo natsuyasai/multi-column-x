@@ -87,11 +87,11 @@ pub async fn install_apk_update(
     {
         // ダウンロード（数分かかり得る）を含めて Kotlin 側が同期的に処理するため、
         // 非同期ランタイムのワーカーを塞がないようブロッキングスレッドで実行する。
-        return tauri::async_runtime::spawn_blocking(move || {
+        tauri::async_runtime::spawn_blocking(move || {
             crate::android_bridge::download_and_install_apk(&url, &expected_sha256)
         })
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| e.to_string())?
     }
     #[cfg(not(target_os = "android"))]
     {

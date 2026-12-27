@@ -1,10 +1,9 @@
 // src/hooks/useAccounts.ts
-import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useRef, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 import i18n from "@/i18n";
-import { IPC_COMMANDS } from "../constants/ipc";
-import { logError } from "../lib/log";
 import { useAppStore } from "../store/useAppStore";
+import { useAccountNoticeReceiver } from "./accountNoticeChannel";
 import {
   reauthOnDesktop,
   reauthOnMobile,
@@ -51,7 +50,19 @@ export function useAccounts(reloadAllWebviews?: () => void | Promise<void>) {
     setPendingDataDirectoryDeletions,
     updateAccount,
     isMobile,
-  } = useAppStore();
+  } = useAppStore(
+    useShallow((s) => ({
+      accounts: s.accounts,
+      columns: s.columns,
+      addAccount: s.addAccount,
+      removeAccount: s.removeAccount,
+      removeColumnsByAccount: s.removeColumnsByAccount,
+      addPendingDataDirectoryDeletion: s.addPendingDataDirectoryDeletion,
+      setPendingDataDirectoryDeletions: s.setPendingDataDirectoryDeletions,
+      updateAccount: s.updateAccount,
+      isMobile: s.isMobile,
+    })),
+  );
   const isAddingRef = useRef(false);
   const isReauthingRef = useRef(false);
   const [pendingAccountName, setPendingAccountName] =
@@ -75,6 +86,9 @@ export function useAccounts(reloadAllWebviews?: () => void | Promise<void>) {
     setAccountNotice(null);
   }, []);
 
+  // 追加・カラム作成・ポップアップの失敗を accountNotice に表示する
+  useAccountNoticeReceiver(setAccountNotice);
+
   const startReauth = useCallback(
     async (accountId: string) => {
       // バックアップ復元中は再認証を始めない（復元の置換と競合するため）
@@ -91,20 +105,10 @@ export function useAccounts(reloadAllWebviews?: () => void | Promise<void>) {
           message,
         });
 
-      const deleteDataDirectory = async (dataDirectory: string) => {
-        try {
-          await invoke(IPC_COMMANDS.DELETE_ACCOUNT_DATA, { dataDirectory });
-        } catch (e) {
-          logError("startReauth:deleteAccountData")(e);
-          addPendingDataDirectoryDeletion(dataDirectory);
-        }
-      };
-
       const deps: ReauthDeps = {
         updateAccount,
         reloadAllWebviews,
         showReauthNotice,
-        deleteDataDirectory,
       };
 
       try {
@@ -123,13 +127,7 @@ export function useAccounts(reloadAllWebviews?: () => void | Promise<void>) {
         isReauthingRef.current = false;
       }
     },
-    [
-      accounts,
-      isMobile,
-      reloadAllWebviews,
-      updateAccount,
-      addPendingDataDirectoryDeletion,
-    ],
+    [accounts, isMobile, reloadAllWebviews, updateAccount],
   );
 
   const {

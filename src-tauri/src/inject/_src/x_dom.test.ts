@@ -79,6 +79,8 @@ describe("inject/x_dom ハブの公開", () => {
       "inlineComposers",
       "rightSidebar",
       "primaryColumn",
+      "legacyVideoInfoOf",
+      "legacyVideoPageUrlOf",
       "isPhotoLink",
       "photoLinksIn",
       "photoIndexOf",

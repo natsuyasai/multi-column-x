@@ -9,9 +9,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::commands::settings::{
-    deserialize_auto_reload_account_max_starts, migrate_auto_reload_settings, AccountData,
-    AppSettingsData, AutoReloadTiming, ColumnData, ColumnPresetData, ColumnSettings,
-    GlobalSettingsData, MediaPreviewMaxSize, PopupWindowBoundsMode,
+    deserialize_auto_reload_account_max_starts, deserialize_default_auto_reload_interval,
+    deserialize_mobile_column_count, deserialize_swipe_area_height, deserialize_swipe_area_opacity,
+    migrate_auto_reload_settings, AccountData, AppSettingsData, AutoReloadTiming, ColumnData,
+    ColumnPresetData, ColumnSettings, GlobalSettingsData, MediaPreviewMaxSize,
+    PopupWindowBoundsMode,
 };
 
 /// ファイル先頭の形式識別子。
@@ -240,7 +242,10 @@ pub struct BackupGlobalSettings {
     pub default_account_id: Option<String>,
     #[serde(rename = "defaultAutoReloadEnabled")]
     pub default_auto_reload_enabled: bool,
-    #[serde(rename = "defaultAutoReloadInterval")]
+    #[serde(
+        rename = "defaultAutoReloadInterval",
+        deserialize_with = "deserialize_default_auto_reload_interval"
+    )]
     pub default_auto_reload_interval: u32,
     #[serde(rename = "popupEscCloseEnabled")]
     pub popup_esc_close_enabled: bool,
@@ -311,13 +316,22 @@ pub struct BackupGlobalSettings {
     pub use_x_app_for_compose: bool,
     #[serde(rename = "mobileSwipeAreaEnabled")]
     pub mobile_swipe_area_enabled: bool,
-    #[serde(rename = "mobileSwipeAreaHeight")]
+    #[serde(
+        rename = "mobileSwipeAreaHeight",
+        deserialize_with = "deserialize_swipe_area_height"
+    )]
     pub mobile_swipe_area_height: u32,
-    #[serde(rename = "mobileSwipeAreaOpacity")]
+    #[serde(
+        rename = "mobileSwipeAreaOpacity",
+        deserialize_with = "deserialize_swipe_area_opacity"
+    )]
     pub mobile_swipe_area_opacity: u8,
     #[serde(rename = "mobileTwoColumnEnabled")]
     pub mobile_two_column_enabled: bool,
-    #[serde(rename = "mobileColumnCount")]
+    #[serde(
+        rename = "mobileColumnCount",
+        deserialize_with = "deserialize_mobile_column_count"
+    )]
     pub mobile_column_count: u8,
     pub presets: Vec<BackupPreset>,
     #[serde(rename = "ngWords")]
@@ -381,8 +395,8 @@ impl From<&GlobalSettingsData> for BackupGlobalSettings {
                 .iter()
                 .map(|p| BackupPreset {
                     id: p.id.clone(),
-                    name: p.name.clone(),
-                    columns: p.columns.iter().map(BackupColumn::from).collect(),
+                    name: exportable_name(&p.name),
+                    columns: p.columns.iter().map(export_column).collect(),
                 })
                 .collect(),
             ng_words: g.ng_words.clone(),
@@ -690,6 +704,57 @@ pub fn parse_backup(bytes: &[u8]) -> Result<BackupFile, BackupError> {
 // エクスポート
 // ---------------------------------------------------------------------------
 
+/// 入力欄に制限が無かった版で保存された長すぎる名前を、読み込める長さに切る。
+fn exportable_name(name: &str) -> String {
+    name.chars().take(MAX_LABEL_CHARS).collect()
+}
+
+/// 入力時の検証が無かった版で保存された URL を、読み込める形に直す。直せなければ `None`。
+/// 判定の手順は TypeScript 側の normalizeCustomUrl と同じにすること。
+fn exportable_url(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    let completed = if validate_http_url("customUrl", trimmed).is_ok() {
+        trimmed.to_string()
+    } else {
+        complete_scheme(trimmed)?
+    };
+    (completed.chars().count() <= MAX_URL_CHARS).then_some(completed)
+}
+
+/// スキームの無い URL に `https://` を補う。`mailto:` などの別のスキームや、
+/// ホスト名に見えない語（ドットを含まない語）は補わない。
+fn complete_scheme(raw: &str) -> Option<String> {
+    let has_scheme = raw.split_once("://").is_some_and(|(scheme, _)| {
+        scheme
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-'))
+    });
+    if has_scheme {
+        return None;
+    }
+    let rest = raw.strip_prefix("//").unwrap_or(raw);
+    if rest.starts_with('/') {
+        return None;
+    }
+    let candidate = format!("https://{rest}");
+    let url = url::Url::parse(&candidate).ok()?;
+    let host = url.host_str()?;
+    // 解析は数字だけの語を IP アドレスに変えるので、ドットの有無は入力のまま見る
+    let typed_host = rest.split(['/', '?', '#']).next()?;
+    let looks_like_host = typed_host.contains('.') || host == "localhost" || host.starts_with('[');
+    let has_user_info = !url.username().is_empty() || url.password().is_some();
+    (looks_like_host && !has_user_info).then_some(candidate)
+}
+
+/// 直せない URL は省くが、カラム自体は残す（ほかの設定を失わせないため）。
+fn export_column(column: &ColumnData) -> BackupColumn {
+    let mut exported = BackupColumn::from(column);
+    if matches!(exported.page_type.as_str(), "external" | "custom") {
+        exported.custom_url = exported.custom_url.as_deref().and_then(exportable_url);
+    }
+    exported
+}
+
 /// 現在の設定からバックアップ内容を作る（ホワイトリスト変換）。
 /// `exported_at` は RFC 3339（UTC）文字列。
 pub fn build_export(
@@ -703,9 +768,22 @@ pub fn build_export(
         app_version: app_version.to_string(),
         exported_at: exported_at.to_string(),
         accounts: settings.accounts.iter().map(export_account).collect(),
-        columns: settings.columns.iter().map(BackupColumn::from).collect(),
+        columns: settings.columns.iter().map(export_column).collect(),
         global_settings: BackupGlobalSettings::from(&settings.global_settings),
     }
+}
+
+/// 書き出すバイト列を作る。読み込みと同じ検証を通らない内容はエラーにし、
+/// 復元しようとして初めて使えないと分かるバックアップを作らない。
+pub fn encode_export(
+    settings: &AppSettingsData,
+    app_version: &str,
+    exported_at: &str,
+) -> Result<Vec<u8>, BackupError> {
+    let file = build_export(settings, app_version, exported_at);
+    let bytes = serde_json::to_vec_pretty(&file).map_err(|e| invalid("file", &e.to_string()))?;
+    parse_backup(&bytes)?;
+    Ok(bytes)
 }
 
 /// バックアップファイルの拡張子（保存ダイアログの既定名に付ける）。
@@ -729,7 +807,7 @@ pub fn export_file_name(unix_secs: u64) -> String {
 fn export_account(account: &AccountData) -> BackupAccount {
     BackupAccount {
         backup_account_id: account.id.clone(),
-        label: account.label.clone(),
+        label: exportable_name(&account.label),
         color: account.color.clone(),
         x_user_id: account.x_user_id.clone(),
     }

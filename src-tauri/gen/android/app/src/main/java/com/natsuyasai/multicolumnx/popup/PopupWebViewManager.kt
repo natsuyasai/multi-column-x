@@ -72,11 +72,13 @@ class PopupWebViewManager(
             val popupBridge =
               PopupSessionBridge(
                 id,
+                accountId,
+                { wv.url },
                 { popupId, selectedAccountId, currentUrl ->
                   AppBridge.onPopupSwitchSession(popupId, selectedAccountId, currentUrl)
                 },
-                { accountId, snapshot ->
-                  AppBridge.onOfficialSettingsReport(accountId, snapshot)
+                { popupAccountId, snapshot ->
+                  AppBridge.onOfficialSettingsReport(popupAccountId, snapshot)
                 },
                 { popupId -> removePopupWebView(popupId) },
                 { payloadJson -> AppBridge.onVideoDownloadRequest(payloadJson) },
@@ -108,7 +110,7 @@ class PopupWebViewManager(
   // スタックに無い場合、退避中の常駐コンポーズ（persistentComposeWebView）の id と
   // 一致すればそれを破棄する（アカウント切替の Replace で退避中の旧 compose を破棄するため）。
   fun removePopupWebView(id: String) {
-    uiThread.runOnUiThreadSync {
+    uiThread.runOnUiThreadSync(cancelOnTimeout = false) {
       val idx = popupWebViews.indexOfFirst { it.first == id }
       if (idx >= 0) {
         // 公式設定ポップアップの追跡と一致しない場合は handle_popup_closed 側で無視される
@@ -126,7 +128,7 @@ class PopupWebViewManager(
 
   // ポップアップ WebView を破棄せず非表示にして退避する（コンポーズ常駐用）。JNI スレッドから呼ばれる。
   fun hidePopupWebView(id: String) {
-    uiThread.runOnUiThreadSync { hidePopupWebViewInternal(id) }
+    uiThread.runOnUiThreadSync(cancelOnTimeout = false) { hidePopupWebViewInternal(id) }
   }
 
   // hidePopupWebView の内部実装。UI スレッドから直接呼ぶ場合（closeTopPopupWebView 経由）は
@@ -171,7 +173,7 @@ class PopupWebViewManager(
     AppBridge.onPopupClosed(id)
   }
 
-  // 退避中の常駐コンポーズ WebView を再表示する。表示中 URL がコンポーズページ以外なら URL へ遷移する。
+  // 退避中の常駐コンポーズ WebView を再表示する（すでに表示中なら最前面へ出す）。表示中 URL がコンポーズページ以外なら URL へ遷移する。
   // JNI スレッドから呼ばれる。対象が無ければ false を返し、呼び出し側（Rust）が新規作成にフォールバックする。
   fun reshowPopupWebView(
     id: String,
@@ -182,7 +184,14 @@ class PopupWebViewManager(
     uiThread.runOnUiThreadSync {
       if (isDestroyed()) return@runOnUiThreadSync
       val pair = persistentComposeWebView
-      if (pair != null && pair.first == id) {
+      val target = reshowTarget(id, popupWebViews.map { it.first }, pair?.first)
+      if (target == ReshowTarget.SHOWN) {
+        // 続けて押されたときの 2 回目。書きかけを保つため、遷移も作り直しもせず最前面へ出すだけにする
+        val index = popupWebViews.indexOfFirst { it.first == id }
+        popupWebViews.addLast(popupWebViews.removeAt(index))
+        restoreOverlayOrder()
+        shown = true
+      } else if (target == ReshowTarget.STASHED && pair != null) {
         persistentComposeWebView = null
         pair.second.onResume()
         pair.second.visibility = View.VISIBLE

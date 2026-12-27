@@ -13,7 +13,7 @@ class BridgeMessagesTest {
         """{"type":"switchPopupSession","accountId":"acc2","url":"https://x.com/foo"}""",
       )
 
-    assertEquals(BridgeMessage.SwitchPopupSession("acc2", "https://x.com/foo"), message)
+    assertEquals(BridgeMessage.SwitchPopupSession("acc2"), message)
   }
 
   @Test
@@ -24,7 +24,7 @@ class BridgeMessagesTest {
       )
 
     assertEquals(
-      BridgeMessage.ReportOfficialSettings("acc2", """{"theme":"dark"}"""),
+      BridgeMessage.ReportOfficialSettings("""{"theme":"dark"}"""),
       message,
     )
   }
@@ -73,9 +73,19 @@ class BridgeMessagesTest {
   }
 
   @Test
-  fun `switchpopupsessionでurlが空文字の場合はnullを返す`() {
-    assertNull(
-      parseBridgeMessage("""{"type":"switchPopupSession","accountId":"acc2","url":""}"""),
+  fun `switchpopupsessionはurlが無くても解釈する`() {
+    // URL は WebView から読むため、ページの申告は要らない
+    assertEquals(
+      BridgeMessage.SwitchPopupSession("acc2"),
+      parseBridgeMessage("""{"type":"switchPopupSession","accountId":"acc2"}"""),
+    )
+  }
+
+  @Test
+  fun `reportofficialsettingsはaccountidが無くても解釈する`() {
+    assertEquals(
+      BridgeMessage.ReportOfficialSettings("{}"),
+      parseBridgeMessage("""{"type":"reportOfficialSettings","snapshot":"{}"}"""),
     )
   }
 

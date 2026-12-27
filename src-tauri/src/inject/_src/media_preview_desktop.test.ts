@@ -394,6 +394,22 @@ describe("inject/media_preview_desktop", () => {
       expect(showRequests()).toHaveLength(1);
     });
 
+    it("自動更新が表示状態を偽装しても、マウスを置いたままなら表示は続く", async () => {
+      const media = place(postVideo());
+      await load();
+      hoverOver(media.image);
+      const state = vi
+        .spyOn(document, "visibilityState", "get")
+        .mockReturnValue("hidden");
+      window.__mcxFakingVisibility = true;
+      document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+      window.__mcxFakingVisibility = false;
+      state.mockRestore();
+
+      await wait(500);
+      expect(showRequests()).toHaveLength(1);
+    });
+
     it("ダイアログが閉じること", async () => {
       const media = place(postVideo());
       await load();

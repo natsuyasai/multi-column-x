@@ -8,6 +8,7 @@ use crate::commands::arch_support::validate_arch;
 use crate::commands::openh264_http_client::{
     build_client_with, map_reqwest_error, CONNECT_TIMEOUT, READ_TIMEOUT,
 };
+use crate::commands::settings_file::atomic_write;
 
 const OPENH264_VERSION: &str = "2.4.1";
 /// ダウンロードして配置する OpenH264 共有ライブラリのファイル名。
@@ -52,29 +53,44 @@ pub(crate) fn decompress_bz2(data: &[u8]) -> Result<Vec<u8>, AppError> {
 }
 
 /// GStreamerのプラグインレジストリキャッシュディレクトリのパスを計算する（純粋関数）。
-/// `$XDG_CACHE_HOME/gstreamer-1.0`、なければ `$HOME/.cache/gstreamer-1.0` を返す。
+/// `$XDG_CACHE_HOME/gstreamer-1.0`、未設定か空なら `$HOME/.cache/gstreamer-1.0` を返す。
+/// GStreamer（GLib）が実際に使う場所を消すための関数なので、XDG の仕様と違って相対パスも
+/// そのまま使う（GLib がそう動く）。場所が決まらなければ `None`（カレントを消さないため）。
 pub(crate) fn compute_gstreamer_registry_cache_dir(
     xdg_cache_home: Option<&str>,
     home: Option<&str>,
-) -> std::path::PathBuf {
-    let base = xdg_cache_home
+) -> Option<std::path::PathBuf> {
+    xdg_cache_home
+        .filter(|value| !value.is_empty())
         .map(std::path::PathBuf::from)
         .or_else(|| home.map(|h| std::path::PathBuf::from(h).join(".cache")))
-        .unwrap_or_else(|| std::path::PathBuf::from("."));
-    base.join("gstreamer-1.0")
+        .map(|base| base.join("gstreamer-1.0"))
 }
 
 #[cfg(all(desktop, target_os = "linux"))]
 fn invalidate_gstreamer_registry_cache() {
-    let dir = compute_gstreamer_registry_cache_dir(
+    // GLib は HOME が設定されていれば空でもそのまま使い、未設定のときだけ passwd のホームを使う。
+    let home = std::env::var_os("HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(std::env::home_dir);
+    let Some(dir) = compute_gstreamer_registry_cache_dir(
         std::env::var("XDG_CACHE_HOME").ok().as_deref(),
-        std::env::var("HOME").ok().as_deref(),
-    );
+        home.as_deref().and_then(std::path::Path::to_str),
+    ) else {
+        return;
+    };
     if dir.exists() {
         if let Err(e) = std::fs::remove_dir_all(&dir) {
             log::warn!("failed to delete the GStreamer registry cache: {e}");
         }
     }
+}
+
+/// 展開済みのライブラリを `dir` に配置する。配置済みかの判定（`media_codec`）はファイルの有無
+/// しか見ないため、書きかけが残らないように一時ファイルへ書いてから置き換える。
+fn install_openh264_lib(dir: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    atomic_write(&dir.join(OPENH264_LIB_FILENAME), bytes)
 }
 
 /// main ウィンドウ以外からの呼び出しを拒否する（column/popup WebView は x.com を
@@ -111,10 +127,8 @@ pub async fn download_and_enable_h264(caller: tauri::Webview) -> Result<(), AppE
     verify_sha256(&bytes, OPENH264_SHA256_AMD64)?;
     let decompressed = decompress_bz2(&bytes)?;
 
-    let dir = crate::linux_codec_env::openh264_lib_dir();
-    std::fs::create_dir_all(&dir).map_err(AppError::internal)?;
-    let dest = dir.join(OPENH264_LIB_FILENAME);
-    std::fs::write(&dest, &decompressed).map_err(AppError::internal)?;
+    install_openh264_lib(&crate::linux_codec_env::openh264_lib_dir(), &decompressed)
+        .map_err(AppError::internal)?;
 
     invalidate_gstreamer_registry_cache();
 
@@ -196,7 +210,7 @@ mod tests {
             compute_gstreamer_registry_cache_dir(Some("/custom/cache"), Some("/home/user"));
         assert_eq!(
             result,
-            std::path::PathBuf::from("/custom/cache/gstreamer-1.0")
+            Some(std::path::PathBuf::from("/custom/cache/gstreamer-1.0"))
         );
     }
 
@@ -205,8 +219,93 @@ mod tests {
         let result = compute_gstreamer_registry_cache_dir(None, Some("/home/user"));
         assert_eq!(
             result,
-            std::path::PathBuf::from("/home/user/.cache/gstreamer-1.0")
+            Some(std::path::PathBuf::from("/home/user/.cache/gstreamer-1.0"))
         );
+    }
+
+    #[test]
+    fn compute_gstreamer_registry_cache_dirはxdg_cache_homeが空文字ならhome_cacheを返す() {
+        assert_eq!(
+            compute_gstreamer_registry_cache_dir(Some(""), Some("/home/user")),
+            Some(std::path::PathBuf::from("/home/user/.cache/gstreamer-1.0"))
+        );
+    }
+
+    #[test]
+    fn compute_gstreamer_registry_cache_dirは相対パスのxdg_cache_homeをgstreamerと同じくそのまま使う(
+    ) {
+        assert_eq!(
+            compute_gstreamer_registry_cache_dir(Some("relcache"), Some("/home/user")),
+            Some(std::path::PathBuf::from("relcache/gstreamer-1.0"))
+        );
+    }
+
+    #[test]
+    fn compute_gstreamer_registry_cache_dirは場所が決まらなければカレントを指さずnoneを返す() {
+        for value in [None, Some("")] {
+            assert_eq!(
+                compute_gstreamer_registry_cache_dir(value, None),
+                None,
+                "XDG_CACHE_HOME={value:?}"
+            );
+        }
+    }
+
+    // ===== install_openh264_lib のテスト =====
+
+    fn file_names(dir: &std::path::Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir)
+            .expect("フォルダの読み取りに失敗した")
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn ライブラリの配置はフォルダが無ければ作り一時ファイルを残さない() {
+        let root = tempfile::tempdir().expect("tempdirの作成に失敗した");
+        let dir = root.path().join("data/gstreamer-openh264");
+
+        install_openh264_lib(&dir, b"new").expect("配置に失敗した");
+
+        assert_eq!(
+            std::fs::read(dir.join(OPENH264_LIB_FILENAME)).unwrap(),
+            b"new"
+        );
+        assert_eq!(file_names(&dir), [OPENH264_LIB_FILENAME]);
+    }
+
+    /// 最終パスのファイルへ直接書くと、書き込みの途中で終了したときに書きかけが残る。
+    /// 直接書いていないことを、置き換え前のファイルの実体が変わらないことで確かめる。
+    #[test]
+    fn ライブラリの配置は既存のファイルへ直接書かずに置き換える() {
+        let root = tempfile::tempdir().expect("tempdirの作成に失敗した");
+        let dir = root.path().join("lib");
+        std::fs::create_dir(&dir).unwrap();
+        let dest = dir.join(OPENH264_LIB_FILENAME);
+        let old_link = root.path().join("old");
+        std::fs::write(&dest, b"old").unwrap();
+        std::fs::hard_link(&dest, &old_link).unwrap();
+
+        install_openh264_lib(&dir, b"new").expect("配置に失敗した");
+
+        assert_eq!(std::fs::read(&dest).unwrap(), b"new");
+        assert_eq!(std::fs::read(&old_link).unwrap(), b"old");
+        assert_eq!(file_names(&dir), [OPENH264_LIB_FILENAME]);
+    }
+
+    #[test]
+    fn ライブラリの配置に失敗したら一時ファイルを残さない() {
+        let dir = tempfile::tempdir().expect("tempdirの作成に失敗した");
+        // 空でないフォルダは置き換えられない
+        let blocker = dir.path().join(OPENH264_LIB_FILENAME);
+        std::fs::create_dir(&blocker).unwrap();
+        std::fs::write(blocker.join("child"), b"").unwrap();
+
+        assert!(install_openh264_lib(dir.path(), b"new").is_err());
+
+        assert_eq!(file_names(dir.path()), [OPENH264_LIB_FILENAME]);
     }
 
     // ===== validate_window_label のテスト =====

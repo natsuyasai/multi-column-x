@@ -8,6 +8,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { formatVideoDownloadProgressText } from "./popup_toolbar";
 // 画面文言の共有ハブ（window.__mcxI18n）を読み込む（日本語固定の既定言語で従来の文言を検証する）
 import "./i18n";
+import "./x_dom";
 
 // 共有DOM監視ハブ(dom_observer.ts)は自身の内部MutationObserverを明示的に
 // disconnectしない常駐前提の設計のため、共有ハブ経由のテストではハブが作る
@@ -30,7 +31,7 @@ const tauriInvokeMock = vi.fn((_cmd: string, _args?: Record<string, unknown>) =>
 
 const postMessageMock = vi.fn();
 
-type VideoDownloadProgressPayload = {
+type McxVideoDownloadProgress = {
   fileIndex: number;
   fileCount: number;
   current: number;
@@ -38,17 +39,7 @@ type VideoDownloadProgressPayload = {
   phase: "downloading" | "completed" | "failed";
 };
 
-const tauriListenMock = vi.fn(
-  (
-    _event: string,
-    _handler: (
-      payload: TauriEventPayload<VideoDownloadProgressPayload>,
-    ) => void,
-    _options?: { target?: string },
-  ) => Promise.resolve<() => void>(() => undefined),
-);
-
-const accounts: TvAccountInfo[] = [
+const accounts: Array<TvAccountInfo & { dataDirectory: string }> = [
   { id: "acc1", label: "アカウント1", color: "#fff", dataDirectory: "dir1" },
   { id: "acc2", label: "アカウント2", color: "#000", dataDirectory: "dir2" },
 ];
@@ -134,7 +125,6 @@ describe("inject/popup_toolbar のアカウント切替", () => {
 
     expect(tauriInvokeMock).toHaveBeenCalledWith("switch_popup_session", {
       accountId: "acc2",
-      url: window.location.href,
     });
   });
 
@@ -217,6 +207,26 @@ describe("inject/popup_toolbar の動画ダウンロードボタン", () => {
       ],
       suggestedFileName: "2083360318248378472",
     });
+  });
+
+  it("動画の部品から投稿IDだけが取れないときは、動画プレイヤーの情報で補う", async () => {
+    const videoComponent = document.createElement("div");
+    videoComponent.dataset.testid = "videoComponent";
+    const video = document.createElement("video");
+    videoComponent.appendChild(video);
+    document.body.appendChild(videoComponent);
+    attachFiber(videoComponent, { variants: PLAYER_PROPS.variants });
+    attachFiber(video, {
+      mediaPermalink: "https://x.com/alice/status/777/video/1",
+    });
+
+    await importToolbar();
+    clickDownloadButton();
+
+    expect(tauriInvokeMock).toHaveBeenCalledWith(
+      "download_video",
+      expect.objectContaining({ suggestedFileName: "777" }),
+    );
   });
 
   it("variantsが取得できない場合（動画未再生等）はdownload_videoをinvokeしない", async () => {
@@ -473,6 +483,62 @@ describe("inject/popup_toolbar の各カラムに適用ボタン", () => {
     if (!button) throw new Error("apply settings button not found");
     return button;
   }
+
+  describe("適用の結果の表示", () => {
+    beforeEach(() => {
+      const settings = { local: { themeColor: "blue" } };
+      const respond = (result: unknown): object => {
+        const request = { result, onsuccess: null as unknown };
+        queueMicrotask(() =>
+          (request.onsuccess as (e: unknown) => void)({ target: request }),
+        );
+        return request;
+      };
+      const objectStore = (): object => ({ get: () => respond(settings) });
+      vi.stubGlobal("indexedDB", {
+        open: () => respond({ transaction: () => ({ objectStore }) }),
+      });
+    });
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      vi.stubGlobal("MutationObserver", TrackingMutationObserver);
+    });
+
+    async function applyAndReadStatus(): Promise<string | null | undefined> {
+      await importToolbar();
+      getApplySettingsButton().click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      return document.getElementById("tv-popup-apply-settings-status")
+        ?.textContent;
+    }
+
+    it("要求が拒否されたら適用できなかったことを表示し、ボタンを再び押せる", async () => {
+      tauriInvokeMock.mockRejectedValueOnce(new Error("denied"));
+
+      expect(await applyAndReadStatus()).toBe("各カラムに適用できませんでした");
+      expect(getApplySettingsButton().disabled).toBe(false);
+    });
+
+    it("要求を送る手段が無ければ適用できなかったことを表示する", async () => {
+      window.__TAURI__ = undefined;
+
+      expect(await applyAndReadStatus()).toBe("各カラムに適用できませんでした");
+    });
+
+    it("要求が受け付けられたら適用したことを表示する", async () => {
+      expect(await applyAndReadStatus()).toBe("各カラムに適用しました");
+    });
+
+    it("送信元のアカウントは申告しない", async () => {
+      await applyAndReadStatus();
+
+      const call = tauriInvokeMock.mock.calls.find(
+        ([cmd]) => cmd === "report_official_settings",
+      ) as [string, Record<string, unknown>] | undefined;
+      expect(Object.keys(call?.[1] ?? {})).toEqual(["snapshot"]);
+    });
+  });
 
   it("ツールバーに各カラムに適用ボタンが追加される", async () => {
     await importToolbar();
@@ -978,16 +1044,11 @@ describe("formatVideoDownloadProgressText", () => {
 });
 
 describe("inject/popup_toolbar の動画ダウンロード進捗イベント受信", () => {
-  function getListenHandler(): (
-    payload: TauriEventPayload<VideoDownloadProgressPayload>,
-  ) => void {
-    const call = tauriListenMock.mock.calls.find(
-      (c) => c[0] === "video-download-progress",
-    );
-    if (!call) {
-      throw new Error("listen not registered for video-download-progress");
+  function notifyProgress(progress: McxVideoDownloadProgress): void {
+    if (!window.__mcxOnVideoDownloadProgress) {
+      throw new Error("progress handler not defined");
     }
-    return call[1];
+    window.__mcxOnVideoDownloadProgress(progress);
   }
 
   function getStatus(): HTMLSpanElement {
@@ -1001,11 +1062,8 @@ describe("inject/popup_toolbar の動画ダウンロード進捗イベント受�
   beforeEach(() => {
     vi.useFakeTimers();
     tauriInvokeMock.mockClear();
-    tauriListenMock.mockClear();
-    window.__TAURI__ = {
-      core: { invoke: tauriInvokeMock },
-      event: { listen: tauriListenMock },
-    };
+    window.__TAURI__ = { core: { invoke: tauriInvokeMock } };
+    delete window.__mcxOnVideoDownloadProgress;
     window.__mcxAccounts = accounts;
     window.__mcxCurrentAccountId = "acc1";
     window.__mcxTargetHref = "";
@@ -1019,53 +1077,15 @@ describe("inject/popup_toolbar の動画ダウンロード進捗イベント受�
     delete window.__TAURI_INTERNALS__;
   });
 
-  it("自WebViewのラベルが取れるときはそのラベル宛てに限定してlistenする", async () => {
-    window.__TAURI_INTERNALS__ = {
-      metadata: { currentWebview: { label: "popup-1" } },
-    } as typeof window.__TAURI_INTERNALS__;
-
-    await importToolbar();
-
-    const call = tauriListenMock.mock.calls.find(
-      (c) => c[0] === "video-download-progress",
-    );
-    expect(call?.[2]).toEqual({ target: "popup-1" });
-  });
-
-  it("自WebViewのラベルが取れないときは従来どおりtarget指定なしでlistenし進捗表示が更新される", async () => {
-    await importToolbar();
-
-    const call = tauriListenMock.mock.calls.find(
-      (c) => c[0] === "video-download-progress",
-    );
-    expect(call?.[2]).toBeUndefined();
-
-    getListenHandler()({
-      event: "video-download-progress",
-      payload: {
-        fileIndex: 1,
-        fileCount: 1,
-        current: 50,
-        total: 100,
-        phase: "downloading",
-      },
-    });
-    expect(getStatus().textContent).toBe("ダウンロード中 50%");
-  });
-
   it("進捗イベントを受信するとdownloadStatusのテキストが更新される", async () => {
     await importToolbar();
-    const handler = getListenHandler();
 
-    handler({
-      event: "video-download-progress",
-      payload: {
-        fileIndex: 1,
-        fileCount: 1,
-        current: 50,
-        total: 100,
-        phase: "downloading",
-      },
+    notifyProgress({
+      fileIndex: 1,
+      fileCount: 1,
+      current: 50,
+      total: 100,
+      phase: "downloading",
     });
 
     expect(getStatus().textContent).toBe("ダウンロード中 50%");
@@ -1073,17 +1093,13 @@ describe("inject/popup_toolbar の動画ダウンロード進捗イベント受�
 
   it("phaseがdownloadingの間はテキストが残り続ける（3秒消去が働かない）", async () => {
     await importToolbar();
-    const handler = getListenHandler();
 
-    handler({
-      event: "video-download-progress",
-      payload: {
-        fileIndex: 1,
-        fileCount: 1,
-        current: 50,
-        total: 100,
-        phase: "downloading",
-      },
+    notifyProgress({
+      fileIndex: 1,
+      fileCount: 1,
+      current: 50,
+      total: 100,
+      phase: "downloading",
     });
 
     vi.advanceTimersByTime(3000);
@@ -1091,19 +1107,93 @@ describe("inject/popup_toolbar の動画ダウンロード進捗イベント受�
     expect(getStatus().textContent).toBe("ダウンロード中 50%");
   });
 
-  it("phaseがcompletedを受信すると一定時間後にテキストが消える", async () => {
-    await importToolbar();
-    const handler = getListenHandler();
+  describe("ダウンロードの要求が拒否されたとき", () => {
+    beforeEach(async () => {
+      const video = document.createElement("div");
+      video.dataset.testid = "videoComponent";
+      document.body.appendChild(video);
+      attachFiber(video, PLAYER_PROPS);
+      await importToolbar();
+    });
 
-    handler({
-      event: "video-download-progress",
-      payload: {
+    afterEach(() => {
+      document.querySelector('[data-testid="videoComponent"]')?.remove();
+    });
+
+    async function failDownload(): Promise<void> {
+      tauriInvokeMock.mockRejectedValueOnce(new Error("no variant"));
+      clickDownloadButton();
+      await vi.advanceTimersByTimeAsync(0);
+    }
+
+    it("開始前に失敗したら失敗を表示し、3秒後に消す", async () => {
+      await failDownload();
+
+      expect(getStatus().textContent).toBe("ダウンロード失敗");
+
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(getStatus().textContent).toBe("");
+    });
+
+    it("失敗の進捗が表示済みなら上書きしない", async () => {
+      let reject: (reason: unknown) => void = () => {};
+      tauriInvokeMock.mockReturnValueOnce(
+        new Promise((_resolve, rejectPromise) => {
+          reject = rejectPromise;
+        }),
+      );
+      clickDownloadButton();
+      notifyProgress({
+        fileIndex: 1,
+        fileCount: 2,
+        current: 0,
+        total: null,
+        phase: "failed",
+      });
+
+      reject(new Error("failed"));
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(getStatus().textContent).toBe("ダウンロード失敗 (1/2)");
+    });
+
+    it("前の表示を消すタイマーが新しい表示を消さない", async () => {
+      await failDownload();
+      await vi.advanceTimersByTimeAsync(2000);
+      await failDownload();
+
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(getStatus().textContent).toBe("ダウンロード失敗");
+
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(getStatus().textContent).toBe("");
+    });
+
+    it("前の表示を消すタイマーがダウンロード中の表示を消さない", async () => {
+      await failDownload();
+      notifyProgress({
         fileIndex: 1,
         fileCount: 1,
-        current: 100,
-        total: 100,
-        phase: "completed",
-      },
+        current: 0,
+        total: null,
+        phase: "downloading",
+      });
+
+      await vi.advanceTimersByTimeAsync(3000);
+
+      expect(getStatus().textContent).toBe("ダウンロード中");
+    });
+  });
+
+  it("phaseがcompletedを受信すると一定時間後にテキストが消える", async () => {
+    await importToolbar();
+
+    notifyProgress({
+      fileIndex: 1,
+      fileCount: 1,
+      current: 100,
+      total: 100,
+      phase: "completed",
     });
 
     expect(getStatus().textContent).toBe("ダウンロード完了");
@@ -1115,17 +1205,13 @@ describe("inject/popup_toolbar の動画ダウンロード進捗イベント受�
 
   it("phaseがfailedを受信すると一定時間後にテキストが消える", async () => {
     await importToolbar();
-    const handler = getListenHandler();
 
-    handler({
-      event: "video-download-progress",
-      payload: {
-        fileIndex: 1,
-        fileCount: 1,
-        current: 10,
-        total: 100,
-        phase: "failed",
-      },
+    notifyProgress({
+      fileIndex: 1,
+      fileCount: 1,
+      current: 10,
+      total: 100,
+      phase: "failed",
     });
 
     expect(getStatus().textContent).toBe("ダウンロード失敗");
@@ -1133,13 +1219,6 @@ describe("inject/popup_toolbar の動画ダウンロード進捗イベント受�
     vi.advanceTimersByTime(3000);
 
     expect(getStatus().textContent).toBe("");
-  });
-
-  it("window.__TAURI__.eventが存在しない場合でもエラーにならない", async () => {
-    window.__TAURI__ = { core: { invoke: tauriInvokeMock } };
-
-    await expect(importToolbar()).resolves.not.toThrow();
-    expect(tauriListenMock).not.toHaveBeenCalled();
   });
 });
 

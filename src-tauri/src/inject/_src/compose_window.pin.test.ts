@@ -10,8 +10,6 @@ const OWN_LABEL = "compose-test";
 
 const invoke =
   vi.fn<(cmd: string, args?: Record<string, unknown>) => Promise<unknown>>();
-const listen = vi.fn();
-let emitChanged: (enabled: boolean) => void;
 let getResult: () => Promise<unknown>;
 let setResult: (enabled: boolean) => Promise<unknown>;
 
@@ -53,11 +51,8 @@ beforeEach(() => {
     if (cmd === "get_compose_keep_open") return getResult();
     return setResult(args?.enabled as boolean);
   });
-  listen.mockReset().mockImplementation((_event, handler) => {
-    emitChanged = (enabled) => handler({ event: "", payload: enabled });
-    return Promise.resolve(() => {});
-  });
-  window.__TAURI__ = { core: { invoke }, event: { listen } };
+  delete window.__mcxOnComposeKeepOpenChanged;
+  window.__TAURI__ = { core: { invoke } };
   window.__TAURI_INTERNALS__ = {
     metadata: { currentWebview: { label: OWN_LABEL } },
   };
@@ -171,14 +166,9 @@ describe("投稿ウィンドウのピン留めボタン", () => {
     await openWindow();
     await settle();
 
-    emitChanged(false);
+    window.__mcxOnComposeKeepOpenChanged?.(false);
 
     expect(pinState()).toEqual(OFF);
-    expect(listen).toHaveBeenCalledExactlyOnceWith(
-      "compose-keep-open-changed",
-      expect.any(Function),
-      { target: OWN_LABEL },
-    );
   });
 
   it("表示言語を切り替えるとピン留めボタンの文言が追従する", async () => {
@@ -193,6 +183,7 @@ describe("投稿ウィンドウのピン留めボタン", () => {
     await openWindow("column");
 
     expect(document.querySelector(PIN)).toBeNull();
+    expect(window.__mcxOnComposeKeepOpenChanged).toBeUndefined();
     expect(invoke).not.toHaveBeenCalled();
   });
 });

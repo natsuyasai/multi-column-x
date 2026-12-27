@@ -45,6 +45,7 @@
   position: absolute;
   top: calc(100% + 0.25rem);
   z-index: 1000;
+  box-sizing: border-box;
   width: min(20rem, 90vw);
   background: var(--mcx-surface);
   border: 1px solid var(--mcx-border);

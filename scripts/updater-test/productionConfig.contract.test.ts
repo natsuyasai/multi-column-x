@@ -41,6 +41,11 @@ describe("本番の更新設定は試験の仕組みによって変更されな�
     ).toBe(false);
   });
 
+  it("署名に版が入っていない成果物や、版が一致しない成果物を拒否する", () => {
+    const conf = JSON.parse(readRepoFile("src-tauri", "tauri.conf.json"));
+    expect(conf.plugins.updater.requireSignedVersion).toBe(true);
+  });
+
   it("本番ビルドは更新用の成果物（署名）を生成する設定のままである", () => {
     const conf = JSON.parse(readRepoFile("src-tauri", "tauri.conf.json"));
     expect(conf.bundle.createUpdaterArtifacts).toBe(true);

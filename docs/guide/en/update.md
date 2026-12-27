@@ -17,7 +17,7 @@ _When you click "Update", the download progress is shown._
 
 - **Update** — Downloads and applies the update.
   - Windows / Linux (AppImage) … Installs after the download finishes, and the app restarts.
-  - Linux (deb) … In-app updates aren't supported. Download the new `.deb` from Assets on the [latest release page](https://github.com/natsuyasai/multi-column-x/releases/latest) and install it over the existing one with `sudo apt install ./MultiColumnX_*.deb` ([Installation](./install#linux)).
+  - Linux (deb) … In-app updates aren't supported, so **"Open release page"** is shown instead of "Update". On the page that opens in your browser, download the new `.deb` from Assets of the latest version and install it over the existing one with `sudo apt install ./MultiColumnX_*.deb` ([Installation](./install#linux)).
   - Android … Downloads the latest APK and launches the installer. Follow the on-screen instructions to install it.
 - **Later** — Doesn't update this time. You'll be notified again the next time you start the app.
 - **Don't show for 3 days** — You won't be notified at startup for 3 days (72 hours) after you click it, even if a newer version is released in the meantime.

@@ -39,8 +39,8 @@ function mountDialog(screen: Screen, fields: FieldState[]): void {
           : `<form><textarea>${state.text ?? ""}</textarea></form>`;
       }
       return i === last
-        ? legacyComposer({ ...state, submit: "tweetButton" }).replaceAll(
-            "tweetTextarea_0",
+        ? legacyComposer({ ...state, submit: "tweetButton" }).replace(
+            /tweetTextarea_0/g,
             `tweetTextarea_${i}`,
           )
         : `<div data-testid="tweetTextarea_${i}" role="textbox">${state.text ?? ""}</div>`;
@@ -57,7 +57,7 @@ function mountThreadPage(screen: Screen, first: string, second: string): void {
     screen === "新しい画面"
       ? `<form><textarea>${first}</textarea></form>${newComposerForm({ text: second })}`
       : `<div data-testid="tweetTextarea_0" role="textbox">${first}</div>
-        ${legacyComposer({ text: second, submit: "tweetButton" }).replaceAll("tweetTextarea_0", "tweetTextarea_1")}`;
+        ${legacyComposer({ text: second, submit: "tweetButton" }).replace(/tweetTextarea_0/g, "tweetTextarea_1")}`;
   document.body.innerHTML = `<main>${fields}</main>`;
 }
 

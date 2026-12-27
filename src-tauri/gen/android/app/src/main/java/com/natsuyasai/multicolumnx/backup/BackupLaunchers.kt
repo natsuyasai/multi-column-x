@@ -60,7 +60,8 @@ class BackupLaunchers(
       }
       Thread {
         try {
-          context.contentResolver.openOutputStream(uri)?.use { output ->
+          // "wt" で切り詰める（省略時の "w" は、上書きした元のファイルの末尾が残ることがある）
+          context.contentResolver.openOutputStream(uri, "wt")?.use { output ->
             File(tempPath).inputStream().use { input -> input.copyTo(output) }
           } ?: throw IllegalStateException("failed to open output stream")
           AppBridge.onBackupFileResult("saved", "")

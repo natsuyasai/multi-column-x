@@ -37,14 +37,24 @@ describe("inject/notification_header_hide", () => {
     expect(style?.textContent).toContain('href="/settings/notifications"');
   });
 
-  it("通知タイムラインnavを持つ要素を除外する条件が含まれる", async () => {
-    await importNotificationHeaderHide();
+  it.each(["通知タイムライン", "Notifications timelines"])(
+    "表示言語によらずタイトル行だけを隠す（nav のラベルが %s）",
+    async (navLabel) => {
+      document.body.innerHTML = `
+        <div id="outer">
+          <div id="title"><a data-testid="settingsAppBar" href="/settings/notifications"></a></div>
+          <nav aria-label="${navLabel}"><div role="tablist"></div></nav>
+        </div>`;
 
-    const style = document.getElementById(STYLE_ID);
-    expect(style?.textContent).toContain(
-      ':not(:has(nav[aria-label="通知タイムライン"]))',
-    );
-  });
+      await importNotificationHeaderHide();
+
+      const displayOf = (id: string): string =>
+        getComputedStyle(document.getElementById(id)!).display;
+      expect(displayOf("title")).toBe("none");
+      expect(displayOf("outer")).toBe("block");
+      document.body.innerHTML = "";
+    },
+  );
 
   it("display: noneがimportant付きで指定される", async () => {
     await importNotificationHeaderHide();

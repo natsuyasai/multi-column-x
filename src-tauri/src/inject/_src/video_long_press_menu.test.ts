@@ -2,12 +2,6 @@
 // document へ登録される。vi.resetModules で再 import してテストする。
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
-  findLongPressStatusPermalink,
-  findLongPressQuotedTweetContainer,
-  extractLongPressQuotedTweetId,
-  findLongPressMediaIndex,
-  buildLongPressVideoUrl,
-  buildLongPressIStatusVideoUrl,
   chooseLongPressDownloadTransport,
   isLongPressMediaPopupEnabled,
   chooseLongPressPopupTransport,
@@ -17,6 +11,7 @@ import {
 } from "./video_long_press_menu";
 // 画面文言の共有ハブ（window.__mcxI18n）を読み込む（日本語固定の既定言語で従来の文言を検証する）
 import "./i18n";
+import "./x_dom";
 
 const postMessageMock = vi.fn();
 const invokeMock = vi.fn((_cmd: string, _args?: Record<string, unknown>) =>
@@ -237,128 +232,6 @@ describe("inject/video_long_press_menu の長押しメニュー", () => {
   });
 });
 
-describe("inject/video_long_press_menu の純粋関数（ポップアップ用）", () => {
-  beforeEach(() => {
-    document.body.innerHTML = "";
-  });
-
-  describe("findLongPressStatusPermalink", () => {
-    it("time子要素を持つstatusリンクのhrefを返す", () => {
-      const article = buildArticle("/alice/status/123");
-      expect(findLongPressStatusPermalink(article)).toBe("/alice/status/123");
-    });
-
-    it("timeを持たないstatusリンクしかなければnullを返す", () => {
-      const article = document.createElement("article");
-      const link = document.createElement("a");
-      link.setAttribute("href", "/alice/status/123");
-      article.appendChild(link);
-      expect(findLongPressStatusPermalink(article)).toBeNull();
-    });
-  });
-
-  describe("findLongPressQuotedTweetContainer", () => {
-    it("引用RTコンテナがあれば返す", () => {
-      const container = document.createElement("div");
-      container.setAttribute("role", "link");
-      container.setAttribute("tabindex", "0");
-      const child = document.createElement("div");
-      container.appendChild(child);
-      document.body.appendChild(container);
-
-      expect(findLongPressQuotedTweetContainer(child)).toBe(container);
-    });
-
-    it("通常ツイートならnullを返す", () => {
-      const el = document.createElement("div");
-      document.body.appendChild(el);
-
-      expect(findLongPressQuotedTweetContainer(el)).toBeNull();
-    });
-  });
-
-  describe("extractLongPressQuotedTweetId", () => {
-    it("React Fiberからtweet.id_strを取得できる", () => {
-      const container = document.createElement("div");
-      attachFiber(container, {
-        tweet: { id_str: "2069216779545751868" },
-      });
-
-      expect(extractLongPressQuotedTweetId(container)).toBe(
-        "2069216779545751868",
-      );
-    });
-
-    it("取得できない場合はnullを返す", () => {
-      const container = document.createElement("div");
-
-      expect(extractLongPressQuotedTweetId(container)).toBeNull();
-    });
-  });
-
-  describe("findLongPressMediaIndex", () => {
-    it("複数tweetPhoto中の正しいインデックスを返す", () => {
-      const article = buildArticle("/alice/status/123");
-      addTweetPhoto(article);
-      const videoEl = addTweetPhotoWithVideo(article);
-
-      expect(findLongPressMediaIndex(videoEl)).toBe(2);
-    });
-
-    it("見つからない場合は1を返す", () => {
-      const orphan = document.createElement("div");
-      document.body.appendChild(orphan);
-
-      expect(findLongPressMediaIndex(orphan)).toBe(1);
-    });
-
-    it("tweetPhotoに包まれないpreviewInterstitialもメディアとして数える", () => {
-      const article = buildArticle("/alice/status/123");
-      addTweetPhoto(article);
-      const interstitial = document.createElement("div");
-      interstitial.dataset.testid = "previewInterstitial";
-      const button = document.createElement("button");
-      interstitial.appendChild(button);
-      article.appendChild(interstitial);
-
-      expect(findLongPressMediaIndex(button)).toBe(2);
-    });
-
-    it("tweetPhotoの内側のpreviewInterstitialは二重に数えない", () => {
-      const article = buildArticle("/alice/status/123");
-      const wrapping = addTweetPhoto(article);
-      const inner = document.createElement("div");
-      inner.dataset.testid = "previewInterstitial";
-      wrapping.appendChild(inner);
-      const videoEl = addTweetPhotoWithVideo(article);
-
-      expect(findLongPressMediaIndex(videoEl)).toBe(2);
-    });
-  });
-
-  describe("buildLongPressVideoUrl", () => {
-    it("相対permalinkから/video/<index>の絶対URLを組み立てる", () => {
-      expect(buildLongPressVideoUrl("/alice/status/123", 1)).toBe(
-        "https://x.com/alice/status/123/video/1",
-      );
-    });
-
-    it("末尾に余分なセグメントがあってもstatus idまでを使う", () => {
-      expect(buildLongPressVideoUrl("/alice/status/123/photo/1", 2)).toBe(
-        "https://x.com/alice/status/123/video/2",
-      );
-    });
-  });
-
-  describe("buildLongPressIStatusVideoUrl", () => {
-    it("status idから/i/status/<id>/video/<index>の絶対URLを組み立てる", () => {
-      expect(buildLongPressIStatusVideoUrl("2069216779545751868", 1)).toBe(
-        "https://x.com/i/status/2069216779545751868/video/1",
-      );
-    });
-  });
-});
-
 describe("inject/video_long_press_menu のポップアップメニュー項目", () => {
   function clickSecondMenuItem(): void {
     const menu = getMenu();
@@ -562,44 +435,17 @@ describe("inject/video_long_press_menu の表示言語", () => {
 });
 
 describe("inject/video_long_press_menu のデスクトップ動画ダウンロード", () => {
-  type DownloadProgressForTest = {
-    fileIndex: number;
-    fileCount: number;
-    current: number;
-    total: number | null;
-    phase: "downloading" | "completed" | "failed";
-  };
-
-  const listenMock = vi.fn(
-    (
-      _event: string,
-      _handler: (payload: {
-        event: string;
-        payload: DownloadProgressForTest;
-      }) => void,
-      _options?: { target?: string },
-    ) => Promise.resolve<() => void>(() => undefined),
-  );
-
-  function getListenCall() {
-    const call = listenMock.mock.calls.find(
-      (c) => c[0] === "video-download-progress",
-    );
-    if (!call) throw new Error("listen not registered");
-    return call;
-  }
-
-  function emitProgress(payload: Partial<DownloadProgressForTest>) {
-    getListenCall()[1]({
-      event: "video-download-progress",
-      payload: {
-        fileIndex: 1,
-        fileCount: 1,
-        current: 0,
-        total: 100,
-        phase: "downloading",
-        ...payload,
-      },
+  function emitProgress(progress: Partial<McxVideoDownloadProgress>) {
+    if (!window.__mcxOnVideoDownloadProgress) {
+      throw new Error("progress handler not defined");
+    }
+    window.__mcxOnVideoDownloadProgress({
+      fileIndex: 1,
+      fileCount: 1,
+      current: 0,
+      total: 100,
+      phase: "downloading",
+      ...progress,
     });
   }
 
@@ -629,11 +475,8 @@ describe("inject/video_long_press_menu のデスクトップ動画ダウンロ�
     invokeMock.mockReset();
     invokeMock.mockImplementation(() => Promise.resolve<unknown>(undefined));
     postMessageMock.mockClear();
-    listenMock.mockClear();
-    window.__TAURI__ = {
-      core: { invoke: invokeMock },
-      event: { listen: listenMock as unknown as TauriEvent["listen"] },
-    };
+    delete window.__mcxOnVideoDownloadProgress;
+    window.__TAURI__ = { core: { invoke: invokeMock } };
     window.__TAURI_INTERNALS__ = {
       metadata: { currentWebview: { label: WEBVIEW_LABEL } },
     };
@@ -844,20 +687,6 @@ describe("inject/video_long_press_menu のデスクトップ動画ダウンロ�
 
     expect(invokeMock).toHaveBeenCalledTimes(1);
     expect(getToast()).toBeNull();
-  });
-
-  it("進捗の購読は自WebViewのラベル宛てに限定して登録される", async () => {
-    await importLongPressMenu();
-
-    expect(getListenCall()[2]).toEqual({ target: WEBVIEW_LABEL });
-  });
-
-  it("自WebViewのラベルが取れないときは進捗を購読せず例外にもならない", async () => {
-    delete window.__TAURI_INTERNALS__;
-
-    await expect(importLongPressMenu()).resolves.not.toThrow();
-
-    expect(listenMock).not.toHaveBeenCalled();
   });
 
   it("トーストはpointer-events無効・fixed・最前面で表示されrole=statusを持つ", async () => {

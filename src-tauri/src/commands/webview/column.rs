@@ -1,8 +1,10 @@
 //! カラム WebView の作成・削除・リサイズ・Cookie 切替。
 #[cfg(all(desktop, not(target_os = "linux")))]
 use super::builder::account_child_webview;
+use super::external_deletion::{self, Deletion};
 #[cfg(target_os = "linux")]
 use super::external_link;
+#[cfg(desktop)]
 use super::parse_url;
 #[cfg(desktop)]
 use crate::commands::media_preview;
@@ -21,6 +23,12 @@ use tauri::WebviewUrl;
 use tauri::{AppHandle, Manager};
 #[cfg(all(desktop, not(target_os = "linux")))]
 use tauri::{LogicalPosition, LogicalSize};
+#[cfg(windows)]
+use webview2_com::Microsoft::Web::WebView2::Win32::{
+    ICoreWebView2Controller, COREWEBVIEW2_PROCESS_FAILED_KIND,
+    COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED,
+    COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
+};
 
 fn webview_label(column_id: &str) -> String {
     format!("{}{}", labels::COLUMN_PREFIX, column_id)
@@ -82,6 +90,8 @@ pub struct CreateWebviewArgs {
     #[serde(rename = "dataDirectory")]
     pub data_directory: String,
     pub x: f64,
+    // Android は位置を show_column_webview で別に受け取るため、作成時の縦位置を使わない
+    #[cfg(desktop)]
     pub y: f64,
     pub width: f64,
     pub height: f64,
@@ -201,8 +211,8 @@ fn column_init_script_params<'a>(
 
 /// column_id がファイルパスとして安全か（パス区切り文字・親ディレクトリ参照を含まないか）を判定する。
 /// IPC 経由で任意の文字列を受け取る `column_id` に対するパストラバーサル対策の純粋関数部分。
-const EXTERNAL_COLUMNS_DIR: &str = "external_columns";
-const EXTERNAL_COLUMN_DIR_PREFIX: &str = "column-";
+pub(super) const EXTERNAL_COLUMNS_DIR: &str = "external_columns";
+pub(super) const EXTERNAL_COLUMN_DIR_PREFIX: &str = "column-";
 
 fn is_safe_column_id(column_id: &str) -> bool {
     !column_id.is_empty()
@@ -242,40 +252,41 @@ pub(crate) fn is_external_column_data_dir(path: &Path, app_data: &Path) -> bool 
     is_safe_column_id(id) && path.parent() == Some(app_data.join(EXTERNAL_COLUMNS_DIR).as_path())
 }
 
-/// 削除できたら None、再試行しても消せなければ削除予定に登録すべきパス文字列を返す。
-/// 削除処理 `remove` は注入できる（テストで失敗を再現するため）。
-async fn delete_external_dir_with_retry<F>(
-    data_dir: &Path,
-    attempts: u32,
-    interval: std::time::Duration,
-    remove: F,
-) -> Option<String>
-where
-    F: Fn(&Path) -> std::io::Result<()>,
-{
-    let result = crate::commands::account::retry_with_delay(attempts, interval, || async {
-        if data_dir.exists() {
-            remove(data_dir)
-        } else {
-            Ok(())
-        }
-    })
-    .await;
-    match result {
-        Ok(()) => None,
-        Err(e) => {
-            log::warn!(
-                "[delete_external_column_data] failed after retries {}: {e}",
-                data_dir.display()
-            );
-            Some(data_dir.to_string_lossy().to_string())
+/// 外部カラムのデータの削除の結果。画面側が、削除予定と失敗の案内を決めるために使う。
+#[derive(Debug, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ExternalDataOutcome {
+    /// 消した。もう消す必要は無い。
+    Deleted,
+    /// 消したが作り直されうるので、次の起動でもう一度消す（Linux）。
+    MayReappear,
+    /// 途中でカラムが戻った。その後にまた閉じられていることもあるので、削除予定を変えてはいけない。
+    Kept,
+    /// 消せなかった。
+    Failed,
+}
+
+impl ExternalDataOutcome {
+    fn new(deletion: Deletion, may_reappear: bool) -> Self {
+        match deletion {
+            Deletion::Deleted if may_reappear => Self::MayReappear,
+            Deletion::Deleted => Self::Deleted,
+            Deletion::Kept => Self::Kept,
+            Deletion::Failed => Self::Failed,
         }
     }
+}
+
+#[derive(Debug, serde::Serialize)]
+pub struct ExternalDataDeletion {
+    directory: String,
+    outcome: ExternalDataOutcome,
 }
 
 /// external カラム（アカウント非依存の任意URLカラム）専用のデータディレクトリを解決する。
 /// カラムIDごとに固有のディレクトリを作成し、WebView のセッション（Cookie等）を
 /// 他のカラム・アカウントと完全に分離する。
+/// これから使うことも知らせるので、同じフォルダの進行中の削除は取りやめになる。
 #[tauri::command]
 pub async fn get_external_column_data_directory(
     caller: tauri::Webview,
@@ -289,32 +300,114 @@ pub async fn get_external_column_data_directory(
     let app_data = app.path().app_data_dir().map_err(|e| e.to_string())?;
     let data_dir = external_column_data_dir(&app_data, &column_id)
         .ok_or_else(|| "invalid column id".to_string())?;
-    std::fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
+    external_deletion::keep(&data_dir).map_err(|e| e.to_string())?;
     Ok(data_dir.to_string_lossy().to_string())
 }
 
 /// external カラム専用のデータディレクトリを削除する。column_id から Rust 側でパスを
 /// 組み立てるため、呼び出し元（TS 側）は任意パスを直接指定できない。ディレクトリが
 /// 存在しない場合は何もしない（カラム追加前にキャンセルされた場合など）。
-/// WebView2 は破棄直後もフォルダを掴むことがあるため再試行し、それでも消せなければ
-/// 削除予定に登録すべきパスを返す（削除完了なら None）。
+/// WebView2 は破棄直後もフォルダを掴むことがあるため再試行する。
+/// 待つ間にカラムが戻ってきたら（`get_external_column_data_directory`）消さずに残す。
 #[tauri::command]
 pub async fn delete_external_column_data(
     caller: tauri::Webview,
     app: AppHandle,
     column_id: String,
-) -> Result<Option<String>, String> {
+) -> Result<ExternalDataDeletion, String> {
     crate::commands::require_main_caller(&caller)?;
     let app_data = app.path().app_data_dir().map_err(|e| e.to_string())?;
     let data_dir = external_column_data_dir(&app_data, &column_id)
         .ok_or_else(|| "invalid column id".to_string())?;
-    Ok(delete_external_dir_with_retry(
-        &data_dir,
-        crate::commands::account::DELETE_RETRY_MAX_ATTEMPTS,
-        crate::commands::account::DELETE_RETRY_INTERVAL,
-        |p| std::fs::remove_dir_all(p),
-    )
-    .await)
+    let deletion = delete_external_data(&app_data, &data_dir).await;
+    Ok(ExternalDataDeletion {
+        directory: data_dir.to_string_lossy().into_owned(),
+        outcome: ExternalDataOutcome::new(
+            deletion,
+            crate::commands::account::DELETED_DIR_MAY_REAPPEAR,
+        ),
+    })
+}
+
+/// 外部カラムのフォルダを消す。Android では、ログイン状態のある WebView Profile も消してもらう。
+pub(crate) async fn delete_external_data(app_data: &Path, data_dir: &Path) -> Deletion {
+    let deletion = external_deletion::delete(data_dir).await;
+    // 頼めなければ失敗として扱う。削除予定に載り、次の起動の再実行でやり直す
+    #[cfg(target_os = "android")]
+    if deletion == Deletion::Deleted {
+        if let Err(e) = super::external_leftovers::forget_session(app_data, data_dir) {
+            log::warn!("failed to forget the session of an external column: {e}");
+            return Deletion::Failed;
+        }
+    }
+    #[cfg(not(target_os = "android"))]
+    let _ = app_data;
+    deletion
+}
+
+/// WebView2 のプロセスの異常終了のうち、カラム全体が表示できなくなり作り直しが要るものか。
+/// 応答なしは自然に戻りうるため、iframe・GPU などはカラムの表示が残るか WebView2 が自分で
+/// 立て直すため対象にしない。ブラウザプロセスの終了は、同じフォルダを使う全カラムに届く。
+#[cfg(windows)]
+fn is_column_process_gone(kind: COREWEBVIEW2_PROCESS_FAILED_KIND) -> bool {
+    kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED
+        || kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED
+}
+
+/// カラム WebView のフォーカスとプロセスの異常終了を TS 側へ知らせる。
+/// フォーカスは column-webview-focused で、当たったカラムの未読バッジを消すために使う。
+/// 異常終了は Linux と同じ column-webview-crashed で、カラムを作り直すために使う。
+#[cfg(windows)]
+fn watch_column_events(webview: &tauri::Webview, app: &AppHandle, label: &str, column_id: &str) {
+    let focus_app = app.clone();
+    let focus_column_id = column_id.to_string();
+    let crash_app = app.clone();
+    let crash_label = label.to_string();
+    let crash_column_id = column_id.to_string();
+    let _ = webview.with_webview(move |platform_webview| {
+        let controller = platform_webview.controller();
+        let mut token: i64 = 0;
+        let handler =
+            webview2_com::FocusChangedEventHandler::create(Box::new(move |_sender, _args| {
+                let _ = focus_app.emit(events::COLUMN_WEBVIEW_FOCUSED, &focus_column_id);
+                Ok(())
+            }));
+        unsafe {
+            let _ = controller.add_GotFocus(&handler, &mut token);
+        }
+        watch_column_process(&controller, crash_app, crash_label, crash_column_id);
+    });
+}
+
+/// カラムのプロセスの異常終了を column-webview-crashed で TS 側へ知らせる。
+#[cfg(windows)]
+fn watch_column_process(
+    controller: &ICoreWebView2Controller,
+    app: AppHandle,
+    label: String,
+    column_id: String,
+) {
+    let handler =
+        webview2_com::ProcessFailedEventHandler::create(Box::new(move |_sender, args| {
+            let Some(args) = args else { return Ok(()) };
+            let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
+            unsafe { args.ProcessFailedKind(&mut kind)? };
+            if is_column_process_gone(kind) {
+                log::warn!("[column] WebView2 process failed: kind={}", kind.0);
+                media_preview::source_gone(&app, &label);
+                let _ = app.emit(events::COLUMN_WEBVIEW_CRASHED, &column_id);
+            }
+            Ok(())
+        }));
+    let mut token: i64 = 0;
+    let subscribed = unsafe {
+        controller
+            .CoreWebView2()
+            .and_then(|core| core.add_ProcessFailed(&handler, &mut token))
+    };
+    if let Err(e) = subscribed {
+        log::warn!("[column] failed to watch the WebView2 process: {e}");
+    }
 }
 
 #[cfg(desktop)]
@@ -327,6 +420,9 @@ pub async fn create_column_webview(
     crate::commands::require_main_caller(&caller)?;
     let url = resolve_url(&args.column);
     let label = webview_label(&args.column.id);
+    // 作成の途中で同じカラムの作成・削除が重ならないようにする（戻るまで持つ）
+    let state = app.state::<AppState>();
+    let _operation = state.column_operations.acquire(&label).await;
     let data_dir = PathBuf::from(&args.data_directory);
     // 作り直し（再読み込み）は拡大表示を閉じる。以後の配置の変化を比べる基準も記録する
     media_preview::source_gone(&app, &label);
@@ -416,27 +512,9 @@ pub async fn create_column_webview(
             .map_err(|e| e.to_string())?
     };
 
-    // Windows: カラム WebView が OS フォーカスを得たら column-webview-focused を emit する。
-    // TS 側はこれを listen して、フォーカスが当たったカラムの未読バッジを自動的に消す。
     #[cfg(windows)]
-    {
-        let focus_app = app.clone();
-        let focus_column_id = args.column.id.clone();
-        let _ = child_webview.with_webview(move |platform_webview| {
-            let controller = platform_webview.controller();
-            let mut token: i64 = 0;
-            let handler =
-                webview2_com::FocusChangedEventHandler::create(Box::new(move |_sender, _args| {
-                    let _ = focus_app.emit(events::COLUMN_WEBVIEW_FOCUSED, &focus_column_id);
-                    Ok(())
-                }));
-            unsafe {
-                let _ = controller.add_GotFocus(&handler, &mut token);
-            }
-        });
-    }
+    watch_column_events(&child_webview, &app, &label, &args.column.id);
 
-    let state = app.state::<AppState>();
     let mut registry = state.registry.lock().expect("registry mutex poisoned");
     registry.register(
         label,
@@ -487,6 +565,9 @@ pub async fn create_column_webview(
     crate::commands::require_main_caller(&caller)?;
     let url = resolve_url(&args.column);
     let label = webview_label(&args.column.id);
+    // 作成の途中で同じカラムの作成・削除が重ならないようにする（戻るまで持つ）
+    let state = app.state::<AppState>();
+    let _operation = state.column_operations.acquire(&label).await;
 
     let init_script = build_column_init_script(&app, &args.column, true);
 
@@ -508,7 +589,6 @@ pub async fn create_column_webview(
         )?;
     }
 
-    let state = app.state::<AppState>();
     let mut registry = state.registry.lock().expect("registry mutex poisoned");
     registry.register(
         label,
@@ -529,6 +609,9 @@ pub async fn remove_column_webview(
 ) -> Result<(), String> {
     crate::commands::require_main_caller(&caller)?;
     let label = webview_label(&column_id);
+    // 作成の途中で同じカラムの作成・削除が重ならないようにする（戻るまで持つ）
+    let state = app.state::<AppState>();
+    let _operation = state.column_operations.acquire(&label).await;
     media_preview::source_gone(&app, &label);
 
     // On Linux, column WebViews are WebviewWindows; on other platforms they are child Webviews.
@@ -538,7 +621,6 @@ pub async fn remove_column_webview(
         webview.close().map_err(|e| e.to_string())?;
     }
 
-    let state = app.state::<AppState>();
     let mut registry = state.registry.lock().expect("registry mutex poisoned");
     registry.unregister(&label);
 
@@ -554,13 +636,17 @@ pub async fn remove_column_webview(
 ) -> Result<(), String> {
     crate::commands::require_main_caller(&caller)?;
     let label = webview_label(&column_id);
+    // 作成の途中で同じカラムの作成・削除が重ならないようにする（戻るまで持つ）
+    let state = app.state::<AppState>();
+    let _operation = state.column_operations.acquire(&label).await;
 
     #[cfg(target_os = "android")]
     {
-        crate::android_bridge::remove_column_webview(&label).ok();
+        if let Err(e) = crate::android_bridge::remove_column_webview(&label) {
+            log::warn!("failed to remove the native column webview: {e}");
+        }
     }
 
-    let state = app.state::<AppState>();
     let mut registry = state.registry.lock().expect("registry mutex poisoned");
     registry.unregister(&label);
 
@@ -684,16 +770,17 @@ pub async fn resize_column_webview(
     #[cfg(target_os = "android")]
     {
         if bounds.x >= 0.0 {
-            crate::android_bridge::show_column_webview(
+            if let Err(e) = crate::android_bridge::show_column_webview(
                 &label,
                 bounds.x as i32,
                 bounds.y as i32,
                 bounds.width as i32,
                 bounds.height as i32,
-            )
-            .ok();
-        } else {
-            crate::android_bridge::hide_column_webview(&label).ok();
+            ) {
+                log::warn!("failed to show the native column webview: {e}");
+            }
+        } else if let Err(e) = crate::android_bridge::hide_column_webview(&label) {
+            log::warn!("failed to hide the native column webview: {e}");
         }
     }
 
@@ -804,6 +891,26 @@ fn linux_column_geometry(
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
+    #[test]
+    fn 描画かブラウザのプロセスが終了したときだけカラムの異常終了として扱う() {
+        use webview2_com::Microsoft::Web::WebView2::Win32::*;
+        for kind in [
+            COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
+            COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED,
+        ] {
+            assert!(is_column_process_gone(kind), "{kind:?}");
+        }
+        for kind in [
+            COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE,
+            COREWEBVIEW2_PROCESS_FAILED_KIND_FRAME_RENDER_PROCESS_EXITED,
+            COREWEBVIEW2_PROCESS_FAILED_KIND_GPU_PROCESS_EXITED,
+            COREWEBVIEW2_PROCESS_FAILED_KIND_UTILITY_PROCESS_EXITED,
+        ] {
+            assert!(!is_column_process_gone(kind), "{kind:?}");
+        }
+    }
+
     #[test]
     fn 外部カラムのデータフォルダ判定は許可形のみ通す() {
         let app_data = Path::new("/data/app");
@@ -838,78 +945,19 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn 外部カラムのデータフォルダが存在すれば削除されnoneを返す() {
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path().join("external_columns").join("column-a");
-        std::fs::create_dir_all(dir.join("Default")).unwrap();
-        std::fs::write(dir.join("Default").join("Cookies"), b"x").unwrap();
-        let result = delete_external_dir_with_retry(&dir, 5, std::time::Duration::ZERO, |p| {
-            std::fs::remove_dir_all(p)
-        })
-        .await;
-        assert_eq!(result, None);
-        assert!(!dir.exists());
+    #[test]
+    fn 外部カラムのデータの削除結果を画面側の名前で返す() {
+        for (deletion, may_reappear, expected) in [
+            (Deletion::Deleted, false, "deleted"),
+            (Deletion::Deleted, true, "mayReappear"),
+            (Deletion::Kept, true, "kept"),
+            (Deletion::Failed, true, "failed"),
+        ] {
+            let outcome = ExternalDataOutcome::new(deletion, may_reappear);
+            assert_eq!(serde_json::to_value(outcome).unwrap(), expected);
+        }
     }
 
-    #[tokio::test]
-    async fn 外部カラムのデータフォルダが元から無ければnoneを返す() {
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path().join("external_columns").join("column-none");
-        let result = delete_external_dir_with_retry(&dir, 5, std::time::Duration::ZERO, |p| {
-            std::fs::remove_dir_all(p)
-        })
-        .await;
-        assert_eq!(result, None);
-    }
-
-    #[tokio::test]
-    async fn 使用中で二回失敗した後に削除できればnoneを返す() {
-        use std::sync::atomic::{AtomicU32, Ordering};
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path().join("column-a");
-        std::fs::create_dir_all(&dir).unwrap();
-        let calls = AtomicU32::new(0);
-        let result = delete_external_dir_with_retry(
-            &dir,
-            crate::commands::account::DELETE_RETRY_MAX_ATTEMPTS,
-            std::time::Duration::ZERO,
-            |p| {
-                if calls.fetch_add(1, Ordering::SeqCst) < 2 {
-                    Err(std::io::Error::other("locked"))
-                } else {
-                    std::fs::remove_dir_all(p)
-                }
-            },
-        )
-        .await;
-        assert_eq!(result, None);
-        assert_eq!(calls.load(Ordering::SeqCst), 3);
-    }
-
-    #[tokio::test]
-    async fn 全ての再試行が失敗したらフォルダのパスをsomeで返す() {
-        use std::sync::atomic::{AtomicU32, Ordering};
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path().join("column-a");
-        std::fs::create_dir_all(&dir).unwrap();
-        let calls = AtomicU32::new(0);
-        let result = delete_external_dir_with_retry(
-            &dir,
-            crate::commands::account::DELETE_RETRY_MAX_ATTEMPTS,
-            std::time::Duration::ZERO,
-            |_| {
-                calls.fetch_add(1, Ordering::SeqCst);
-                Err(std::io::Error::other("locked"))
-            },
-        )
-        .await;
-        assert_eq!(result, Some(dir.to_string_lossy().to_string()));
-        assert_eq!(
-            calls.load(Ordering::SeqCst),
-            crate::commands::account::DELETE_RETRY_MAX_ATTEMPTS
-        );
-    }
     use crate::commands::settings::ColumnSettings;
 
     fn column(page_type: &str) -> ColumnData {

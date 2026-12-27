@@ -9,7 +9,7 @@ import {
   expectTapTargets,
   setPlatform,
 } from "@/test-utils/tapTargets";
-import type { Account } from "@/types";
+import type { Account, Column } from "@/types";
 import { DEFAULT_GLOBAL_SETTINGS } from "@/types";
 
 const accounts: Account[] = [
@@ -161,6 +161,48 @@ export const ExternalUrl: Story = {
     await userEvent.click(canvas.getByRole("button", { name: "追加" }));
     await expect(args.onAdd).toHaveBeenCalled();
   },
+};
+
+// 使えない URL を入れて「追加」を押すと、追加されず入力欄の下に理由が出る
+async function submitInvalidUrl(
+  canvasElement: HTMLElement,
+  onAdd: (column: Column) => void,
+) {
+  const canvas = within(canvasElement);
+  await userEvent.selectOptions(
+    canvas.getByLabelText("ページタイプ"),
+    "カスタムURL",
+  );
+  await userEvent.type(canvas.getByLabelText("URL"), "tauri");
+  await userEvent.click(canvas.getByRole("button", { name: "追加" }));
+  await expect(canvas.getByRole("alert")).toBeVisible();
+  await expect(onAdd).not.toHaveBeenCalled();
+}
+
+export const InvalidUrlLight: Story = {
+  name: "使えない URL のエラー（ライト）",
+  decorators: [
+    (Story) => (
+      <ThemeRoot theme="light">
+        <Story />
+      </ThemeRoot>
+    ),
+  ],
+  play: ({ canvasElement, args }) =>
+    submitInvalidUrl(canvasElement, args.onAdd),
+};
+
+export const InvalidUrlDark: Story = {
+  name: "使えない URL のエラー（ダーク）",
+  decorators: [
+    (Story) => (
+      <ThemeRoot theme="dark">
+        <Story />
+      </ThemeRoot>
+    ),
+  ],
+  play: ({ canvasElement, args }) =>
+    submitInvalidUrl(canvasElement, args.onAdd),
 };
 
 export const LightTheme: Story = {

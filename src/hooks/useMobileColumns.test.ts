@@ -545,6 +545,73 @@ describe("useMobileColumns", () => {
     expect(mockInvoke).not.toHaveBeenCalled();
   });
 
+  describe("ダイアログ表示中のカラムの選択（カラムの作成・作り直し・削除の後に起きる）", () => {
+    /** 表示位置（x が 0 以上）に置いたカラム */
+    const placedOnScreen = () =>
+      mockInvoke.mock.calls
+        .filter(([command]) => command === IPC_COMMANDS.RESIZE_COLUMN_WEBVIEW)
+        .map(
+          ([, args]) =>
+            (args as { bounds: { columnId: string; x: number } }).bounds,
+        )
+        .filter((bounds) => bounds.x >= 0)
+        .map((bounds) => bounds.columnId);
+
+    it("ダイアログ表示中は、選択だけを確定してカラムを表示位置に置かない", async () => {
+      const { result } = renderMobileColumns(true);
+      await act(async () => {
+        await result.current.setActiveColumn("col-2");
+      });
+
+      expect(result.current.activeColumnId).toBe("col-2");
+      expect(placedOnScreen()).toEqual([]);
+    });
+
+    it("Cookie の切り替えを待つ間にダイアログが開いたら、カラムを表示位置に置かない", async () => {
+      const { result, dialogOpenRef } = renderMobileColumns();
+      mockInvoke.mockImplementation(async (command) => {
+        if (command === IPC_COMMANDS.SET_COLUMN_COOKIES) {
+          dialogOpenRef.current = true;
+        }
+      });
+      await act(async () => {
+        await result.current.setActiveColumn("col-2");
+      });
+
+      expect(placedOnScreen()).toEqual([]);
+    });
+
+    it("非表示のカラムを退避する間にダイアログが開いたら、カラムを表示位置に置かない", async () => {
+      const { result, dialogOpenRef } = renderMobileColumns();
+      mockInvoke.mockImplementation(async (command) => {
+        if (command === IPC_COMMANDS.RESIZE_COLUMN_WEBVIEW) {
+          dialogOpenRef.current = true;
+        }
+      });
+      await act(async () => {
+        await result.current.setActiveColumn("col-2");
+      });
+
+      expect(placedOnScreen()).toEqual([]);
+    });
+
+    it("ダイアログを閉じた後の再配置で、選択したカラムが表示される", async () => {
+      const { result, dialogOpenRef } = renderMobileColumns(true);
+      await act(async () => {
+        await result.current.setActiveColumn("col-2");
+      });
+
+      dialogOpenRef.current = false;
+      await act(async () => {
+        await result.current.setActiveColumn("col-2", {
+          keepWindow: "sameCount",
+        });
+      });
+
+      expect(placedOnScreen()).toEqual(["col-2"]);
+    });
+  });
+
   it("カラム切替時にswipeStateがswitchingになり400ms後に解除される", () => {
     vi.useFakeTimers();
     const { result } = renderMobileColumns();

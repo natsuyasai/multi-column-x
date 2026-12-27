@@ -10,7 +10,7 @@
 
 ### カテゴリ定義の唯一の場所
 
-カテゴリの ID・分類（一般 / カラム / データ・拡張 / アプリ）・並び順・適用方式（`draft` / `own` / `instant`）・環境ごとの表示条件（`visibleCategories`）は **`settingsCategories.ts` にだけ**書く。ナビ・一覧・フッターは、この定義を描画するだけにする（SRP。純粋関数なので単体テストできる）。カテゴリを足す・並べ替える・出し分けを変えるときはここと辞書（`settings:panel.categories.*`）だけを触る。「カラム既定値」は各カラムの設定の既定値だけを置く場所で、全体の設定（自動更新の動作など）は別カテゴリ（`autoReload`）に置く。
+カテゴリの ID・分類（一般 / カラム / データ・拡張 / アプリ）・並び順・適用方式（`draft` / `layout` / `instant`）・環境ごとの表示条件（`visibleCategories`）は **`settingsCategories.ts` にだけ**書く。ナビ・一覧・フッターは、この定義を描画するだけにする（SRP。純粋関数なので単体テストできる）。カテゴリを足す・並べ替える・出し分けを変えるときはここと辞書（`settings:panel.categories.*`）だけを触る。「カラム既定値」は各カラムの設定の既定値だけを置く場所で、全体の設定（自動更新の動作など）は別カテゴリ（`autoReload`）に置く。
 
 - 適用方式: `draft` = 共有下書き＋下部の欄の「キャンセル / 適用」、`layout` = カラム配置の下書き＋同じ下部の欄で適用、`instant` = 操作時点で反映（フッターは「閉じる」のみ。ただし未適用の変更があれば「キャンセル / 適用」）。
 - 開くと毎回「表示」から始まる（`INITIAL_CATEGORY`）。
@@ -49,7 +49,7 @@ NGワード / リポスト非表示ユーザーの入力エラー（`VALIDATION_
 
 Android では「プリセット」、デスクトップでは「Android専用」などが表示されないが、下書きは全キーを持つので、適用しても非表示カテゴリの値は保存値のまま残る（適用時に非表示カテゴリのキーを落とさない）。
 
-出し分けに使う環境判定は、`isMobile` はストア、`isLinux` は `useAppStartup` の `useIsLinuxDesktop` が `platform()` から導出し、`AppSettingsDialogs` 経由で props として渡す。Windows / macOS 専用の項目は現状無いので `isWindows` / `isMac` の判定は置いていない。追加するときは `isLinux` と同じく `platform()` から導出して props で渡す。
+出し分けに使う環境判定は、`isMobile` はストア、`isLinux` は `useAppStartup` の `useIsLinuxDesktop` が `platform()` から導出し、`AppSettingsDialogs` 経由で props として渡す。Windows 専用の「拡張機能」カテゴリは、`isExtensionsSupported`（`src/lib/extensionsSupport.ts`。Windows かつ非モバイル）の結果を `visibleCategories` の `extensionsSupported` に渡して出し分ける。環境判定を足すときは、このように純粋関数にするか `platform()` から導出して渡す。
 
 ### アクセシビリティ
 
@@ -82,6 +82,7 @@ Android では「プリセット」、デスクトップでは「Android専用�
 - アプリ設定・カラム設定とも、未適用の変更があるときに **ヘッダーの ✕ / Esc キー** で閉じようとすると確認（「破棄して閉じる」/「戻る」、`variant="danger"`）を出す。共通フック `useUnsavedChangesGuard`（`src/hooks/`）と確認ダイアログ部品 `UnsavedChangesDialog` を使う。アプリ設定は、カラム配置に変更がある状態の「公式設定を開く」でも確認する（`requestLeave`）。設定画面を離れると配置の下書きが失われるため。
 - 未適用の判定は、アプリ設定は `dirtyCategories` とカラム配置の `layout.dirty`（ナビの印と同じ）、カラム設定は `columnSettingsChanges.ts` の `hasColumnSettingsChanges`（開いたときの設定・幅・表示名・行リスト入力と比較）。値を元に戻せば確認は出ない。
 - 「キャンセル」は破棄の意思が明確なので確認しない。パネル内の操作による自動クローズ（全WebView再生成・プリセット読込・バックアップ復元・カラム配置の適用・カラム設定の再読み込み）も確認しない。
+- プリセットの読み込みは、確認（`variant="danger"`）を挟んでから始める。今の配置が置き換わり、元に戻せないため。完了までカラム数に応じて数秒かかるので、進行中の表示を出してプリセットの操作を止める。**完了時に閉じるのは、読み込みを始めたパネルがまだ開いているときだけ**（`usePresetActions`。待たずに閉じて開き直したパネルを、確認なしに閉じてしまうため）。
 - 両パネルと確認ダイアログは `ModalDialog`（ネイティブ `<dialog>`）で、Esc は `ModalDialog` の `onKeyDown` が受けて `stopPropagation()` する。確認（`UnsavedChangesDialog` → `ConfirmDialog`）はパネルの `.overlay` の DOM の内側に描画されるが、内側の Esc は外側へ伝わらないので、Esc で確認だけが閉じ、パネルは閉じない（document の keydown を購読する `useEscapeKey` で閉じる実装だと、確認とパネルが二重に発火する）。パネル側の `onEscape={guard.confirmOpen ? noop : guard.requestClose}` は、この前提が崩れたときの二重の安全策として残している（確認表示中はパネル側の Esc ハンドラを無効にする）。詳細は `ui-design-principles-notes.md` §7。
 
 ## Android の戻る操作

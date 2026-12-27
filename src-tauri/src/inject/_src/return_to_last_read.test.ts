@@ -221,9 +221,9 @@ async function importReturnToLastRead(
 
   const triggerReloadMock =
     options.triggerReload === null ? null : (options.triggerReload ?? vi.fn());
-  window.__multiColumnX = (
-    triggerReloadMock ? { triggerReload: triggerReloadMock } : {}
-  ) as MultiColumnXAPI;
+  window.__multiColumnX = (triggerReloadMock
+    ? { triggerReload: triggerReloadMock }
+    : {}) as Partial<MultiColumnXAPI> as MultiColumnXAPI;
   window.__multiColumnXConfig = {
     returnToLastReadEnabled: options.enabled ?? false,
     scrollPosRestoreEnabled: options.scrollPosRestoreEnabled ?? false,
@@ -254,60 +254,7 @@ describe("inject/return_to_last_read", () => {
     vi.restoreAllMocks();
   });
 
-  describe("設定の即時反映", () => {
-    it("設定を切り替えて適用するとカラムを読み込み直さずに反映される", async () => {
-      const tablist = addTablist();
-      addTab(tablist, "おすすめ", true);
-      const section = addSection();
-      setTimeline(section, ["1", "2", "3", "4", "5", "6", "7"]);
-
-      // 初期 OFF で読み込み
-      await importReturnToLastRead({ enabled: false });
-      expect(isButtonVisible()).toBe(false);
-
-      // 有効化して適用（WebView を作り直さない = setReturnToLastReadEnabled を呼ぶだけ。
-      // 有効化と同時に先頭スナップショットが即時取り込まれる）
-      window.__multiColumnX.setReturnToLastReadEnabled?.(true);
-      // 更新して基準を記録
-      window.__multiColumnX.triggerReload?.();
-      // 新着が入る
-      setTimeline(section, ["100", "1", "2", "3", "4"]);
-      window.dispatchEvent(new Event("scroll"));
-
-      expect(isButtonVisible()).toBe(true);
-
-      // 無効化すると消え、基準も破棄される
-      window.__multiColumnX.setReturnToLastReadEnabled?.(false);
-      expect(isButtonVisible()).toBe(false);
-
-      // 再度有効化しても、破棄された旧基準（1〜5）に基づく新着表示は起きない
-      window.__multiColumnX.setReturnToLastReadEnabled?.(true);
-      setTimeline(section, ["200", "1", "2", "3", "4"]);
-      window.dispatchEvent(new Event("scroll"));
-
-      expect(isButtonVisible()).toBe(false);
-    });
-
-    it("有効化した直後に更新しても先頭の投稿が基準として記録される", async () => {
-      const tablist = addTablist();
-      addTab(tablist, "おすすめ", true);
-      const section = addSection();
-      setTimeline(section, ["11", "12", "13", "14", "15"]);
-
-      // 初期 OFF で読み込み（初期状態では先頭スナップショットは取り込まれない）
-      await importReturnToLastRead({ enabled: false });
-
-      // 有効化直後、DOM変化が一度も起きないまま更新する
-      window.__multiColumnX.setReturnToLastReadEnabled?.(true);
-      window.__multiColumnX.triggerReload?.();
-
-      // 新着が入る
-      setTimeline(section, ["100", "11", "12", "13", "14"]);
-      window.dispatchEvent(new Event("scroll"));
-
-      expect(isButtonVisible()).toBe(true);
-    });
-
+  describe("読み込み", () => {
     it("triggerReloadが存在しない状態で読み込んでも例外にならない", async () => {
       addTablist();
       addSection();
@@ -315,9 +262,6 @@ describe("inject/return_to_last_read", () => {
       await expect(
         importReturnToLastRead({ enabled: true, triggerReload: null }),
       ).resolves.not.toThrow();
-      expect(() =>
-        window.__multiColumnX.setReturnToLastReadEnabled?.(true),
-      ).not.toThrow();
     });
   });
 
@@ -487,6 +431,125 @@ describe("inject/return_to_last_read", () => {
       window.dispatchEvent(new Event("scroll"));
 
       expect(isButtonVisible()).toBe(true);
+    });
+  });
+
+  describe("タブ切り替え直後の基準", () => {
+    const A = ["11", "12", "13"];
+    const B = ["21", "22", "23"];
+
+    async function setUpTabs(): Promise<{
+      show: (tab: string, ids: string[]) => void;
+      reloadThenShow: (ids: string[]) => boolean;
+    }> {
+      const tablist = addTablist();
+      addTab(tablist, "A", true);
+      const section = addSection();
+      setTimeline(section, A);
+      await importReturnToLastRead({ enabled: true });
+      const show = (tab: string, ids: string[]): void => {
+        selectOnlyTab(tablist, tab);
+        setTimeline(section, ids);
+        window.dispatchEvent(new Event("scroll"));
+      };
+      return {
+        show,
+        // 更新して基準を記録し、次の一覧でボタンが出るか（出なければ基準が無いか、新着が無い）
+        reloadThenShow: (ids) => {
+          window.__multiColumnX.triggerReload?.();
+          setTimeline(section, ids);
+          window.dispatchEvent(new Event("scroll"));
+          return isButtonVisible();
+        },
+      };
+    }
+
+    it("前のタブの一覧が残っている間は、それを基準にしない", async () => {
+      const { show, reloadThenShow } = await setUpTabs();
+      show("B", A);
+
+      expect(reloadThenShow(B)).toBe(false);
+    });
+
+    it("一覧が切り替わった後は、新しいタブの投稿を基準にする", async () => {
+      const { show, reloadThenShow } = await setUpTabs();
+      show("B", A);
+      show("B", B);
+
+      expect(reloadThenShow(["29", ...B])).toBe(true);
+    });
+
+    it("続けて別のタブへ移っても、残っている最初のタブの一覧を基準にしない", async () => {
+      const { show, reloadThenShow } = await setUpTabs();
+      show("B", A);
+      show("C", A);
+
+      expect(reloadThenShow(["31", "32"])).toBe(false);
+    });
+
+    it("一覧が切り替わる前に元のタブへ戻ったら、そのまま基準にする", async () => {
+      const { show, reloadThenShow } = await setUpTabs();
+      show("B", A);
+      show("A", A);
+
+      expect(reloadThenShow(["19", ...A])).toBe(true);
+    });
+
+    it("切り替わった後に元のタブへ戻ったら、残っている一覧を基準にしない", async () => {
+      const { show, reloadThenShow } = await setUpTabs();
+      show("B", B);
+      show("A", B);
+
+      expect(reloadThenShow(A)).toBe(false);
+    });
+
+    it("2つのタブの先頭が同じでも、5秒たてば基準にする", async () => {
+      const { show, reloadThenShow } = await setUpTabs();
+      show("B", A);
+      const later = Date.now() + 5000;
+      vi.spyOn(Date, "now").mockReturnValue(later);
+      show("B", A);
+
+      expect(reloadThenShow(["19", ...A])).toBe(true);
+    });
+  });
+
+  describe("探索の中断", () => {
+    it.each<[string, () => void]>([
+      ["ホームを離れた", () => history.replaceState(null, "", "/explore")],
+      [
+        "別のタブへ切り替えた",
+        () =>
+          selectOnlyTab(
+            document.querySelector('[role="tablist"]') as HTMLElement,
+            "フォロー中",
+          ),
+      ],
+      [
+        "カラムが非表示になった",
+        () => vi.spyOn(document, "hidden", "get").mockReturnValue(true),
+      ],
+    ])("%sら、位置を動かすのをやめる", async (_name, interrupt) => {
+      const tablist = addTablist(53);
+      addTab(tablist, "おすすめ", true);
+      const section = addSection();
+      setTimeline(section, ["11", "12", "13"]);
+      await importReturnToLastRead({ enabled: true });
+      window.__multiColumnX.triggerReload?.();
+      setTimeline(section, ["101", "11", "12"]);
+      window.dispatchEvent(new Event("scroll"));
+      setTimeline(section, ["901"]);
+
+      vi.useFakeTimers();
+      getButton()?.click();
+      await vi.advanceTimersByTimeAsync(200);
+      interrupt();
+      const stoppedAt = document.scrollingElement?.scrollTop;
+      expect(stoppedAt).toBeGreaterThan(0);
+      await vi.advanceTimersByTimeAsync(5000);
+
+      expect(document.scrollingElement?.scrollTop).toBe(stoppedAt);
+      expect(getToast()).toBeNull();
     });
   });
 
@@ -1016,9 +1079,8 @@ describe("inject/return_to_last_read", () => {
       setElementRect(articles[1], { top: 100 }); // 11: 画面内
       setElementRect(articles[2], { top: 300 }); // 12: 画面内
 
-      // scroll イベントではなく、DOM 変化契機の呼び出し（source="dom"）を
-      // setReturnToLastReadEnabled の再適用で模す
-      window.__multiColumnX.setReturnToLastReadEnabled?.(true);
+      // scroll イベントは発火させず、差し替えた DOM の変化の通知（source="dom"）を待つ
+      await new Promise((resolve) => setTimeout(resolve, 0));
 
       // DOM変化による呼び出しでは目視済みにしないため、ボタンは表示されたまま
       expect(isButtonVisible()).toBe(true);
@@ -1785,17 +1847,6 @@ describe("inject/return_to_last_read", () => {
 
       postButton.click();
       plain.click();
-      showNewPosts(section, 1000);
-
-      expect(isButtonVisible()).toBe(false);
-    });
-
-    it("設定OFFの間に直接更新した後で設定をONにしても古い基準は残らない", async () => {
-      const { tab, section } = await setupHome();
-      window.__multiColumnX.setReturnToLastReadEnabled?.(false);
-
-      tab.click();
-      window.__multiColumnX.setReturnToLastReadEnabled?.(true);
       showNewPosts(section, 1000);
 
       expect(isButtonVisible()).toBe(false);

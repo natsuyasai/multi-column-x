@@ -172,7 +172,7 @@ export function pickNextDispatch(args: {
 
 // --- 自動停止 ---
 const AUTO_STOP_DENIED_MS = 15 * 60_000;
-const AUTO_STOP_RATE_LIMIT_MAX_MS = 60 * 60_000;
+export const AUTO_STOP_RATE_LIMIT_MAX_MS = 60 * 60_000;
 
 export interface TimelineResponse {
   status: number;

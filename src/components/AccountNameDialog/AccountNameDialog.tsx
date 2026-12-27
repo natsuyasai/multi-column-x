@@ -1,6 +1,7 @@
 import React, { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ModalDialog } from "@/components/ModalDialog/ModalDialog";
+import { NAME_MAX_LENGTH } from "@/store/backupLimits";
 import styles from "./AccountNameDialog.module.scss";
 
 interface AccountNameDialogProps {
@@ -50,6 +51,7 @@ export const AccountNameDialog: React.FC<AccountNameDialogProps> = ({
             data-autofocus=""
             value={name}
             onChange={(e) => setName(e.target.value)}
+            maxLength={NAME_MAX_LENGTH}
           />
         </div>
 

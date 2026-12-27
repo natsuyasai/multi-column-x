@@ -327,6 +327,99 @@ describe("inject/hide_ad", () => {
       expectCollapsed(cells[0]);
     });
 
+    describe("畳んだセルの中身が変わったとき", () => {
+      const NORMAL_ID = "1900000000000000021";
+
+      async function mountCollapsedAd(
+        extra: HTMLElement[] = [],
+      ): Promise<{ cell: HTMLElement; ad: HTMLElement }> {
+        const ad = buildPost({ id: "1900000000000000020" });
+        const link = document.createElement("a");
+        link.setAttribute("href", "https://example.com/?twclid=abc");
+        ad.appendChild(link);
+        const { cells } = mountNewTimeline([ad]);
+        cells[0].append(...extra);
+        await runHideAd();
+        expectCollapsed(cells[0]);
+        return { cell: cells[0], ad };
+      }
+
+      it("通常の投稿に置き換わったら展開する", async () => {
+        const { cell } = await mountCollapsedAd();
+
+        cell.replaceChildren(buildPost({ id: NORMAL_ID }));
+        await Promise.resolve();
+
+        expectNotCollapsed(cell);
+        expect(cell.style.getPropertyValue("visibility")).toBe("");
+      });
+
+      it("投稿の要素は同じまま中の子だけが差し替わって広告でなくなったら展開する", async () => {
+        const { cell, ad } = await mountCollapsedAd();
+
+        ad.replaceChildren(document.createElement("p"));
+        await Promise.resolve();
+
+        expectNotCollapsed(cell);
+      });
+
+      it("広告の手がかりが一時的に消えても、戻れば畳み直す", async () => {
+        const { cell, ad } = await mountCollapsedAd();
+        const link = ad.querySelector('a[href*="twclid"]')!;
+
+        link.remove();
+        await Promise.resolve();
+        expectNotCollapsed(cell);
+        ad.appendChild(link);
+        await Promise.resolve();
+
+        expectCollapsed(cell);
+      });
+
+      it("高さの指定が欠けたままセルごと入れ直されても畳み直す", async () => {
+        const { cell } = await mountCollapsedAd();
+        const list = cell.parentElement!;
+        cell.style.removeProperty("height");
+
+        cell.remove();
+        list.appendChild(cell);
+        await Promise.resolve();
+
+        expectCollapsed(cell);
+      });
+
+      it("広告と通常の投稿が同じセルにあれば畳んだままにする", async () => {
+        const { cell, ad } = await mountCollapsedAd([
+          buildPost({ id: NORMAL_ID }),
+        ]);
+
+        ad.appendChild(document.createElement("p"));
+        await Promise.resolve();
+
+        expectCollapsed(cell);
+      });
+
+      it("別の広告に置き換わっても畳んだままにする", async () => {
+        const { cell } = await mountCollapsedAd();
+
+        cell.replaceChildren(buildPost({ id: NORMAL_ID, promoted: true }));
+        await Promise.resolve();
+
+        expectCollapsed(cell);
+      });
+
+      it("NG ワードの印も付いていれば広告の印だけを外して畳んだままにする", async () => {
+        const { cell } = await mountCollapsedAd();
+        (window.__mcxXDom as McxXDom).collapseCell(cell, "ng");
+
+        cell.replaceChildren(buildPost({ id: NORMAL_ID }));
+        await Promise.resolve();
+
+        expect(cell.hasAttribute("data-mcx-ad-hidden")).toBe(false);
+        expect(cell.style.getPropertyValue("height")).toBe("1px");
+      });
+    });
+
     it("通常の新しい画面の投稿は隠さない", async () => {
       const { cells } = mountNewTimeline([
         buildPost({ id: "1900000000000000016", text: "I got Ad from my boss" }),

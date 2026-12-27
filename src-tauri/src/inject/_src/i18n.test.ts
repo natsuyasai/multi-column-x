@@ -10,7 +10,7 @@ async function loadHub(lang?: string): Promise<McxI18n> {
   if (lang === undefined) delete w.__mcxLang;
   else w.__mcxLang = lang;
   await import("./i18n");
-  return w.__mcxI18n as McxI18n;
+  return (window as Window).__mcxI18n as McxI18n;
 }
 
 // 現行の日本語文言（実コードの文言そのまま）。辞書の ja が変わったら検出する。

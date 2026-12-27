@@ -15,7 +15,8 @@ class DestinationDeleterTest {
       true
     },
     release: (String) -> Unit = { calls.add("release:$it") },
-  ) = DestinationDeleter(delete = delete, release = release, onFailure = { failures.add(it) })
+    isEmpty: (String) -> Boolean = { true },
+  ) = DestinationDeleter(isEmpty = isEmpty, delete = delete, release = release, onFailure = { failures.add(it) })
 
   @Test
   fun `削除できたときは何も知らせず削除の後に権限を解放する`() {
@@ -62,5 +63,45 @@ class DestinationDeleterTest {
 
     assertEquals(1, failures.size)
     assertTrue(failures.single() is UnsupportedOperationException)
+  }
+
+  @Test
+  fun `中身のある既存のファイルは削除せず権限だけを解放する`() {
+    deleter(isEmpty = { false }).delete("content://x/1")
+
+    assertEquals(listOf("release:content://x/1"), calls)
+    assertTrue(failures.isEmpty())
+  }
+
+  @Test
+  fun `大きさを確かめられないときは削除しない`() {
+    deleter(isEmpty = { throw SecurityException("no grant") }).delete("content://x/1")
+
+    assertEquals(listOf("release:content://x/1"), calls)
+  }
+
+  @Test
+  fun `空の保存先へ書きかけて失敗したものは中身があっても削除する`() {
+    var empty = true
+    val deleter = deleter(isEmpty = { empty })
+    deleter.beforeWrite("content://x/1")
+    empty = false
+
+    deleter.delete("content://x/1")
+
+    assertEquals(listOf("delete:content://x/1", "release:content://x/1"), calls)
+  }
+
+  @Test
+  fun `書き終えた保存先は書きかけとして扱わない`() {
+    var empty = true
+    val deleter = deleter(isEmpty = { empty })
+    deleter.beforeWrite("content://x/1")
+    empty = false
+    deleter.afterWrite("content://x/1")
+
+    deleter.delete("content://x/1")
+
+    assertEquals(listOf("release:content://x/1"), calls)
   }
 }

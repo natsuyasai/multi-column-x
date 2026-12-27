@@ -404,3 +404,61 @@ export const KeyboardFocusShowsRing: Story = {
     await expect(getComputedStyle(focused).outlineStyle).not.toBe("none");
   },
 };
+
+const manyAccounts: Account[] = Array.from({ length: 4 }, (_, i) => ({
+  ...accounts[0],
+  id: `acc-${i + 1}`,
+  label: `アカウント${i + 1}`,
+}));
+
+/** 追加ボタンが一覧の下にあり、最後までスクロールすると画面内に収まることを確かめる */
+async function expectAddButtonBelowList(canvasElement: HTMLElement) {
+  const canvas = within(canvasElement);
+  const panel = queryPanel(canvasElement);
+  const items = panel.querySelectorAll<HTMLElement>('[class*="item"]');
+  const lastItem = items[items.length - 1];
+  const addButton = canvas.getByRole("button", { name: "+ アカウントを追加" });
+  await expect(items).toHaveLength(manyAccounts.length);
+  await expect(panel.scrollHeight).toBeGreaterThan(panel.clientHeight);
+  await expect(addButton.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+    lastItem.getBoundingClientRect().bottom,
+  );
+
+  panel.scrollTop = panel.scrollHeight;
+  await expect(addButton.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+    window.innerHeight,
+  );
+}
+
+export const AndroidLandscapeAddButton: Story = {
+  name: "Androidの横向きでも追加ボタンがアカウントの一覧に重ならない",
+  args: { accounts: manyAccounts },
+  decorators: [
+    (Story) => (
+      <AndroidRoot>
+        <Story />
+      </AndroidRoot>
+    ),
+  ],
+  play: async ({ canvasElement }) => {
+    const restoreViewport = await narrowViewport(800, 360);
+    try {
+      await expectAddButtonBelowList(canvasElement);
+    } finally {
+      await restoreViewport();
+    }
+  },
+};
+
+export const ShortWindowAddButton: Story = {
+  name: "高さの低いウィンドウでも追加ボタンがアカウントの一覧に重ならない",
+  args: { accounts: manyAccounts },
+  play: async ({ canvasElement }) => {
+    const restoreViewport = await narrowViewport(800, 360);
+    try {
+      await expectAddButtonBelowList(canvasElement);
+    } finally {
+      await restoreViewport();
+    }
+  },
+};

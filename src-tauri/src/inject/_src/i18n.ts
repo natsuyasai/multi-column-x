@@ -48,6 +48,7 @@
     "popupToolbar.applyToColumns": "各カラムに適用",
     "popupToolbar.settingsNotFound": "設定が見つかりませんでした",
     "popupToolbar.applied": "各カラムに適用しました",
+    "popupToolbar.applyFailed": "各カラムに適用できませんでした",
     "popupToolbar.exit": "終了",
 
     "composeWindow.backToComposer": "投稿欄に戻る",
@@ -95,6 +96,7 @@
     "popupToolbar.applyToColumns": "Apply to columns",
     "popupToolbar.settingsNotFound": "Settings not found",
     "popupToolbar.applied": "Applied to columns",
+    "popupToolbar.applyFailed": "Couldn't apply to columns",
     "popupToolbar.exit": "Exit",
 
     "composeWindow.backToComposer": "Back to composer",

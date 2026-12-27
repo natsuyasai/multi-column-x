@@ -2,7 +2,10 @@
 // メディアタブは [role=listitem] の a）で、拡大表示の対象メディアを判定できることを検証する。
 import { describe, it, expect, beforeEach } from "vitest";
 import "./x_dom";
-import { mcxPreviewFindTarget } from "./media_preview_target";
+import {
+  mcxPreviewFindTarget,
+  type McxPreviewTargetContext,
+} from "./media_preview_target";
 import { setVideoState } from "./media_preview_test_dom";
 import {
   buildDock,
@@ -17,7 +20,7 @@ const VIDEO_POSTER = "https://pbs.twimg.com/amplify_video_thumb/1/img/a.jpg";
 const GIF_POSTER = "https://pbs.twimg.com/tweet_video_thumb/Gif1?format=webp";
 const CARD = "https://pbs.twimg.com/card_img/1/k?format=jpg&name=medium";
 
-function find(node: Element, context: Partial<typeof HOME> & object = {}) {
+function find(node: Element, context: Partial<McxPreviewTargetContext> = {}) {
   return mcxPreviewFindTarget(node, { ...HOME, ...context });
 }
 

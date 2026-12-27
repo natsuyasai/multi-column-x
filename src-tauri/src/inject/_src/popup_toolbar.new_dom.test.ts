@@ -21,7 +21,7 @@ const invokeMock = vi.fn((_cmd: string, _args?: Record<string, unknown>) =>
   Promise.resolve<unknown>(undefined),
 );
 
-const accounts: TvAccountInfo[] = [
+const accounts: Array<TvAccountInfo & { dataDirectory: string }> = [
   { id: "acc1", label: "アカウント1", color: "#fff", dataDirectory: "dir1" },
 ];
 

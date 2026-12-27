@@ -43,6 +43,7 @@ class VideoDownloadController(
 
   private val destinationDeleter =
     DestinationDeleter(
+      isEmpty = { uri -> isEmptyDocument(Uri.parse(uri)) },
       delete = { uri -> DocumentsContract.deleteDocument(context.contentResolver, Uri.parse(uri)) },
       release = { uri -> releaseDestination(Uri.parse(uri)) },
       onFailure = { e -> Log.w(TAG, "failed to delete destination: ${e?.javaClass?.simpleName ?: "not supported"}") },
@@ -126,10 +127,13 @@ class VideoDownloadController(
     Thread {
       try {
         val destination = Uri.parse(uri)
+        destinationDeleter.beforeWrite(uri)
+        // "wt" で切り詰める（省略時の "w" は、上書きした元のファイルの末尾が残ることがある）
         val output =
-          context.contentResolver.openOutputStream(destination)
+          context.contentResolver.openOutputStream(destination, "wt")
             ?: throw IOException("failed to open output stream")
         output.use { out -> File(tempPath).inputStream().use { input -> input.copyTo(out) } }
+        destinationDeleter.afterWrite(uri)
         val name = displayName(destination)
         // 書き込みに失敗したときは、Rust が続けて削除を依頼するので、解放はその削除の後に行う。
         try {
@@ -146,7 +150,7 @@ class VideoDownloadController(
     }.start()
   }
 
-  // 保存に失敗・中断したとき、作られた保存先の文書を削除する。
+  // 保存に失敗・中断したとき、作られた保存先の文書を削除する（既存のファイルは消さない）。
   fun deleteDestination(uri: String) {
     Thread { destinationDeleter.delete(uri) }.start()
   }
@@ -157,6 +161,16 @@ class VideoDownloadController(
       permissionRequest.destroy()
       destinationRequest.destroy()
     }
+  }
+
+  // 保存先の文書が空か。大きさが分からない保存先では空とみなさない（既存のファイルを消さないため）。
+  private fun isEmptyDocument(uri: Uri): Boolean {
+    val size =
+      context.contentResolver
+        .query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)
+        ?.use { cursor -> if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else null }
+        ?: context.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize }
+    return size == 0L
   }
 
   // 保存先の文書の表示名（保存した名前）。取れなければ空文字を返し、Rust が提案した名前で補う。

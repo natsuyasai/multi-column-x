@@ -39,6 +39,7 @@
 - **Auto-refresh** — Reloads at the configured interval, and skips the refresh while you are scrolling. "Reload all" on the toolbar refreshes every column at once
 - **Back-to-previous-boundary button** — When auto-refresh brings in new posts on a Home column, jump back to the previous top of the timeline (the boundary with what you have already read) in one tap
 - **Media popups** — Open image and video links in a separate window
+- **Media preview** — Rest the cursor on (desktop) or long-press (Android) an image, video or GIF to see it larger (enable it in the app settings; off by default)
 - **Video long-press menu** — Long-press a video in a column (right-click on PC) to open it in a popup or download it
 - **Link popups** — Open any URL in a dedicated window
 - **Compose window** — Open a post-composer window from the TopBar / mobile tab bar
@@ -97,7 +98,7 @@ The [User Guide](https://natsuyasai.github.io/multi-column-x/en/) covers how to 
 
 ### Prerequisites
 
-- [Node.js](https://nodejs.org/) 22 or later
+- [Node.js](https://nodejs.org/) 22.22.2 or later in the 22 line, 24.15.0 or later in the 24 line, or 26 or later (CI uses 24)
 - [pnpm](https://pnpm.io/installation) 12.26.0 (match `packageManager` in `package.json`; install with `corepack enable` or the official steps)
 - [Rust](https://rustup.rs/) / Cargo
 - [Tauri prerequisites](https://tauri.app/start/prerequisites/) (WebView2, etc.)

@@ -6,6 +6,7 @@ import {
   type Column,
   type ColumnSettings,
 } from "@/types";
+import { COLUMN_WIDTH_RANGE } from "../AppSettingsPanel/numericRanges";
 import {
   LINE_LIST_ERROR_TAB,
   type ColumnSettingsTabId,
@@ -63,8 +64,8 @@ export const ColumnSection: React.FC<ColumnSectionProps> = ({
           <input
             type="number"
             className={styles.numberInput}
-            min={200}
-            max={1200}
+            min={COLUMN_WIDTH_RANGE.min}
+            max={COLUMN_WIDTH_RANGE.max}
             value={width}
             onChange={(e) => onWidthChange(Number(e.target.value))}
           />

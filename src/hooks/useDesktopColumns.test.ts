@@ -54,6 +54,10 @@ function makeContainerRef(clientHeight: number) {
     value: clientHeight,
     configurable: true,
   });
+  Object.defineProperty(div, "clientWidth", {
+    value: 1200,
+    configurable: true,
+  });
   return { current: div };
 }
 
@@ -114,7 +118,7 @@ function renderDesktopColumns(opts?: {
         opts?.setActiveColumn ?? vi.fn().mockResolvedValue(undefined),
     }),
   );
-  return { ...rendered, scrollbarRef, dialogOpenRef };
+  return { ...rendered, containerRef, scrollbarRef, dialogOpenRef };
 }
 
 /** resize_column_webview の invoke を手動で resolve / reject できるようにする。 */
@@ -246,6 +250,81 @@ describe("useDesktopColumns", () => {
     });
 
     expect(mockInvoke).not.toHaveBeenCalled();
+  });
+
+  describe("ダイアログ表示中の再配置", () => {
+    const resizeCount = () =>
+      mockInvoke.mock.calls.filter(
+        (c) => c[0] === IPC_COMMANDS.RESIZE_COLUMN_WEBVIEW,
+      ).length;
+
+    it("横スクロールではヘッダーの位置だけを更新し、カラムは動かさない", async () => {
+      vi.useFakeTimers();
+      const { result, scrollbarRef } = renderDesktopColumns({
+        dialogOpen: true,
+      });
+      (scrollbarRef.current as { scrollLeft: number }).scrollLeft = 50;
+      mockInvoke.mockClear();
+
+      await act(async () => {
+        result.current.handleScrollbarScroll();
+        vi.advanceTimersToNextFrame();
+      });
+
+      expect(result.current.columnBounds["col-1"].x).toBe(-50);
+      expect(resizeCount()).toBe(0);
+    });
+
+    it("ダイアログを開く前のリサイズの待ち時間が開いた後に明けてもカラムは動かさない", async () => {
+      vi.useFakeTimers();
+      const { dialogOpenRef } = renderDesktopColumns();
+      mockInvoke.mockClear();
+
+      await act(async () => {
+        window.dispatchEvent(new Event("resize"));
+        dialogOpenRef.current = true;
+        vi.advanceTimersByTime(200);
+      });
+
+      expect(resizeCount()).toBe(0);
+    });
+
+    it("Linux でメインウィンドウを動かしてもカラムは動かさない", async () => {
+      mockPlatform.mockReturnValue("linux");
+      let onMoved: () => void = () => {};
+      mockGetCurrentWindow.mockReturnValue({
+        onMoved: vi.fn(async (cb: () => void) => {
+          onMoved = cb;
+          return () => {};
+        }),
+      } as unknown as ReturnType<typeof getCurrentWindow>);
+      try {
+        renderDesktopColumns({ dialogOpen: true });
+        mockInvoke.mockClear();
+        await act(async () => onMoved());
+        expect(resizeCount()).toBe(0);
+      } finally {
+        mockPlatform.mockReturnValue("windows");
+      }
+    });
+
+    it("実行中の再配置の間に保留した分は、ダイアログが開いていれば送らない", async () => {
+      const { result, dialogOpenRef } = renderDesktopColumns();
+      const resolvers: (() => void)[] = [];
+      mockInvoke.mockClear();
+      mockInvoke.mockImplementation(
+        () => new Promise((resolve) => resolvers.push(() => resolve(null))),
+      );
+      await act(async () => {
+        const first = result.current.recalculateAllBounds();
+        const second = result.current.recalculateAllBounds();
+        dialogOpenRef.current = true;
+        resolvers.forEach((resolve) => resolve());
+        await Promise.all([first, second]);
+      });
+      expect(resizeCount()).toBe(2);
+      mockInvoke.mockResolvedValue(undefined);
+    });
   });
 
   it("スクロールバー操作は1フレームに1回だけ再配置する", () => {
@@ -662,9 +741,13 @@ describe("useDesktopColumns（起動時・一斉読み込みの順次作成）",
 
     expect(creates()).toHaveLength(4);
     expect(creates().every((c) => c.x === OFFSCREEN.DESKTOP_X)).toBe(true);
-    // 途中（最後の作成より前）の配置は無い
+    // 途中（最後の作成より前）の通常の座標への配置は無い
     const lastCreateAt = creates()[3].at;
-    expect(resizes().filter((r) => r.at < lastCreateAt)).toEqual([]);
+    expect(
+      resizes().filter(
+        (r) => r.at < lastCreateAt && r.x !== OFFSCREEN.DESKTOP_X,
+      ),
+    ).toEqual([]);
   });
 
   it("ダイアログを開いたまま全カラムの作成が終わってもカラムは通常位置へ配置されない", async () => {
@@ -718,6 +801,50 @@ describe("useDesktopColumns（起動時・一斉読み込みの順次作成）",
       );
     expect(afterCreate.length).toBeGreaterThan(0);
     expect(afterCreate.every((c) => c.x === OFFSCREEN.DESKTOP_X)).toBe(true);
+  });
+
+  /** col-2 を画面外で作っている最中にダイアログを閉じる。閉じたときの再配置も行う */
+  async function closeDialogWhileCreatingCol2() {
+    const { result, dialogOpenRef } = renderDesktopColumns({
+      dialogOpen: true,
+    });
+    const baseImpl = mockInvoke.getMockImplementation()!;
+    let closing: Promise<void> | undefined;
+    mockInvoke.mockImplementation(async (cmd, args) => {
+      const r = await baseImpl(cmd, args);
+      if (cmd !== IPC_COMMANDS.CREATE_COLUMN_WEBVIEW) return r;
+      const { id } = (args as { args: { column: { id: string } } }).args.column;
+      if (id === "col-2") {
+        dialogOpenRef.current = false;
+        closing = result.current.recalculateAllBounds();
+        await closing;
+      }
+      return r;
+    });
+    await runRestore(result);
+    await closing;
+    const created = creates().find((c) => c.columnId === "col-2")!;
+    expect(created.x).toBe(OFFSCREEN.DESKTOP_X);
+    return {
+      created,
+      placed: resizes().find(
+        (r) => r.columnId === "col-2" && r.x !== OFFSCREEN.DESKTOP_X,
+      )!,
+    };
+  }
+
+  it("カラムを画面外で作っている間にダイアログを閉じたら、作り終えた時点で通常位置へ置く", async () => {
+    const { created, placed } = await closeDialogWhileCreatingCol2();
+    expect(placed.at).toBe(created.at);
+  });
+
+  it("Linux では作成直後に表示せず、次のカラムを作る直前に置く", async () => {
+    mockPlatform.mockReturnValue("linux");
+    mockGetCurrentWindow.mockReturnValue({
+      onMoved: vi.fn().mockResolvedValue(() => {}),
+    } as unknown as ReturnType<typeof getCurrentWindow>);
+    const { created, placed } = await closeDialogWhileCreatingCol2();
+    expect(placed.at - created.at).toBe(1000);
   });
 
   it("ダイアログを開いたまま復元が終わった後に閉じると全カラムが通常位置へ並ぶ", async () => {

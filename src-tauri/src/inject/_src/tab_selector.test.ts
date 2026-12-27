@@ -94,6 +94,17 @@ describe("inject/tab_selector", () => {
     }
   });
 
+  it("名前に単独の%を含むタブを選べる", async () => {
+    history.pushState({}, "", "/home?" + encodeURIComponent("100% news"));
+    const [tab] = buildTabs(["100% news"]);
+    const clickSpy = vi.fn();
+    tab.addEventListener("click", clickSpy);
+
+    await importTabSelector();
+
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+  });
+
   it("ホームURL以外では何もしない", async () => {
     history.pushState({}, "", "/bob?Following");
     const [followingTab] = buildTabs(["Following"]);

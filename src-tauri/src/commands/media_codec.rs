@@ -1,3 +1,5 @@
+use crate::commands::app_error::AppError;
+
 /// 複数の候補エレメント名のうち1つでも `probe` が true を返せば true。
 /// サブプロセス実行（副作用）を関数として注入することでテスト容易にする。
 #[cfg_attr(not(all(desktop, target_os = "linux")), allow(dead_code))]
@@ -73,11 +75,20 @@ fn appimage_media_status_from_paths(
     appimage_media_status(parser_path.exists(), decoder_path.exists())
 }
 
-/// H.264/AACデコーダの有無をチェックする。Linux desktop以外（Windows/macOS/mobile）は
-/// AppImageのようなコーデック欠如問題が起きないため、常に「利用可能」を返す。
+/// 外部プロセスの終了待ちを含む確認処理を、メインスレッド（UI）も非同期ランタイムのスレッドも
+/// 塞がないようにブロッキング用のスレッドで実行する。
+async fn run_check<F>(check: F) -> Result<MediaCodecStatus, AppError>
+where
+    F: FnOnce() -> MediaCodecStatus + Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(check)
+        .await
+        .map_err(AppError::internal)
+}
+
+/// H.264/AACデコーダの有無を調べる（`gst-inspect-1.0` の終了を待つため時間がかかりうる）。
 #[cfg(all(desktop, target_os = "linux"))]
-#[tauri::command]
-pub fn check_media_codec_support() -> MediaCodecStatus {
+fn detect_media_codec_status() -> MediaCodecStatus {
     use crate::commands::openh264_fetch::OPENH264_LIB_FILENAME;
 
     if let Some(appdir) =
@@ -96,14 +107,21 @@ pub fn check_media_codec_support() -> MediaCodecStatus {
     }
 }
 
+/// Linux desktop以外（Windows/macOS/mobile）は AppImage のようなコーデック欠如問題が
+/// 起きないため、常に「利用可能」を返す。
 #[cfg(not(all(desktop, target_os = "linux")))]
-#[tauri::command]
-pub fn check_media_codec_support() -> MediaCodecStatus {
+fn detect_media_codec_status() -> MediaCodecStatus {
     MediaCodecStatus {
         h264_available: true,
         aac_available: true,
         h264_download_applicable: false,
     }
+}
+
+/// H.264/AACデコーダの有無をチェックする。
+#[tauri::command]
+pub async fn check_media_codec_support() -> Result<MediaCodecStatus, AppError> {
+    run_check(detect_media_codec_status).await
 }
 
 #[cfg(test)]
@@ -148,20 +166,35 @@ mod tests {
         assert!(json.contains("\"h264DownloadApplicable\":true"));
     }
 
+    #[test]
+    fn コーデックの確認は呼び出し元と別のスレッドで実行して結果を返す() {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let expected = appimage_media_status(true, false);
+        let returned = expected.clone();
+
+        let status = tauri::async_runtime::block_on(run_check(move || {
+            sender.send(std::thread::current().id()).unwrap();
+            returned
+        }));
+
+        assert_eq!(status, Ok(expected));
+        assert_ne!(receiver.recv().unwrap(), std::thread::current().id());
+    }
+
     /// 非Linux/非desktop環境（Windows/macOS/mobile）では常に利用可能を返すことを検証する。
     /// 開発機はLinux desktopのため、この分岐はこの環境ではコンパイル対象外となる
     /// （CIのWindows/macOSビルドで検証される想定）。
     #[cfg(not(all(desktop, target_os = "linux")))]
     #[test]
     fn linux_desktop以外では常にコーデック利用可能を返す() {
-        let status = check_media_codec_support();
+        let status = tauri::async_runtime::block_on(check_media_codec_support());
         assert_eq!(
             status,
-            MediaCodecStatus {
+            Ok(MediaCodecStatus {
                 h264_available: true,
                 aac_available: true,
                 h264_download_applicable: false,
-            }
+            })
         );
     }
 
