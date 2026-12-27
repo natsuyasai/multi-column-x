@@ -32,7 +32,7 @@ module Cleanup {
   const FIX_MERGE: bool
   // 起動時に読んだ予定に、使用中のフォルダが紛れ込んでいる場合を含めるか（D1 のガードはこれへの備え）
   const STRAY: bool
-  // アカウント追加と外部サイトカラムの削除（下の ColumnDrop）の操作を含めるか。含めると状態が大きく増え、10 手の verify が終わらないため、
+  // アカウント追加の操作を含めるか。含めると状態が大きく増え、10 手の verify が終わらないため、
   // 追加に関わる性質は手数を減らした別のモジュールで調べる
   const ADDING: bool
   // 再実行で追加中の保存先を飛ばさない（壊し）
@@ -65,11 +65,11 @@ module Cleanup {
 
   // 戻った外部カラムの、進行中の削除を取りやめない（壊し。直す前のコード）
   const MUT_NO_KEEP: bool
-  // 再認証での切り替えや、カラムを閉じた設定を、まだ保存できていない場合を含めるか
+  // 再認証での切り替えや、カラムやアカウントを外した設定を、まだ保存できていない場合を含めるか
   const UNSAVED: bool
   // 切り替えを保存できていなくても、古い保存先を消す（壊し。直す前のコード）
   const MUT_IGNORE_UNSAVED: bool
-  // 閉じたカラムを外した設定の保存を確かめずに、フォルダを消す（壊し。直す前のコード）
+  // カラムやアカウントを外した設定の保存を確かめずに、フォルダを消す（壊し。直す前のコード）
   const MUT_DROP_UNSAVED: bool
   // 保存できていない間も、再実行で消す（壊し）
   const MUT_RETRY_UNSAVED: bool
@@ -82,8 +82,6 @@ module Cleanup {
   var pending: Set[str]
   // 持ち主（アカウント・外部カラム）を消し終えたフォルダ。ディスクに残るなら予定に載っていなければならない
   var released: Set[str]
-  // 持ち主の削除が進行中のフォルダ（WebView を破棄し、削除を await している。ストアにはまだ持ち主がいる）
-  var removing: Set[str]
   // 再実行の状態: 実行中か / 削除を待つフォルダ / 失敗した分（FIX_MERGE = false の壊しだけが使う）
   var retryRunning: bool
   var todo: Set[str]
@@ -97,7 +95,7 @@ module Cleanup {
   // 追加中（ログイン済みで未登録）/ 取りやめて削除を await している保存先
   var adding: Set[str]
   var cancelling: Set[str]
-  // 持ち主をストアから先に外して、削除を await している外部サイトカラムのフォルダ
+  // 持ち主（アカウント・外部カラム）をストアから外して、削除を await しているフォルダ
   var dropping: Set[str]
   // 前回の起動から残っているフォルダ（leftoverDataDirectories.ts）。この起動の WebView は使っていない
   var leftover: Set[str]
@@ -109,7 +107,7 @@ module Cleanup {
   // 作ったが、まだカラムとしてストアに入っていないフォルダ（useColumnAddition の await の間）
   var creating: Set[str]
 
-  // 再認証やカラムを閉じる操作で手放したが、まだ保存できず、ディスクの設定が指している保存先 / それを消したか（D7 用）
+  // 再認証・カラムやアカウントの削除で手放したが、まだ保存できず、ディスクの設定が指している保存先 / それを消したか（D7 用）
   var diskRef: Set[str]
   var deletedReferenced: bool
 
@@ -131,7 +129,6 @@ module Cleanup {
       released' = orphans,
       leftover' = orphans.exclude(unlisted),
     },
-    removing' = Set(),
     retryRunning' = false,
     todo' = Set(),
     remaining' = Set(),
@@ -157,46 +154,10 @@ module Cleanup {
       onDisk' = onDisk.union(Set(d)),
       active' = active, pending' = pending, released' = released, adding' = adding,
       found' = found, creating' = creating, cancelling' = cancelling, dropping' = dropping, leftover' = leftover, gone' = gone,
-      removing' = removing, retryRunning' = retryRunning, todo' = todo, remaining' = remaining,
+      retryRunning' = retryRunning, todo' = todo, remaining' = remaining,
       ready' = ready,
       startupEffectDone' = startupEffectDone, restoreInProgress' = restoreInProgress,
       deletedActive' = deletedActive, diskRef' = diskRef, deletedReferenced' = deletedReferenced,
-    }
-  }
-
-  // ---- 持ち主の削除（カラム削除・アカウント削除）----
-  action RemoveOwnerStart = {
-    nondet d = active.exclude(removing).oneOf()
-    all {
-      adding' = adding,
-      found' = found, creating' = creating, cancelling' = cancelling,
-      dropping' = dropping,
-      leftover' = leftover, gone' = gone,
-      removing' = removing.union(Set(d)),
-      onDisk' = onDisk, active' = active, pending' = pending, released' = released,
-      retryRunning' = retryRunning, todo' = todo, remaining' = remaining,
-      ready' = ready, startupEffectDone' = startupEffectDone,
-      restoreInProgress' = restoreInProgress, deletedActive' = deletedActive, diskRef' = diskRef, deletedReferenced' = deletedReferenced,
-    }
-  }
-
-  // 削除の await が返る。失敗なら addPendingDataDirectoryDeletion、続けて同期的に持ち主をストアから消す
-  action RemoveOwnerFinish = {
-    nondet d = removing.oneOf()
-    nondet ok = Set(true, false).oneOf()
-    all {
-      adding' = adding,
-      found' = found, creating' = creating, cancelling' = cancelling,
-      dropping' = dropping,
-      leftover' = leftover, gone' = gone.union(Set(d)),
-      removing' = removing.exclude(Set(d)),
-      active' = active.exclude(Set(d)),
-      released' = released.union(Set(d)),
-      onDisk' = if (ok) onDisk.exclude(Set(d)) else onDisk,
-      pending' = if (ok and forgetOnDelete) pending else pending.union(Set(d)),
-      retryRunning' = retryRunning, todo' = todo, remaining' = remaining,
-      ready' = ready, startupEffectDone' = startupEffectDone,
-      restoreInProgress' = restoreInProgress, deletedActive' = deletedActive, diskRef' = diskRef, deletedReferenced' = deletedReferenced,
     }
   }
 
@@ -209,7 +170,7 @@ module Cleanup {
       adding' = adding.union(Set(d)),
       pending' = pending.union(Set(d)),
       active' = active, released' = released, found' = found, creating' = creating, cancelling' = cancelling, dropping' = dropping, leftover' = leftover, gone' = gone,
-      removing' = removing, retryRunning' = retryRunning, todo' = todo, remaining' = remaining,
+      retryRunning' = retryRunning, todo' = todo, remaining' = remaining,
       ready' = ready,
       startupEffectDone' = startupEffectDone, restoreInProgress' = restoreInProgress,
       deletedActive' = deletedActive, diskRef' = diskRef, deletedReferenced' = deletedReferenced,
@@ -224,7 +185,7 @@ module Cleanup {
       adding' = adding.exclude(Set(d)),
       pending' = pending.exclude(Set(d)),
       onDisk' = onDisk, released' = released, found' = found, creating' = creating, cancelling' = cancelling, dropping' = dropping, leftover' = leftover, gone' = gone,
-      removing' = removing, retryRunning' = retryRunning, todo' = todo, remaining' = remaining,
+      retryRunning' = retryRunning, todo' = todo, remaining' = remaining,
       ready' = ready,
       startupEffectDone' = startupEffectDone, restoreInProgress' = restoreInProgress,
       deletedActive' = deletedActive, diskRef' = diskRef, deletedReferenced' = deletedReferenced,
@@ -232,7 +193,7 @@ module Cleanup {
   }
 
   // deleteUnusedDataDirectory の前半（追加中の印を外して削除を await）。切り替えを保存できていない再認証の
-  // 古い保存先は消さず、印と予定を残す（isSwitchSaved）
+  // 古い保存先は消さず、印と予定を残す（ensureSettingsSaved）
   def cancellable = if (MUT_IGNORE_UNSAVED) adding else adding.exclude(diskRef)
   action AddCancelStart = {
     nondet d = cancellable.oneOf()
@@ -242,7 +203,7 @@ module Cleanup {
       dropping' = dropping,
       released' = released.union(Set(d)),
       onDisk' = onDisk, active' = active, pending' = pending, leftover' = leftover, gone' = gone.union(Set(d)),
-      removing' = removing, retryRunning' = retryRunning, todo' = todo, remaining' = remaining,
+      retryRunning' = retryRunning, todo' = todo, remaining' = remaining,
       ready' = ready,
       startupEffectDone' = startupEffectDone, restoreInProgress' = restoreInProgress,
       deletedActive' = deletedActive, diskRef' = diskRef, deletedReferenced' = deletedReferenced,
@@ -259,23 +220,26 @@ module Cleanup {
       onDisk' = if (ok) onDisk.exclude(Set(d)) else onDisk,
       pending' = if (ok and forgetOnDelete) pending.exclude(Set(d)) else pending.union(Set(d)),
       active' = active, released' = released, adding' = adding, leftover' = leftover, gone' = gone,
-      removing' = removing, retryRunning' = retryRunning, todo' = todo, remaining' = remaining,
+      retryRunning' = retryRunning, todo' = todo, remaining' = remaining,
       ready' = ready,
       startupEffectDone' = startupEffectDone, restoreInProgress' = restoreInProgress,
       deletedActive' = deletedActive, diskRef' = diskRef, deletedReferenced' = (deletedReferenced or (ok and diskRef.contains(d))),
     }
   }
 
-  // useColumnRemoval: 先にストアから外し、削除予定に載せてから、WebView の破棄を待って削除する
-  action ColumnDropStart = {
-    nondet d = active.exclude(removing).oneOf()
+  // ---- 持ち主の削除（カラム削除・アカウント削除）----
+  // useColumnRemoval / useAccountRemoval: ストアから外すのと削除予定に載せるのを同じ同期の中で行い、
+  // その設定の保存を待って削除する。WebView の破棄はカラムでは外した後、アカウントでは外す前に待つが、
+  // 外す前の待ちではストアが変わらないので写さない
+  action DropStart = {
+    nondet d = active.oneOf()
     all {
       active' = active.exclude(Set(d)),
       released' = released.union(Set(d)),
       dropping' = dropping.union(Set(d)),
       pending' = if (MUT_DROP_UNRECORDED) pending else pending.union(Set(d)),
       onDisk' = onDisk, adding' = adding, found' = found, creating' = creating, cancelling' = cancelling, leftover' = leftover, gone' = gone.union(Set(d)),
-      removing' = removing, retryRunning' = retryRunning, todo' = todo, remaining' = remaining,
+      retryRunning' = retryRunning, todo' = todo, remaining' = remaining,
       ready' = ready,
       startupEffectDone' = startupEffectDone, restoreInProgress' = restoreInProgress,
       deletedActive' = deletedActive, diskRef' = if (UNSAVED) diskRef.union(Set(d)) else diskRef, deletedReferenced' = deletedReferenced,
@@ -284,7 +248,7 @@ module Cleanup {
 
   // 削除が返る。成功なら予定から外し、失敗なら予定に残す（足し直す）。
   // 保存できていなければ消さずに終える（ensureSettingsSaved。失敗と同じく、フォルダも予定も残る）
-  action ColumnDropFinish = {
+  action DropFinish = {
     nondet d = dropping.oneOf()
     nondet deletes = Set(true, false).oneOf()
     val ok = deletes and (not(UNSAVED) or MUT_DROP_UNSAVED or not(diskRef.contains(d)))
@@ -295,7 +259,7 @@ module Cleanup {
         if (ok and forgetOnDelete) pending.exclude(Set(d))
         else if (MUT_DROP_UNRECORDED) pending else pending.union(Set(d)),
       active' = active, released' = released, adding' = adding, found' = found, creating' = creating, cancelling' = cancelling,
-      leftover' = leftover, gone' = gone, removing' = removing, retryRunning' = retryRunning, todo' = todo,
+      leftover' = leftover, gone' = gone, retryRunning' = retryRunning, todo' = todo,
       remaining' = remaining,
       ready' = ready, startupEffectDone' = startupEffectDone,
       restoreInProgress' = restoreInProgress, deletedActive' = (deletedActive or (ok and active.contains(d))), diskRef' = diskRef, deletedReferenced' = (deletedReferenced or (UNSAVED and ok and diskRef.contains(d))),
@@ -319,7 +283,7 @@ module Cleanup {
       leftover' = if (MUT_KEEP_LEFTOVER) leftover else leftover.exclude(Set(d)),
       gone' = gone.exclude(Set(d)),
       adding' = adding, found' = found, creating' = creating, cancelling' = cancelling, dropping' = if (MUT_NO_KEEP) dropping else dropping.exclude(Set(d)),
-      removing' = removing, retryRunning' = (retryRunning and todo.exclude(Set(d)) != Set()), todo' = todo.exclude(Set(d)), remaining' = remaining,
+      retryRunning' = (retryRunning and todo.exclude(Set(d)) != Set()), todo' = todo.exclude(Set(d)), remaining' = remaining,
       ready' = ready,
       startupEffectDone' = startupEffectDone, restoreInProgress' = restoreInProgress,
       deletedActive' = deletedActive, diskRef' = diskRef, deletedReferenced' = deletedReferenced,
@@ -330,14 +294,14 @@ module Cleanup {
   // 予定に載せる。この後の削除は AddCancelStart / AddCancelFinish と同じ（deleteUnusedDataDirectory）
   action ReauthSwitch = {
     nondet fresh = adding.exclude(diskRef).oneOf()
-    nondet old = active.exclude(removing).oneOf()
+    nondet old = active.oneOf()
     nondet saved = Set(true, false).oneOf()
     all {
       active' = active.exclude(Set(old)).union(Set(fresh)),
       adding' = adding.exclude(Set(fresh)).union(Set(old)),
       pending' = pending.exclude(Set(fresh)).union(Set(old)),
       onDisk' = onDisk, released' = released, found' = found, creating' = creating, cancelling' = cancelling, dropping' = dropping, leftover' = leftover, gone' = gone,
-      removing' = removing, retryRunning' = retryRunning, todo' = todo, remaining' = remaining,
+      retryRunning' = retryRunning, todo' = todo, remaining' = remaining,
       ready' = ready,
       startupEffectDone' = startupEffectDone, restoreInProgress' = restoreInProgress,
       deletedActive' = deletedActive, diskRef' = if (UNSAVED and not(saved)) diskRef.union(Set(old)) else diskRef, deletedReferenced' = deletedReferenced,
@@ -349,7 +313,7 @@ module Cleanup {
     diskRef' = Set(), deletedReferenced' = deletedReferenced,
     onDisk' = onDisk, active' = active, pending' = pending, released' = released, adding' = adding,
     found' = found, creating' = creating, cancelling' = cancelling, dropping' = dropping, leftover' = leftover, gone' = gone,
-    removing' = removing, retryRunning' = retryRunning, todo' = todo, remaining' = remaining,
+    retryRunning' = retryRunning, todo' = todo, remaining' = remaining,
     ready' = ready, startupEffectDone' = startupEffectDone, restoreInProgress' = restoreInProgress,
     deletedActive' = deletedActive,
   }
@@ -361,7 +325,7 @@ module Cleanup {
       onDisk' = onDisk.union(Set(d)), creating' = creating.union(Set(d)), found' = found,
       active' = active, pending' = pending, released' = released, adding' = adding,
       cancelling' = cancelling, dropping' = dropping, leftover' = leftover, gone' = gone,
-      removing' = removing, retryRunning' = retryRunning, todo' = todo, remaining' = remaining,
+      retryRunning' = retryRunning, todo' = todo, remaining' = remaining,
       ready' = ready, startupEffectDone' = startupEffectDone, restoreInProgress' = restoreInProgress,
       deletedActive' = deletedActive, diskRef' = diskRef, deletedReferenced' = deletedReferenced,
     }
@@ -372,7 +336,7 @@ module Cleanup {
       creating' = creating.exclude(Set(d)), active' = active.union(Set(d)), found' = found,
       onDisk' = onDisk, pending' = pending, released' = released, adding' = adding,
       cancelling' = cancelling, dropping' = dropping, leftover' = leftover, gone' = gone,
-      removing' = removing, retryRunning' = retryRunning, todo' = todo, remaining' = remaining,
+      retryRunning' = retryRunning, todo' = todo, remaining' = remaining,
       ready' = ready, startupEffectDone' = startupEffectDone, restoreInProgress' = restoreInProgress,
       deletedActive' = deletedActive, diskRef' = diskRef, deletedReferenced' = deletedReferenced,
     }
@@ -381,13 +345,13 @@ module Cleanup {
   // performRestore: 配置とプリセットが置き換わり、以前の外部カラムがどこからも参照されなくなる。
   // コードは復元の完了後に deleteOrphanedExternalData で消す。モデルは復元中に消し終えることも許す（広い側）
   action RestoreReplace = {
-    nondet d = active.exclude(removing).oneOf()
+    nondet d = active.oneOf()
     all {
       active' = active.exclude(Set(d)), released' = released.union(Set(d)), gone' = gone.union(Set(d)),
       dropping' = if (MUT_KEEP_REPLACED) dropping else dropping.union(Set(d)),
       found' = found, creating' = creating, onDisk' = onDisk, pending' = pending, adding' = adding,
       cancelling' = cancelling, leftover' = leftover,
-      removing' = removing, retryRunning' = retryRunning, todo' = todo, remaining' = remaining,
+      retryRunning' = retryRunning, todo' = todo, remaining' = remaining,
       ready' = ready, startupEffectDone' = startupEffectDone, restoreInProgress' = restoreInProgress,
       deletedActive' = deletedActive, diskRef' = diskRef, deletedReferenced' = deletedReferenced,
     }
@@ -396,12 +360,12 @@ module Cleanup {
   action AddSteps = any {
     all { SWEEP, DIRS.exclude(onDisk).exclude(active).exclude(released).exclude(pending) != Set(), ColumnAddStart },
     all { creating != Set(), ColumnAddFinish },
-    all { SWEEP, restoreInProgress, active.exclude(removing) != Set(), RestoreReplace },
+    all { SWEEP, restoreInProgress, active != Set(), RestoreReplace },
     all { REVIVE, restorable != Set(), ColumnRestore },
-    all { adding.exclude(diskRef) != Set(), active.exclude(removing) != Set(), ReauthSwitch },
+    all { adding.exclude(diskRef) != Set(), active != Set(), ReauthSwitch },
     all { diskRef != Set(), SaveLater },
-    all { ADDING, active.exclude(removing) != Set(), ColumnDropStart },
-    all { dropping != Set(), ColumnDropFinish },
+    all { active != Set(), DropStart },
+    all { dropping != Set(), DropFinish },
     all { ADDING, DIRS.exclude(onDisk).exclude(active).exclude(released).exclude(pending) != Set(), AddStart },
     all { adding.exclude(diskRef) != Set(), AddSubmit },
     all { cancellable != Set(), AddCancelStart },
@@ -436,7 +400,7 @@ module Cleanup {
       ready' = extraReady,
       startupEffectDone' = extraDone,
       onDisk' = onDisk, active' = active, released' = released,
-      removing' = removing, restoreInProgress' = restoreAfter, deletedActive' = deletedActive, diskRef' = diskRef, deletedReferenced' = deletedReferenced,
+      restoreInProgress' = restoreAfter, deletedActive' = deletedActive, diskRef' = diskRef, deletedReferenced' = deletedReferenced,
     }
   }
 
@@ -469,7 +433,7 @@ module Cleanup {
         if (not(FIX_MERGE)) (if (rest == Set()) rem else pending)
         else if (ok and not(keep)) pending.exclude(Set(d)) else pending,
       active' = active, released' = released,
-      removing' = removing, ready' = ready,
+      ready' = ready,
       startupEffectDone' = startupEffectDone, restoreInProgress' = restoreInProgress,
     }
   }
@@ -487,7 +451,7 @@ module Cleanup {
       restoreInProgress' = restoreAfter,
       retryRunning' = retryRunning, todo' = todo, remaining' = remaining,
       onDisk' = onDisk, active' = active, pending' = pending.union(swept),
-      released' = released, removing' = removing, deletedActive' = deletedActive, diskRef' = diskRef, deletedReferenced' = deletedReferenced,
+      released' = released, deletedActive' = deletedActive, diskRef' = diskRef, deletedReferenced' = deletedReferenced,
       adding' = adding, found' = Set(), creating' = creating, cancelling' = cancelling, dropping' = dropping, leftover' = leftover.union(swept), gone' = gone,
     } else startRetry(pending.union(swept), leftover.union(swept), Set(), true, true, restoreAfter)
 
@@ -499,7 +463,7 @@ module Cleanup {
       startupEffectDone' = false,
       retryRunning' = retryRunning, todo' = todo, remaining' = remaining,
       onDisk' = onDisk, active' = active, pending' = pending,
-      released' = released, removing' = removing, restoreInProgress' = restoreInProgress,
+      released' = released, restoreInProgress' = restoreInProgress,
       deletedActive' = deletedActive, diskRef' = diskRef, deletedReferenced' = deletedReferenced, adding' = adding, found' = found, creating' = creating, cancelling' = cancelling, dropping' = dropping, leftover' = leftover, gone' = gone,
     } else startupEffect(false),
   }
@@ -513,7 +477,7 @@ module Cleanup {
     not(restoreInProgress),
     restoreInProgress' = true,
     onDisk' = onDisk, active' = active, pending' = pending, released' = released,
-    removing' = removing, retryRunning' = retryRunning, todo' = todo, remaining' = remaining,
+    retryRunning' = retryRunning, todo' = todo, remaining' = remaining,
     ready' = ready,
     startupEffectDone' = startupEffectDone, deletedActive' = deletedActive, diskRef' = diskRef, deletedReferenced' = deletedReferenced,
   }
@@ -535,14 +499,12 @@ module Cleanup {
       leftover' = leftover, gone' = gone,
     restoreInProgress' = false,
     onDisk' = onDisk, active' = active, pending' = pending, released' = released,
-    removing' = removing, retryRunning' = retryRunning, todo' = todo, remaining' = remaining,
+    retryRunning' = retryRunning, todo' = todo, remaining' = remaining,
     ready' = ready,
     startupEffectDone' = startupEffectDone, deletedActive' = deletedActive, diskRef' = diskRef, deletedReferenced' = deletedReferenced,
   }
 
   action step = any {
-    all { active.exclude(removing) != Set(), RemoveOwnerStart },
-    all { removing != Set(), RemoveOwnerFinish },
     ManualRetry,
     all { todo != Set(), RetryStep },
     Ready,
@@ -554,8 +516,6 @@ module Cleanup {
 
   // 壊し: effect の依存が ready だけ（直す前のコード）。復元が終わっても effect は再評価されない
   action stepReadyOnlyDeps = any {
-    all { active.exclude(removing) != Set(), RemoveOwnerStart },
-    all { removing != Set(), RemoveOwnerFinish },
     ManualRetry,
     all { todo != Set(), RetryStep },
     Ready,
@@ -571,7 +531,7 @@ module Cleanup {
 
   // D2: 再実行も持ち主の削除も進行中でないとき、持ち主を消したのにディスクに残るフォルダは必ず予定に載っている
   val D2_NoLostPending =
-    (not(retryRunning) and removing == Set() and dropping == Set()) implies
+    (not(retryRunning) and dropping == Set()) implies
       released.intersect(onDisk).subseteq(pending)
 
   // D4: 追加中の保存先は、いつアプリを終了しても回収できるよう削除予定に載っている
@@ -580,7 +540,7 @@ module Cleanup {
   // D6: 起動時の掃除が済んだ後は、以前の版が記録せずに残したものや、復元で使われなくなったものも含めて、
   // 使わないフォルダは消えているか、削除予定に載っている
   val D6_NothingLeftBehind =
-    (startupEffectDone and not(retryRunning) and removing == Set() and dropping == Set()) implies
+    (startupEffectDone and not(retryRunning) and dropping == Set()) implies
       released.intersect(onDisk).subseteq(pending)
 
   // D5: 使用中のフォルダは削除予定に載っていない（紛れ込みなしのとき）。載っていると、プリセットに参照だけを
