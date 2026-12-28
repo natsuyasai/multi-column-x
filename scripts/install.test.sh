@@ -154,6 +154,10 @@ failed() { [ "$STATUS" -ne 0 ]; }
 prints() { grep -qF -- "$1" "$OUTPUT"; }
 new_app_installed() { cmp -s "$DOWNLOAD_BODY" "$APPIMAGE" && [ -x "$APPIMAGE" ]; }
 old_app_kept() { [ "$(cat "$APPIMAGE")" = "old version" ]; }
+# GNOME などは起動中のウィンドウの WM_CLASS（実行ファイル名 multicolumnx）と大文字小文字も含めて照合する
+desktop_entry_matches_window() {
+  grep -qx 'StartupWMClass=multicolumnx' "$TEST_HOME/.local/share/applications/multi-column-x.desktop"
+}
 # 配置先に AppImage 以外（書きかけのファイル）が無い
 no_leftovers() { [ "$(ls -A "$INSTALL_DIR")" = "MultiColumnX.AppImage" ]; }
 
@@ -165,6 +169,7 @@ assert_installs() {
   check "AppImage が配置され実行権限が付く" new_app_installed
   # 偽の AppImage はアイコンを展開しないため、警告を出して続行する
   check "アイコンが無くても警告を出して続行する" prints "警告: AppImage 内にアイコンが見つかりませんでした。"
+  check "Desktop Entry の StartupWMClass がウィンドウの WM_CLASS と一致する" desktop_entry_matches_window
   check "最後まで完了する" prints "インストール完了！"
 }
 
