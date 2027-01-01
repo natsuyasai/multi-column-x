@@ -115,6 +115,26 @@ describe("useAppStore のリストア保護", () => {
     ]);
   });
 
+  it("休止の設定を持たないバックアップを復元しても休止の設定はオンのままである", () => {
+    useAppStore.setState({
+      globalSettings: {
+        ...DEFAULT_GLOBAL_SETTINGS,
+        columnSuspendEnabled: true,
+      },
+    });
+    useAppStore.getState().beginRestore();
+
+    useAppStore.getState().applyRestoredSettings({
+      accounts: [account],
+      columns: [makeColumn("new-1")],
+      globalSettings: { ...DEFAULT_GLOBAL_SETTINGS, theme: "dark" },
+    });
+
+    expect(useAppStore.getState().globalSettings.columnSuspendEnabled).toBe(
+      true,
+    );
+  });
+
   it("リストア完了後は同じストアで復元後の内容が保存される", async () => {
     const store = useAppStore.getState();
     store.beginRestore();

@@ -12,8 +12,10 @@ import { isComposeColumn, isExternalColumn } from "@/lib/columnKind";
 import { IPC_EVENTS, WEBVIEW_LABELS, WEBVIEW_SCRIPTS } from "../constants/ipc";
 import { acceptOfficialSettingsReport } from "../lib/officialSettingsSnapshot";
 import { autoReloadScheduler } from "../services/autoReloadScheduler";
+import { wakeColumnAndWaitForPage } from "../services/columnSuspender";
 import { evalInColumn } from "../services/columnWebview";
 import { useAppStore } from "../store/useAppStore";
+import { isColumnSuspended } from "../store/useColumnSuspendStore";
 import { getColumnLabel } from "../types";
 import type { ApiRateLimitBucket, Column } from "../types";
 
@@ -191,16 +193,18 @@ export function useTimelineResponseReports() {
 /**
  * 公式設定の配布先カラムを選ぶ。投稿（compose）・外部サイト（external）のカラムは、
  * x.com の localStorage / Cookie 書き込みやリロードの対象として不適切なため対象外とする。
+ * 休止していないカラムを優先し、すべて休止中なら先頭を返す。
  * 該当アカウントに通常のカラムが無ければ undefined（=どのカラムにも配布しない）。
  */
 export function pickOfficialSettingsTargetColumn(
   columns: Column[],
   accountId: string,
 ): Column | undefined {
-  return columns.find(
+  const candidates = columns.filter(
     (c) =>
       c.accountId === accountId && !isComposeColumn(c) && !isExternalColumn(c),
   );
+  return candidates.find((c) => !isColumnSuspended(c.id)) ?? candidates[0];
 }
 
 /**
@@ -236,13 +240,23 @@ export function useOfficialSettingsBroadcast() {
 
           if (account.id === sourceAccountId) {
             // 配布元は同じ dataDirectory を共有しており書き込み済み。表示だけ最新化する。
+            // 休止中なら、開き直したときに最新になる。
+            if (isColumnSuspended(col.id)) return;
             autoReloadScheduler.resetColumn(col.id);
             void evalInColumn(col.id, WEBVIEW_SCRIPTS.SCROLL_TOP_AND_RELOAD);
             return;
           }
-          void evalInColumn(
-            col.id,
-            WEBVIEW_SCRIPTS.applyOfficialSettingsSnapshot(safeSnapshotJson),
+          const apply = () =>
+            evalInColumn(
+              col.id,
+              WEBVIEW_SCRIPTS.applyOfficialSettingsSnapshot(safeSnapshotJson),
+            );
+          if (!isColumnSuspended(col.id)) {
+            void apply();
+            return;
+          }
+          void wakeColumnAndWaitForPage(col.id).then((opened) =>
+            opened ? apply() : undefined,
           );
         });
       },

@@ -6,6 +6,7 @@ import {
   useAutoReloadStore,
   type AutoReloadPause,
 } from "@/store/useAutoReloadStore";
+import { useColumnSuspendStore } from "@/store/useColumnSuspendStore";
 import { expectAccessibleControls } from "@/test-utils/a11y";
 import { expectNoJapanese } from "@/test-utils/japanese";
 import { useAutoReload } from "../../hooks/useAutoReload";
@@ -556,5 +557,74 @@ describe("ColumnHeader 投稿カラム", () => {
     fireEvent.click(screen.getByLabelText("ページを再読み込み"));
     expect(onReload).toHaveBeenCalledWith("col-1");
     expect(onReloadPage).toHaveBeenCalledWith("col-1");
+  });
+});
+
+describe("ColumnHeader の休止中の表示", () => {
+  const title = "休止中（画面の外にあるためページを閉じています）";
+
+  beforeEach(() => {
+    useColumnSuspendStore.getState().clearAll();
+  });
+
+  it("見出しに休止中であることと、休止する前の新着の印が表示される", () => {
+    render(<ColumnHeader {...defaultProps} unreadCount={2} />);
+    expect(screen.queryByText("休止中")).not.toBeInTheDocument();
+
+    act(() => {
+      useColumnSuspendStore.getState().setState("col-1", "suspended");
+    });
+
+    expect(screen.getByRole("img", { name: title })).toHaveTextContent(
+      "休止中",
+    );
+    expect(screen.getByTitle(title)).toBeInTheDocument();
+    expect(screen.getByTestId("unread-badge")).toBeInTheDocument();
+  });
+
+  it("休止中は自動更新の残り時間を出さず、開き直すと出る", () => {
+    const original = mockUseAutoReload.getMockImplementation()!;
+    mockUseAutoReload.mockImplementation(() => ({
+      remaining: 30,
+      pause: null,
+      queued: false,
+    }));
+    useColumnSuspendStore.getState().setState("col-1", "suspended");
+    render(<ColumnHeader {...defaultProps} />);
+    expect(screen.queryByTitle("次の自動更新まで")).not.toBeInTheDocument();
+
+    act(() => {
+      useColumnSuspendStore.getState().clear("col-1");
+    });
+
+    expect(screen.getByTitle("次の自動更新まで")).toBeInTheDocument();
+    mockUseAutoReload.mockImplementation(original);
+  });
+
+  it.each(["waking", "failed"] as const)(
+    "開き直しの状態（%s）では休止中の印を出さない",
+    (state) => {
+      useColumnSuspendStore.getState().setState("col-1", state);
+      render(<ColumnHeader {...defaultProps} />);
+      expect(screen.queryByText("休止中")).not.toBeInTheDocument();
+    },
+  );
+
+  it("英語表示では休止中の印に日本語が残らない", async () => {
+    await i18n.changeLanguage("en");
+    try {
+      useColumnSuspendStore.getState().setState("col-1", "suspended");
+      render(
+        <ColumnHeader
+          {...defaultProps}
+          account={{ ...mockAccount, label: "work" }}
+          column={{ ...mockColumn, label: "Home" }}
+        />,
+      );
+      expect(screen.getByText("Suspended")).toBeInTheDocument();
+      expectNoJapanese(document.body);
+    } finally {
+      await i18n.changeLanguage("ja");
+    }
   });
 });

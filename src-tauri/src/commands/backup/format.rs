@@ -35,12 +35,13 @@ pub const MAX_LIST_ITEM_CHARS: usize = 500;
 /// ポータブルでないため、バックアップに含めない `globalSettings` のキー。
 /// `GlobalSettingsData` のキー集合 ＝ 出力キー ∪ この一覧、をテストで保証する（テスト専用の定義）。
 #[cfg(test)]
-pub const EXCLUDED_GLOBAL_SETTINGS_KEYS: [&str; 5] = [
+pub const EXCLUDED_GLOBAL_SETTINGS_KEYS: [&str; 6] = [
     "windowBounds",
     "pendingDataDirectoryDeletions",
     "hardwareVideoDecodeEnabled",
     "h264DownloadPromptDismissed",
     "uiScale",
+    "columnSuspendEnabled",
 ];
 
 const ALLOWED_THEMES: [&str; 3] = ["dark", "light", "system"];
@@ -230,7 +231,7 @@ pub struct BackupPreset {
 
 /// バックアップに含める `globalSettings`（ホワイトリスト）。
 /// `windowBounds`・`pendingDataDirectoryDeletions`・`hardwareVideoDecodeEnabled`・
-/// `h264DownloadPromptDismissed`・`uiScale` は端末依存のため意図的に持たない。
+/// `h264DownloadPromptDismissed`・`uiScale`・`columnSuspendEnabled` は端末依存のため意図的に持たない。
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
 pub struct BackupGlobalSettings {
@@ -468,6 +469,7 @@ impl BackupGlobalSettings {
             ui_scale: base.ui_scale.clone(),
             hardware_video_decode_enabled: base.hardware_video_decode_enabled,
             h264_download_prompt_dismissed: base.h264_download_prompt_dismissed,
+            column_suspend_enabled: base.column_suspend_enabled,
         }
     }
 }

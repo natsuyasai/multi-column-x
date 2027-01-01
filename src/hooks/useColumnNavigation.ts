@@ -13,6 +13,7 @@ import { autoReloadScheduler } from "@/services/autoReloadScheduler";
 import { reloadColumnOrRecreate } from "@/services/columnReload";
 import { endReloadAll, tryBeginReloadAll } from "@/services/reloadAllGate";
 import { useAppStore } from "@/store/useAppStore";
+import { isColumnSuspended } from "@/store/useColumnSuspendStore";
 import type { Column } from "@/types";
 
 interface UseColumnNavigationArgs {
@@ -97,11 +98,14 @@ export function useColumnNavigation({
 
   const handleReload = reloadOrRecreate;
 
-  // 全カラム再読み込み: external 以外を並列に更新し、自動更新カウントダウンを振り直させる。
+  // 全カラム再読み込み: external と休止中以外を並列に更新し、自動更新カウントダウンを振り直させる。
   // 復元中・対象 0 件のときは何もしない。個々の失敗は他カラムの更新を止めない。
   const handleReloadAll = useCallback(async () => {
     if (useAppStore.getState().restoreInProgress) return;
-    const targets = columns.filter((c) => !isExternalColumn(c));
+    // 休止中のカラムは開き直さない（画面に入ったときに最新の内容が表示される）
+    const targets = columns.filter(
+      (c) => !isExternalColumn(c) && !isColumnSuspended(c.id),
+    );
     if (targets.length === 0) return;
     if (
       normalizeAutoReloadTiming(
@@ -118,8 +122,11 @@ export function useColumnNavigation({
       await runSeriallyWithInterval(
         targets,
         async (c) => {
-          // 実行中に削除されたカラムは飛ばす（待たずに次へ進む）
-          if (!useAppStore.getState().columns.some((x) => x.id === c.id)) {
+          // 実行中に削除・休止されたカラムは飛ばす（待たずに次へ進む）
+          if (
+            isColumnSuspended(c.id) ||
+            !useAppStore.getState().columns.some((x) => x.id === c.id)
+          ) {
             return false;
           }
           await handleReload(c.id).catch(() => {});

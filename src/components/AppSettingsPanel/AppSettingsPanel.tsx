@@ -296,6 +296,7 @@ function renderCategory(
           draft={ctx.draft}
           set={ctx.set}
           isMobile={ctx.isMobile}
+          isLinux={ctx.isLinux}
         />
       );
     case "columnDefaults":

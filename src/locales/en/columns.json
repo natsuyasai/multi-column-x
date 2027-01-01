@@ -35,6 +35,8 @@
     "submit": "Add"
   },
   "header": {
+    "suspended": "Suspended",
+    "suspendedTitle": "Suspended (the page is closed because the column is off screen)",
     "clearUnread": "Clear unread",
     "unread": "Has unread posts",
     "nextReload": "Until next auto-reload",
@@ -51,6 +53,13 @@
     "reloadPage": "Reload page",
     "settings": "Settings",
     "close": "Close column"
+  },
+  "suspend": {
+    "suspended": "Suspended",
+    "suspendedHint": "It reloads when it comes on screen.",
+    "waking": "Loading…",
+    "failed": "Could not open the page.",
+    "retry": "Open again"
   },
   "notice": {
     "addFailedTitle": "Add column",
