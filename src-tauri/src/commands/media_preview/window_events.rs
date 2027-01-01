@@ -50,6 +50,12 @@ pub(super) fn window_signal(label: &str, change: WindowChange) -> Option<WindowS
     }
 }
 
+/// その描画の方式で信用できる合図かを返す。Wayland ではフォーカスの変化で影の大きさが変わり、
+/// 内側の大きさが同じでも `Resized` が届きうるため、ネイティブ描画では監視で内側の大きさを比べる。
+pub(super) fn is_reliable(signal: &WindowSignal, is_native: bool) -> bool {
+    !(is_native && *signal == WindowSignal::MainChanged)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -62,6 +68,20 @@ mod tests {
                 Some(WindowSignal::MainChanged)
             );
         }
+    }
+
+    #[test]
+    fn ネイティブ描画ではメインウィンドウの大きさの通知だけを使わない() {
+        assert!(!is_reliable(&WindowSignal::MainChanged, true));
+        for signal in [
+            WindowSignal::MainClosing,
+            WindowSignal::SourceChanged("popup-a".to_string()),
+            WindowSignal::SourceGone("popup-a".to_string()),
+            WindowSignal::FocusChanged(false),
+        ] {
+            assert!(is_reliable(&signal, true), "{signal:?}");
+        }
+        assert!(is_reliable(&WindowSignal::MainChanged, false));
     }
 
     #[test]

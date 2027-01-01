@@ -61,7 +61,7 @@ const DraftCheckbox: React.FC<DraftCheckboxProps> = ({
 
 interface DesktopAwareSectionProps extends SectionProps {
   isMobile: boolean;
-  /** ネイティブ描画（Linux の Wayland）で動いているか。使えない機能の注記を出す */
+  /** ネイティブ描画（Linux の Wayland）で動いているか。制限の注記と表示の基準を切り替える */
   nativeWaylandActive: boolean;
 }
 
@@ -199,12 +199,16 @@ export const MediaPreviewSettingsSection: React.FC<
                     aria-pressed={draft.mediaPreviewMaxSize === value}
                     onClick={() => set("mediaPreviewMaxSize", value)}
                   >
-                    {t(
-                      `settings:general.mediaPreview.maxSize.options.${value}`,
-                      {
-                        percent: MEDIA_PREVIEW_MAX_SIZE_PERCENT[value],
-                      },
-                    )}
+                    {/* ネイティブ描画の拡大表示はメインウィンドウの中に出るため、割合の基準が違う */}
+                    {nativeWaylandActive
+                      ? t(
+                          `settings:general.mediaPreview.maxSize.windowOptions.${value}`,
+                          { percent: MEDIA_PREVIEW_MAX_SIZE_PERCENT[value] },
+                        )
+                      : t(
+                          `settings:general.mediaPreview.maxSize.options.${value}`,
+                          { percent: MEDIA_PREVIEW_MAX_SIZE_PERCENT[value] },
+                        )}
                   </button>
                 ))}
               </div>

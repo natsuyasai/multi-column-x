@@ -1234,6 +1234,55 @@ describe("AppSettingsPanel メディアの拡大表示の最大サイズ", () =>
   });
 });
 
+describe("AppSettingsPanel 描画の方式とメディアの拡大表示の説明", () => {
+  it.each([
+    {
+      mode: "ネイティブ描画",
+      active: true,
+      basis: "ウィンドウ",
+      noteShown: true,
+    },
+    {
+      mode: "従来の描画",
+      active: false,
+      basis: "作業領域",
+      noteShown: false,
+    },
+  ])(
+    "$modeでは最大サイズが$basisの割合で表示されカラム限定の説明の有無が方式に合う",
+    ({ active, basis, noteShown }) => {
+      render(
+        <AppSettingsPanel
+          {...defaultProps}
+          settings={{ ...baseGlobalSettings, mediaPreviewEnabled: true }}
+          isLinux
+          nativeWayland={{
+            startupEnabled: active,
+            active,
+            relaunchError: null,
+            onRelaunch: vi.fn(),
+          }}
+        />,
+      );
+      openCategory("メディア");
+
+      const group = screen.getByRole("group", { name: "最大サイズ" });
+      expect(
+        within(group)
+          .getAllByRole("button")
+          .map((button) => button.textContent),
+      ).toEqual([
+        `小（${basis}の 40%）`,
+        `中（${basis}の 60%）`,
+        `大（${basis}の 80%）`,
+      ]);
+      expect(
+        screen.queryAllByText(/カラムの画像・動画でだけ使えます/),
+      ).toHaveLength(noteShown ? 1 : 0);
+    },
+  );
+});
+
 describe("AppSettingsPanel カラム既定値 - 更新周期欄の注意", () => {
   const NOTICE = "実際の更新間隔が設定より長くなることがあります";
   const targetColumn = (id: string, accountId: string): Column => ({

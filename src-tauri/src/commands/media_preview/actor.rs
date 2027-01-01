@@ -6,15 +6,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use tauri::{AppHandle, Manager, Monitor, WebviewWindow};
+use tauri::{AppHandle, Manager};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::{Instant, MissedTickBehavior};
 
-use super::layout::{monitor_for_point, MonitorArea, Rect};
+use super::layout::Rect;
 use super::page_watch::PageWatch;
 use super::request::ShowMediaPreviewRequest;
 use super::state::{Effect, Input, NewSession, PreviewContent, State};
-use super::{activity, page, source_area, window};
+use super::surface::{self, Surface};
+use super::{activity, observation, page};
 use crate::commands::settings::MediaPreviewMaxSize;
 use crate::commands::ui_language::current_ui_lang;
 
@@ -53,6 +54,8 @@ pub(super) enum Message {
     },
     /// 拡大ページのタイトルが変わった
     PageTitle(String),
+    /// 拡大ページのプロセスが異常終了した
+    PageTerminated,
     SourceGone {
         source: String,
     },
@@ -117,6 +120,7 @@ pub(crate) fn start(app: AppHandle) -> MediaPreviewHandle {
         page_watch: PageWatch::default(),
         rect: Rect::new(0.0, 0.0, 1.0, 1.0),
         scale: 1.0,
+        content: None,
         visible: false,
     };
     tauri::async_runtime::spawn(actor.run(receiver));
@@ -132,6 +136,8 @@ struct Actor {
     rect: Rect,
     /// 表示中の画面の拡大率
     scale: f64,
+    /// 表示を受け付けた時点の範囲。変わったら閉じる
+    content: Option<Rect>,
     visible: bool,
 }
 
@@ -146,7 +152,7 @@ impl Actor {
             tokio::select! {
                 message = receiver.recv() => {
                     let Some(message) = message else { break };
-                    if self.receive(message) {
+                    if self.receive(message).await {
                         ticker.reset();
                     }
                 }
@@ -159,14 +165,17 @@ impl Actor {
                 _ = tokio::time::sleep_until(page_deadline.unwrap_or_else(Instant::now)),
                     if page_deadline.is_some() =>
                 {
-                    self.discard_unresponsive_window().await;
+                    log::warn!(
+                        "[media-preview] the preview page does not respond; discarding the window"
+                    );
+                    self.discard_window().await;
                 }
             }
         }
     }
 
     /// メッセージ 1 件を処理する。新しい拡大表示を受け付けたら true を返す。
-    fn receive(&mut self, message: Message) -> bool {
+    async fn receive(&mut self, message: Message) -> bool {
         match message {
             Message::Show {
                 source,
@@ -214,6 +223,7 @@ impl Actor {
                     }
                 }
             }
+            Message::PageTerminated => self.discard_window().await,
             Message::SourceGone { source } => self.dispatch(Input::SourceGone { source }),
             Message::SourceBounds { source, bounds } => {
                 self.dispatch(Input::SourceBounds { source, bounds });
@@ -252,27 +262,27 @@ impl Actor {
         sound: bool,
     ) -> bool {
         let focus = activity::snapshot(&self.app);
-        let screen = match screen_at_cursor(&self.app) {
-            Ok(screen) => screen,
+        let view = match observation::for_show(&self.app, &source) {
+            Ok(view) => view,
             Err(e) => {
                 log::warn!("[media-preview] failed to locate the cursor: {e}");
                 return false;
             }
         };
-        let source_area = source_area::observe(&self.app, &source);
         // 画面の拡大率や座標系の食い違いを実機で切り分けるためのログ
         log::debug!(
-            "[media-preview] show requested: cursor={:?} source_area={source_area:?}",
-            screen.cursor
+            "[media-preview] show requested: cursor={:?} source_area={:?}",
+            view.cursor,
+            view.source_area
         );
         let request_id = request.request_id;
         let new = NewSession {
             source: source.clone(),
             request_id,
-            media: request.media_rect(screen.cursor),
-            cursor: screen.cursor,
-            work_area: screen.area.work_area,
-            scale: screen.area.scale,
+            media: request.media_rect(view.cursor),
+            cursor: view.cursor,
+            work_area: view.work_area,
+            scale: view.scale,
             natural: request.effective_natural(),
             wait_started_at: request.wait_started_at,
             max_size,
@@ -289,13 +299,14 @@ impl Actor {
             new: Box::new(new),
             app_active: focus.active,
             front: focus.front,
-            source_area,
+            source_area: view.source_area,
             now: unix_millis(),
         });
         if !self.state.is_current(&source, request_id) {
             return false;
         }
-        self.scale = screen.area.scale;
+        self.scale = view.scale;
+        self.content = view.content;
         self.apply_or_abandon(effects) && self.state.is_current(&source, request_id)
     }
 
@@ -304,19 +315,26 @@ impl Actor {
             return;
         };
         let focus = activity::snapshot(&self.app);
-        let cursor = self
-            .app
-            .cursor_position()
-            .ok()
-            .map(|position| (position.x, position.y));
+        let view = observation::for_tick(&self.app, &source);
+        if observation::has_content_changed(self.content, view.content) {
+            self.dispatch(Input::MainWindowChanged);
+            return;
+        }
         self.dispatch(Input::Tick {
             now: unix_millis(),
             app_active: focus.active,
             front: focus.front,
             minimized: activity::is_minimized(&self.app, &source),
-            cursor,
-            source_area: source_area::observe(&self.app, &source),
+            cursor: view.cursor,
+            source_area: view.source_area,
         });
+        if !self.visible {
+            return;
+        }
+        if let Some(Err(e)) = surface::find(&self.app).map(|preview| preview.keep_on_top()) {
+            log::warn!("[media-preview] failed to keep the preview on top: {e}");
+            self.abandon();
+        }
     }
 
     /// アクティブになっていたら記録する。
@@ -356,28 +374,24 @@ impl Actor {
                     return Ok(());
                 };
                 let script = page::render_script(generation, content)?;
-                self.ensure_window()?
-                    .eval(&script)
-                    .map_err(|e| e.to_string())?;
+                self.ensure_window()?.eval(&script)?;
                 self.page_watch.render_sent(Instant::now());
             }
             Effect::Place(rect) => {
                 self.rect = rect;
                 if self.visible {
-                    window::show_at(&self.ensure_window()?, self.rect, self.scale)?;
+                    self.ensure_window()?.show_at(self.rect, self.scale)?;
                 }
             }
             Effect::Show => {
                 self.visible = true;
-                window::show_at(&self.ensure_window()?, self.rect, self.scale)?;
+                self.ensure_window()?.show_at(self.rect, self.scale)?;
             }
             Effect::Hide => {
                 self.visible = false;
-                if let Some(preview) = window::find(&self.app) {
-                    preview
-                        .eval(page::CLEAR_SCRIPT)
-                        .map_err(|e| e.to_string())?;
-                    window::hide(&preview)?;
+                if let Some(preview) = surface::find(&self.app) {
+                    preview.eval(page::CLEAR_SCRIPT)?;
+                    preview.hide()?;
                 }
             }
             Effect::NotifyClosed { source, request_id } => {
@@ -393,26 +407,25 @@ impl Actor {
     fn abandon(&mut self) {
         self.state.discard();
         self.visible = false;
-        if let Some(preview) = window::find(&self.app) {
+        if let Some(preview) = surface::find(&self.app) {
             // 失敗した後の片付けなので、ここでの失敗は無視する
             let _ = preview.eval(page::CLEAR_SCRIPT);
-            let _ = window::hide(&preview);
+            let _ = preview.hide();
         }
     }
 
-    /// 応答しなくなったウィンドウを破棄する。次の表示で [`Self::ensure_window`] が作り直す。
-    async fn discard_unresponsive_window(&mut self) {
-        log::warn!("[media-preview] the preview page does not respond; discarding the window");
+    /// 応答しなくなったか異常終了したページのウィンドウを破棄する。次の表示で [`Self::ensure_window`] が作り直す。
+    async fn discard_window(&mut self) {
         // 作り直したウィンドウを古い期限で破棄しないように、見張りも終える
         self.page_watch.responded();
-        if let Some(preview) = window::find(&self.app) {
+        if let Some(preview) = surface::find(&self.app) {
             if let Err(e) = preview.destroy() {
                 log::warn!("[media-preview] failed to destroy the window: {e}");
             }
         }
         // 破棄は main スレッドで後から行われる。残っている間は作り直せない
         let give_up_at = Instant::now() + DESTROY_TIMEOUT;
-        while window::find(&self.app).is_some() {
+        while surface::find(&self.app).is_some() {
             if Instant::now() >= give_up_at {
                 log::warn!("[media-preview] the window is still alive after destroying it");
                 break;
@@ -424,17 +437,19 @@ impl Actor {
     }
 
     /// 拡大表示ウィンドウを返す。初回だけ生成して使い回す。
-    fn ensure_window(&self) -> Result<WebviewWindow, String> {
-        if let Some(preview) = window::find(&self.app) {
+    fn ensure_window(&self) -> Result<Surface, String> {
+        if let Some(preview) = surface::find(&self.app) {
             return Ok(preview);
         }
         if self.handle.is_exiting() {
             return Err("the app is exiting".to_string());
         }
-        let handle = self.handle.clone();
-        let preview = window::create(&self.app, move |title| {
-            handle.send(Message::PageTitle(title));
-        })?;
+        let (titles, terminations) = (self.handle.clone(), self.handle.clone());
+        let preview = surface::create(
+            &self.app,
+            move |title| titles.send(Message::PageTitle(title)),
+            move || terminations.send(Message::PageTerminated),
+        )?;
         // 生成中に終了処理が始まった場合は残さない
         if self.handle.is_exiting() {
             let _ = preview.destroy();
@@ -458,47 +473,6 @@ impl Actor {
         if let Err(e) = result {
             log::warn!("[media-preview] failed to notify the source webview: {e}");
         }
-    }
-}
-
-struct Screen {
-    cursor: (f64, f64),
-    area: MonitorArea,
-}
-
-/// 現在のカーソル位置と、その画面を調べる。
-/// `monitor_from_point` は OS ごとに座標系が違うため、画面の一覧から選ぶ。
-fn screen_at_cursor(app: &AppHandle) -> Result<Screen, String> {
-    let position = app.cursor_position().map_err(|e| e.to_string())?;
-    let cursor = (position.x, position.y);
-    let monitors: Vec<MonitorArea> = app
-        .available_monitors()
-        .map_err(|e| e.to_string())?
-        .iter()
-        .map(monitor_area)
-        .collect();
-    let index = monitor_for_point(&monitors, cursor).ok_or("no monitor is available")?;
-    Ok(Screen {
-        cursor,
-        area: monitors[index],
-    })
-}
-
-fn monitor_area(monitor: &Monitor) -> MonitorArea {
-    let rect = |x: i32, y: i32, width: u32, height: u32| {
-        Rect::new(x.into(), y.into(), width.into(), height.into())
-    };
-    let (position, size) = (monitor.position(), monitor.size());
-    let work_area = monitor.work_area();
-    MonitorArea {
-        bounds: rect(position.x, position.y, size.width, size.height),
-        work_area: rect(
-            work_area.position.x,
-            work_area.position.y,
-            work_area.size.width,
-            work_area.size.height,
-        ),
-        scale: monitor.scale_factor(),
     }
 }
 

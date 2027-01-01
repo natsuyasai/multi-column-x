@@ -2529,6 +2529,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "soup3",
  "sys-locale",
  "tauri",
  "tauri-build",

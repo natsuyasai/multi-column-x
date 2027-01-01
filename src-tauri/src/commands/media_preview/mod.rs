@@ -1,26 +1,35 @@
 //! PC のメディア拡大表示（カーソルを乗せたメディアを別ウィンドウに大きく表示する）。
 //!
 //! カラム / ポップアップの inject がコマンドで要求し、アクター（`actor`）が状態機械（`state`）に
-//! 従って拡大表示ウィンドウ（`window` と `page`）を操作する。
+//! 従って拡大表示（`surface` と `page`）を操作する。表示先は独立したウィンドウ（`window`）で、
+//! Linux のネイティブ描画だけはメインウィンドウの中の部品（`native`）にする。
 
 mod activity;
 mod actor;
 mod cache;
 mod layout;
+#[cfg(target_os = "linux")]
+mod native;
+mod observation;
 mod page;
 mod page_watch;
 mod request;
 mod source_area;
 mod state;
+mod surface;
 mod window;
 mod window_events;
 
 use tauri::{AppHandle, Manager, WindowEvent};
 
 use actor::{MediaPreviewHandle, Message};
-use request::{accepts_show, ensure_preview_caller, validate_request, ShowMediaPreviewRequest};
-use window_events::{window_signal, WindowChange, WindowSignal};
+use request::{
+    accepts_show, ensure_preview_caller, is_source_supported, validate_request,
+    ShowMediaPreviewRequest,
+};
+use window_events::{is_reliable, window_signal, WindowChange, WindowSignal};
 
+use crate::commands::display_mode;
 use crate::commands::preview_media::url;
 use crate::commands::settings_store::{
     load_media_preview_enabled, load_media_preview_max_size, load_media_preview_sound,
@@ -40,16 +49,14 @@ pub async fn show_media_preview(
     app: AppHandle,
     request: ShowMediaPreviewRequest,
 ) -> Result<bool, String> {
-    // Wayland ではカーソルとウィンドウの画面上の位置を読めず、拡大表示の位置を決められない
-    if crate::commands::display_mode::is_native() {
-        ensure_preview_caller(caller.label())?;
-        return Ok(false);
-    }
     // 設定は呼び出しのたびに読む（開いたままのポップアップにも OFF がすぐ効く）
     if !accepts_show(caller.label(), load_media_preview_enabled(&app))? {
         return Ok(false);
     }
     validate_request(&request)?;
+    if !is_source_supported(caller.label(), display_mode::is_native()) {
+        return Ok(false);
+    }
     let source = caller.label().to_string();
     // 最大サイズ・非アクティブ・音の設定も呼び出しのたびに読み、この表示の間は固定する（要求や起動スクリプトには含めない）
     let max_size = load_media_preview_max_size(&app);
@@ -146,7 +153,9 @@ pub(crate) fn window_event(app: &AppHandle, label: &str, event: &WindowEvent) {
         WindowEvent::Focused(focused) => WindowChange::Focused(*focused),
         _ => WindowChange::Other,
     };
-    let Some(signal) = window_signal(label, change) else {
+    let Some(signal) = window_signal(label, change)
+        .filter(|signal| is_reliable(signal, display_mode::is_native()))
+    else {
         return;
     };
     let Ok(handle) = handle(app) else {
