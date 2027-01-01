@@ -46,6 +46,7 @@ export interface SettingsDraft {
   composeKeepOpen: boolean;
   videoAutoPlayStopEnabled: boolean;
   hardwareVideoDecodeEnabled: boolean;
+  linuxNativeWaylandEnabled: boolean;
   imagePopupEnabled: boolean;
   videoPopupEnabled: boolean;
   mediaPreviewEnabled: boolean;
@@ -112,6 +113,7 @@ export function createSettingsDraft(settings: GlobalSettings): SettingsDraft {
     composeKeepOpen: settings.composeKeepOpen,
     videoAutoPlayStopEnabled: settings.videoAutoPlayStopEnabled,
     hardwareVideoDecodeEnabled: settings.hardwareVideoDecodeEnabled,
+    linuxNativeWaylandEnabled: settings.linuxNativeWaylandEnabled,
     imagePopupEnabled: settings.imagePopupEnabled,
     videoPopupEnabled: settings.videoPopupEnabled,
     mediaPreviewEnabled: settings.mediaPreviewEnabled ?? false,
@@ -184,6 +186,7 @@ export function toGlobalSettingsPatch(
     composeKeepOpen: draft.composeKeepOpen,
     videoAutoPlayStopEnabled: draft.videoAutoPlayStopEnabled,
     hardwareVideoDecodeEnabled: draft.hardwareVideoDecodeEnabled,
+    linuxNativeWaylandEnabled: draft.linuxNativeWaylandEnabled,
     imagePopupEnabled: draft.imagePopupEnabled,
     videoPopupEnabled: draft.videoPopupEnabled,
     mediaPreviewEnabled: draft.mediaPreviewEnabled,

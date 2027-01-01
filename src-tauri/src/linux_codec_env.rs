@@ -183,13 +183,17 @@ pub(crate) fn configure_gstreamer_env() {
         let existing = std::env::var("GST_PLUGIN_PATH_1_0").unwrap_or_default();
         std::env::set_var("GST_PLUGIN_PATH_1_0", append_plugin_path(&existing, &dir));
     }
-    let settings =
-        std::fs::read_to_string(linux_app_data_dir().join(SETTINGS_FILE)).unwrap_or_default();
+    let settings = read_settings_text();
     let existing_rank = std::env::var("GST_PLUGIN_FEATURE_RANK").unwrap_or_default();
     match hw_decode_rank_override(read_hw_decode_enabled(&settings), &existing_rank) {
         Some(value) => std::env::set_var("GST_PLUGIN_FEATURE_RANK", value),
         None => std::env::remove_var("GST_PLUGIN_FEATURE_RANK"),
     }
+}
+
+/// Tauri の構築前に設定ファイルを読む。読めなければ空文字。
+pub(crate) fn read_settings_text() -> String {
+    std::fs::read_to_string(linux_app_data_dir().join(SETTINGS_FILE)).unwrap_or_default()
 }
 
 /// この関数は `tauri::Builder::default()` より前（`tauri_plugin_log` 初期化前）に

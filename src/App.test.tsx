@@ -1087,6 +1087,101 @@ describe("App (Linux向け動画再生設定の配線)", () => {
   });
 });
 
+describe("App (Linux向けネイティブ描画設定の配線)", () => {
+  const label = "ネイティブ描画（Wayland）";
+  const restartNotice = "再起動後に反映されます";
+  const inactiveNotice = "現在は従来の描画で動いています。";
+  const positionNote =
+    "現在のネイティブ描画では、位置を記憶できません。大きさだけを記憶します。";
+  const previewNote =
+    "現在のネイティブ描画では、メディアの拡大表示は使えません。";
+
+  /** 設定値と、実際にネイティブ描画で動いているかを決めて起動する */
+  const start = (enabled: boolean, active: boolean) => {
+    useAppStore.setState({
+      accounts: [account],
+      columns: [],
+      globalSettings: { ...globalSettings, linuxNativeWaylandEnabled: enabled },
+      isLoaded: true,
+      isMobile: false,
+      topBarExpanded: false,
+      unreadCounts: {},
+    });
+    mockInvokeWithCurrentSettings();
+    const base = mockInvoke.getMockImplementation();
+    mockInvoke.mockImplementation(async (cmd, args) =>
+      cmd === "is_native_wayland_active" ? active : base?.(cmd, args),
+    );
+    render(<App />);
+  };
+
+  const openSettings = (category: RegExp) => {
+    if (!screen.queryByRole("navigation", { name: "設定のカテゴリ" })) {
+      fireEvent.click(screen.getByTitle("アプリ設定 (Ctrl+,)"));
+    }
+    fireEvent.click(
+      within(
+        screen.getByRole("navigation", { name: "設定のカテゴリ" }),
+      ).getByRole("button", { name: category }),
+    );
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockPlatform.mockReturnValue("linux");
+    vi.mocked(getCurrentWindow).mockReturnValue({
+      onMoved: vi.fn().mockResolvedValue(() => {}),
+    } as unknown as ReturnType<typeof getCurrentWindow>);
+  });
+
+  it("Linux のアプリ設定にネイティブ描画の項目が OFF で表示される", () => {
+    start(DEFAULT_GLOBAL_SETTINGS.linuxNativeWaylandEnabled, false);
+    openSettings(/^表示/);
+    expect(screen.getByRole("checkbox", { name: label })).not.toBeChecked();
+    expect(screen.queryByText(inactiveNotice)).toBeNull();
+  });
+
+  it("Linux 以外ではネイティブ描画の項目が表示されない", () => {
+    mockPlatform.mockReturnValue("windows");
+    start(false, false);
+    openSettings(/^表示/);
+    expect(screen.queryByRole("checkbox", { name: label })).toBeNull();
+    expect(mockInvoke).not.toHaveBeenCalledWith("is_native_wayland_active");
+  });
+
+  it("ネイティブ描画を変更すると再起動の案内が出る", async () => {
+    start(false, false);
+    openSettings(/^表示/);
+    fireEvent.click(screen.getByRole("checkbox", { name: label }));
+    expect(screen.getByText(restartNotice)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "今すぐ再起動" })).toBeNull();
+
+    fireEvent.click(screen.getByText("適用"));
+    openSettings(/^表示/);
+    expect(screen.getByText(restartNotice)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "今すぐ再起動" }));
+    await waitFor(() =>
+      expect(mockInvoke).toHaveBeenCalledWith("relaunch_app"),
+    );
+  });
+
+  it("ONでも従来の描画で動いているときは設定に表示される", async () => {
+    start(true, false);
+    openSettings(/^表示/);
+    expect(await screen.findByText(inactiveNotice)).toBeInTheDocument();
+    openSettings(/^メディア/);
+    expect(screen.queryByText(positionNote)).toBeNull();
+    expect(screen.queryByText(previewNote)).toBeNull();
+  });
+
+  it("ネイティブ描画では位置を記憶できないことが設定に表示される", async () => {
+    start(true, true);
+    openSettings(/^メディア/);
+    expect(await screen.findByText(positionNote)).toBeInTheDocument();
+    expect(screen.getByText(previewNote)).toBeInTheDocument();
+  });
+});
+
 describe("App (手動更新のスクロール扱い)", () => {
   beforeEach(() => {
     vi.clearAllMocks();

@@ -40,6 +40,11 @@ pub async fn show_media_preview(
     app: AppHandle,
     request: ShowMediaPreviewRequest,
 ) -> Result<bool, String> {
+    // Wayland ではカーソルとウィンドウの画面上の位置を読めず、拡大表示の位置を決められない
+    if crate::commands::display_mode::is_native() {
+        ensure_preview_caller(caller.label())?;
+        return Ok(false);
+    }
     // 設定は呼び出しのたびに読む（開いたままのポップアップにも OFF がすぐ効く）
     if !accepts_show(caller.label(), load_media_preview_enabled(&app))? {
         return Ok(false);

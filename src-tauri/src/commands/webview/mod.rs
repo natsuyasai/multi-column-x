@@ -4,6 +4,8 @@
 #[cfg(not(target_os = "android"))]
 mod builder;
 mod column;
+#[cfg(target_os = "linux")]
+mod column_native;
 mod compose;
 mod compose_pin;
 pub(crate) mod external_deletion;
@@ -1006,7 +1008,7 @@ mod tests {
             .find("media_preview::source_bounds(&app, &label")
             .expect("作成で位置と大きさを知らせていない");
         assert!(gone < bounds, "消失の通知は位置の通知より先に行う");
-        assert!(create.contains("media_preview::source_gone(&crash_app, &crash_label)"));
+        assert!(code.contains("media_preview::source_gone(&crash_app, &label)"));
         assert!(desktop_command_body(&code, "remove_column_webview")
             .contains("media_preview::source_gone(&app, &label)"));
         assert!(desktop_command_body(&code, "resize_column_webview")
@@ -1021,7 +1023,7 @@ mod tests {
             0,
             "column.rs: 子 WebView は account_child_webview を使う"
         );
-        // Linux はクリッピング対策で独立 WebviewWindow を使い、デグレ多発領域のためヘルパー化しない
+        // Linux の従来の描画（X11）はクリッピング対策で独立 WebviewWindow を使い、デグレ多発領域のためヘルパー化しない
         // （docs/development/linux-column-spec.md）。Windows ではないので拡張機能フラグは不要。
         let marker = "WebviewWindowBuilder::new";
         assert_eq!(

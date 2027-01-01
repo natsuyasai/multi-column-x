@@ -55,7 +55,8 @@
     "repostHiddenUserIds": [],
     "pendingDataDirectoryDeletions": [],
     "hardwareVideoDecodeEnabled": true,
-    "h264DownloadPromptDismissed": false
+    "h264DownloadPromptDismissed": false,
+    "linuxNativeWaylandEnabled": false
   },
   "columnSettings": {
     "autoReloadEnabled": true,

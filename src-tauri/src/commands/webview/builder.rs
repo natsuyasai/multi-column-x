@@ -26,8 +26,9 @@ pub(super) fn account_webview_window<'a>(
     builder
 }
 
-/// アカウントの data_directory を使うカラムの子 WebView の builder を作る（Linux 以外のデスクトップ）。
-#[cfg(all(desktop, not(target_os = "linux")))]
+/// アカウントの data_directory を使うカラムの子 WebView の builder を作る。
+/// Linux ではネイティブ描画（Wayland）のときだけ使う。
+#[cfg(desktop)]
 pub(super) fn account_child_webview(
     app: &AppHandle,
     label: &str,

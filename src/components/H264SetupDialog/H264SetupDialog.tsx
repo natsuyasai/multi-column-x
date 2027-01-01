@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useId, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { ModalDialog } from "@/components/ModalDialog/ModalDialog";
+import type { AppRelaunchError } from "@/hooks/useAppRelaunch";
 import type {
   H264DownloadError,
   H264DownloadState,
-  H264RelaunchError,
 } from "@/hooks/useH264Setup";
 import { describeAppError } from "@/lib/appError";
 import styles from "./H264SetupDialog.module.scss";
@@ -13,7 +13,7 @@ interface Props {
   downloadState: H264DownloadState;
   downloadError: H264DownloadError | null;
   /** 「今すぐ再起動」の失敗内容（無ければ null） */
-  relaunchError: H264RelaunchError | null;
+  relaunchError: AppRelaunchError | null;
   onDownload: () => void;
   /** 「今はしない」: 案内の拒否を保存して閉じる */
   onDismiss: () => void;

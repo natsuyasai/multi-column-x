@@ -50,6 +50,7 @@ fn main() {
             "can_show_video_notifications",
             "open_notification_settings",
             "get_app_activity",
+            "is_native_wayland_active",
             "show_media_preview",
             "close_media_preview",
             "keep_media_preview",

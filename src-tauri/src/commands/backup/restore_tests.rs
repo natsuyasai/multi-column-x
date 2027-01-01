@@ -171,6 +171,24 @@ fn 復元してもハードウェアデコード設定とh264取得案内の拒�
 }
 
 #[test]
+fn バックアップを復元してもネイティブ描画の設定は変わらない() {
+    let mut current = current_settings();
+    current.global_settings.linux_native_wayland_enabled = true;
+
+    let result = compute_new_settings(
+        &current,
+        payload(
+            vec![column("n", "acc-1")],
+            json!({ "linuxNativeWaylandEnabled": false }),
+        ),
+    )
+    .unwrap();
+
+    let out = as_json(&result);
+    assert_eq!(out["globalSettings"]["linuxNativeWaylandEnabled"], true);
+}
+
+#[test]
 fn 復元してもアプリuiの表示サイズは端末側の値が保たれる() {
     let mut current = current_settings();
     current.global_settings.ui_scale = "large".to_string();

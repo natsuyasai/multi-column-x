@@ -16,6 +16,12 @@ export function isAppError(value: unknown): value is AppErrorInfo {
   );
 }
 
+/** invoke の失敗値を保持用に正規化する。AppError は表示時に翻訳するためそのまま、それ以外は文字列にする。 */
+export function toErrorInfo(e: unknown): AppErrorInfo | string {
+  if (isAppError(e)) return e;
+  return e instanceof Error ? e.message : String(e);
+}
+
 /**
  * invoke の失敗値などを表示用の文言にする。
  * AppError は辞書 `messages:rustError.<code>` で翻訳し、未知のコードは汎用文言（詳細があれば付記）にする。

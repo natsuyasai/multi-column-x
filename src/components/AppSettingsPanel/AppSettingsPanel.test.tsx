@@ -112,6 +112,7 @@ const baseGlobalSettings: GlobalSettings = {
   pendingDataDirectoryDeletions: [],
   hardwareVideoDecodeEnabled: true,
   h264DownloadPromptDismissed: false,
+  linuxNativeWaylandEnabled: false,
 };
 
 const baseSettings = {
@@ -2163,6 +2164,7 @@ describe("AppSettingsPanel 設定パッチの全項目反映", () => {
       composeKeepOpen: false,
       videoAutoPlayStopEnabled: false,
       hardwareVideoDecodeEnabled: true,
+      linuxNativeWaylandEnabled: false,
       imagePopupEnabled: false,
       videoPopupEnabled: false,
       mediaPreviewEnabled: true,
@@ -3914,6 +3916,12 @@ describe("AppSettingsPanel 英語表示", () => {
         h264Setup={h264Idle}
         settings={{ ...baseGlobalSettings, hardwareVideoDecodeEnabled: false }}
         startupHardwareVideoDecodeEnabled
+        nativeWayland={{
+          startupEnabled: true,
+          active: true,
+          relaunchError: null,
+          onRelaunch: vi.fn(),
+        }}
       />,
     );
     openCategory("Browsing & filters");

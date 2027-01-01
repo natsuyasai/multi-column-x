@@ -11,13 +11,14 @@ use crate::commands::settings::{
     PopupWindowBoundsMode,
 };
 
-const FORBIDDEN_KEYS: [&str; 6] = [
+const FORBIDDEN_KEYS: [&str; 7] = [
     "dataDirectory",
     "createdAt",
     "windowBounds",
     "pendingDataDirectoryDeletions",
     "hardwareVideoDecodeEnabled",
     "h264DownloadPromptDismissed",
+    "linuxNativeWaylandEnabled",
 ];
 
 fn column_json(id: &str, account_id: &str) -> Value {
@@ -349,6 +350,18 @@ fn エクスポートに端末依存項目とパスが含まれない() {
     }
     assert!(!text.contains("/secret/"));
     assert!(!text.to_lowercase().contains("cookie"));
+}
+
+#[test]
+fn ネイティブ描画の設定はバックアップに書き出されない() {
+    let mut settings = sample_settings();
+    settings.global_settings.linux_native_wayland_enabled = true;
+
+    let file = build_export(&settings, "1.0.0", "2026-01-01T00:00:00Z");
+    let out: Value = serde_json::to_value(&file).unwrap();
+
+    let global = out["globalSettings"].as_object().unwrap();
+    assert!(!global.contains_key("linuxNativeWaylandEnabled"));
 }
 
 #[test]

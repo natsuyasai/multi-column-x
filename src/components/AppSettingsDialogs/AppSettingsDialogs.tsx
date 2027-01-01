@@ -36,6 +36,7 @@ interface AppSettingsDialogsProps {
     | "updater"
     | "isLinux"
     | "startupHardwareVideoDecodeEnabled"
+    | "nativeWayland"
     | "h264Setup"
   >;
   dialogs: Pick<
@@ -80,7 +81,7 @@ const GlobalSettingsDialog: React.FC<GlobalSettingsDialogProps> = ({
   onOpenOfficialSettings,
 }) => {
   const { globalSettings } = store;
-  const { updater, h264Setup } = startup;
+  const { updater, h264Setup, nativeWayland } = startup;
   // 追加中のアカウントの保存先も、登録が終わるまで削除予定に載っている。削除の失敗ではないので数えない。
   // Linux では、この起動で手放したフォルダは消せても次の起動まで予定に残すので、前回から残っている分だけ数える
   const failedDeletions = globalSettings.pendingDataDirectoryDeletions.filter(
@@ -115,6 +116,12 @@ const GlobalSettingsDialog: React.FC<GlobalSettingsDialogProps> = ({
       startupHardwareVideoDecodeEnabled={
         startup.startupHardwareVideoDecodeEnabled ?? undefined
       }
+      nativeWayland={{
+        startupEnabled: nativeWayland.startupEnabled,
+        active: nativeWayland.active,
+        relaunchError: nativeWayland.relaunchError,
+        onRelaunch: nativeWayland.relaunchApp,
+      }}
       h264Setup={{
         downloadApplicable: h264Setup.downloadApplicable,
         h264Available: h264Setup.h264Available,

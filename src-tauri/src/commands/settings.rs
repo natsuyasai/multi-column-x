@@ -235,6 +235,14 @@ pub fn deserialize_auto_reload_account_max_starts<'de, D: serde::Deserializer<'d
     Ok(normalize_auto_reload_account_max_starts(Some(&value)))
 }
 
+/// 真偽値でない保存値を OFF として読む（ほかの設定まで読めなくしないため）。
+fn deserialize_bool_or_false<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<bool, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(value.as_bool().unwrap_or(false))
+}
+
 /// 設定画面の数値欄の範囲。TypeScript 側の対応定義: src/lib/gridLayout.ts の MOBILE_COLUMN_COUNT_*、
 /// src/components/AppSettingsPanel/numericRanges.ts
 const AUTO_RELOAD_INTERVAL_RANGE: RangeInclusive<u32> = 10..=3600;
@@ -439,6 +447,7 @@ impl Default for GlobalSettingsData {
             pending_data_directory_deletions: vec![],
             hardware_video_decode_enabled: true,
             h264_download_prompt_dismissed: false,
+            linux_native_wayland_enabled: false,
         }
     }
 }
@@ -629,6 +638,13 @@ pub struct GlobalSettingsData {
     /// H.264 デコーダ取得の案内を「今後表示しない」と拒否したか。端末依存のためバックアップ対象外。
     #[serde(rename = "h264DownloadPromptDismissed")]
     pub h264_download_prompt_dismissed: bool,
+    /// Linux で Wayland のまま動かし、カラムをメインウィンドウに埋め込むか。起動前に読むため、
+    /// 反映は次の起動から。端末依存のためバックアップ対象外。
+    #[serde(
+        rename = "linuxNativeWaylandEnabled",
+        deserialize_with = "deserialize_bool_or_false"
+    )]
+    pub linux_native_wayland_enabled: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -1627,6 +1643,25 @@ mod tests {
     fn ハードウェアデコード設定の既定値は有効である() {
         let settings: GlobalSettingsData = serde_json::from_value(serde_json::json!({})).unwrap();
         assert!(settings.hardware_video_decode_enabled);
+    }
+
+    #[test]
+    fn ネイティブ描画の値が壊れていてもほかの設定は使われる() {
+        let mut value = serde_json::to_value(AppSettingsData::default()).unwrap();
+        value["globalSettings"]["theme"] = "dark".into();
+        for broken in [
+            serde_json::json!("true"),
+            serde_json::json!(1),
+            serde_json::json!(null),
+        ] {
+            value["globalSettings"]["linuxNativeWaylandEnabled"] = broken;
+            let ParsedSettings::Loaded(settings) = parse_stored_settings(Some(value.clone()))
+            else {
+                panic!("設定全体が読めなくなった");
+            };
+            assert!(!settings.global_settings.linux_native_wayland_enabled);
+            assert_eq!(settings.global_settings.theme, "dark");
+        }
     }
 
     /// 設定ファイルに H.264 取得案内の拒否状態が無いとき、拒否していない状態になる。

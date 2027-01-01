@@ -10,9 +10,10 @@ import type {
 import { useAppBootstrap } from "@/hooks/useAppBootstrap";
 import { useAppUpdater } from "@/hooks/useAppUpdater";
 import { useH264Setup } from "@/hooks/useH264Setup";
+import { useNativeWayland } from "@/hooks/useNativeWayland";
 import { usePendingDataDirectoryCleanup } from "@/hooks/usePendingDataDirectoryCleanup";
 import { usePlatformAttribute } from "@/hooks/usePlatformAttribute";
-import { useStartupHardwareVideoDecode } from "@/hooks/useStartupHardwareVideoDecode";
+import { useStartupValue } from "@/hooks/useStartupValue";
 import { useUiScale } from "@/hooks/useUiScale";
 import { useWhatsNew } from "@/hooks/useWhatsNew";
 import { installAndroidBackBridge } from "@/lib/androidBackHandler";
@@ -27,7 +28,7 @@ interface UseAppStartupArgs {
   topBarHeight: number;
 }
 
-/** Linux デスクトップか（設定画面の Linux 向け動画再生セクションの表示条件） */
+/** Linux デスクトップか（設定画面の Linux 向けセクションの表示条件） */
 function useIsLinuxDesktop(isMobile: boolean): boolean {
   return useMemo(() => {
     try {
@@ -91,10 +92,15 @@ export function useAppStartup({
   const h264Setup = useH264Setup(startupDialogsReady);
   const isLinux = useIsLinuxDesktop(isMobile);
   // 起動時に読み込んだハードウェアデコード設定。設定変更後も再起動までは「再起動後に反映」を出すため保持する
-  const startupHardwareVideoDecodeEnabled = useStartupHardwareVideoDecode(
+  const startupHardwareVideoDecodeEnabled = useStartupValue(
     isLoaded,
     globalSettings.hardwareVideoDecodeEnabled,
   );
+  const nativeWayland = useNativeWayland({
+    isLinux,
+    isLoaded,
+    enabled: globalSettings.linuxNativeWaylandEnabled,
+  });
 
   return {
     uiScaleFactor,
@@ -107,6 +113,7 @@ export function useAppStartup({
     h264Setup,
     isLinux,
     startupHardwareVideoDecodeEnabled,
+    nativeWayland,
   };
 }
 
