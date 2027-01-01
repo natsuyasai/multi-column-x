@@ -65,6 +65,7 @@ export interface SettingsDraft {
   autoReloadSkipWhenMinimized: boolean;
   autoReloadSkipHiddenColumns: boolean;
   autoReloadAccountMaxStarts: number;
+  columnSuspendEnabled: boolean;
   columnScale: ColumnScale;
   uiScale: UiScale;
   language: LanguageSetting;
@@ -137,6 +138,7 @@ export function createSettingsDraft(settings: GlobalSettings): SettingsDraft {
     autoReloadAccountMaxStarts: normalizeAutoReloadAccountMaxStarts(
       settings.autoReloadAccountMaxStarts,
     ),
+    columnSuspendEnabled: settings.columnSuspendEnabled ?? false,
     columnScale: settings.columnScale ?? "default",
     uiScale: settings.uiScale ?? "auto",
     language: normalizeLanguageSetting(settings.language),
@@ -205,6 +207,7 @@ export function toGlobalSettingsPatch(
     autoReloadAccountMaxStarts: normalizeAutoReloadAccountMaxStarts(
       draft.autoReloadAccountMaxStarts,
     ),
+    columnSuspendEnabled: draft.columnSuspendEnabled,
     language: draft.language,
     useXAppForCompose: draft.useXAppForCompose,
     mobileSwipeAreaEnabled: draft.mobileSwipeAreaEnabled,

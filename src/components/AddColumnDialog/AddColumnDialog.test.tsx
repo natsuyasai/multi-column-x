@@ -53,6 +53,7 @@ const mockGlobalSettings: GlobalSettings = {
   autoReloadSkipWhenMinimized: true,
   autoReloadSkipHiddenColumns: false,
   autoReloadAccountMaxStarts: 4,
+  columnSuspendEnabled: false,
   columnScale: "default",
   uiScale: "auto",
   language: "auto",

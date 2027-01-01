@@ -5,6 +5,7 @@
 import React, { useMemo } from "react";
 import styles from "@/App.module.scss";
 import { ColumnHeader } from "@/components/ColumnHeader/ColumnHeader";
+import { ColumnSuspendPlaceholders } from "@/components/ColumnSuspendPlaceholder/ColumnSuspendPlaceholder";
 import type { ColumnBounds } from "@/lib/gridLayout";
 import { getHeaderHeight } from "@/lib/gridLayout";
 import { isExternalColumn } from "@/services/externalColumn";
@@ -76,6 +77,8 @@ interface AppColumnAreaProps extends DesktopColumnHeadersProps {
   containerRef: React.Ref<HTMLDivElement>;
   scrollbarRef: React.RefObject<HTMLDivElement | null>;
   onScrollbarScroll: React.UIEventHandler<HTMLDivElement>;
+  /** 開き直しに失敗したカラムを、もう一度開く */
+  onWake: (columnId: string) => Promise<void>;
 }
 
 export const AppColumnArea: React.FC<AppColumnAreaProps> = ({
@@ -83,9 +86,10 @@ export const AppColumnArea: React.FC<AppColumnAreaProps> = ({
   containerRef,
   scrollbarRef,
   onScrollbarScroll,
+  onWake,
   ...headerProps
 }) => {
-  const { columnBounds } = headerProps;
+  const { columns, columnBounds, topBarHeight } = headerProps;
   const scrollbarWidth = useMemo(() => {
     const scrollLeft = scrollbarRef.current?.scrollLeft ?? 0;
     return Object.values(columnBounds).reduce(
@@ -97,6 +101,14 @@ export const AppColumnArea: React.FC<AppColumnAreaProps> = ({
   return (
     <div className={styles.appContent} ref={containerRef}>
       {!isMobile && <DesktopColumnHeaders {...headerProps} />}
+      {!isMobile && (
+        <ColumnSuspendPlaceholders
+          columns={columns}
+          columnBounds={columnBounds}
+          topBarHeight={topBarHeight}
+          onWake={onWake}
+        />
+      )}
 
       <div className={styles.webviewArea} />
 

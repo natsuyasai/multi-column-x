@@ -35,6 +35,8 @@
     "submit": "追加"
   },
   "header": {
+    "suspended": "休止中",
+    "suspendedTitle": "休止中（画面の外にあるためページを閉じています）",
     "clearUnread": "未読をクリア",
     "unread": "未読あり",
     "nextReload": "次の自動更新まで",
@@ -51,6 +53,13 @@
     "reloadPage": "ページを再読み込み",
     "settings": "設定",
     "close": "カラムを閉じる"
+  },
+  "suspend": {
+    "suspended": "休止中",
+    "suspendedHint": "画面に入ると読み込み直します。",
+    "waking": "読み込み中…",
+    "failed": "ページを開けませんでした。",
+    "retry": "もう一度開く"
   },
   "notice": {
     "addFailedTitle": "カラムの追加",

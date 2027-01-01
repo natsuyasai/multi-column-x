@@ -28,10 +28,11 @@ interface SectionProps {
 
 /** 自動更新の動作（更新タイミング・見送る条件）。各見送り条件は ON = 自動更新を止める */
 export const AutoReloadSettingsSection: React.FC<
-  SectionProps & { isMobile: boolean }
-> = ({ draft, set, isMobile }) => {
+  SectionProps & { isMobile: boolean; isLinux: boolean }
+> = ({ draft, set, isMobile, isLinux }) => {
   const { t, i18n } = useTranslation();
   const accountMaxStartsHintId = useId();
+  const suspendHintId = useId();
   return (
     <section className={styles.section}>
       <h3 className={styles.sectionTitle}>{t("settings:autoReload.title")}</h3>
@@ -134,6 +135,22 @@ export const AutoReloadSettingsSection: React.FC<
         {t("settings:autoReload.skip.hidden")}
       </label>
       <p className={styles.hint}>{t("settings:autoReload.skip.hint")}</p>
+      {isLinux && !isMobile && (
+        <>
+          <label className={styles.checkLabel}>
+            <input
+              type="checkbox"
+              checked={draft.columnSuspendEnabled}
+              aria-describedby={suspendHintId}
+              onChange={(e) => set("columnSuspendEnabled", e.target.checked)}
+            />
+            {t("settings:autoReload.suspend.label")}
+          </label>
+          <p id={suspendHintId} className={styles.hint}>
+            {t("settings:autoReload.suspend.hint")}
+          </p>
+        </>
+      )}
     </section>
   );
 };

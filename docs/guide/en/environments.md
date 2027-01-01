@@ -40,6 +40,7 @@ See [Installation](./install) and [Updating the App](./update) for details.
 | Specifying column width (px)                         |    ○    |   ○   |   －    | On Android, columns fit the screen width   |
 | External URL columns                                 |    ○    |   ○   |    ○    |                                            |
 | Desktop notifications for new posts (column setting) |    ○    |   ○   |    ×    | Notifications are not available on Android |
+| Suspending off-screen columns (saves memory)         |    ×    |   ○   |    ×    | [Columns](./columns#column-suspend)        |
 
 ## Popups and posting
 
