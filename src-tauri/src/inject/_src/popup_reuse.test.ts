@@ -525,16 +525,36 @@ describe("使い回せない状態で閉じたポップアップは保持しな�
     expect(reuse().onHidden()).toBe(true);
   });
 
-  it("ページの読み込みが終わっていなければ保持しない", () => {
+  it("読み込み中でも、返信の入力途中なら待たずに保持しない", () => {
     readyState = "interactive";
+    viewer().insertAdjacentHTML("beforeend", "<textarea>返信</textarea>");
 
     expect(reuse().onHidden()).toBe(false);
   });
 
-  it("本文がまだ表示されていなければ保持しない", () => {
+  it("読み込みが終わっていないポップアップは、終わると使えるようになる", () => {
+    readyState = "interactive";
+    expect(reuse().onHidden()).toBe("loading");
+
+    readyState = "complete";
+    expect(reuse().onHidden()).toBe(true);
+  });
+
+  it("本文がまだ表示されていない間は、読み込み中として扱う", () => {
     document.body.innerHTML = "";
 
-    expect(reuse().onHidden()).toBe(false);
+    expect(reuse().onHidden()).toBe("loading");
+  });
+
+  it("読み込みが終わるのを待つ間に始まった動画はすぐに止める", () => {
+    readyState = "interactive";
+    reuse().onHidden();
+    const video = addVideo("a.mp4");
+    pauseMock.mockClear();
+
+    video.dispatchEvent(new Event("play"));
+
+    expect(pauseMock.mock.contexts).toContain(video);
   });
 });
 
