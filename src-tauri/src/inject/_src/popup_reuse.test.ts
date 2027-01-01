@@ -9,6 +9,8 @@ const PHOTO_B = "https://x.com/user/status/2/photo/1";
 const VIDEO_A = "https://x.com/user/status/1/video/1";
 const VIDEO_B = "https://x.com/user/status/2/video/1";
 const STORAGE_KEY = "mcx-popup-target";
+const PREVIEW_A = "https://pbs.twimg.com/media/previewA?format=jpg&name=small";
+const PREVIEW_B = "https://pbs.twimg.com/media/previewB?format=jpg&name=small";
 
 const added: Array<Parameters<Document["addEventListener"]>> = [];
 const reload = vi.fn();
@@ -142,6 +144,7 @@ afterEach(() => {
   delete window.__mcxPopupReuse;
   delete window.__mcxPopupVideoAutoplay;
   delete window.__mcxTargetHref;
+  delete window.__mcxPopupPreviewImage;
 });
 
 describe("対象が表示されるまで読み込み中の印で前回の内容を隠す", () => {
@@ -152,7 +155,7 @@ describe("対象が表示されるまで読み込み中の印で前回の内容�
   });
 
   it("前回の内容が残る間は印で隠れ、対象の画像が表示されると印は消える", async () => {
-    reuse().open(PHOTO_B);
+    reuse().open({ href: PHOTO_B, previewImage: null });
     await wait(500);
     expect(cover()?.getAttribute("role")).toBe("status");
     expect(cover()?.textContent).toBe("読み込み中");
@@ -165,7 +168,7 @@ describe("対象が表示されるまで読み込み中の印で前回の内容�
   it("切り替えた時点で印が無くても出し直す", () => {
     cover()?.remove();
 
-    reuse().open(PHOTO_B);
+    reuse().open({ href: PHOTO_B, previewImage: null });
 
     expect(cover()).not.toBeNull();
   });
@@ -174,7 +177,7 @@ describe("対象が表示されるまで読み込み中の印で前回の内容�
     const popped = vi.fn(() => location.pathname);
     window.addEventListener("popstate", popped, { once: true });
 
-    reuse().open(PHOTO_B);
+    reuse().open({ href: PHOTO_B, previewImage: null });
 
     expect(popped).toHaveReturnedWith("/user/status/2/photo/1");
     expect(window.__mcxTargetHref).toBe(PHOTO_B);
@@ -182,7 +185,7 @@ describe("対象が表示されるまで読み込み中の印で前回の内容�
 
   it("前回と同じ要素でも中身が差し替われば印は消える", async () => {
     const image = document.querySelector("img") as HTMLImageElement;
-    reuse().open(PHOTO_B);
+    reuse().open({ href: PHOTO_B, previewImage: null });
     setSource(image, "b.jpg");
     await wait(50);
 
@@ -190,7 +193,7 @@ describe("対象が表示されるまで読み込み中の印で前回の内容�
   });
 
   it("読み込みが終わっていない画像や小さい画像では印は消えない", async () => {
-    reuse().open(PHOTO_B);
+    reuse().open({ href: PHOTO_B, previewImage: null });
     addImage("b.jpg", { loaded: false });
     addImage("icon.jpg", { width: 250, height: 250 });
     await wait(500);
@@ -199,7 +202,7 @@ describe("対象が表示されるまで読み込み中の印で前回の内容�
   });
 
   it("幅が狭い縦長の画像でも、表示されると印は消える", async () => {
-    reuse().open(PHOTO_B);
+    reuse().open({ href: PHOTO_B, previewImage: null });
     addImage("b.jpg", { width: 180, height: 700 });
     await wait(100);
 
@@ -208,7 +211,10 @@ describe("対象が表示されるまで読み込み中の印で前回の内容�
 
   it("画面の外にあった隣の画像が表示されると印は消える", async () => {
     const neighbor = addImage("a2.jpg", { left: 2000 });
-    reuse().open("https://x.com/user/status/1/photo/2");
+    reuse().open({
+      href: "https://x.com/user/status/1/photo/2",
+      previewImage: null,
+    });
     await wait(500);
     expect(cover()).not.toBeNull();
 
@@ -218,7 +224,7 @@ describe("対象が表示されるまで読み込み中の印で前回の内容�
   });
 
   it("前回と同じ対象を開いた場合は残っている内容で印が消える", async () => {
-    reuse().open(PHOTO_A);
+    reuse().open({ href: PHOTO_A, previewImage: null });
     await wait(50);
 
     expect(cover()).toBeNull();
@@ -235,7 +241,7 @@ describe("画像で開いたポップアップを動画で使うと自動再生�
       video = addVideo("b.mp4");
     });
 
-    reuse().open(VIDEO_B);
+    reuse().open({ href: VIDEO_B, previewImage: null });
     await wait(50);
 
     expect(playedElements()).toEqual([video]);
@@ -249,7 +255,7 @@ describe("画像で開いたポップアップを動画で使うと自動再生�
     reuse().onHidden();
     playMock.mockClear();
 
-    reuse().open(VIDEO_B);
+    reuse().open({ href: VIDEO_B, previewImage: null });
     await wait(100);
     expect(playMock).not.toHaveBeenCalled();
     expect(cover()).not.toBeNull();
@@ -280,7 +286,7 @@ describe("切り替え前の再生ボタン", () => {
     };
     const old = addPlayButton();
 
-    reuse().open(VIDEO_B);
+    reuse().open({ href: VIDEO_B, previewImage: null });
     await wait(2000);
     expect(old.clicked).not.toHaveBeenCalled();
 
@@ -301,7 +307,7 @@ describe("動画で開いたポップアップを画像で使うと動画の自�
       addVideo("b.mp4");
     });
 
-    reuse().open(PHOTO_B);
+    reuse().open({ href: PHOTO_B, previewImage: null });
     await wait(2000);
 
     expect(playMock).not.toHaveBeenCalled();
@@ -329,7 +335,7 @@ describe("閉じると動画と音声が止まり、保持中に再生が始ま�
     expect(pauseMock.mock.contexts).toEqual([video]);
 
     pauseMock.mockClear();
-    reuse().open(PHOTO_B);
+    reuse().open({ href: PHOTO_B, previewImage: null });
     video.dispatchEvent(new Event("play"));
     expect(pauseMock).not.toHaveBeenCalled();
   });
@@ -391,7 +397,7 @@ describe("10 秒以内に表示されなければ対象のページを読み込�
     await loadPage(PHOTO_A);
     addImage("a.jpg");
     reuse().onHidden();
-    reuse().open(PHOTO_B);
+    reuse().open({ href: PHOTO_B, previewImage: null });
   });
 
   it("10 秒たつと印を外して読み込み直す", async () => {
@@ -421,8 +427,8 @@ describe("10 秒以内に表示されなければ対象のページを読み込�
 
   it("続けて開き直すと 10 秒は最後に開いた時から数える", async () => {
     await wait(9000);
-    reuse().open(PHOTO_A);
-    reuse().open(PHOTO_B);
+    reuse().open({ href: PHOTO_A, previewImage: null });
+    reuse().open({ href: PHOTO_B, previewImage: null });
     await wait(9000);
 
     expect(reload).not.toHaveBeenCalled();
@@ -432,9 +438,9 @@ describe("10 秒以内に表示されなければ対象のページを読み込�
 describe("読み込み直した後は前回ではなく今回の画像・動画を開く", () => {
   it("画像 A で作られたページが読み込み直されると画像 B が対象になる", async () => {
     await loadPage(PHOTO_A);
-    reuse().open(PHOTO_B);
+    reuse().open({ href: PHOTO_B, previewImage: null });
     reuse().onHidden();
-    reuse().open(PHOTO_B);
+    reuse().open({ href: PHOTO_B, previewImage: null });
 
     // 読み込み直すと起動スクリプトは最初の対象を再び設定する
     await loadPage(PHOTO_A);
@@ -549,5 +555,301 @@ describe("使い回せない状態で閉じたポップアップは保持しな�
     video.dispatchEvent(new Event("play"));
 
     expect(pauseMock.mock.contexts).toContain(video);
+  });
+});
+
+describe("クリックした画像の先出し", () => {
+  let images: HTMLImageElement[];
+
+  beforeEach(() => {
+    // 覆いは body の外に付くので、前のテストの分を取り除く
+    cover()?.remove();
+    images = [];
+    // jsdom は画像を取得しないため、作られた画像を控えて読み込みの結果をテストから起こす
+    vi.stubGlobal("Image", function () {
+      const image = document.createElement("img");
+      images.push(image);
+      return image;
+    });
+  });
+
+  const preview = () => cover()?.querySelector("img") ?? null;
+  const loadImage = (index = images.length - 1) =>
+    images[index].dispatchEvent(new Event("load"));
+  const failImage = () =>
+    images[images.length - 1].dispatchEvent(new Event("error"));
+
+  async function openFresh(
+    image: string,
+    href: string = PHOTO_A,
+  ): Promise<void> {
+    window.__mcxPopupPreviewImage = image;
+    await loadPage(href);
+  }
+
+  async function keptPage(): Promise<void> {
+    await loadPage(PHOTO_A);
+    addImage("a.jpg");
+    reuse().onHidden();
+  }
+
+  function click(element: Element): MouseEvent {
+    const event = new MouseEvent("click", { bubbles: true, cancelable: true });
+    element.dispatchEvent(event);
+    return event;
+  }
+
+  it("新しく開いたポップアップで画像が先に表示される", async () => {
+    await openFresh(PREVIEW_A);
+    // 読み込みが終わるまでは X の画面を覆わない
+    expect(cover()).toBeNull();
+    expect(window.__mcxPopupPreviewImage).toBeUndefined();
+
+    loadImage();
+
+    expect(preview()?.getAttribute("src")).toBe(PREVIEW_A);
+    expect(preview()?.getAttribute("alt")).toBe("");
+    expect(preview()?.draggable).toBe(false);
+    expect(cover()?.getAttribute("role")).toBe("status");
+    expect(cover()?.textContent).toBe("読み込み中");
+  });
+
+  it("使い回したポップアップで画像が先に表示される", async () => {
+    await keptPage();
+
+    reuse().open({ href: PHOTO_B, previewImage: PREVIEW_B });
+    // 読み込みを待たずに前回の内容を覆う
+    expect(cover()).not.toBeNull();
+    expect(preview()).toBeNull();
+    loadImage();
+
+    expect(preview()?.getAttribute("src")).toBe(PREVIEW_B);
+    expect(cover()?.textContent).toBe("読み込み中");
+  });
+
+  it("ページの準備前に開いても準備後に画像が表示される", async () => {
+    const root = vi
+      .spyOn(document, "documentElement", "get")
+      .mockReturnValue(null as unknown as HTMLElement);
+    await openFresh(PREVIEW_A);
+    loadImage();
+    await wait(100);
+    expect(cover()).toBeNull();
+
+    root.mockRestore();
+    await wait(50);
+
+    expect(preview()?.getAttribute("src")).toBe(PREVIEW_A);
+  });
+
+  it("ページの本文ができると覆いの背景色を合わせる", async () => {
+    await openFresh(PREVIEW_A);
+    loadImage();
+    expect(cover()?.style.backgroundColor).toBe("rgb(0, 0, 0)");
+
+    document.body.style.backgroundColor = "rgb(21, 32, 43)";
+    await wait(50);
+
+    expect(cover()?.style.backgroundColor).toBe("rgb(21, 32, 43)");
+    document.body.style.backgroundColor = "";
+  });
+
+  it.each([
+    ["画像", () => addImage("a.jpg")],
+    ["縦長の画像", () => addImage("a.jpg", { width: 180, height: 700 })],
+    ["動画の静止画", () => addVideo("a.mp4", { readyState: 2 })],
+  ])("対象が表示されると先出しが終わる（%s）", async (_name, showTarget) => {
+    await openFresh(PREVIEW_A);
+    loadImage();
+    await wait(500);
+    expect(preview()).not.toBeNull();
+
+    showTarget();
+    await wait(50);
+    expect(cover()).toBeNull();
+
+    await wait(20000);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("画像を読み込めた時点で対象が表示されていれば、覆わない", async () => {
+    await openFresh(PREVIEW_A);
+    addImage("a.jpg");
+
+    loadImage();
+
+    expect(cover()).toBeNull();
+  });
+
+  it("対象が表示された後に画像を読み込めても、覆わない", async () => {
+    await openFresh(PREVIEW_A);
+    const target = addImage("a.jpg");
+    await wait(50);
+    target.remove();
+
+    loadImage();
+    await wait(100);
+
+    expect(cover()).toBeNull();
+  });
+
+  it("先出しした画像をクリックすると X の画面が見える", async () => {
+    await keptPage();
+    reuse().open({ href: PHOTO_B, previewImage: PREVIEW_B });
+    loadImage();
+    const reachedDocument = vi.fn();
+    document.addEventListener("click", reachedDocument);
+
+    const event = click(preview() as HTMLImageElement);
+
+    expect(cover()).toBeNull();
+    expect(event.defaultPrevented).toBe(true);
+    expect(reachedDocument).not.toHaveBeenCalled();
+    await wait(20000);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("画像の無い印だけの覆いはクリックしても消えない", async () => {
+    await keptPage();
+    reuse().open({ href: PHOTO_B, previewImage: null });
+
+    click(cover() as HTMLElement);
+
+    expect(cover()).not.toBeNull();
+    await wait(10000);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("新しく開いたポップアップは 10 秒で先出しを終え、読み込み直さない", async () => {
+    await openFresh(PREVIEW_A);
+    loadImage();
+    await wait(9999);
+    expect(preview()).not.toBeNull();
+
+    await wait(1);
+
+    expect(cover()).toBeNull();
+    await wait(20000);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("10 秒を過ぎてから画像を読み込めても、覆わない", async () => {
+    await openFresh(PREVIEW_A);
+    await wait(10000);
+
+    loadImage();
+    await wait(100);
+
+    expect(cover()).toBeNull();
+  });
+
+  it("使い回したポップアップは 10 秒で先出しを終え、読み込み直す", async () => {
+    await keptPage();
+    reuse().open({ href: PHOTO_B, previewImage: PREVIEW_B });
+    loadImage();
+
+    await wait(10000);
+
+    expect(cover()).toBeNull();
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("閉じた後に別の対象を開いても前回の画像は見えない", async () => {
+    await openFresh(PREVIEW_A);
+    loadImage();
+
+    reuse().onHidden();
+    expect(preview()).toBeNull();
+    reuse().open({ href: PHOTO_B, previewImage: null });
+
+    expect(preview()).toBeNull();
+    expect(cover()?.textContent).toBe("読み込み中");
+  });
+
+  it.each([
+    ["閉じる", () => reuse().onHidden()],
+    ["開き直す", () => reuse().open({ href: PHOTO_B, previewImage: null })],
+  ])("読み込み中に%sと、前の画像は後から出ない", async (_name, cancel) => {
+    await keptPage();
+    reuse().open({ href: PHOTO_B, previewImage: PREVIEW_A });
+
+    cancel();
+    loadImage();
+    await wait(100);
+
+    expect(preview()).toBeNull();
+  });
+
+  it("開き直しに画像があっても、読み込めるまで前の画像は残らない", async () => {
+    await keptPage();
+    reuse().open({ href: PHOTO_B, previewImage: PREVIEW_A });
+    loadImage();
+
+    reuse().open({ href: PHOTO_A, previewImage: PREVIEW_B });
+
+    expect(preview()).toBeNull();
+    loadImage();
+    expect(cover()?.querySelectorAll("img")).toHaveLength(1);
+    expect(preview()?.getAttribute("src")).toBe(PREVIEW_B);
+  });
+
+  it("読み込み直されても先出しした画像は再び表示されない", async () => {
+    await openFresh(PREVIEW_A);
+    loadImage();
+    document.getElementById("mcx-popup-reuse-cover")?.remove();
+
+    // 読み込み直すと起動スクリプトは同じ画像を再び渡す
+    await openFresh(PREVIEW_A);
+
+    expect(images).toHaveLength(1);
+    expect(window.__mcxPopupPreviewImage).toBeUndefined();
+    expect(cover()).toBeNull();
+  });
+
+  it("使い回したポップアップが読み込み直されても、起動時の画像は表示しない", async () => {
+    await loadPage(PHOTO_A);
+    reuse().open({ href: PHOTO_B, previewImage: null });
+
+    await openFresh(PREVIEW_A);
+
+    expect(images).toHaveLength(0);
+  });
+
+  it("X 以外のページでは先出ししない", async () => {
+    vi.stubGlobal("location", new URL("https://example.com/"));
+
+    await openFresh(PREVIEW_A);
+
+    expect(images).toHaveLength(0);
+    expect(window.__mcxPopupPreviewImage).toBeUndefined();
+  });
+
+  it("新しく開いた場合に画像の取得に失敗すると X の画面がそのまま見える", async () => {
+    await openFresh(PREVIEW_A);
+    expect(images).toHaveLength(1);
+
+    failImage();
+    await wait(500);
+
+    expect(cover()).toBeNull();
+  });
+
+  it("使い回した場合に画像の取得に失敗すると読み込み中の印だけが表示される", async () => {
+    await keptPage();
+    reuse().open({ href: PHOTO_B, previewImage: PREVIEW_B });
+
+    failImage();
+    await wait(500);
+
+    expect(preview()).toBeNull();
+    expect(cover()?.textContent).toBe("読み込み中");
+  });
+
+  it("先出しする画像を渡されなければ（Linux 以外など）先出ししない", async () => {
+    await loadPage(PHOTO_A);
+    await wait(500);
+
+    expect(images).toHaveLength(0);
+    expect(cover()).toBeNull();
   });
 });

@@ -300,8 +300,27 @@ fn page_settings_hash(init_script: &str) -> u64 {
 
 /// いまの設定で画像・動画のポップアップを作る場合の前提。
 pub(super) fn media_identity(app: &AppHandle, account_id: &str, data_dir: &Path) -> PopupIdentity {
-    let script =
-        super::popup::build_popup_init(app, labels::POPUP_PREFIX, account_id, "", true).init_script;
+    popup_identity(account_id, data_dir, |target_href, preview_image| {
+        super::popup::build_popup_init(
+            app,
+            labels::POPUP_PREFIX,
+            account_id,
+            target_href,
+            true,
+            preview_image,
+        )
+        .init_script
+    })
+}
+
+/// 起動スクリプトの組み立て方 `build_script`（引数は移動先と先出しの画像）から前提を作る（純粋関数）。
+/// 開くたびに変わる移動先と画像は、空にして組み立てる（違っていても使い回せる）。
+fn popup_identity(
+    account_id: &str,
+    data_dir: &Path,
+    build_script: impl FnOnce(&str, Option<&str>) -> String,
+) -> PopupIdentity {
+    let script = build_script("", None);
     PopupIdentity {
         account_id: account_id.to_string(),
         data_dir: data_dir.to_path_buf(),
@@ -466,7 +485,12 @@ fn ask_page(
 }
 
 /// 保持しているポップアップで `url` を開けたら `true`。使えないものは破棄して `false`（新しく作る）。
-pub(super) fn reuse(app: &AppHandle, identity: &PopupIdentity, url: &str) -> bool {
+pub(super) fn reuse(
+    app: &AppHandle,
+    identity: &PopupIdentity,
+    url: &str,
+    preview_image: Option<&str>,
+) -> bool {
     let plan = keeper(app).plan_open(identity);
     let label = match plan {
         OpenPlan::Reuse { label } => label,
@@ -475,7 +499,7 @@ pub(super) fn reuse(app: &AppHandle, identity: &PopupIdentity, url: &str) -> boo
             return false;
         }
     };
-    match show_kept(app, &label, &identity.account_id, url) {
+    match show_kept(app, &label, &identity.account_id, url, preview_image) {
         Ok(()) => true,
         Err(e) => {
             log::warn!("failed to reuse a popup: {e}");
@@ -491,12 +515,37 @@ pub(super) fn reuse(app: &AppHandle, identity: &PopupIdentity, url: &str) -> boo
     }
 }
 
+/// 使い回すページに渡す、次に開く対象。
+#[derive(serde::Serialize)]
+struct ReuseTarget<'a> {
+    href: &'a str,
+    #[serde(rename = "previewImage")]
+    preview_image: Option<&'a str>,
+}
+
+/// 保持しているページに次の対象を開かせるスクリプト（純粋関数）。
+fn reuse_script(url: &str, preview_image: Option<&str>) -> Result<String, String> {
+    super::page_notification_script(
+        "__mcxPopupReuse.open",
+        &ReuseTarget {
+            href: url,
+            preview_image,
+        },
+    )
+}
+
 /// ページに移動先を渡し、位置とサイズを当てて前面に出す。
-fn show_kept(app: &AppHandle, label: &str, account_id: &str, url: &str) -> Result<(), String> {
+fn show_kept(
+    app: &AppHandle,
+    label: &str,
+    account_id: &str,
+    url: &str,
+    preview_image: Option<&str>,
+) -> Result<(), String> {
     let window = app
         .get_webview_window(label)
         .ok_or_else(|| "the kept popup window is missing".to_string())?;
-    let script = super::page_notification_script("__mcxPopupReuse.open", &url)?;
+    let script = reuse_script(url, preview_image)?;
     super::popup::open_recording_account(&app.state::<AppState>(), label, account_id, || {
         window.eval(script).map_err(|e| e.to_string())
     })?;
@@ -603,6 +652,66 @@ mod tests {
         OpenPlan::Reuse {
             label: label.to_string(),
         }
+    }
+
+    /// 起動スクリプトに移動先と画像をそのまま入れる組み立て方で、前提を作る。
+    fn 組み立てた前提(account_id: &str) -> PopupIdentity {
+        popup_identity(
+            account_id,
+            Path::new("/data"),
+            |target_href, preview_image| {
+                crate::inject::build_popup_init_script(
+                    "[]",
+                    account_id,
+                    target_href,
+                    true,
+                    "ja",
+                    true,
+                    preview_image,
+                )
+            },
+        )
+    }
+
+    #[test]
+    fn 使い回しの前提は移動先と先出しの画像を空にして組み立てる() {
+        let mut passed = None;
+
+        popup_identity("a", Path::new("/data"), |target_href, preview_image| {
+            passed = Some((target_href.to_string(), preview_image.map(str::to_string)));
+            String::new()
+        });
+
+        assert_eq!(passed, Some((String::new(), None)));
+    }
+
+    #[test]
+    fn 先出しする画像が違っても使い回せる() {
+        let mut keeper = PopupKeeper::default();
+        keeper.register("popup-1", 組み立てた前提("a"));
+        let generation = 閉じる(&mut keeper, "popup-1").keep.expect("保持される");
+        keeper.confirm("popup-1", generation, true);
+
+        assert_eq!(keeper.plan_open(&組み立てた前提("a")), 再利用("popup-1"));
+    }
+
+    #[test]
+    fn 使い回すページには移動先と先出しの画像をオブジェクトで渡す() {
+        let script = reuse_script(X_URL, Some("https://pbs.twimg.com/media/b")).expect("組み立て");
+
+        assert_eq!(
+            script,
+            format!(
+                "window.__mcxPopupReuse.open&&window.__mcxPopupReuse.open({{\"href\":\"{X_URL}\",\"previewImage\":\"https://pbs.twimg.com/media/b\"}});"
+            )
+        );
+    }
+
+    #[test]
+    fn 先出しする画像が無ければ使い回すページにはnullを渡す() {
+        let script = reuse_script(X_URL, None).expect("組み立て");
+
+        assert!(script.contains(r#""previewImage":null"#));
     }
 
     #[test]
@@ -826,8 +935,9 @@ mod tests {
         language: &str,
         media_preview: bool,
     ) -> u64 {
-        let mut script =
-            crate::inject::build_popup_init_script(accounts, "a", "", esc_close, language, true);
+        let mut script = crate::inject::build_popup_init_script(
+            accounts, "a", "", esc_close, language, true, None,
+        );
         script.push_str(&crate::inject::popup_media_preview_script(
             labels::POPUP_PREFIX,
             media_preview,

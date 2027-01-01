@@ -64,7 +64,7 @@ pub(super) fn create_compose_window(
     let PopupInit {
         label: compose_label,
         init_script: popup_init,
-    } = build_popup_init(app, labels::COMPOSE_PREFIX, account_id, "", false);
+    } = build_popup_init(app, labels::COMPOSE_PREFIX, account_id, "", false, None);
 
     let builder = account_webview_window(
         app,
@@ -185,7 +185,7 @@ pub async fn open_compose_window(
     let PopupInit {
         label: compose_label,
         init_script: popup_init,
-    } = build_popup_init(&app, labels::COMPOSE_PREFIX, &accountId, "", false);
+    } = build_popup_init(&app, labels::COMPOSE_PREFIX, &accountId, "", false, None);
 
     #[cfg(target_os = "android")]
     {
