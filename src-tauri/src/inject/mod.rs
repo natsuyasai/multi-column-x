@@ -27,6 +27,8 @@ pub struct InitScriptParams<'a> {
     pub api_rate_limit_monitor_enabled: bool,
     /// Linux のときだけ true（WebKitGTK で ASCII が絵文字フォントで描かれるのを防ぐ）。
     pub emoji_font_fix_enabled: bool,
+    /// Linux のときだけ true（読み込み中の仮表示の光る帯が、待機中も CPU を使い続けるのを防ぐ）。
+    pub skeleton_shimmer_stop_enabled: bool,
     pub image_popup_enabled: bool,
     pub video_popup_enabled: bool,
     pub media_preview_enabled: bool,
@@ -257,6 +259,10 @@ fn script_parts(params: &InitScriptParams) -> Vec<Cow<'static, str>> {
         Cow::Borrowed(media_preview),
         Cow::Borrowed(api_rate_limit_monitor),
         Cow::Borrowed(emoji_font_fix_script(params.emoji_font_fix_enabled)),
+        Cow::Borrowed(include_if(
+            params.skeleton_shimmer_stop_enabled,
+            SKELETON_SHIMMER_STOP,
+        )),
     ]
 }
 
@@ -293,6 +299,18 @@ pub fn emoji_font_fix_script(enabled: bool) -> &'static str {
 /// `isXHostname`（popup_toolbar.ts）・`is_x_hostname`（commands/webview/popup.rs）と同じホストを対象にする。
 const IS_X_PAGE: &str =
     r#"location.protocol==="https:"&&/^(?:.+\.)?(?:x|twitter)\.com$/.test(location.hostname)"#;
+
+/// Linux で、X の読み込み中の仮表示に流れる光の帯を消すスクリプト。
+const SKELETON_SHIMMER_STOP: &str = include_str!("skeleton_shimmer_stop.js");
+
+/// ポップアップと投稿ウィンドウの起動スクリプトに足す、光の帯を消す断片。`enabled` が false なら空文字列。
+/// リンクのポップアップは外部サイトも開くため、X のページでだけ動かす（カラムは `only_on_x_pages` が判定する）。
+pub fn popup_skeleton_shimmer_stop_script(enabled: bool) -> String {
+    if !enabled {
+        return String::new();
+    }
+    format!("\n;if({IS_X_PAGE}){{\n{SKELETON_SHIMMER_STOP}\n}}")
+}
 
 /// X 以外のページで動かす最小限のスクリプト（カスタム CSS だけ）。
 ///
@@ -564,6 +582,7 @@ mod tests {
             hide_grok_button_enabled: false,
             api_rate_limit_monitor_enabled: true,
             emoji_font_fix_enabled: false,
+            skeleton_shimmer_stop_enabled: false,
             image_popup_enabled: true,
             video_popup_enabled: true,
             media_preview_enabled: false,
@@ -1208,6 +1227,41 @@ mod tests {
         params.minimal_injection = true;
         params.emoji_font_fix_enabled = true;
         assert!(!build_init_script(&params).contains(EMOJI_FONT_FIX_MARKER));
+    }
+
+    const SHIMMER_STOP_MARKER: &str = "multi-column-x-skeleton-shimmer-stop";
+
+    #[test]
+    fn linuxのカラムでは光の帯を止める指定が入る() {
+        let mut params = default_params();
+        params.skeleton_shimmer_stop_enabled = true;
+        assert!(build_init_script(&params).contains(SHIMMER_STOP_MARKER));
+    }
+
+    #[test]
+    fn linuxのポップアップと投稿ウィンドウでも光の帯を止める指定が入る() {
+        assert!(popup_skeleton_shimmer_stop_script(true).contains(SHIMMER_STOP_MARKER));
+    }
+
+    #[test]
+    fn linux以外では光の帯を止める指定が入らない() {
+        assert!(!build_init_script(&default_params()).contains(SHIMMER_STOP_MARKER));
+        assert_eq!(popup_skeleton_shimmer_stop_script(false), "");
+    }
+
+    #[test]
+    fn 外部サイトのカラムとポップアップには光の帯を止める指定が入らない() {
+        let mut params = default_params();
+        params.skeleton_shimmer_stop_enabled = true;
+        params.minimal_injection = true;
+        assert!(!build_init_script(&params).contains(SHIMMER_STOP_MARKER));
+
+        // ポップアップは同じ起動スクリプトで外部サイトも開くため、X のページかを実行時に判定して囲む
+        let popup = popup_skeleton_shimmer_stop_script(true);
+        let guard = format!("if({IS_X_PAGE}){{");
+        let guard_end = popup.find(&guard).expect("X のページの判定がある") + guard.len();
+        assert!(popup.find(SHIMMER_STOP_MARKER).expect("指定がある") > guard_end);
+        assert!(popup.trim_end().ends_with('}'));
     }
 
     #[test]

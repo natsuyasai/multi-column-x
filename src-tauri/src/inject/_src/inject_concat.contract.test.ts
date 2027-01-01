@@ -36,6 +36,7 @@ const CONCAT_TARGETS = [
   "media_preview",
   "api_rate_limit_monitor",
   "emoji_font_fix",
+  "skeleton_shimmer_stop",
 ];
 
 // mod.rs の build_popup_init_script / popup_media_preview_script / compose_window_script が連結する対象
@@ -52,6 +53,7 @@ const POPUP_CONCAT_TARGETS = [
   "compose_spotlight",
   "compose_window",
   "safe_area_reset",
+  "skeleton_shimmer_stop",
 ];
 
 const built = import.meta.glob("../*.js", {
