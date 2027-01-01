@@ -79,6 +79,8 @@ pub mod globals {
     pub const MCX_CURRENT_ACCOUNT_ID: &str = "__mcxCurrentAccountId";
     /// ポップアップ WebView に注入されるターゲット href
     pub const MCX_TARGET_HREF: &str = "__mcxTargetHref";
+    /// 新しく開くポップアップに注入される、ページより先に表示する画像の URL（Linux のみ）
+    pub const MCX_POPUP_PREVIEW_IMAGE: &str = "__mcxPopupPreviewImage";
     /// ポップアップ WebView に注入される Esc 閉じる設定
     pub const MCX_ESC_CLOSE_ENABLED: &str = "__mcxEscCloseEnabled";
     /// カラム／ポップアップ WebView に注入される表示言語（"ja" | "en"）
@@ -179,6 +181,7 @@ mod tests {
             ("MCX_ACCOUNTS", globals::MCX_ACCOUNTS),
             ("MCX_CURRENT_ACCOUNT_ID", globals::MCX_CURRENT_ACCOUNT_ID),
             ("MCX_TARGET_HREF", globals::MCX_TARGET_HREF),
+            ("MCX_POPUP_PREVIEW_IMAGE", globals::MCX_POPUP_PREVIEW_IMAGE),
             ("MCX_ESC_CLOSE_ENABLED", globals::MCX_ESC_CLOSE_ENABLED),
             ("MCX_LANG", globals::MCX_LANG),
             ("MCX_I18N", globals::MCX_I18N),
@@ -216,6 +219,13 @@ mod tests {
                 "inject に {name} の定義が無い"
             );
         }
+    }
+
+    /// Rust が起動スクリプトで渡す先出しの画像を、inject 側が同じ名前で読むことを検証する。
+    #[test]
+    fn 先出しの画像の名前がinjectの読み取りと一致する() {
+        let source = include_str!("inject/_src/popup_reuse.ts");
+        assert!(source.contains(globals::MCX_POPUP_PREVIEW_IMAGE));
     }
 
     /// fixture の全コマンド名が lib.rs の generate_handler! に登録されていることを
