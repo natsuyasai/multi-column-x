@@ -671,6 +671,50 @@ mod tests {
         assert!(!body.contains("destroy()"));
     }
 
+    /// `popup.rs` の本番コード（テストモジュールより前）。
+    fn ポップアップの本番コード() -> &'static str {
+        include_str!("popup.rs")
+            .split("#[cfg(test)]\nmod tests")
+            .next()
+            .expect("split は必ず1要素以上を返す")
+    }
+
+    #[test]
+    fn アカウント切替では枠を含まない大きさと外側の左上の位置を引き継ぐ() {
+        // 外側サイズを控えると、新しいウィンドウの内側サイズになり、切替のたびに枠の分だけ大きくなる
+        let body = 関数本体(
+            ポップアップの本番コード(),
+            "async fn close_popup_capturing_bounds(",
+        );
+        assert!(body.contains("inner_size()"), "内側サイズを控えていない");
+        assert!(!body.contains("outer_size()"), "外側サイズを控えている");
+        assert!(
+            body.contains("outer_position()"),
+            "外側の左上の位置を控えていない"
+        );
+    }
+
+    #[test]
+    fn アカウント切替で引き継いだ位置と大きさは表示倍率で換算せずに適用される() {
+        // メインと倍率の違うモニターでずれないよう、非表示で作ってから物理 px で適用する
+        let code = ポップアップの本番コード();
+        let body = 関数本体(code, "fn build_switched_popup(");
+        assert!(body.contains("visible(false)"));
+        assert!(body.contains("popup_bounds::apply_restored("));
+        for body in [
+            body,
+            関数本体(code, "async fn switch_popup_session_window("),
+        ] {
+            assert!(!body.contains("scale_factor("), "表示倍率で換算している");
+        }
+    }
+
+    #[test]
+    fn アカウント切替で位置と大きさを取得できないときは既定の大きさで開く() {
+        let body = 関数本体(ポップアップの本番コード(), "fn build_switched_popup(");
+        assert!(body.contains("DEFAULT_POPUP_INNER_SIZE"));
+    }
+
     // ---- 記憶値の永続化の往復（ストアのマップ上） ----
 
     #[test]

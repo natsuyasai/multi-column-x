@@ -769,45 +769,47 @@ const POPUP_CLOSE_SETTLE_MS: u64 = 150;
 #[cfg(not(target_os = "android"))]
 const DEFAULT_POPUP_INNER_SIZE: (f64, f64) = (900.0, 700.0);
 
-/// 閉じる前のポップアップウィンドウの外側位置・サイズ（物理 px）。
-#[cfg(not(target_os = "android"))]
-type PopupBounds = (tauri::PhysicalPosition<i32>, tauri::PhysicalSize<u32>);
-
-/// 旧ポップアップの位置・サイズを控えて閉じ、破棄が済むまで少し待つ。
+/// 旧ポップアップの位置（外側の左上）・サイズ（内側）を控えて閉じ、破棄が済むまで少し待つ。
 /// ウィンドウが無い、または位置・サイズのどちらかが取得できないときは `None`。
 #[cfg(not(target_os = "android"))]
 async fn close_popup_capturing_bounds(
     app: &AppHandle,
     label: &str,
-) -> Result<Option<PopupBounds>, String> {
+) -> Result<Option<super::popup_bounds::PopupWindowBounds>, String> {
     let Some(window) = app.get_webview_window(label) else {
         return Ok(None);
     };
     let pos = window.outer_position().ok();
-    let size = window.outer_size().ok();
+    // 新しいウィンドウには内側サイズとして渡すため、枠を含むサイズを控えると切替のたびに枠の分だけ大きくなる
+    let size = window.inner_size().ok();
     window.close().map_err(|e| e.to_string())?;
     tokio::time::sleep(Duration::from_millis(POPUP_CLOSE_SETTLE_MS)).await;
-    Ok(pos.zip(size))
+    Ok(pos
+        .zip(size)
+        .map(|(pos, size)| super::popup_bounds::PopupWindowBounds {
+            x: pos.x,
+            y: pos.y,
+            width: size.width,
+            height: size.height,
+        }))
 }
 
-/// 控えておいた旧ウィンドウの位置・サイズ（物理 px）を新ウィンドウへ適用する。
-/// 控えが無いときは既定サイズにする。
+/// 控えておいた旧ウィンドウの位置・サイズで新ウィンドウを作る。控えが無いときは既定サイズにする。
+/// メインと表示倍率の違うモニターでもずれないよう、非表示で作ってから物理 px で適用して表示する。
 #[cfg(not(target_os = "android"))]
-fn apply_popup_bounds<'a>(
-    builder: tauri::WebviewWindowBuilder<'a, tauri::Wry, AppHandle>,
-    app: &AppHandle,
-    previous: Option<PopupBounds>,
-) -> tauri::WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
-    let Some((p, s)) = previous else {
-        return builder.inner_size(DEFAULT_POPUP_INNER_SIZE.0, DEFAULT_POPUP_INNER_SIZE.1);
+fn build_switched_popup(
+    builder: tauri::WebviewWindowBuilder<'_, tauri::Wry, AppHandle>,
+    previous: Option<super::popup_bounds::PopupWindowBounds>,
+) -> Result<(), String> {
+    let builder = match previous {
+        Some(_) => builder.visible(false),
+        None => builder.inner_size(DEFAULT_POPUP_INNER_SIZE.0, DEFAULT_POPUP_INNER_SIZE.1),
     };
-    let scale = app
-        .get_window(labels::MAIN)
-        .and_then(|w| w.scale_factor().ok())
-        .unwrap_or(1.0);
-    builder
-        .inner_size(s.width as f64 / scale, s.height as f64 / scale)
-        .position(p.x as f64 / scale, p.y as f64 / scale)
+    let window = builder.build().map_err(|e| e.to_string())?;
+    if let Some(bounds) = previous {
+        super::popup_bounds::apply_restored(&window, bounds);
+    }
+    Ok(())
 }
 
 /// アカウント切替で開き直したページで自動クリックするリンク（`build_popup_init` の `target_href`）を決める（純粋関数）。
@@ -912,10 +914,9 @@ async fn switch_popup_session_window(
         &app,
         crate::commands::ui_language::UiText::WindowTitleMedia,
     ));
-    let builder = apply_popup_bounds(builder, &app, previous_bounds);
 
     open_recording_account(&app.state::<AppState>(), &new_label, &account_id, || {
-        builder.build().map(|_| ()).map_err(|e| e.to_string())
+        build_switched_popup(builder, previous_bounds)
     })?;
     #[cfg(desktop)]
     if let Some(identity) = identity {
