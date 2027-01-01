@@ -209,3 +209,26 @@ CPU 使用率の参考値（WebKitWebProcess 合計、5 秒間隔 12 サンプ�
 - アプリ専用の fontconfig（`FONTCONFIG_FILE`）で絵文字フォントの ASCII を除外する: メイン UI を含むアプリ全体のフォント解決が変わる。ユーザーの fontconfig の引き継ぎや AppImage の環境変数まで絡み、影響が大きい。
 
 **検証方法**: WebKit インスペクタ（`autonomous-manual-test` の `wk.cjs`）でカラムに接続し、`document.fonts` とフォント指定ごとの文字幅を測る。数字の要素の幅が通常の文字幅（13px で 1 桁約 7px）になっていることを確認する。
+
+## X の読み込み中の光る帯が待機中も CPU を使い続ける（WebKitGTK）
+
+**現象**: 8 カラムを表示して何も操作していないのに、WebKitWebProcess・Xwayland・アプリ本体・gnome-shell の CPU 使用率の合計が 165〜195%（100% = 1 コア）になっていた。
+
+**原因**: X は読み込み中の画像や項目の仮表示の `::after` に、光の帯が流れる無限アニメーション（`x-skeleton-shimmer`。RTL は `x-skeleton-shimmer-rtl`）を付ける。遅延読み込みの画像は画面外にある間ずっと「読み込み中」なので、見えない所で 20〜40 個が動き続ける。加えて、アプリは XWayland で動くため（`main.rs`）、WebKitGTK（GTK3）は GPU のバッファを直接合成できず、毎フレーム CPU でコピーする（`webkit://gpu` の Buffer format が `[Mapping]`。Wayland では付かない）。1 つ動くだけで再描画が止まらない。
+
+**対処**: Linux のときだけ、X のページ（カラム・ポップアップ・投稿ウィンドウ）に `inject/_src/skeleton_shimmer_stop.ts` を注入し、帯の `::after` を `content: none` で消す。灰色の枠は要素本体の背景なので残る。同じ画面での比較で、合計は約 185〜195% から約 40〜50% に下がった。
+
+**落とし穴**:
+
+- 画像用のクラス（`has-[img[data-loading]]:x-skeleton-shimmer` / `x-image-shimmer`）は読み込み後も要素に残る。クラス名だけで `::after` を消すと、読み込み後に付く別の装飾まで消えうるため、X と同じ `:has(img[data-loading])` の条件に絞る。
+- リンクのポップアップは外部サイトも開くので、ポップアップ側は X のページかを実行時に判定してから動かす（`popup_skeleton_shimmer_stop_script`）。
+- X がクラス名を変えると効かなくなり、CPU 使用率が元に戻る（表示は壊れない）。
+
+**採らなかった案**:
+
+- 同名の空の `@keyframes` で上書きする: CPU は同じくらい下がるが、アニメーション自体は動き続け、後から読み込まれた X の CSS に負けうる。
+- `animation: none` だけにする: 帯が静止した状態で残りうる。
+- 画面外の帯だけ止める: 読み込みの終わらない画像が 1 つ見えているだけで負荷が下がらない。
+- `WEBKIT_DISABLE_DMABUF_RENDERER=1`: 全面アニメーションは滑らかになるが、動画再生時の WebProcess の CPU が約 27% から 130〜164% に増えた（720p × 3、検証用の小さな窓で計測）。
+
+**検証方法**: WebKit インスペクタでカラムに接続し、`document.getAnimations()` に `x-skeleton-shimmer` が無いことを確認する。CPU は、注入した style の `disabled` を切り替えて同じ画面で比べる（要素を消すと自己修復で戻る）。計測中にインスペクタから短い間隔で評価を繰り返すと、それ自体が負荷になる。
