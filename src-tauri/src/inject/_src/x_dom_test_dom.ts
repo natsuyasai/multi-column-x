@@ -449,7 +449,7 @@ export interface NotificationFixture {
 }
 
 /** 要素に、通知のデータを持つ React の fiber を結び付ける（実 DOM と同じく親へ .return で辿る）。 */
-export function attachNotificationFiber(
+function attachNotificationFiber(
   el: Element,
   { id, timeMs }: NotificationFixture,
   legacy = false,
