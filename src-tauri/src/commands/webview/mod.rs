@@ -13,6 +13,8 @@ pub(crate) mod external_link;
 mod popup;
 #[cfg(desktop)]
 pub(crate) mod popup_bounds;
+#[cfg(desktop)]
+pub(crate) mod popup_keep;
 
 pub use column::*;
 pub use compose::*;

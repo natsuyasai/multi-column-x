@@ -133,6 +133,29 @@ fn get_popup_bounds(app: &AppHandle) -> (LogicalPosition<f64>, LogicalSize<f64>)
     padded_popup_bounds(pos, size, window.scale_factor().unwrap_or(1.0))
 }
 
+/// デスクトップ専用: 表示済みのポップアップへ、新しく作る場合と同じ位置とサイズを当てる。
+#[cfg(desktop)]
+pub(super) fn place_popup(
+    app: &AppHandle,
+    window: &tauri::WebviewWindow,
+    restored: Option<super::popup_bounds::PopupWindowBounds>,
+) {
+    let placed = match restored {
+        Some(b) => window
+            .set_position(PhysicalPosition::new(b.x, b.y))
+            .and_then(|()| window.set_size(PhysicalSize::new(b.width, b.height))),
+        None => {
+            let (pos, size) = get_popup_bounds(app);
+            window
+                .set_position(pos)
+                .and_then(|()| window.set_size(size))
+        }
+    };
+    if let Err(e) = placed {
+        log::warn!("failed to place the popup: {e}");
+    }
+}
+
 /// デスクトップ専用: ポップアップを作る。復元する位置とサイズがあれば非表示で作って物理 px で適用してから表示し、
 /// 無ければ従来どおりメインウィンドウ基準の位置とサイズで作る。
 #[cfg(desktop)]
@@ -160,7 +183,7 @@ fn build_popup_with_bounds(
 
 /// ポップアップを `open` で作り、使うアカウントを記録する。作れなかったときは記録を残さない。
 /// ページのスクリプトは生成の途中から動くため、記録は生成より先に行う。
-fn open_recording_account(
+pub(super) fn open_recording_account(
     state: &AppState,
     label: &str,
     account_id: &str,
@@ -192,6 +215,7 @@ pub(super) fn build_popup_init(
     label_prefix: &str,
     current_account_id: &str,
     target_href: &str,
+    popup_reuse: bool,
 ) -> PopupInit {
     let accounts_json = load_accounts_json(app);
     let esc_close_enabled = load_popup_esc_close_enabled(app);
@@ -201,6 +225,7 @@ pub(super) fn build_popup_init(
         target_href,
         esc_close_enabled,
         crate::commands::ui_language::current_ui_lang(app).as_code(),
+        popup_reuse,
     );
     init_script.push_str(&crate::inject::popup_media_preview_script(
         label_prefix,
@@ -386,10 +411,25 @@ pub async fn open_popup_window(
         popup_session_for_caller(&registry, caller.label())
     };
 
+    // 使い回すのは Linux だけ
+    let identity = cfg!(target_os = "linux")
+        .then(|| super::popup_keep::media_identity(&app, &current_account_id, &data_dir));
+    if let Some(identity) = &identity {
+        if super::popup_keep::reuse(&app, identity, &url) {
+            return Ok(());
+        }
+    }
+
     let PopupInit {
         label: popup_label,
         init_script: popup_init,
-    } = build_popup_init(&app, labels::POPUP_PREFIX, &current_account_id, &url);
+    } = build_popup_init(
+        &app,
+        labels::POPUP_PREFIX,
+        &current_account_id,
+        &url,
+        identity.is_some(),
+    );
     let restored = super::popup_bounds::restored_bounds_for_open(&app);
 
     let builder = account_webview_window(
@@ -405,7 +445,11 @@ pub async fn open_popup_window(
     ));
     open_recording_account(&state, &popup_label, &current_account_id, || {
         build_popup_with_bounds(&app, builder, restored)
-    })
+    })?;
+    if let Some(identity) = identity {
+        super::popup_keep::track(&app, &popup_label, identity);
+    }
+    Ok(())
 }
 
 /// mobile: caller_label のカラムのアカウントでメディアポップアップを開く。
@@ -440,7 +484,7 @@ pub(super) fn open_media_popup_mobile(
     let PopupInit {
         label: popup_label,
         init_script: popup_init,
-    } = build_popup_init(app, labels::POPUP_PREFIX, &current_account_id, url);
+    } = build_popup_init(app, labels::POPUP_PREFIX, &current_account_id, url, false);
 
     #[cfg(target_os = "android")]
     {
@@ -521,7 +565,7 @@ pub async fn open_link_popup_window(
     let PopupInit {
         label: popup_label,
         init_script: popup_init,
-    } = build_popup_init(&app, labels::POPUP_PREFIX, &current_account_id, "");
+    } = build_popup_init(&app, labels::POPUP_PREFIX, &current_account_id, "", false);
 
     let restored = super::popup_bounds::restored_bounds_for_open(&app);
 
@@ -569,7 +613,7 @@ pub async fn open_link_popup_window(
     let PopupInit {
         label: popup_label,
         init_script: popup_init,
-    } = build_popup_init(&app, labels::POPUP_PREFIX, &current_account_id, "");
+    } = build_popup_init(&app, labels::POPUP_PREFIX, &current_account_id, "", false);
 
     #[cfg(target_os = "android")]
     {
@@ -653,7 +697,7 @@ pub fn switch_popup_session_android(
         let PopupInit {
             label: new_label,
             init_script: popup_init,
-        } = build_popup_init(app, labels::COMPOSE_PREFIX, account_id, "");
+        } = build_popup_init(app, labels::COMPOSE_PREFIX, account_id, "", false);
         crate::android_bridge::create_popup_webview(
             &new_label,
             COMPOSE_URL,
@@ -674,7 +718,7 @@ pub fn switch_popup_session_android(
     let PopupInit {
         label: new_label,
         init_script: popup_init,
-    } = build_popup_init(app, labels::POPUP_PREFIX, account_id, "");
+    } = build_popup_init(app, labels::POPUP_PREFIX, account_id, "", false);
     open_recording_account(&app.state::<AppState>(), &new_label, account_id, || {
         crate::android_bridge::create_popup_webview(&new_label, url, &popup_init, account_id)
     })?;
@@ -829,6 +873,12 @@ async fn switch_popup_session_window(
         .map(|_| ());
     }
 
+    // 旧ウィンドウは保持させない（閉じる前に控えを外す）。画像・動画の窓だったら新しい窓を控える
+    #[cfg(desktop)]
+    let reusable = super::popup_keep::forget(&app, &popup_label) && cfg!(target_os = "linux");
+    #[cfg(not(desktop))]
+    let reusable = false;
+
     let PopupInit {
         label: new_label,
         init_script: popup_init,
@@ -837,6 +887,7 @@ async fn switch_popup_session_window(
         labels::POPUP_PREFIX,
         &account_id,
         auto_click_target_after_switch(&url),
+        reusable,
     );
 
     // 追跡ラベルの付け替えは、旧ウィンドウを実際に破棄する（close）前に行う
@@ -846,6 +897,9 @@ async fn switch_popup_session_window(
     let previous_bounds = close_popup_capturing_bounds(&app, &popup_label).await?;
 
     let data_dir = PathBuf::from(&data_dir_str);
+    #[cfg(desktop)]
+    let identity =
+        reusable.then(|| super::popup_keep::media_identity(&app, &account_id, &data_dir));
 
     let builder = account_webview_window(
         &app,
@@ -862,7 +916,12 @@ async fn switch_popup_session_window(
 
     open_recording_account(&app.state::<AppState>(), &new_label, &account_id, || {
         builder.build().map(|_| ()).map_err(|e| e.to_string())
-    })
+    })?;
+    #[cfg(desktop)]
+    if let Some(identity) = identity {
+        super::popup_keep::track(&app, &new_label, identity);
+    }
+    Ok(())
 }
 
 /// ポップアップを閉じる操作の対象になれるラベルか（popup- / compose- のみ）。

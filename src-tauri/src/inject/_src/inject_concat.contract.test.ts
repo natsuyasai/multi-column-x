@@ -44,6 +44,7 @@ const POPUP_CONCAT_TARGETS = [
   "dom_observer",
   "i18n",
   "x_dom",
+  "popup_reuse",
   "popup_toolbar_space",
   "popup_toolbar",
   "popup_video_autoplay",

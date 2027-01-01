@@ -17,6 +17,7 @@ const plainEntries = [
   "auto_reload",
   "return_to_last_read",
   "scroll_event",
+  "popup_reuse",
   "popup_toolbar_space",
   "popup_toolbar",
   "popup_video_autoplay",

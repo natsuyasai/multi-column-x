@@ -296,6 +296,23 @@ declare global {
     __mcxAccounts?: TvAccountInfo[];
     __mcxCurrentAccountId?: string;
     __mcxTargetHref?: string;
+    /** 画像・動画のポップアップの使い回し（Linux のみ）。Rust が呼ぶ。 */
+    __mcxPopupReuse?: {
+      /** 隠した直後に呼ばれる。次に使い回せる状態なら true、読み込み中なら "loading"（後でもう一度呼ぶ）。 */
+      onHidden(): boolean | "loading";
+      /** 使い回して href の画像・動画を表示する。 */
+      open(href: string): void;
+    };
+    /** ポップアップの動画の自動再生（popup_video_autoplay.ts）。使い回しで対象を切り替える。 */
+    __mcxPopupVideoAutoplay?: {
+      /** href が動画なら自動再生を始める。isStale が true の要素は切り替え前の表示として扱わない。 */
+      start(
+        href: string | undefined,
+        isStale?: (element: Element) => boolean,
+      ): void;
+      /** 進行中の自動再生の監視・再試行・時限を取り消す。 */
+      stop(): void;
+    };
     __mcxVideoAutoplayStarted?: boolean;
     __mcxMediaviewerAutoplayStarted?: boolean;
     __mcxEscCloseEnabled?: boolean;

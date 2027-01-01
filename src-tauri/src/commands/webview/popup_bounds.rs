@@ -158,7 +158,10 @@ pub(crate) fn record(window: &tauri::Window) {
         .state::<AppState>()
         .popup_bounds_exiting
         .load(Ordering::SeqCst);
-    if !should_record(load_popup_window_bounds_mode(app), exiting) {
+    // 使い回すために隠しているポップアップの位置とサイズは記憶しない
+    if super::popup_keep::is_kept(app, window.label())
+        || !should_record(load_popup_window_bounds_mode(app), exiting)
+    {
         return;
     }
     if let Some(bounds) = current_bounds(window) {
@@ -180,6 +183,7 @@ pub(crate) fn record_on_main_exit(app: &AppHandle) {
         .keys()
         .map(String::as_str)
         .filter(|l| l.starts_with(labels::POPUP_PREFIX))
+        .filter(|l| !super::popup_keep::is_kept(app, l))
         .collect();
     let last_focused = state
         .last_focused_popup_label
