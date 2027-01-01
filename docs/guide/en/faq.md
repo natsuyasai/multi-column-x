@@ -28,6 +28,10 @@ The AppImage version does not bundle the H.264 video decoder. In App settings (`
 
 Check that the AppImage has execute permission (`chmod +x MultiColumnX_*.AppImage`). The install script sets the execute permission and registers the app in the application menu in one step. See [Installation](./install#using-the-install-script-appimage) for details.
 
+## The screen stopped appearing on Linux after I turned on native rendering
+
+If the app is still running, quit it first. Then start it from a terminal with the environment variable `MULTI_COLUMN_X_DISPLAY_BACKEND=x11`. The app uses conventional rendering for that launch only, so turn off "Native rendering (Wayland)" in the app settings and apply it. See [Settings](./settings#native-rendering) for details.
+
 ## I want to update the Linux deb version to a newer version
 
 The deb version does not support in-app updates. Download the new `.deb` and install it over the existing one. See [Updating the App](./update) for details.

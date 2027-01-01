@@ -14,7 +14,7 @@ paths:
 
 ## builder
 
-- カラム / ポップアップ / コンポーズは `commands/webview/builder.rs` のヘルパー（`account_webview_window` / `account_child_webview`）で生成し、`Builder::new` を直接書かない。例外は Linux のカラム独立ウィンドウだけ
+- カラム / ポップアップ / コンポーズは `commands/webview/builder.rs` のヘルパー（`account_webview_window` / `account_child_webview`）で生成し、`Builder::new` を直接書かない。例外は Linux の従来の描画のカラム独立ウィンドウだけ
 - それ以外のファイルで builder を新設するなら次を必ず付ける
   - `.on_new_window(external_link::new_window_handler(app.clone()))`: http/https/mailto/tel だけ既定ブラウザで開き、常に Deny する
   - `.disable_drag_drop_handler()`: Windows で Tauri 既定のファイルドロップ処理が X ページの HTML5 DnD を横取りするため
@@ -29,7 +29,9 @@ paths:
 
 ## Linux のカラム
 
-カラムが独立 `WebviewWindow`（親クリップが効かない）のため、はみ出しは `linux_column_layout`（`commands/webview/column.rs`）で制御する。仕様は `docs/development/linux-column-spec.md`。**インライン実装・テスト無しで複数回デグレードした領域なので、変更時は必ず `docs/development/linux-webview-notes.md` のテスト方針に従う。**
+方式が 2 つある（`linux_display::is_native` で分岐）。従来の描画（X11、既定）はカラムが独立 `WebviewWindow`、ネイティブ描画（Wayland）は子 WebView（`column_native.rs`）。カラムに触る変更は両方で確かめる。
+
+従来の描画は親クリップが効かないため、はみ出しは `linux_column_layout`（`commands/webview/column.rs`）で制御する。仕様は `docs/development/linux-column-spec.md`。**インライン実装・テスト無しで複数回デグレードした領域なので、変更時は必ず `docs/development/linux-webview-notes.md` のテスト方針に従う。**
 
 ## ブラウザ拡張機能（Windows のみ）
 
