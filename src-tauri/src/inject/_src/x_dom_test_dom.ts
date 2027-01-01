@@ -439,6 +439,80 @@ export function buildNotificationLink(targetId: string): HTMLElement {
   </div>`);
 }
 
+export interface NotificationFixture {
+  /** 通知の ID（notification- の後ろ）。同じ通知でも X が作り直すことがある。 */
+  id: string;
+  /** X が通知ごとに持つ時刻（ms）。 */
+  timeMs: number;
+  /** 返信の通知なら、返信の投稿の status ID。 */
+  replyId?: string;
+}
+
+/** 要素に、通知のデータを持つ React の fiber を結び付ける（実 DOM と同じく親へ .return で辿る）。 */
+export function attachNotificationFiber(
+  el: Element,
+  { id, timeMs }: NotificationFixture,
+  legacy = false,
+): void {
+  const entryId = `notification-${id}`;
+  const entry = legacy
+    ? { entryId, sortIndex: String(timeMs) }
+    : { entry_id: entryId, sort_index: String(timeMs) };
+  const entryFiber = { memoizedProps: { entry }, return: null };
+  const idFiber = { memoizedProps: { value: entryId }, return: entryFiber };
+  (el as unknown as Record<string, unknown>)["__reactFiber$test"] = {
+    memoizedProps: {},
+    return: idFiber,
+  };
+}
+
+/** 表示直後の通知のセル（React が結び付く前。fiber が無い）。 */
+export function buildUnassembledNotificationCell(
+  index: number,
+  { id, replyId }: NotificationFixture,
+): HTMLElement {
+  return buildCell(
+    index,
+    replyId ? buildPost({ id: replyId }) : buildNotificationLink(id),
+  );
+}
+
+/** 画面の組み立ての完了。実機では fiber が付くのと同時に通知の文言も変わる。 */
+export function assembleNotificationCell(
+  cell: HTMLElement,
+  notification: NotificationFixture,
+): void {
+  attachNotificationFiber(cell.firstElementChild as Element, notification);
+  const label = cell.querySelector("span[id^='n']");
+  if (label) label.textContent = `${notification.id}さんがいいねしました`;
+}
+
+export function buildNotificationCell(
+  index: number,
+  notification: NotificationFixture,
+): HTMLElement {
+  const cell = buildUnassembledNotificationCell(index, notification);
+  assembleNotificationCell(cell, notification);
+  return cell;
+}
+
+/** 従来の画面の通知のセル。返信の時刻の表示（time[datetime]）は秒単位。 */
+export function buildLegacyNotificationCell(
+  notification: NotificationFixture,
+): HTMLElement {
+  const { timeMs, replyId } = notification;
+  const shownMs = replyId ? Math.floor(timeMs / 1000) * 1000 : timeMs;
+  const cell = html(
+    `<div data-testid="cellInnerDiv"><article role="article" data-testid="notification"><time datetime="${new Date(shownMs).toISOString()}"></time></article></div>`,
+  );
+  attachNotificationFiber(
+    cell.firstElementChild as Element,
+    notification,
+    true,
+  );
+  return cell;
+}
+
 export interface StatusDetailOptions {
   /** 対象投稿の写真の枚数（-attachments は持たない） */
   photos?: number;

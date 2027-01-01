@@ -10,9 +10,10 @@ import {
 } from "./auto_reload";
 import type { NotificationRecord } from "./notification_record";
 import {
-  buildCell,
-  buildNotificationLink,
+  assembleNotificationCell,
   buildTimelineSection,
+  buildUnassembledNotificationCell,
+  type NotificationFixture,
 } from "./x_dom_test_dom";
 
 const MAX_19_DIGITS = 10n ** 19n - 1n;
@@ -153,17 +154,16 @@ function assemblyStepsArb(count: number): fc.Arbitrary<number[][]> {
     );
 }
 
-/** いいね通知の一覧を表示してから組み立てを進め、各回の取り込みの結果を返す。 */
+/** 通知の一覧を表示してから組み立てを進め、各回の取り込みの結果を返す。 */
 function absorbWhileAssembling(
-  ids: string[],
+  notifications: NotificationFixture[],
   steps: number[][],
   record: NotificationRecord | null,
 ): boolean[] {
   const section = buildTimelineSection([]);
-  const cells = ids.map((id, index) =>
-    buildCell(index, buildNotificationLink(id)),
+  const cells = notifications.map((n, index) =>
+    buildUnassembledNotificationCell(index, n),
   );
-  cells.forEach((cell, i) => setLabel(cell, `${ids[i]}さんがいいねしました`));
   section.querySelector("ul")!.append(...cells);
   const tracker = createNotificationNewnessTracker({
     load: () => record,
@@ -172,41 +172,30 @@ function absorbWhileAssembling(
 
   const results = [tracker.absorb(section)];
   for (const indexes of steps) {
-    for (const i of indexes) assemble(cells[i], ids[i]);
+    for (const i of indexes) {
+      assembleNotificationCell(cells[i], notifications[i]);
+    }
     results.push(tracker.absorb(section));
   }
   return results;
 }
 
-/** 組み立ての完了。fiber が付くのと同時に通知の文言も変わる。 */
-function assemble(cell: HTMLElement, id: string): void {
-  (cell.firstElementChild as unknown as Record<string, unknown>)[
-    "__reactFiber$test"
-  ] = { memoizedProps: { value: `notification-${id}` }, return: null };
-  setLabel(cell, `${id}さんがあなたのポストをいいねしました`);
-}
-
-function setLabel(cell: HTMLElement, label: string): void {
-  cell.querySelector("span[id]")!.textContent = label;
-}
-
-function recordOf(ids: string[]): NotificationRecord {
-  return { ids: ids.map((id) => `notification-${id}`), maxTimeMs: null };
-}
-
-/** prefix で区別できる通知の ID を count 件。 */
-function notificationIds(prefix: string, count: number): string[] {
-  return Array.from({ length: count }, (_, i) => `${prefix}${i}`);
+/** 新しい順に並んだ count 件の通知。 */
+function notificationsOf(count: number): NotificationFixture[] {
+  return Array.from({ length: count }, (_, i) => ({
+    id: `A${i}`,
+    timeMs: 1_000_000 - i * 1000,
+  }));
 }
 
 const sameListArb = fc.integer({ min: 1, max: 8 }).chain((count) =>
   fc.record({
-    ids: fc.constant(notificationIds("A", count)),
+    notifications: fc.constant(notificationsOf(count)),
     steps: assemblyStepsArb(count),
   }),
 );
 
-// 前回の記録にある通知（old）の上に、記録に無い通知（added）が増えた一覧。
+// 先頭から added 件が、前回の記録より新しい一覧。
 const grownListArb = fc
   .record({
     added: fc.integer({ min: 1, max: 4 }),
@@ -214,8 +203,8 @@ const grownListArb = fc
   })
   .chain(({ added, old }) =>
     fc.record({
-      addedIds: fc.constant(notificationIds("N", added)),
-      oldIds: fc.constant(notificationIds("A", old)),
+      added: fc.constant(added),
+      notifications: fc.constant(notificationsOf(added + old)),
       steps: assemblyStepsArb(added + old),
     }),
   );
@@ -223,8 +212,8 @@ const grownListArb = fc
 describe("通知の新着判定 プロパティ", () => {
   it("記録が無いとき、組み立てがどんな順・まとまりで進んでも新着にしない", () => {
     fc.assert(
-      fc.property(sameListArb, ({ ids, steps }) => {
-        const results = absorbWhileAssembling(ids, steps, null);
+      fc.property(sameListArb, ({ notifications, steps }) => {
+        const results = absorbWhileAssembling(notifications, steps, null);
 
         expect(results).not.toContain(true);
       }),
@@ -233,8 +222,10 @@ describe("通知の新着判定 プロパティ", () => {
 
   it("前回の記録と同じ一覧なら、どんな順で組み立てても新着にしない", () => {
     fc.assert(
-      fc.property(sameListArb, ({ ids, steps }) => {
-        const results = absorbWhileAssembling(ids, steps, recordOf(ids));
+      fc.property(sameListArb, ({ notifications, steps }) => {
+        const results = absorbWhileAssembling(notifications, steps, {
+          maxTimeMs: notifications[0].timeMs,
+        });
 
         expect(results).not.toContain(true);
       }),
@@ -243,12 +234,10 @@ describe("通知の新着判定 プロパティ", () => {
 
   it("記録に無い通知が先頭に増えていれば、どんな順で組み立てても新着はちょうど1回", () => {
     fc.assert(
-      fc.property(grownListArb, ({ addedIds, oldIds, steps }) => {
-        const results = absorbWhileAssembling(
-          [...addedIds, ...oldIds],
-          steps,
-          recordOf(oldIds),
-        );
+      fc.property(grownListArb, ({ added, notifications, steps }) => {
+        const results = absorbWhileAssembling(notifications, steps, {
+          maxTimeMs: notifications[added].timeMs,
+        });
 
         expect(results.filter(Boolean)).toHaveLength(1);
       }),
