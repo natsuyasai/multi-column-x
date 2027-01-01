@@ -102,6 +102,124 @@ function findLegacyPlayButtonForMediaTap(target: Element): Element | null {
   return interstitials[0].querySelector('button[data-testid="playButton"]');
 }
 
+// --- ポップアップに先出しする画像の選択 ---
+// カラムに表示中の URL をそのまま返す（大きさの指定を書き換えるとキャッシュが効かない）
+
+const LEGACY_PLAYER_SELECTOR = '[data-testid="videoPlayer"]';
+const LEGACY_INTERSTITIAL_SELECTOR = '[data-testid="previewInterstitial"]';
+const TWEET_PHOTO_SELECTOR = '[data-testid="tweetPhoto"]';
+
+/** X の画像配信の URL。投稿者のアイコンと絵文字は除く。 */
+function isPreviewImageUrl(url: string): boolean {
+  try {
+    const { protocol, hostname, pathname } = new URL(url);
+    return (
+      protocol === "https:" &&
+      hostname === "pbs.twimg.com" &&
+      !pathname.startsWith("/profile_images/") &&
+      !pathname.startsWith("/emoji/")
+    );
+  } catch {
+    return false;
+  }
+}
+
+function selectWithSelf(box: Element, selector: string): Element[] {
+  const inner = Array.from(box.querySelectorAll(selector));
+  return box.matches(selector) ? [box, ...inner] : inner;
+}
+
+function displayedArea(element: Element): number {
+  const { width, height } = element.getBoundingClientRect();
+  return width * height;
+}
+
+/** 箱の中の画像のうち、最も大きく表示されているもの。 */
+function largestImageIn(
+  box: Element,
+): { element: HTMLImageElement; url: string } | null {
+  return (
+    (selectWithSelf(box, "img") as HTMLImageElement[])
+      .map((element) => ({ element, url: element.currentSrc || element.src }))
+      .filter(({ url }) => isPreviewImageUrl(url))
+      .sort((a, b) => displayedArea(b.element) - displayedArea(a.element))[0] ??
+    null
+  );
+}
+
+function backgroundImageIn(
+  box: Element,
+): { element: Element; url: string } | null {
+  for (const element of selectWithSelf(box, '[style*="background"]')) {
+    const url = (element as HTMLElement).style.backgroundImage.match(
+      /url\(["']?(.*?)["']?\)/,
+    )?.[1];
+    if (url && isPreviewImageUrl(url)) return { element, url };
+  }
+  return null;
+}
+
+/**
+ * X の閲覧の警告で隠されているか。警告は箱の祖先にぼかしを掛ける。アプリの画像ぼかしは箱の内側
+ * （箱そのものを含む）に付くため数えない。media_preview_target.ts の mcxPreviewIsHiddenByWarning と
+ * 同じ考え方（inject は別エントリのため import できない）。
+ */
+function isHiddenByWarning(box: Element): boolean {
+  let current = box.parentElement;
+  while (current) {
+    if (getComputedStyle(current).filter?.includes("blur(")) return true;
+    // 旧 DOM は article、新しい画面は div[role=article]（内側の article[role=none] は越える）
+    if (
+      current.getAttribute("role") === "article" ||
+      (current.tagName === "ARTICLE" && current.getAttribute("role") !== "none")
+    ) {
+      return false;
+    }
+    current = current.parentElement;
+  }
+  return false;
+}
+
+function videoPosterIn(box: Element): string | null {
+  const posters = selectWithSelf(box, "video[poster]").map(
+    (video) => video.getAttribute("poster") ?? "",
+  );
+  return posters.find(isPreviewImageUrl) ?? null;
+}
+
+/** 画像などのリンクをクリックしたときに先出しする画像の URL。無い・警告で隠れている場合は null。 */
+export function previewImageForLink(link: Element): string | null {
+  const poster = videoPosterIn(link);
+  const found = poster
+    ? { element: link, url: poster }
+    : (largestImageIn(link) ?? backgroundImageIn(link));
+  if (!found) return null;
+  const box = found.element.closest(TWEET_PHOTO_SELECTOR) ?? link;
+  return isHiddenByWarning(box) ? null : found.url;
+}
+
+/** 動画・GIF の再生ボタンを押したときに先出しする静止画の URL。無い・警告で隠れている場合は null。 */
+export function previewImageForVideo(playButton: Element): string | null {
+  // 旧 DOM はアプリのぼかしが videoPlayer に付くので、内側の previewInterstitial より先に選ぶ
+  const player =
+    playButton.closest(LEGACY_PLAYER_SELECTOR) ??
+    playButton.closest(LEGACY_INTERSTITIAL_SELECTOR) ??
+    window.__mcxXDom?.videoPlayerOf(playButton) ??
+    playButton.closest(TWEET_PHOTO_SELECTOR);
+  if (!player || isHiddenByWarning(player)) return null;
+  const fiberPoster = () => {
+    const poster = window.__mcxXDom?.videoInfoOf(player)?.poster;
+    return poster && isPreviewImageUrl(poster) ? poster : null;
+  };
+  return (
+    videoPosterIn(player) ??
+    fiberPoster() ??
+    largestImageIn(player)?.url ??
+    backgroundImageIn(player)?.url ??
+    null
+  );
+}
+
 // --- 副作用（import 時に実行される IIFE） ---
 
 (function () {
@@ -129,7 +247,7 @@ function findLegacyPlayButtonForMediaTap(target: Element): Element | null {
     bridge?.postMessage(JSON.stringify(message));
   }
 
-  function openPopup(url: string): void {
+  function openPopup(url: string, previewImage: string | null): void {
     const invoke = window.__TAURI__?.core?.invoke ?? window.__TAURI__?.invoke;
     const transport = chooseMediaPopupTransport({
       hasBridge: window.__mcxMediaPopupBridge !== undefined,
@@ -145,12 +263,18 @@ function findLegacyPlayButtonForMediaTap(target: Element): Element | null {
     }
     // webviewLabelCaller は渡さない。実際の送信元 WebView（呼び出し元）は
     // Rust 側が caller.label() で判定するため、JS が自己申告する必要も権限も無い。
-    if (transport === "invoke") tauriInvoke(OPEN_POPUP_WINDOW, { url });
+    if (transport === "invoke") {
+      tauriInvoke(
+        OPEN_POPUP_WINDOW,
+        previewImage ? { url, previewImage } : { url },
+      );
+    }
   }
 
   // 動画のページの URL は共有ハブが決める（新旧の DOM で特定の仕方が違う）。ポップアップが無効
   // （設定 OFF・1 列表示・ブリッジ無し）か、投稿を特定できないときは、傍受せずインライン再生に任せる
   function handleVideoPlay(
+    playButton: Element,
     e: MouseEvent,
     resolveUrl: (hub: McxXDom) => string | null,
   ): boolean {
@@ -159,12 +283,12 @@ function findLegacyPlayButtonForMediaTap(target: Element): Element | null {
     if (!url) return false;
     e.preventDefault();
     e.stopPropagation();
-    openPopup(url);
+    openPopup(url, previewImageForVideo(playButton));
     return true;
   }
 
   function handlePlayControl(playButton: Element, e: MouseEvent): boolean {
-    return handleVideoPlay(e, (hub) =>
+    return handleVideoPlay(playButton, e, (hub) =>
       playButton.matches('button[data-testid="playButton"]')
         ? hub.legacyVideoPageUrlOf(playButton)
         : hub.videoPageUrlFor(playButton),
@@ -215,7 +339,7 @@ function findLegacyPlayButtonForMediaTap(target: Element): Element | null {
 
       e.preventDefault();
       e.stopPropagation();
-      openPopup(resolveAbsolute(href));
+      openPopup(resolveAbsolute(href), previewImageForLink(link));
     },
     true,
   );

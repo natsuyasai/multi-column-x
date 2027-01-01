@@ -296,12 +296,14 @@ declare global {
     __mcxAccounts?: TvAccountInfo[];
     __mcxCurrentAccountId?: string;
     __mcxTargetHref?: string;
+    /** 新しく開いた画像・動画のポップアップに先出しする画像（Linux のみ）。読み取ったら消す。 */
+    __mcxPopupPreviewImage?: string;
     /** 画像・動画のポップアップの使い回し（Linux のみ）。Rust が呼ぶ。 */
     __mcxPopupReuse?: {
       /** 隠した直後に呼ばれる。次に使い回せる状態なら true。 */
       onHidden(): boolean;
-      /** 使い回して href の画像・動画を表示する。 */
-      open(href: string): void;
+      /** 使い回して href の画像・動画を表示する。previewImage は先に表示する画像（無ければ null）。 */
+      open(request: { href: string; previewImage: string | null }): void;
     };
     /** ポップアップの動画の自動再生（popup_video_autoplay.ts）。使い回しで対象を切り替える。 */
     __mcxPopupVideoAutoplay?: {
