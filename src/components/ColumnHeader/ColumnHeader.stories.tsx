@@ -7,6 +7,7 @@ import {
   useAutoReloadStore,
   type AutoReloadPause,
 } from "@/store/useAutoReloadStore";
+import { useColumnSuspendStore } from "@/store/useColumnSuspendStore";
 import { installAppReset, installThemeTokens } from "@/test-utils/storyTheme";
 import { setPlatform } from "@/test-utils/tapTargets";
 import type { Account, Column } from "@/types";
@@ -301,3 +302,33 @@ export const PausedAutoStop: Story = {
     ).toContain("一時停止中（自動停止。");
   },
 };
+
+function suspendedStory(theme: "light" | "dark"): Story {
+  return {
+    name: `休止中は休止の印と新着の印が出る（${theme === "light" ? "ライト" : "ダーク"}）`,
+    args: { column: countdownColumn },
+    decorators: [
+      (Story) => {
+        seedView(30, null);
+        useColumnSuspendStore
+          .getState()
+          .setState(countdownColumn.id, "suspended");
+        useEffect(() => () => useColumnSuspendStore.getState().clearAll(), []);
+        return (
+          <ThemeRoot theme={theme}>
+            <Story />
+          </ThemeRoot>
+        );
+      },
+    ],
+    play: async ({ canvasElement }) => {
+      const canvas = within(canvasElement);
+      await expect(canvas.getByText("休止中")).toBeVisible();
+      await expect(canvas.getByLabelText("未読あり")).toBeVisible();
+      await expect(canvas.queryByTitle("次の自動更新まで")).toBeNull();
+    },
+  };
+}
+
+export const Suspended: Story = suspendedStory("light");
+export const SuspendedDark: Story = suspendedStory("dark");

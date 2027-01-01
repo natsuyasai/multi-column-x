@@ -445,6 +445,10 @@
       },
       "hidden": "Pause auto-reload for columns that are not on screen",
       "hint": "When the condition no longer applies, a column that came due in the meantime is reloaded once."
+    },
+    "suspend": {
+      "label": "Suspend columns that are not on screen",
+      "hint": "When a column stays off screen for 5 minutes, its page is closed to free memory. A suspended column does not detect new posts. Scrolling back to it reloads the page, which takes a few seconds, and the post you had open and your reading position are lost. Columns with desktop notifications turned on, compose columns, and external site columns are never suspended. A column with unsent input or audible playback is also left open while that lasts."
     }
   }
 }

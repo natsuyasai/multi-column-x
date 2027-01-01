@@ -298,6 +298,11 @@ declare global {
     __mcxTargetHref?: string;
     /** 新しく開いた画像・動画のポップアップに先出しする画像（Linux のみ）。読み取ったら消す。 */
     __mcxPopupPreviewImage?: string;
+    /** 画面外のカラムを閉じてよいかの問い合わせ（Linux のみ）。Rust が呼ぶ。読み込み前は null。 */
+    __mcxColumnActivity?: () => {
+      hasDraft: boolean;
+      playingAudio: boolean;
+    } | null;
     /** 画像・動画のポップアップの使い回し（Linux のみ）。Rust が呼ぶ。 */
     __mcxPopupReuse?: {
       /** 隠した直後に呼ばれる。次に使い回せる状態なら true、読み込み中なら "loading"（後でもう一度呼ぶ）。 */

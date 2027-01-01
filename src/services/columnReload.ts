@@ -5,6 +5,7 @@
 import { isColumnBuildStale } from "@/lib/columnBuildRegistry";
 import { isColumnLost } from "@/lib/lostColumnRegistry";
 import { useAppStore } from "@/store/useAppStore";
+import { isColumnSuspended } from "@/store/useColumnSuspendStore";
 import { autoReloadScheduler } from "./autoReloadScheduler";
 import { evalInColumn } from "./columnWebview";
 
@@ -17,7 +18,7 @@ function isColumnStaleNow(columnId: string): boolean {
 }
 
 /**
- * stale、または WebView を失っている（Android で描画プロセスが落ちて破棄された）なら
+ * 休止中、stale、または WebView を失っている（Android で描画プロセスが落ちて破棄された）なら
  * WebView を再構築し、そうでなければ reloadScript を eval する。
  * recreateColumnWebview が未提供の場合は常に eval にフォールバックする。
  */
@@ -30,7 +31,9 @@ export async function reloadColumnOrRecreate(
   autoReloadScheduler.resetColumn(columnId);
   if (
     recreateColumnWebview &&
-    (isColumnLost(columnId) || isColumnStaleNow(columnId))
+    (isColumnSuspended(columnId) ||
+      isColumnLost(columnId) ||
+      isColumnStaleNow(columnId))
   ) {
     await recreateColumnWebview(columnId);
     return;

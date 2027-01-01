@@ -97,6 +97,7 @@ const baseGlobalSettings: GlobalSettings = {
   autoReloadSkipWhenMinimized: true,
   autoReloadSkipHiddenColumns: false,
   autoReloadAccountMaxStarts: 4,
+  columnSuspendEnabled: false,
   columnScale: "default",
   uiScale: "auto",
   language: "auto",
@@ -2130,6 +2131,7 @@ describe("AppSettingsPanel 設定パッチの全項目反映", () => {
     autoReloadSkipWhenInactive: true,
     autoReloadSkipWhenMinimized: false,
     autoReloadSkipHiddenColumns: true,
+    columnSuspendEnabled: true,
     useXAppForCompose: true,
     mobileSwipeAreaEnabled: false,
     mobileSwipeAreaHeight: 30,
@@ -2183,6 +2185,7 @@ describe("AppSettingsPanel 設定パッチの全項目反映", () => {
       autoReloadSkipWhenInactive: true,
       autoReloadSkipWhenMinimized: false,
       autoReloadSkipHiddenColumns: true,
+      columnSuspendEnabled: true,
       autoReloadAccountMaxStarts: 4,
       language: "auto",
       useXAppForCompose: true,
@@ -5201,4 +5204,63 @@ describe("AppSettingsPanel 投稿ウィンドウのピン", () => {
       screen.queryByRole("checkbox", { name: label }),
     ).not.toBeInTheDocument();
   });
+});
+
+describe("AppSettingsPanel のカラムの休止の設定", () => {
+  const label = "画面に表示されていないカラムを休止する";
+
+  it.each([
+    { env: "Linux", os: "linux", isMobile: false, shown: true },
+    { env: "Windows", os: "windows", isMobile: false, shown: false },
+    { env: "Android", os: "android", isMobile: true, shown: false },
+  ])(
+    "休止の設定は Linux でだけ表示される（$env）",
+    ({ os, isMobile, shown }) => {
+      mockPlatform.mockReturnValue(os);
+      mockStoreState.isMobile = isMobile;
+      render(<AppSettingsPanel {...defaultProps} isLinux={os === "linux"} />);
+      openCategory("自動更新");
+
+      expect(screen.queryAllByRole("checkbox", { name: label })).toHaveLength(
+        shown ? 1 : 0,
+      );
+      expect(screen.queryAllByText(/休止中は新着を検知しません/)).toHaveLength(
+        shown ? 1 : 0,
+      );
+    },
+  );
+
+  it("注意書きがチェックボックスの説明として結び付けられる", () => {
+    render(<AppSettingsPanel {...defaultProps} isLinux />);
+    openCategory("自動更新");
+
+    expect(
+      screen.getByRole("checkbox", { name: label }),
+    ).toHaveAccessibleDescription(/5 分続けて画面の外にあると/);
+  });
+
+  it.each([
+    { saved: false, expected: true },
+    { saved: true, expected: false },
+  ])(
+    "切り替えて適用すると休止の設定が $expected で反映される",
+    ({ saved, expected }) => {
+      const onApply = vi.fn();
+      render(
+        <AppSettingsPanel
+          {...defaultProps}
+          settings={{ ...baseGlobalSettings, columnSuspendEnabled: saved }}
+          onApply={onApply}
+          isLinux
+        />,
+      );
+      openCategory("自動更新");
+      fireEvent.click(screen.getByRole("checkbox", { name: label }));
+      fireEvent.click(screen.getByRole("button", { name: "適用" }));
+
+      expect(onApply).toHaveBeenCalledWith(
+        expect.objectContaining({ columnSuspendEnabled: expected }),
+      );
+    },
+  );
 });

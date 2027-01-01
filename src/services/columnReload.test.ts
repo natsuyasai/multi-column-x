@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WEBVIEW_SCRIPTS } from "@/constants/ipc";
 import {
   recordColumnBuild,
@@ -10,6 +10,7 @@ import {
   resetLostColumnRegistry,
 } from "@/lib/lostColumnRegistry";
 import { useAppStore } from "@/store/useAppStore";
+import { useColumnSuspendStore } from "@/store/useColumnSuspendStore";
 import { DEFAULT_COLUMN_SETTINGS, DEFAULT_GLOBAL_SETTINGS } from "@/types";
 import type { Column } from "@/types";
 import { autoReloadScheduler } from "./autoReloadScheduler";
@@ -154,5 +155,35 @@ describe("reloadColumnOrRecreate（手動更新と自動更新の待ち時間）
 
     expect(recreate).toHaveBeenCalledWith("c1");
     expect(autoReloadScheduler.resetColumn).toHaveBeenCalledWith("c1");
+  });
+});
+
+describe("reloadColumnOrRecreate（休止中のカラム）", () => {
+  beforeEach(() => {
+    vi.mocked(evalInColumn).mockClear();
+    resetColumnBuildRegistry();
+    resetLostColumnRegistry();
+    useAppStore.setState({
+      columns: [column],
+      globalSettings: { ...DEFAULT_GLOBAL_SETTINGS },
+    });
+    useColumnSuspendStore.getState().setState("c1", "suspended");
+  });
+
+  afterEach(() => {
+    useColumnSuspendStore.getState().clearAll();
+  });
+
+  it("休止中のカラムの更新は eval ではなく開き直しになる", async () => {
+    const recreate = vi.fn().mockResolvedValue(undefined);
+
+    await reloadColumnOrRecreate(
+      "c1",
+      WEBVIEW_SCRIPTS.SCROLL_TOP_AND_RELOAD,
+      recreate,
+    );
+
+    expect(recreate).toHaveBeenCalledWith("c1");
+    expect(evalInColumn).not.toHaveBeenCalled();
   });
 });

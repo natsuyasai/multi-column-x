@@ -13,6 +13,7 @@ import { IPC_EVENTS, WEBVIEW_SCRIPTS } from "../constants/ipc";
 import { autoReloadScheduler } from "../services/autoReloadScheduler";
 import { useAppStore } from "../store/useAppStore";
 import { useAutoReloadStore } from "../store/useAutoReloadStore";
+import { useColumnSuspendStore } from "../store/useColumnSuspendStore";
 import { DEFAULT_COLUMN_SETTINGS, getColumnLabel } from "../types";
 import type { Column } from "../types";
 import {
@@ -52,6 +53,11 @@ vi.mock("@tauri-apps/plugin-notification", () => ({
 const evalInColumnMock = vi.fn();
 vi.mock("../services/columnWebview", () => ({
   evalInColumn: (...args: [string, string]) => evalInColumnMock(...args),
+}));
+
+const wakeAndWaitMock = vi.fn<(columnId: string) => Promise<boolean>>();
+vi.mock("../services/columnSuspender", () => ({
+  wakeColumnAndWaitForPage: (columnId: string) => wakeAndWaitMock(columnId),
 }));
 
 vi.mock("../services/autoReloadScheduler", () => ({
@@ -1723,4 +1729,96 @@ describe("useOfficialSettingsPopupReload", () => {
       expect(containsJapanese(columnName)).toBe(false);
     });
   });
+});
+
+describe("休止中のカラムへの公式設定の配布と異常終了の通知", () => {
+  const account = (id: string) => ({
+    id,
+    label: id,
+    xUserId: id,
+    dataDirectory: `/path/${id}`,
+    color: "#1DA1F2",
+    createdAt: "2026-01-01T00:00:00Z",
+  });
+  const suspend = (...ids: string[]) =>
+    ids.forEach((id) =>
+      useColumnSuspendStore.getState().setState(id, "suspended"),
+    );
+
+  beforeEach(() => {
+    capturedCallbacks.clear();
+    evalInColumnMock.mockReset();
+    wakeAndWaitMock.mockReset();
+    wakeAndWaitMock.mockResolvedValue(true);
+    useColumnSuspendStore.getState().clearAll();
+    useAppStore.setState({
+      accounts: [account("acc-1"), account("acc-2")],
+      columns: [
+        makeColumn({ id: "col-1", accountId: "acc-1" }),
+        makeColumn({ id: "col-2", accountId: "acc-2" }),
+        makeColumn({ id: "col-3", accountId: "acc-2" }),
+      ],
+      isMobile: false,
+    });
+  });
+
+  afterEach(() => {
+    useColumnSuspendStore.getState().clearAll();
+  });
+
+  async function broadcast() {
+    renderHook(() => useOfficialSettingsBroadcast());
+    await act(async () => {
+      capturedCallbacks.get(IPC_EVENTS.WEBVIEW_OFFICIAL_SETTINGS_CAPTURED)?.({
+        payload: {
+          accountId: "acc-1",
+          snapshot: JSON.stringify({ local: { themeColor: "blue" } }),
+        },
+      });
+    });
+  }
+  const evaluatedColumns = () => evalInColumnMock.mock.calls.map(([id]) => id);
+
+  it("休止していないカラムを配布先に優先する", async () => {
+    suspend("col-2");
+    await broadcast();
+    expect(wakeAndWaitMock).not.toHaveBeenCalled();
+    expect(evaluatedColumns()).toEqual(["col-1", "col-3"]);
+  });
+
+  it("配布先のカラムがすべて休止していても開き直して配布する", async () => {
+    suspend("col-2", "col-3");
+    await broadcast();
+    expect(wakeAndWaitMock).toHaveBeenCalledWith("col-2");
+    expect(evaluatedColumns()).toEqual(["col-1", "col-2"]);
+  });
+
+  it("開き直せなかったカラムへは送らない", async () => {
+    suspend("col-2", "col-3");
+    wakeAndWaitMock.mockResolvedValue(false);
+    await broadcast();
+    expect(evaluatedColumns()).toEqual(["col-1"]);
+  });
+
+  it("配布元のカラムが休止中なら開き直さない", async () => {
+    suspend("col-1");
+    await broadcast();
+    expect(wakeAndWaitMock).not.toHaveBeenCalled();
+    expect(evaluatedColumns()).toEqual(["col-2"]);
+  });
+
+  it.each(["suspended", "failed"] as const)(
+    "描画プロセスが落ちた通知が遅れて届いても開き直さない（%s）",
+    async (state) => {
+      useColumnSuspendStore.getState().setState("col-1", state);
+      const recreate = vi.fn();
+      renderHook(() => useColumnCrashRecovery(recreate));
+      await act(async () => {
+        capturedCallbacks.get(IPC_EVENTS.COLUMN_WEBVIEW_CRASHED)?.({
+          payload: "col-1",
+        });
+      });
+      expect(recreate).not.toHaveBeenCalled();
+    },
+  );
 });

@@ -4,10 +4,12 @@ import { listen } from "@tauri-apps/api/event";
 import { useEffect, useRef } from "react";
 import { IPC_EVENTS } from "../constants/ipc";
 import { subscribeColumnBuild } from "../lib/columnBuildRegistry";
+import { isClosedBySuspension } from "../lib/columnSuspend";
 import { logError } from "../lib/log";
 import { isColumnLost, markColumnLost } from "../lib/lostColumnRegistry";
 import { useAppStore } from "../store/useAppStore";
 import { useAutoReloadStore } from "../store/useAutoReloadStore";
+import { useColumnSuspendStore } from "../store/useColumnSuspendStore";
 import { createCrashRecoveryQueue } from "./crashRecoveryQueue";
 
 /**
@@ -130,6 +132,9 @@ export function useColumnCrashRecovery(
 
     const unlisten = listen<string>(IPC_EVENTS.COLUMN_WEBVIEW_CRASHED, (e) => {
       const columnId = e.payload;
+      // 休止の直後に遅れて届いた通知では開き直さない
+      const suspendState = useColumnSuspendStore.getState().states[columnId];
+      if (isClosedBySuspension(suspendState)) return;
       const now = Date.now();
       const isMobile = useAppStore.getState().isMobile;
       if (isMobile) markColumnLost(columnId);

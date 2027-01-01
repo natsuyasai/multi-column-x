@@ -42,6 +42,17 @@
   justify-content: flex-end;
 }
 
+// 色に頼らず、枠と文言で休止中を示す
+.suspended {
+  font-size: t.$font-size-xs;
+  color: var(--mcx-text-muted);
+  border: 1px dashed var(--mcx-border-strong);
+  border-radius: t.$radius-sm;
+  padding: 0 t.$space-1;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 .actions {
   display: flex;
   gap: t.$space-1;

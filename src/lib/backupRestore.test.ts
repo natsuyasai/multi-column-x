@@ -47,6 +47,7 @@ function makeContent(overrides: Partial<BackupContent> = {}): BackupContent {
     "hardwareVideoDecodeEnabled",
     "h264DownloadPromptDismissed",
     "linuxNativeWaylandEnabled",
+    "columnSuspendEnabled",
   ];
   const portable = Object.fromEntries(
     Object.entries(DEFAULT_GLOBAL_SETTINGS).filter(
@@ -360,6 +361,18 @@ describe("buildRestorePayload（紐づけに従う差し替え）", () => {
     expect(globalSettings).not.toHaveProperty("hardwareVideoDecodeEnabled");
     expect(globalSettings).not.toHaveProperty("h264DownloadPromptDismissed");
     expect(globalSettings).not.toHaveProperty("linuxNativeWaylandEnabled");
+  });
+
+  it("休止の設定はバックアップに含まれない", () => {
+    const content = makeContent({ columns: baseColumns });
+
+    const { globalSettings } = buildRestorePayload(
+      content,
+      { A: "X", B: null },
+      sequentialIds(),
+    );
+
+    expect(globalSettings).not.toHaveProperty("columnSuspendEnabled");
   });
 
   it("入力のバックアップ内容を変更しない", () => {

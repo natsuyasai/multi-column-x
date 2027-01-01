@@ -750,6 +750,13 @@ mod tests {
         );
         assert!(body.contains("inner_size()"), "内側サイズを控えていない");
         assert!(!body.contains("outer_size()"), "外側サイズを控えている");
+        // Wayland では内側サイズにも枠と影が含まれる
+        let native = body
+            .split_once("display_mode::is_native() {")
+            .and_then(|(_, rest)| rest.split_once("} else {"))
+            .expect("ネイティブ描画の分岐が無い")
+            .0;
+        assert!(native.contains("native_size::content_size("));
         assert!(
             body.contains("outer_position()"),
             "外側の左上の位置を控えていない"

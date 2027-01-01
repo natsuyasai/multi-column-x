@@ -506,6 +506,7 @@ pub fn run() {
             commands::webview::external_leftovers::take_unreferenced_external_directories,
             commands::webview::remove_column_webview,
             commands::webview::resize_column_webview,
+            commands::webview::query_column_activity,
             commands::webview::open_popup_window,
             commands::webview::open_link_popup_window,
             commands::webview::close_popup_window,

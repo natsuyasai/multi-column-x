@@ -70,6 +70,7 @@ const globalSettings: GlobalSettings = {
   autoReloadSkipWhenMinimized: true,
   autoReloadSkipHiddenColumns: false,
   autoReloadAccountMaxStarts: 4,
+  columnSuspendEnabled: false,
   columnScale: "default",
   uiScale: "auto",
   language: "auto",
@@ -1960,3 +1961,31 @@ export const OneRowElevenLanesEnglish: Story = {
     await expectLaneTitlesNotTruncated(canvasElement, /^Column layout/i);
   },
 };
+
+const suspendSettingStory = (theme: "light" | "dark"): Story => ({
+  name: `Linux・画面外カラムの休止の設定（${theme === "light" ? "ライト" : "ダーク"}）`,
+  args: { isLinux: true },
+  decorators: [
+    (Story) => (
+      <ThemeRoot theme={theme}>
+        <Story />
+      </ThemeRoot>
+    ),
+  ],
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await openCategory(canvas, "自動更新");
+    const checkbox = canvas.getByRole("checkbox", {
+      name: "画面に表示されていないカラムを休止する",
+    });
+    await expect(checkbox).not.toBeChecked();
+    await userEvent.click(checkbox);
+    await userEvent.click(canvas.getByRole("button", { name: "適用" }));
+    await expect(args.onApply).toHaveBeenCalledWith(
+      expect.objectContaining({ columnSuspendEnabled: true }),
+    );
+  },
+});
+
+export const ColumnSuspendSettingLight: Story = suspendSettingStory("light");
+export const ColumnSuspendSettingDark: Story = suspendSettingStory("dark");

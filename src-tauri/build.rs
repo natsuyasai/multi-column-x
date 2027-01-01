@@ -16,6 +16,7 @@ fn main() {
             "take_unreferenced_external_directories",
             "remove_column_webview",
             "resize_column_webview",
+            "query_column_activity",
             "open_popup_window",
             "open_link_popup_window",
             "close_popup_window",

@@ -40,6 +40,7 @@ const baseGlobalSettings: GlobalSettings = {
   autoReloadSkipWhenMinimized: true,
   autoReloadSkipHiddenColumns: false,
   autoReloadAccountMaxStarts: 4,
+  columnSuspendEnabled: false,
   columnScale: "default",
   uiScale: "auto",
   language: "auto",
@@ -97,6 +98,7 @@ describe("toGlobalSettingsPatch", () => {
       autoReloadSkipWhenInactive: false,
       autoReloadSkipWhenMinimized: true,
       autoReloadSkipHiddenColumns: false,
+      columnSuspendEnabled: false,
       autoReloadAccountMaxStarts: 4,
       language: "auto",
       useXAppForCompose: false,
@@ -249,6 +251,7 @@ describe("toGlobalSettingsPatch", () => {
     "autoReloadSkipWhenInactive",
     "autoReloadSkipWhenMinimized",
     "autoReloadSkipHiddenColumns",
+    "columnSuspendEnabled",
   ] as const)("%sが設定からドラフトを経てパッチへ往復する", (key) => {
     for (const value of [true, false]) {
       const draft = createSettingsDraft({
@@ -277,6 +280,14 @@ describe("toGlobalSettingsPatch", () => {
     expect(draft.autoReloadSkipWhenInactive).toBe(false);
     expect(draft.autoReloadSkipWhenMinimized).toBe(true);
     expect(draft.autoReloadSkipHiddenColumns).toBe(false);
+  });
+
+  it("休止の設定が無い保存済みの設定からドラフトを作るとオフになる", () => {
+    const { columnSuspendEnabled: _omitted, ...legacy } = baseGlobalSettings;
+    void _omitted;
+    expect(
+      createSettingsDraft(legacy as GlobalSettings).columnSuspendEnabled,
+    ).toBe(false);
   });
 
   it.each([

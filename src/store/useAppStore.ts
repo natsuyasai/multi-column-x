@@ -230,6 +230,7 @@ function createRestoreSlice(set: SetState, get: GetState) {
           hardwareVideoDecodeEnabled: current.hardwareVideoDecodeEnabled,
           h264DownloadPromptDismissed: current.h264DownloadPromptDismissed,
           linuxNativeWaylandEnabled: current.linuxNativeWaylandEnabled,
+          columnSuspendEnabled: current.columnSuspendEnabled,
         },
       }));
     },
