@@ -31,13 +31,15 @@
   // 下部バー（99999）の閉じるボタンは使えるようにする
   const COVER_Z_INDEX = 99998;
 
+  // 画像の高さは画面を基準にする。覆いは下部バーの余白の処理（popup_toolbar_space.ts）で縮むことがあり、
+  // 覆いを基準にするとバーの分を二重に引いてしまう
   // 見た目は拡大表示の待ち時間のスピナー（media_preview_spinner.ts）に合わせる
   const COVER_CSS = `
 #${COVER_ID} { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; z-index: ${COVER_Z_INDEX}; color: rgb(113 118 123); font: 13px sans-serif; }
 #${COVER_ID} .${SPINNER_CLASS} { box-sizing: border-box; width: 20px; height: 20px; border: 3px solid rgb(255 255 255 / 35%); border-top-color: #fff; border-radius: 50%; box-shadow: 0 0 0 2px rgb(0 0 0 / 50%); animation: mcx-popup-reuse-spin 1s linear infinite; }
 @keyframes mcx-popup-reuse-spin { from { rotate: 0deg; } to { rotate: 360deg; } }
 @media (prefers-reduced-motion: reduce) { #${COVER_ID} .${SPINNER_CLASS} { animation: none; } }
-#${COVER_ID} .${IMAGE_CLASS} { position: absolute; top: 0; left: 0; width: 100%; height: calc(100% - ${TOOLBAR_HEIGHT_PX}px); object-fit: contain; }
+#${COVER_ID} .${IMAGE_CLASS} { position: fixed; top: 0; left: 0; width: 100vw; height: calc(100vh - ${TOOLBAR_HEIGHT_PX}px); object-fit: contain; }
 #${COVER_ID}.${HAS_IMAGE_CLASS} .${SPINNER_CLASS} { position: relative; }
 #${COVER_ID}.${HAS_IMAGE_CLASS} span { position: relative; padding: 2px 8px; border-radius: 4px; background: rgb(0 0 0 / 60%); color: #fff; }
 `;
