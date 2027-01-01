@@ -20,7 +20,7 @@
 ## 画面・機能
 
 - [column-layout-notes.md](column-layout-notes.md) — グリッドレイアウト、ダイアログ表示中のカラム退避、モバイルのカラム切り替え（スワイプバー）
-- [compose-popup-topbar-notes.md](compose-popup-topbar-notes.md) — 投稿ポップアップ、アカウントセッション切り替え、TopBar、ウィンドウ位置の永続化
+- [compose-popup-topbar-notes.md](compose-popup-topbar-notes.md) — 投稿ポップアップ、アカウントセッション切り替え、画像・動画のポップアップの使い回し（Linux）、TopBar、ウィンドウ位置の永続化
 - [topbar-column-reorder-notes.md](topbar-column-reorder-notes.md) — TopBar のカラム並び替え（dnd-kit）のしきい値・click 抑制・テスト上の注意
 - [settings-panel-navigation-notes.md](settings-panel-navigation-notes.md) — 設定画面のカテゴリ・タブ構成、未適用変更の判定、Android の端末の戻る操作
 - [api-rate-limit-operations-notes.md](api-rate-limit-operations-notes.md) — API レート制限モニターのヘッダ仕様、severity 判定、operationName の出典と未知の扱い
