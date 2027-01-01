@@ -439,6 +439,7 @@ impl Default for GlobalSettingsData {
             pending_data_directory_deletions: vec![],
             hardware_video_decode_enabled: true,
             h264_download_prompt_dismissed: false,
+            column_suspend_enabled: false,
         }
     }
 }
@@ -629,6 +630,9 @@ pub struct GlobalSettingsData {
     /// H.264 デコーダ取得の案内を「今後表示しない」と拒否したか。端末依存のためバックアップ対象外。
     #[serde(rename = "h264DownloadPromptDismissed")]
     pub h264_download_prompt_dismissed: bool,
+    /// Linux で画面外のカラムを休止するか。端末依存のためバックアップ対象外。
+    #[serde(rename = "columnSuspendEnabled")]
+    pub column_suspend_enabled: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -1634,6 +1638,27 @@ mod tests {
     fn h264取得案内の拒否状態の既定値は拒否していない状態である() {
         let settings: GlobalSettingsData = serde_json::from_value(serde_json::json!({})).unwrap();
         assert!(!settings.h264_download_prompt_dismissed);
+    }
+
+    #[test]
+    fn 休止の設定の初期の値はオフである() {
+        assert!(!GlobalSettingsData::default().column_suspend_enabled);
+        let settings: GlobalSettingsData = serde_json::from_value(serde_json::json!({})).unwrap();
+        assert!(!settings.column_suspend_enabled);
+    }
+
+    #[test]
+    fn 休止の設定はキー名columnsuspendenabledで保存され読み込める() {
+        let settings = GlobalSettingsData {
+            column_suspend_enabled: true,
+            ..GlobalSettingsData::default()
+        };
+
+        let saved = serde_json::to_value(&settings).unwrap();
+        assert_eq!(saved["columnSuspendEnabled"], serde_json::json!(true));
+
+        let loaded: GlobalSettingsData = serde_json::from_value(saved).unwrap();
+        assert!(loaded.column_suspend_enabled);
     }
 
     /// カラム設定の showCustomMenu が欠落しているとき、新規インストール時と同じ false（無効）になる。

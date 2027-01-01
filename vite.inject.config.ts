@@ -42,6 +42,8 @@ const plainEntries = [
   "api_rate_limit_monitor",
   "emoji_font_fix",
   "skeleton_shimmer_stop",
+  // 起動スクリプトには入れず、Rust が尋ねるときだけ評価する
+  "column_activity",
   "media_preview",
   // 拡大表示ウィンドウのページ専用（X のページには注入しない）
   "media_preview_page",

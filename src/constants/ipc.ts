@@ -18,6 +18,7 @@ export const IPC_COMMANDS = {
   CREATE_COLUMN_WEBVIEW: "create_column_webview",
   REMOVE_COLUMN_WEBVIEW: "remove_column_webview",
   RESIZE_COLUMN_WEBVIEW: "resize_column_webview",
+  QUERY_COLUMN_ACTIVITY: "query_column_activity",
   EVAL_IN_WEBVIEW: "eval_in_webview",
   GET_EXTERNAL_COLUMN_DATA_DIRECTORY: "get_external_column_data_directory",
   DELETE_EXTERNAL_COLUMN_DATA: "delete_external_column_data",

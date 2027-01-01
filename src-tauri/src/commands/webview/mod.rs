@@ -4,6 +4,7 @@
 #[cfg(not(target_os = "android"))]
 mod builder;
 mod column;
+mod column_activity;
 mod compose;
 mod compose_pin;
 pub(crate) mod external_deletion;
@@ -17,6 +18,7 @@ pub(crate) mod popup_bounds;
 pub(crate) mod popup_keep;
 
 pub use column::*;
+pub use column_activity::*;
 pub use compose::*;
 pub use compose_pin::*;
 #[cfg(any(target_os = "android", test))]

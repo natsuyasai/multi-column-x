@@ -171,6 +171,18 @@ fn 復元してもハードウェアデコード設定とh264取得案内の拒�
 }
 
 #[test]
+fn 休止の設定を持たないバックアップを復元しても休止の設定はオンのままである() {
+    let mut current = current_settings();
+    current.global_settings.column_suspend_enabled = true;
+
+    let result =
+        compute_new_settings(&current, payload(vec![column("n", "acc-1")], json!({}))).unwrap();
+
+    let out = as_json(&result);
+    assert_eq!(out["globalSettings"]["columnSuspendEnabled"], true);
+}
+
+#[test]
 fn 復元してもアプリuiの表示サイズは端末側の値が保たれる() {
     let mut current = current_settings();
     current.global_settings.ui_scale = "large".to_string();

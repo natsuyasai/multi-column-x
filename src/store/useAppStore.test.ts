@@ -103,6 +103,7 @@ describe("useAppStore", () => {
         autoReloadSkipWhenInactive: false,
         autoReloadSkipWhenMinimized: true,
         autoReloadSkipHiddenColumns: false,
+        columnSuspendEnabled: false,
         autoReloadAccountMaxStarts: 4,
         columnScale: "default",
         uiScale: "auto",
