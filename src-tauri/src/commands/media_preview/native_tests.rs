@@ -319,12 +319,20 @@ fn 表示のたびに最前面へ付け直し表示した後に入力領域を�
     assert_in_order(
         body_of("show_on_top"),
         &[
-            "container.remove(webview)",
-            "container.put(webview",
+            "!webview.get_visible() || is_covered(webview)",
+            "attach_last(",
             "webview.show()",
-            "input_shape_combine_region(&gtk::cairo::Region::create(), 0, 0)",
-            "window.raise()",
+            "run_script(webview, REPAINT_SCRIPT)",
+            "pass_input_through(webview)",
         ],
+    );
+    assert_in_order(
+        body_of("attach_last"),
+        &["container.remove(webview)", "container.put(webview"],
+    );
+    assert_in_order(
+        body_of("pass_input_through"),
+        &["input_shape_combine_region(&gtk::cairo::Region::create(), 0, 0)"],
     );
 }
 
@@ -337,7 +345,12 @@ fn 表示中に現れたカラムに覆われたときだけ手前へ戻す() {
 
     assert_in_order(
         body_of("keep_on_top"),
-        &["!is_front(&window, &windows)", "window.raise()"],
+        &[
+            "if !is_covered(&webview)",
+            "attach_last(",
+            "run_script(&webview, REPAINT_SCRIPT)",
+            "pass_input_through(&webview)",
+        ],
     );
     let actor = include_str!("actor.rs");
     let (_, tick) = actor.split_once("    fn tick(&mut self) {").unwrap();
@@ -348,13 +361,13 @@ fn 表示中に現れたカラムに覆われたときだけ手前へ戻す() {
 #[test]
 fn 表示に失敗した部品は隠して破棄し次の表示で作り直す() {
     assert_in_order(
-        body_of("show_at"),
-        &[
-            "show_on_top(",
-            "if shown.is_err()",
-            "webview.hide()",
-            "destroy_on_main()",
-        ],
+        body_of("discard_on_error"),
+        &["if shown.is_err()", "webview.hide()", "destroy_on_main()"],
+    );
+    assert_in_order(body_of("show_at"), &["discard_on_error(", "show_on_top("]);
+    assert_in_order(
+        body_of("keep_on_top"),
+        &["discard_on_error(", "pass_input_through("],
     );
     // 登録を外すので、次の表示では作成済みと判定されない
     assert!(body_of("destroy_on_main").contains("PREVIEW.take()"));

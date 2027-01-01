@@ -34,6 +34,9 @@ thread_local! {
     static PREVIEW: RefCell<Option<WeakRef<WebView>>> = const { RefCell::new(None) };
 }
 
+/// ページ全体を描き直させる。見た目は変えない。
+const REPAINT_SCRIPT: &str = "(()=>{const s=document.documentElement.style;s.transform='translateZ(0)';requestAnimationFrame(()=>{s.transform=''})})()";
+
 /// どこにも乗っていないカーソルの位置。どの矩形にも含まれない。
 const OUTSIDE: (f64, f64) = (f64::NEG_INFINITY, f64::NEG_INFINITY);
 
@@ -191,13 +194,7 @@ impl Preview {
         let script = script.to_string();
         on_main(&self.app, move || {
             let webview = current().ok_or("the preview does not exist")?;
-            webview.evaluate_javascript(
-                &script,
-                None,
-                None,
-                None::<&gtk::gio::Cancellable>,
-                |_| {},
-            );
+            run_script(&webview, &script);
             Ok(())
         })
     }
@@ -208,26 +205,25 @@ impl Preview {
         let pixels = to_logical_pixels(rect, scale);
         on_main(&self.app, move || {
             let webview = current().ok_or("the preview does not exist")?;
-            let shown = show_on_top(&webview, pixels);
-            if shown.is_err() {
-                webview.hide();
-                destroy_on_main();
-            }
-            shown
+            discard_on_error(&webview, show_on_top(&webview, pixels))
         })
     }
 
     /// 表示中に追加・復帰したカラムに覆われていれば、手前へ戻す。
     pub(super) fn keep_on_top(&self) -> Result<(), String> {
         on_main(&self.app, || {
-            if let Some(window) = current().and_then(|webview| webview.window()) {
-                let siblings = window.parent().map(|parent| parent.children());
-                // 戻すたびに描き直しになるため、覆われているときだけ戻す
-                if siblings.is_some_and(|windows| !is_front(&window, &windows)) {
-                    window.raise();
-                }
+            let Some(webview) = current().filter(WidgetExt::get_visible) else {
+                return Ok(());
+            };
+            // 付け直すたびに描き直しになるため、覆われているときだけ行う
+            if !is_covered(&webview) {
+                return Ok(());
             }
-            Ok(())
+            let place = webview.allocation();
+            attach_last(&container_of(&webview)?, &webview, place.x(), place.y());
+            // 付け直すと前に描いた内容が失われ、画像のように動きの無いページは真っ暗なままになる
+            run_script(&webview, REPAINT_SCRIPT);
+            discard_on_error(&webview, pass_input_through(&webview))
         })
     }
 
@@ -394,24 +390,56 @@ fn is_allowed(kind: PolicyDecisionType, uri: Option<&str>) -> bool {
 
 fn show_on_top(webview: &WebView, pixels: PixelRect) -> Result<(), String> {
     let container = container_of(webview)?;
-    if !webview.get_visible() {
-        // 後から足したカラムは手前に重なるため、表示のたびに最後の子へ付け直す
-        container.remove(webview);
-        container.put(webview, pixels.x, pixels.y);
+    if !webview.get_visible() || is_covered(webview) {
+        attach_last(&container, webview, pixels.x, pixels.y);
     }
     webview.set_size_request(pixels.width, pixels.height);
     container.move_(webview, pixels.x, pixels.y);
     webview.show();
     // 非表示の間に変えた大きさは、表示後にもう一度配置しないと反映されない
     webview.queue_resize();
-    let window = webview
+    // 付け直すと前に描いた内容が失われるため、ページが描き終えていても描き直させる
+    run_script(webview, REPAINT_SCRIPT);
+    pass_input_through(webview)
+}
+
+/// 最後の子へ付け直して、後から足されたカラムより手前に描かせる。描く順番は容器に足した順で決まり、
+/// `GdkWindow::raise` では手前に描かれない。
+fn attach_last(container: &gtk::Fixed, webview: &WebView, x: i32, y: i32) {
+    container.remove(webview);
+    container.put(webview, x, y);
+}
+
+fn run_script(webview: &WebView, script: &str) {
+    webview.evaluate_javascript(script, None, None, None::<&gtk::gio::Cancellable>, |_| {});
+}
+
+/// 入力を受ける領域を空にして、マウス操作を下のカラムへ通す。付け直すと失われるため毎回行う。
+fn pass_input_through(webview: &WebView) -> Result<(), String> {
+    webview
         .window()
-        .ok_or("the preview has no window to pass the input through")?;
-    // 入力を受ける領域を空にして、マウス操作を下のカラムへ通す。付け直すと失われるため毎回行う
-    window.input_shape_combine_region(&gtk::cairo::Region::create(), 0, 0);
-    // 表示中に現れたカラムより手前へ戻す
-    window.raise();
+        .ok_or("the preview has no window to pass the input through")?
+        .input_shape_combine_region(&gtk::cairo::Region::create(), 0, 0);
     Ok(())
+}
+
+/// 後から現れたカラムに覆われているか。
+fn is_covered(webview: &WebView) -> bool {
+    let Some(window) = webview.window() else {
+        return false;
+    };
+    window
+        .parent()
+        .is_some_and(|parent| !is_front(&window, &parent.children()))
+}
+
+/// 表示に失敗した部品は、カラムの操作を塞がないように隠して破棄する。
+fn discard_on_error(webview: &WebView, shown: Result<(), String>) -> Result<(), String> {
+    if shown.is_err() {
+        webview.hide();
+        destroy_on_main();
+    }
+    shown
 }
 
 /// `windows` は手前から順に並んだ兄弟。

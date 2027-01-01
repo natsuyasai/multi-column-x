@@ -333,6 +333,7 @@ impl Actor {
         }
         if let Some(Err(e)) = surface::find(&self.app).map(|preview| preview.keep_on_top()) {
             log::warn!("[media-preview] failed to keep the preview on top: {e}");
+            self.abandon();
         }
     }
 
