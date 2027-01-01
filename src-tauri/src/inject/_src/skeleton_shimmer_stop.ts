@@ -3,6 +3,7 @@
   // X は読み込み中の仮表示の ::after に、光の帯が流れる無限アニメーションを付ける。画面外でも動き続け、
   // Linux の WebKitGTK（X11）では待機中も再描画が続いて CPU を使うため、帯の ::after ごと消す。
   // 灰色の枠は要素本体の背景なので残る。
+  // content:none だけでは、描画が消えてもアニメーションが動き続けることがあるため、animation も止める。
   // 画像用のクラスは読み込み後も要素に残るので、X と同じ「読み込み中」の条件に絞る
   // （読み込み後に付く枠線などの ::after を消さない）。
   const BAND_SELECTORS = [
@@ -11,7 +12,7 @@
     '[class*="x-skeleton-shimmer"]:has(img[data-loading])::after',
     '[class*="x-image-shimmer"]:has(img[data-loading])::after',
   ];
-  const SHIMMER_STOP_CSS = `${BAND_SELECTORS.join(",")}{content:none!important;}`;
+  const SHIMMER_STOP_CSS = `${BAND_SELECTORS.join(",")}{content:none!important;animation:none!important;}`;
 
   function createStyleElement(): void {
     const style = document.createElement("style");

@@ -110,7 +110,17 @@ describe("inject/skeleton_shimmer_stop", () => {
     for (const selector of selectorText.split(",")) {
       expect(selector).toMatch(/::after$/);
     }
-    expect(declarations).toBe("content:none!important;}");
+    expect(declarations).toBe(
+      "content:none!important;animation:none!important;}",
+    );
+  });
+
+  // WebKit は content:none で描画を消しても、付いたままの無限アニメーションを動かし続けることがある（実機で確認）
+  it("光の帯は見えなくなるだけでなくアニメーションも止まる", async () => {
+    await importShimmerStop();
+
+    expect(injectedCss()).toContain("content:none!important");
+    expect(injectedCss()).toContain("animation:none!important");
   });
 
   it("光の帯を止める処理を2回実行しても指定は1つだけ入る", async () => {

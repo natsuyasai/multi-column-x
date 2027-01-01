@@ -216,10 +216,11 @@ CPU 使用率の参考値（WebKitWebProcess 合計、5 秒間隔 12 サンプ�
 
 **原因**: X は読み込み中の画像や項目の仮表示の `::after` に、光の帯が流れる無限アニメーション（`x-skeleton-shimmer`。RTL は `x-skeleton-shimmer-rtl`）を付ける。遅延読み込みの画像は画面外にある間ずっと「読み込み中」なので、見えない所で 20〜40 個が動き続ける。加えて、アプリは XWayland で動くため（`main.rs`）、WebKitGTK（GTK3）は GPU のバッファを直接合成できず、毎フレーム CPU でコピーする（`webkit://gpu` の Buffer format が `[Mapping]`。Wayland では付かない）。1 つ動くだけで再描画が止まらない。
 
-**対処**: Linux のときだけ、X のページ（カラム・ポップアップ・投稿ウィンドウ）に `inject/_src/skeleton_shimmer_stop.ts` を注入し、帯の `::after` を `content: none` で消す。灰色の枠は要素本体の背景なので残る。同じ画面での比較で、合計は約 185〜195% から約 40〜50% に下がった。
+**対処**: Linux のときだけ、X のページ（カラム・ポップアップ・投稿ウィンドウ）に `inject/_src/skeleton_shimmer_stop.ts` を注入し、帯の `::after` を `content: none` と `animation: none` の両方で消す。灰色の枠は要素本体の背景なので残る。同じ画面での比較で、合計は約半分以下に下がった（計測値は画面の状態で変わる）。
 
 **落とし穴**:
 
+- `content: none` だけでは足りない。描画は消えて Xwayland の負荷は下がるが、`document.getAnimations()` に帯のアニメーションが残り、WebKitWebProcess の CPU が下がらないことがある（計算後の `content` は `none`）。`animation: none` を併用すると残らない。jsdom では再現しないので、変更したら実機で数える。
 - 画像用のクラス（`has-[img[data-loading]]:x-skeleton-shimmer` / `x-image-shimmer`）は読み込み後も要素に残る。クラス名だけで `::after` を消すと、読み込み後に付く別の装飾まで消えうるため、X と同じ `:has(img[data-loading])` の条件に絞る。
 - リンクのポップアップは外部サイトも開くので、ポップアップ側は X のページかを実行時に判定してから動かす（`popup_skeleton_shimmer_stop_script`）。
 - X がクラス名を変えると効かなくなり、CPU 使用率が元に戻る（表示は壊れない）。
