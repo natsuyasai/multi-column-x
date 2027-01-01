@@ -30,10 +30,15 @@ async function loadPage(targetHref: string): Promise<void> {
   await import("./popup_video_autoplay");
 }
 
-/** jsdom はレイアウトしないため、要素の位置と幅を与える。 */
-function place(element: Element, width: number, left = 0): void {
+/** jsdom はレイアウトしないため、要素の位置と大きさを与える。 */
+function place(
+  element: Element,
+  width: number,
+  left = 0,
+  height = width / 2,
+): void {
   element.getBoundingClientRect = () =>
-    ({ left, top: 0, width, height: 300 }) as DOMRect;
+    ({ left, top: 0, width, height }) as DOMRect;
 }
 
 function viewer(): HTMLElement {
@@ -52,7 +57,7 @@ function setSource(element: Element, src: string): void {
 
 function addImage(
   src: string,
-  { loaded = true, width = 600, left = 0 } = {},
+  { loaded = true, width = 600, left = 0, height = width / 2 } = {},
 ): HTMLImageElement {
   const image = document.createElement("img");
   setSource(image, src);
@@ -60,7 +65,7 @@ function addImage(
   Object.defineProperty(image, "naturalWidth", {
     get: () => (loaded ? 1200 : 0),
   });
-  place(image, width, left);
+  place(image, width, left, height);
   viewer().appendChild(image);
   return image;
 }
@@ -196,6 +201,14 @@ describe("対象が表示されるまで読み込み中の印で前回の内容�
     await wait(500);
 
     expect(cover()).not.toBeNull();
+  });
+
+  it("幅が狭い縦長の画像でも、表示されると印は消える", async () => {
+    reuse().open(PHOTO_B);
+    addImage("b.jpg", { width: 180, height: 700 });
+    await wait(100);
+
+    expect(cover()).toBeNull();
   });
 
   it("画面の外にあった隣の画像が表示されると印は消える", async () => {

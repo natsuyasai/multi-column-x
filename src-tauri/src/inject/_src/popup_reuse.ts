@@ -16,8 +16,8 @@
   const VIEWER_BUTTON_SELECTOR = viewerSelector(
     'button[data-testid="playButton"]',
   );
-  // 投稿者のアイコンや絵文字を表示の判定に含めないための下限
-  const LARGE_MEDIA_WIDTH_PX = 250;
+  // 投稿者のアイコンや絵文字を表示の判定に含めないための下限。縦長の画像は幅が狭いので、長いほうの辺で見る
+  const LARGE_MEDIA_SIDE_PX = 250;
   // 隠れているウィンドウでは requestAnimationFrame が止まるため、タイマーで見る
   const WATCH_INTERVAL_MS = 50;
   const SHOW_TIMEOUT_MS = 10000;
@@ -123,7 +123,10 @@
     return Array.from(document.querySelectorAll(VIEWER_MEDIA_SELECTOR)).filter(
       (element) => {
         const rect = element.getBoundingClientRect();
-        return rect.width > LARGE_MEDIA_WIDTH_PX && isInViewport(rect);
+        return (
+          Math.max(rect.width, rect.height) > LARGE_MEDIA_SIDE_PX &&
+          isInViewport(rect)
+        );
       },
     );
   }
