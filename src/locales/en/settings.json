@@ -120,13 +120,18 @@
           "medium": "Medium ({{percent}}% of the work area)",
           "large": "Large ({{percent}}% of the work area)"
         },
+        "windowOptions": {
+          "small": "Small ({{percent}}% of the window)",
+          "medium": "Medium ({{percent}}% of the window)",
+          "large": "Large ({{percent}}% of the window)"
+        },
         "hint": "Applies only to the preview shown when you hover the cursor on desktop. The size of the Android preview and of popup windows opened by clicking does not change. A change takes effect from the next preview."
       },
       "whileInactive": {
         "label": "Show previews even when the app is inactive",
         "hint": "Desktop only. The preview may appear just by hovering, without clicking, while you are using another app. A change takes effect from the next preview."
       },
-      "nativeWaylandNote": "Native rendering is in use, so media preview is not available."
+      "nativeWaylandNote": "With native rendering, media preview works only on images and videos in columns. The preview is sized to fit inside the main window."
     },
     "video": {
       "title": "Video",
@@ -344,7 +349,7 @@
     "title": "Rendering (Linux)",
     "enable": "Native rendering (Wayland)",
     "hint": "An experimental feature that draws directly with the GPU to make scrolling and videos lighter.",
-    "limits": "While it is on, the positions of the window and popups are not remembered, only their sizes. Media preview is not available.",
+    "limits": "While it is on, the positions of the window and popups are not remembered, only their sizes. Media preview works only in columns and appears inside the window.",
     "recovery": "If the screen stops appearing, turn this setting off. If you cannot open the settings, quit the app and start it with the environment variable MULTI_COLUMN_X_DISPLAY_BACKEND=x11 to go back to conventional rendering.",
     "inactive": "The app is currently running with conventional rendering."
   },

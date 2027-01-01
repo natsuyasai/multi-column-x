@@ -139,6 +139,12 @@ pub(super) fn accepts_show(caller_label: &str, enabled: bool) -> Result<bool, St
     Ok(enabled)
 }
 
+/// その描画の方式で拡大表示を出せる要求元か。ネイティブ描画の拡大表示はメインウィンドウの中に
+/// 置くため、別のウィンドウのポップアップからは出せない。
+pub(super) fn is_source_supported(caller_label: &str, is_native: bool) -> bool {
+    !is_native || caller_label.starts_with(labels::COLUMN_PREFIX)
+}
+
 /// 拡大表示のコマンドを呼べるのはカラムとポップアップだけ。
 pub(super) fn ensure_preview_caller(caller_label: &str) -> Result<(), String> {
     if caller_label.starts_with(labels::COLUMN_PREFIX)
@@ -186,6 +192,22 @@ mod tests {
         assert_eq!(accepts_show("popup-abc", true), Ok(true));
         for label in ["main", "compose-abc", "add-account-abc", "media-preview"] {
             assert!(accepts_show(label, true).is_err(), "{label}");
+        }
+    }
+
+    #[test]
+    fn ネイティブ描画で拡大表示を出せるのはカラムだけで従来の描画ではポップアップでも出せる() {
+        for (label, is_native, expected) in [
+            ("column-abc", true, true),
+            ("popup-abc", true, false),
+            ("column-abc", false, true),
+            ("popup-abc", false, true),
+        ] {
+            assert_eq!(
+                is_source_supported(label, is_native),
+                expected,
+                "{label} native={is_native}"
+            );
         }
     }
 

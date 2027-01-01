@@ -824,10 +824,10 @@ export const LinuxNativeRenderingInactive: Story = {
 };
 
 export const LinuxNativeRenderingMediaNotes: Story = {
-  name: "Linux ネイティブ描画・メディアの制限の注記",
+  name: "Linux ネイティブ描画・メディアの制限の注記と最大サイズの基準",
   args: {
     isLinux: true,
-    settings: nativeWaylandOn,
+    settings: { ...nativeWaylandOn, mediaPreviewEnabled: true },
     nativeWayland: { ...nativeWaylandBase, startupEnabled: true, active: true },
   },
   play: async ({ canvasElement }) => {
@@ -835,7 +835,10 @@ export const LinuxNativeRenderingMediaNotes: Story = {
     await openCategory(canvas, "メディア");
     await expect(canvas.getByText(/位置を記憶できません/)).toBeInTheDocument();
     await expect(
-      canvas.getByText(/メディアの拡大表示は使えません/),
+      canvas.getByText(/カラムの画像・動画でだけ使えます/),
+    ).toBeInTheDocument();
+    await expect(
+      canvas.getByRole("button", { name: "大（ウィンドウの 80%）" }),
     ).toBeInTheDocument();
   },
 };
