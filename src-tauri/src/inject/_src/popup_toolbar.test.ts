@@ -1429,3 +1429,56 @@ describe("inject/popup_toolbar の表示言語", () => {
     ]);
   });
 });
+
+describe("inject/popup_toolbar の対象の投稿の自動クリック", () => {
+  const TARGET = "https://x.com/user/status/1/photo/1";
+
+  function appendTargetLink() {
+    const link = document.createElement("a");
+    link.href = "/user/status/1/photo/1";
+    const clicked = vi.fn((event: Event) => event.preventDefault());
+    link.addEventListener("click", clicked);
+    document.body.appendChild(link);
+    return clicked;
+  }
+
+  beforeEach(async () => {
+    document.body.innerHTML = "";
+    // 前のテストが読み込んだ共有ハブは監視が切れているため、ハブ無しの経路で確かめる
+    delete window.__mcxDomObserver;
+    window.__mcxAccounts = accounts;
+    window.__mcxTargetHref = TARGET;
+    window.__mcxEscCloseEnabled = false;
+    await importToolbar();
+  });
+
+  afterEach(() => {
+    createdObservers.forEach((observer) => observer.disconnect());
+    createdObservers.clear();
+    delete window.__mcxTargetHref;
+  });
+
+  it("対象が変わらなければ、後から現れた対象のリンクをクリックする", async () => {
+    const clicked = appendTargetLink();
+
+    await vi.waitFor(() => expect(clicked).toHaveBeenCalledTimes(1));
+  });
+
+  it.each([
+    ["ポップアップを閉じた", ""],
+    ["別の画像へ切り替えた", "https://x.com/user/status/2/photo/1"],
+  ])("%s後は、前の対象のリンクをクリックしない", async (_name, next) => {
+    window.__mcxTargetHref = next;
+
+    const clicked = appendTargetLink();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(clicked).not.toHaveBeenCalled();
+
+    // 購読を解除しているため、同じ対象に戻っても反応しない
+    window.__mcxTargetHref = TARGET;
+    document.body.appendChild(document.createElement("div"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(clicked).not.toHaveBeenCalled();
+  });
+});

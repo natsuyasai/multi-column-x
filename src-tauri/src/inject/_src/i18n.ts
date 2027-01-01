@@ -51,6 +51,8 @@
     "popupToolbar.applyFailed": "各カラムに適用できませんでした",
     "popupToolbar.exit": "終了",
 
+    "popupReuse.loading": "読み込み中",
+
     "composeWindow.backToComposer": "投稿欄に戻る",
     "composeWindow.keepOpen": "投稿後も開いておく",
 
@@ -98,6 +100,8 @@
     "popupToolbar.applied": "Applied to columns",
     "popupToolbar.applyFailed": "Couldn't apply to columns",
     "popupToolbar.exit": "Exit",
+
+    "popupReuse.loading": "Loading",
 
     "composeWindow.backToComposer": "Back to composer",
     "composeWindow.keepOpen": "Keep open after posting",

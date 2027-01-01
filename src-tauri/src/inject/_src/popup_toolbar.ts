@@ -577,10 +577,15 @@ export function readNightModeCookie(cookieString: string): string | null {
     return false;
   }
 
+  // 使い回しで対象が変わった（隠した）後に、前の対象をクリックしない
+  function isTargetChanged(): boolean {
+    return (window.__mcxTargetHref ?? "") !== targetHref;
+  }
+
   function watchAndClick(): void {
-    if (tryClick(document)) return;
+    if (isTargetChanged() || tryClick(document)) return;
     const unsubscribe = subscribeDomChanges(() => {
-      if (tryClick(document)) {
+      if (isTargetChanged() || tryClick(document)) {
         unsubscribe();
       }
     });
