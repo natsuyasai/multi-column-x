@@ -13,11 +13,11 @@ const ROUNDING_TOLERANCE: f64 = 1e-6;
 
 /// ウィンドウに指定する整数の矩形。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct PixelRect {
-    x: i32,
-    y: i32,
-    width: i32,
-    height: i32,
+pub(super) struct PixelRect {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
 }
 
 /// 位置は四捨五入し、幅と高さは切り捨てる（作業領域をはみ出さないように）。最小は 1。
@@ -29,6 +29,17 @@ fn to_pixels(rect: Rect) -> PixelRect {
         width: length(rect.width),
         height: length(rect.height),
     }
+}
+
+/// GTK に指定する矩形。GTK の座標は画面の拡大率で割った値になる。
+#[cfg(target_os = "linux")]
+pub(super) fn to_logical_pixels(rect: Rect, scale: f64) -> PixelRect {
+    to_pixels(Rect::new(
+        rect.x / scale,
+        rect.y / scale,
+        rect.width / scale,
+        rect.height / scale,
+    ))
 }
 
 /// 生成済みの拡大表示ウィンドウ。
@@ -141,13 +152,7 @@ pub(super) fn hide(window: &WebviewWindow) -> Result<(), String> {
 
 #[cfg(target_os = "linux")]
 pub(super) fn show_at(window: &WebviewWindow, rect: Rect, scale: f64) -> Result<(), String> {
-    // GTK の座標は画面の拡大率で割った値
-    let pixels = to_pixels(Rect::new(
-        rect.x / scale,
-        rect.y / scale,
-        rect.width / scale,
-        rect.height / scale,
-    ));
+    let pixels = to_logical_pixels(rect, scale);
     let target = window.clone();
     window
         .run_on_main_thread(move || {

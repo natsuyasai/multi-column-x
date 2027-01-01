@@ -1198,3 +1198,17 @@ fn 描画の指示を受け取った通知だけでは表示しない() {
     assert_eq!(page(&mut state, generation, PageEvent::Received), vec![]);
     assert!(state.has_session());
 }
+
+#[test]
+fn 表示できなかった後も次の要求では描画からやり直して表示する() {
+    let (mut state, _) = visible_preview();
+    // 表示先の作成や操作に失敗すると、要求元へは生存通知の結果（false）で知らせる
+    state.discard();
+    assert!(!state.is_current(COLUMN, 1));
+
+    let next = show_at(&mut state, COLUMN, 2, PreviewKind::Photo, LATER);
+    let generation = generation_of(&next);
+    let effects = page(&mut state, generation, PageEvent::Thumb((600.0, 400.0)));
+
+    assert!(is_placed_and_shown(&effects), "{effects:?}");
+}
