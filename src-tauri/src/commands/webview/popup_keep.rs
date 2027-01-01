@@ -17,6 +17,9 @@ const KEEP_DURATION: Duration = Duration::from_secs(10 * 60);
 /// 保持できるかの回答を待つ時間。読み込み前や異常終了したページは答えないため、過ぎたら破棄する。
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// 表示した後に位置が落ち着くのを待つ時間。
+const SHOWN_SETTLE: Duration = Duration::from_millis(200);
+
 /// ページを隠したことを知らせ、保持できるかを返させるスクリプト。
 const ON_HIDDEN_SCRIPT: &str = "window.__mcxPopupReuse?.onHidden?.() === true";
 
@@ -450,7 +453,29 @@ fn show_kept(app: &AppHandle, label: &str, account_id: &str, url: &str) -> Resul
     window.show().map_err(|e| e.to_string())?;
     place();
     bring_to_front(app, label);
+    place_after_shown(app, label, restored);
     Ok(())
+}
+
+/// 最大化したまま閉じたウィンドウは、表示した後に解除が終わり、位置が画面の端へ戻される。
+/// 隠した時点で最大化かどうかを読めなくなるため、判定せずに必ず当て直す（同じ位置なら何も変わらない）。
+fn place_after_shown(
+    app: &AppHandle,
+    label: &str,
+    restored: Option<super::popup_bounds::PopupWindowBounds>,
+) {
+    let app = app.clone();
+    let label = label.to_string();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(SHOWN_SETTLE).await;
+        // 待つ間に閉じられていたら何もしない
+        if keeper(&app).is_kept(&label) {
+            return;
+        }
+        if let Some(window) = app.get_webview_window(&label) {
+            super::popup::place_popup(&app, &window, restored);
+        }
+    });
 }
 
 fn bring_to_front(app: &AppHandle, label: &str) {
