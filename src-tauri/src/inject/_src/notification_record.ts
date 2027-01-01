@@ -2,11 +2,9 @@
 //
 // 通知ページの「前回見た通知」の記録。起動（ページ読み込み）をまたいで新着を判定するために使う。
 
-const MAX_RECORDED_IDS = 200;
-
 export interface NotificationRecord {
-  ids: string[];
-  maxTimeMs: number | null;
+  /** 見たことのある最新の通知の時刻（ms）。 */
+  maxTimeMs: number;
 }
 
 export interface NotificationRecordStore {
@@ -14,27 +12,16 @@ export interface NotificationRecordStore {
   save(record: NotificationRecord): void;
 }
 
-/** 今見えている ID を先頭にし、以前の分を後ろにつなぐ（重複は除く）。 */
-export function mergeNotificationIds(
-  current: string[],
-  previous: string[],
-): string[] {
-  return [...new Set([...current, ...previous])].slice(0, MAX_RECORDED_IDS);
-}
-
-const RECORD_VERSION = 1;
+// 1 は通知の ID と、画面に表示された時刻の記録。今の時刻とは比べられないため読まない。
+const RECORD_VERSION = 2;
 const STORAGE_KEY_PREFIX = "mcx-notification-record:";
 
 /** 保存してある値の形と型が合えば記録にする。合わなければ null。 */
 function toRecord(value: unknown): NotificationRecord | null {
   if (typeof value !== "object" || value === null) return null;
-  const { v, ids, maxTimeMs } = value as Record<string, unknown>;
-  if (v !== RECORD_VERSION) return null;
-  if (!Array.isArray(ids) || !ids.every((id) => typeof id === "string")) {
-    return null;
-  }
-  if (maxTimeMs !== null && typeof maxTimeMs !== "number") return null;
-  return { ids, maxTimeMs };
+  const { v, maxTimeMs } = value as Record<string, unknown>;
+  if (v !== RECORD_VERSION || typeof maxTimeMs !== "number") return null;
+  return { maxTimeMs };
 }
 
 /** ラベルが取れないとき（カラムの区別が付かないとき）は null。 */

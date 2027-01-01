@@ -1,15 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import {
-  createLocalStorageRecordStore,
-  mergeNotificationIds,
-} from "./notification_record";
+import { createLocalStorageRecordStore } from "./notification_record";
 
 function setWebviewLabel(label: string): void {
   window.__TAURI_INTERNALS__ = { metadata: { currentWebview: { label } } };
 }
 
 describe("inject/notification_record", () => {
-  const RECORD = { ids: ["notification-A"], maxTimeMs: 1000 };
+  const RECORD = { maxTimeMs: 1000 };
 
   beforeEach(() => {
     localStorage.clear();
@@ -20,26 +17,6 @@ describe("inject/notification_record", () => {
     vi.restoreAllMocks();
     localStorage.clear();
     delete window.__TAURI_INTERNALS__;
-  });
-
-  describe("mergeNotificationIds", () => {
-    it("今見えている ID を先頭にし、以前の分を重複を除いて後ろにつなぐ", () => {
-      expect(mergeNotificationIds(["N", "A"], ["A", "B"])).toEqual([
-        "N",
-        "A",
-        "B",
-      ]);
-    });
-
-    it("200 件を超える分は古いものから捨てる", () => {
-      const previous = Array.from({ length: 200 }, (_, i) => `old-${i}`);
-
-      const merged = mergeNotificationIds(["N"], previous);
-
-      expect(merged).toHaveLength(200);
-      expect(merged[0]).toBe("N");
-      expect(merged).not.toContain("old-199");
-    });
   });
 
   describe("createLocalStorageRecordStore", () => {
@@ -64,9 +41,8 @@ describe("inject/notification_record", () => {
 
     it.each([
       ["null", "null"],
-      ["ids が配列でない", '{"v":1,"ids":"a","maxTimeMs":null}'],
-      ["ids に文字列以外がある", '{"v":1,"ids":[1],"maxTimeMs":null}'],
-      ["maxTimeMs が数値でない", '{"v":1,"ids":[],"maxTimeMs":"1"}'],
+      ["maxTimeMs が無い", '{"v":2}'],
+      ["maxTimeMs が数値でない", '{"v":2,"maxTimeMs":"1"}'],
     ])("型が違う記録（%s）は記録なしとして扱う", (_, raw) => {
       localStorage.setItem("mcx-notification-record:column-1", raw);
 
@@ -76,7 +52,7 @@ describe("inject/notification_record", () => {
     it("形式の版が違う記録は記録なしとして扱う", () => {
       localStorage.setItem(
         "mcx-notification-record:column-1",
-        JSON.stringify({ v: 2, ...RECORD }),
+        JSON.stringify({ v: 1, ...RECORD }),
       );
 
       expect(createLocalStorageRecordStore().load()).toBeNull();

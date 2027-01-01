@@ -150,7 +150,6 @@ declare global {
     cellOf: (el: Element) => HTMLElement | null;
     cellsIn: (root: ParentNode) => HTMLElement[];
     timelineSection: (doc?: Document) => HTMLElement | null;
-    snowflakeToTimeMs: (id: string) => number | null;
     statusIdFromLocation: (loc?: { pathname: string }) => string | null;
     isMediaViewerPathname: (pathname: string) => boolean;
     isMediaViewerOpen: (doc?: Document, loc?: { pathname: string }) => boolean;
