@@ -182,14 +182,20 @@
     );
   }
 
-  function canKeep(): boolean {
+  function isPageReady(): boolean {
     return (
-      isXHost(location.hostname) &&
-      !isLoginPath(location.pathname) &&
       document.readyState === "complete" &&
-      document.querySelector('article, [role="dialog"]') !== null &&
-      !hasDraft()
+      document.querySelector('article, [role="dialog"]') !== null
     );
+  }
+
+  /** 次に使い回せるか。X のページは開いてから 7〜11 秒ほど読み込み中なので、その間は答えを保留する。 */
+  function keepState(): boolean | "loading" {
+    if (!isXHost(location.hostname) || isLoginPath(location.pathname)) {
+      return false;
+    }
+    if (hasDraft()) return false;
+    return isPageReady() || "loading";
   }
 
   function pauseAll(): void {
@@ -209,7 +215,8 @@
     true,
   );
 
-  function onHidden(): boolean {
+  // 読み込み中は、終わるまで Rust が繰り返し呼ぶ（何度呼んでも同じ結果になるようにする）
+  function onHidden(): boolean | "loading" {
     cancelWatch();
     hidden = true;
     pauseAll();
@@ -217,7 +224,7 @@
     saveTarget("");
     // 次に表示した瞬間に前回の内容が見えないよう、隠している間に覆っておく
     showCover();
-    return canKeep();
+    return keepState();
   }
 
   function open(href: string): void {

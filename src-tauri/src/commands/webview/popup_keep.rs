@@ -14,14 +14,38 @@ use tauri::{AppHandle, Manager};
 /// 保持してから破棄するまでの時間。
 const KEEP_DURATION: Duration = Duration::from_secs(10 * 60);
 
-/// 保持できるかの回答を待つ時間。読み込み前や異常終了したページは答えないため、過ぎたら破棄する。
-const ANSWER_TIMEOUT: Duration = Duration::from_secs(5);
+/// 読み込みが終わるのを待つ時間。X のページは開いてから 7〜11 秒ほど読み込み中になる。
+/// 読み込み前や異常終了したページは答えないため、過ぎたら破棄する。
+const ANSWER_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// 読み込み中のページに、保持できるかを尋ね直す間隔。
+const ASK_INTERVAL: Duration = Duration::from_millis(500);
 
 /// 表示した後に位置が落ち着くのを待つ時間。
 const SHOWN_SETTLE: Duration = Duration::from_millis(200);
 
 /// ページを隠したことを知らせ、保持できるかを返させるスクリプト。
-const ON_HIDDEN_SCRIPT: &str = "window.__mcxPopupReuse?.onHidden?.() === true";
+const ON_HIDDEN_SCRIPT: &str = "window.__mcxPopupReuse?.onHidden?.()";
+
+/// 保持できるかについての、ページの回答。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PageAnswer {
+    Keepable,
+    /// 読み込み中。後で尋ね直す
+    Loading,
+    NotKeepable,
+}
+
+impl PageAnswer {
+    /// `eval_with_callback` が返す JSON を読む（純粋関数）。受け口がまだ無いページの空の値は読み込み中とみなす。
+    fn parse(json: &str) -> Self {
+        match json {
+            "true" => Self::Keepable,
+            "\"loading\"" | "" | "null" | "undefined" => Self::Loading,
+            _ => Self::NotKeepable,
+        }
+    }
+}
 
 /// ポップアップを作ったときの前提。使い回すには、開くときの前提と一致する必要がある。
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -225,9 +249,20 @@ impl PopupKeeper {
         self.discard_kept_if(|kept| kept.generation == generation)
     }
 
+    /// まだ保持できるかが決まっていないか。
+    pub(crate) fn is_waiting(&self, generation: u64) -> bool {
+        self.kept
+            .as_ref()
+            .is_some_and(|kept| kept.generation == generation && !kept.confirmed)
+    }
+
     /// 回答の待ち時間切れ。まだ答えていないときだけ、破棄するラベルを返す。
     pub(crate) fn expire_unanswered(&mut self, generation: u64) -> Option<String> {
-        self.discard_kept_if(|kept| kept.generation == generation && !kept.confirmed)
+        if self.is_waiting(generation) {
+            self.discard_all()
+        } else {
+            None
+        }
     }
 
     pub(crate) fn discard_account(&mut self, account_id: &str) -> Option<String> {
@@ -369,36 +404,63 @@ pub(crate) fn on_close_requested(
         return;
     };
     api.prevent_close();
-    if let Err(e) = ask_and_hide(app, &webview, label, generation) {
+    let hidden = webview
+        .hide()
+        .and_then(|()| ask_page(app, &webview, label, generation));
+    if let Err(e) = hidden {
         log::warn!("failed to keep a popup: {e}");
         let discard = keeper(app).confirm(label, generation, false);
         destroy(app, discard);
         return;
     }
     let app = app.clone();
+    let label = label.to_string();
     tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(ANSWER_TIMEOUT).await;
+        let waited = ask_until_loaded(&app, &label, generation).await;
         let discard = keeper(&app).expire_unanswered(generation);
         destroy(&app, discard);
-        tokio::time::sleep(KEEP_DURATION.saturating_sub(ANSWER_TIMEOUT)).await;
+        tokio::time::sleep(KEEP_DURATION.saturating_sub(waited)).await;
         let discard = keeper(&app).expire(generation);
         destroy(&app, discard);
     });
 }
 
-/// ウィンドウを隠し、保持できるかをページに尋ねる。
-fn ask_and_hide(
+/// 読み込み中のページに、保持できるかが決まるか時間切れになるまで尋ね直す。待った時間を返す。
+async fn ask_until_loaded(app: &AppHandle, label: &str, generation: u64) -> Duration {
+    let mut waited = Duration::ZERO;
+    while waited < ANSWER_TIMEOUT {
+        tokio::time::sleep(ASK_INTERVAL).await;
+        waited += ASK_INTERVAL;
+        if !keeper(app).is_waiting(generation) {
+            break;
+        }
+        let Some(window) = app.get_webview_window(label) else {
+            break;
+        };
+        if let Err(e) = ask_page(app, &window, label, generation) {
+            log::warn!("failed to ask a hidden popup: {e}");
+        }
+    }
+    waited
+}
+
+/// 隠したページに、保持できるかを尋ねる。
+fn ask_page(
     app: &AppHandle,
     window: &tauri::WebviewWindow,
     label: &str,
     generation: u64,
 ) -> tauri::Result<()> {
-    window.hide()?;
     let app = app.clone();
     let label = label.to_string();
     let webview: &tauri::Webview = window.as_ref();
     webview.eval_with_callback(ON_HIDDEN_SCRIPT, move |answer| {
-        let discard = keeper(&app).confirm(&label, generation, answer == "true");
+        let keepable = match PageAnswer::parse(&answer) {
+            PageAnswer::Keepable => true,
+            PageAnswer::NotKeepable => false,
+            PageAnswer::Loading => return,
+        };
+        let discard = keeper(&app).confirm(&label, generation, keepable);
         destroy(&app, discard);
     })
 }
@@ -656,7 +718,8 @@ mod tests {
     }
 
     #[test]
-    fn 読み込みが終わらずページが答えないポップアップは保持しない() {
+    fn 閉じて20秒以内に読み込みが終わらないと破棄される() {
+        assert_eq!(ANSWER_TIMEOUT, Duration::from_secs(20));
         let mut keeper = PopupKeeper::default();
         表示中(&mut keeper, "popup-1", "a");
         let unanswered = 閉じる(&mut keeper, "popup-1").keep.expect("保持を始める");
@@ -669,6 +732,32 @@ mod tests {
         let answered = 保持する(&mut keeper, "popup-2", "a");
         assert_eq!(keeper.expire_unanswered(answered), None);
         assert!(keeper.is_kept("popup-2"));
+    }
+
+    #[test]
+    fn 読み込みを続けている間にクリックすると新しく開く() {
+        let mut keeper = PopupKeeper::default();
+        表示中(&mut keeper, "popup-1", "a");
+        let generation = 閉じる(&mut keeper, "popup-1").keep.expect("保持を始める");
+
+        assert!(keeper.is_waiting(generation));
+        assert_eq!(keeper.plan_open(&前提("a")), 新規());
+
+        // 読み込みが終わると使えるようになり、尋ね直さない
+        assert_eq!(keeper.confirm("popup-1", generation, true), None);
+        assert!(!keeper.is_waiting(generation));
+        assert_eq!(keeper.plan_open(&前提("a")), 再利用("popup-1"));
+    }
+
+    #[test]
+    fn ページの回答を読む() {
+        assert_eq!(PageAnswer::parse("true"), PageAnswer::Keepable);
+        assert_eq!(PageAnswer::parse("false"), PageAnswer::NotKeepable);
+        // 読み込み中と、受け口がまだ無いページは、後で尋ね直す
+        for loading in ["\"loading\"", "", "null", "undefined"] {
+            assert_eq!(PageAnswer::parse(loading), PageAnswer::Loading, "{loading}");
+        }
+        assert_eq!(PageAnswer::parse("\"other\""), PageAnswer::NotKeepable);
     }
 
     #[test]

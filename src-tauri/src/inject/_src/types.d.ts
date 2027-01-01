@@ -298,8 +298,8 @@ declare global {
     __mcxTargetHref?: string;
     /** 画像・動画のポップアップの使い回し（Linux のみ）。Rust が呼ぶ。 */
     __mcxPopupReuse?: {
-      /** 隠した直後に呼ばれる。次に使い回せる状態なら true。 */
-      onHidden(): boolean;
+      /** 隠した直後に呼ばれる。次に使い回せる状態なら true、読み込み中なら "loading"（後でもう一度呼ぶ）。 */
+      onHidden(): boolean | "loading";
       /** 使い回して href の画像・動画を表示する。 */
       open(href: string): void;
     };
