@@ -129,6 +129,9 @@ pub struct AppState {
     /// メインウィンドウの終了処理に入ったか。立った後は個々のポップアップが閉じても位置とサイズを記憶しない。
     #[cfg(desktop)]
     pub popup_bounds_exiting: std::sync::atomic::AtomicBool,
+    /// 画像・動画のポップアップの使い回し（動くのは Linux だけ）。
+    #[cfg(desktop)]
+    pub(crate) popup_keeper: Mutex<crate::commands::webview::popup_keep::PopupKeeper>,
 }
 
 impl AppState {
@@ -148,6 +151,8 @@ impl AppState {
             last_focused_popup_label: Mutex::new(None),
             #[cfg(desktop)]
             popup_bounds_exiting: std::sync::atomic::AtomicBool::new(false),
+            #[cfg(desktop)]
+            popup_keeper: Mutex::default(),
         }
     }
 }
