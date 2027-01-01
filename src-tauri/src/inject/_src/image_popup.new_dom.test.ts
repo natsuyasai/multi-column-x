@@ -84,6 +84,7 @@ describe("inject/image_popup 新しい X の画面（デスクトップ）", () 
 
     expect(invokeMock).toHaveBeenCalledWith("open_popup_window", {
       url: "https://x.com/alice/status/1900000000000000001/video/1",
+      previewImage: "https://pbs.twimg.com/amplify_video_thumb/1/img/a.jpg",
     });
     expect(event.defaultPrevented).toBe(true);
   });
@@ -107,6 +108,7 @@ describe("inject/image_popup 新しい X の画面（デスクトップ）", () 
 
     expect(invokeMock).toHaveBeenCalledWith("open_popup_window", {
       url: "https://x.com/alice/status/1900000000000000001/video/1",
+      previewImage: "https://pbs.twimg.com/tweet_video_thumb/Gif1?format=webp",
     });
   });
 
@@ -156,6 +158,7 @@ describe("inject/image_popup 新しい X の画面（デスクトップ）", () 
 
     expect(invokeMock).toHaveBeenCalledWith("open_popup_window", {
       url: "https://x.com/bob/status/1900000000000000050/video/1",
+      previewImage: "https://pbs.twimg.com/amplify_video_thumb/1/img/a.jpg",
     });
   });
 
@@ -206,6 +209,7 @@ describe("inject/image_popup 新しい X の画面（デスクトップ）", () 
 
     expect(invokeMock).toHaveBeenCalledWith("open_popup_window", {
       url: "https://x.com/alice/status/1900000000000000001/photo/2",
+      previewImage: "https://pbs.twimg.com/media/key2?format=jpg&name=large",
     });
     expect(event.defaultPrevented).toBe(true);
   });
@@ -221,6 +225,7 @@ describe("inject/image_popup 新しい X の画面（デスクトップ）", () 
 
     expect(invokeMock).toHaveBeenCalledWith("open_popup_window", {
       url: "https://x.com/bob/status/1900000000000000050/photo/1",
+      previewImage: "https://pbs.twimg.com/media/key1?format=jpg&name=large",
     });
   });
 });

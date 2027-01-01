@@ -4,6 +4,8 @@ use super::builder::account_webview_window;
 #[cfg(not(target_os = "android"))]
 use super::parse_url;
 use crate::commands::is_all_ascii_digits;
+#[cfg_attr(mobile, allow(unused_imports))]
+use crate::commands::preview_media::url::is_allowed_image_url;
 #[cfg(not(target_os = "android"))]
 use crate::commands::settings_store::resolve_account_data_directory;
 use crate::commands::settings_store::{
@@ -121,8 +123,7 @@ fn padded_popup_bounds(
 }
 
 /// 別のウィンドウの大きさの基準にする、ウィンドウの大きさ（物理 px）。
-/// Wayland では外側の大きさに枠と影が含まれ、そのまま新しいウィンドウの内側へ渡すと、
-/// 引き継ぐたびに大きくなるため、中身の大きさを使う。
+/// Wayland では外側の大きさに見えない影まで含まれるため、中身の大きさを使う。
 #[cfg(desktop)]
 fn window_size(window: &tauri::Window) -> Option<PhysicalSize<u32>> {
     if crate::commands::display_mode::is_native() {
@@ -215,6 +216,13 @@ pub(super) fn open_recording_account(
     result
 }
 
+/// ページより先に表示する画像として受け取った指定を、使えるものだけに絞る（純粋関数）。
+/// 使えない指定はエラーにせず、画像なしとしてポップアップを開く。
+#[cfg_attr(mobile, allow(dead_code))]
+fn popup_preview_image(requested: Option<String>, is_linux: bool) -> Option<String> {
+    requested.filter(|url| is_linux && is_allowed_image_url(url))
+}
+
 /// ポップアップ系ウィンドウ共通の初期化情報。
 pub(super) struct PopupInit {
     pub(super) label: String,
@@ -228,6 +236,7 @@ pub(super) fn build_popup_init(
     current_account_id: &str,
     target_href: &str,
     popup_reuse: bool,
+    preview_image: Option<&str>,
 ) -> PopupInit {
     let accounts_json = load_accounts_json(app);
     let esc_close_enabled = load_popup_esc_close_enabled(app);
@@ -238,6 +247,7 @@ pub(super) fn build_popup_init(
         esc_close_enabled,
         crate::commands::ui_language::current_ui_lang(app).as_code(),
         popup_reuse,
+        preview_image,
     );
     init_script.push_str(&crate::inject::popup_media_preview_script(
         label_prefix,
@@ -415,8 +425,10 @@ pub async fn open_popup_window(
     caller: tauri::Webview,
     app: AppHandle,
     url: String,
+    #[allow(non_snake_case)] previewImage: Option<String>,
 ) -> Result<(), String> {
     validate_media_popup_url(&url)?;
+    let preview_image = popup_preview_image(previewImage, cfg!(target_os = "linux"));
     let state = app.state::<AppState>();
     let (data_dir, current_account_id) = {
         let registry = state.registry.lock().expect("registry mutex poisoned");
@@ -427,7 +439,7 @@ pub async fn open_popup_window(
     let identity = cfg!(target_os = "linux")
         .then(|| super::popup_keep::media_identity(&app, &current_account_id, &data_dir));
     if let Some(identity) = &identity {
-        if super::popup_keep::reuse(&app, identity, &url) {
+        if super::popup_keep::reuse(&app, identity, &url, preview_image.as_deref()) {
             return Ok(());
         }
     }
@@ -441,6 +453,7 @@ pub async fn open_popup_window(
         &current_account_id,
         &url,
         identity.is_some(),
+        preview_image.as_deref(),
     );
     let restored = super::popup_bounds::restored_bounds_for_open(&app);
 
@@ -496,7 +509,14 @@ pub(super) fn open_media_popup_mobile(
     let PopupInit {
         label: popup_label,
         init_script: popup_init,
-    } = build_popup_init(app, labels::POPUP_PREFIX, &current_account_id, url, false);
+    } = build_popup_init(
+        app,
+        labels::POPUP_PREFIX,
+        &current_account_id,
+        url,
+        false,
+        None,
+    );
 
     #[cfg(target_os = "android")]
     {
@@ -548,7 +568,10 @@ pub async fn open_popup_window(
     caller: tauri::Webview,
     app: AppHandle,
     url: String,
+    #[allow(non_snake_case)] previewImage: Option<String>,
 ) -> Result<(), String> {
+    // 先出しは Linux だけ
+    let _ = previewImage;
     open_media_popup_mobile(&app, caller.label(), &url, false)
 }
 
@@ -577,7 +600,14 @@ pub async fn open_link_popup_window(
     let PopupInit {
         label: popup_label,
         init_script: popup_init,
-    } = build_popup_init(&app, labels::POPUP_PREFIX, &current_account_id, "", false);
+    } = build_popup_init(
+        &app,
+        labels::POPUP_PREFIX,
+        &current_account_id,
+        "",
+        false,
+        None,
+    );
 
     let restored = super::popup_bounds::restored_bounds_for_open(&app);
 
@@ -625,7 +655,14 @@ pub async fn open_link_popup_window(
     let PopupInit {
         label: popup_label,
         init_script: popup_init,
-    } = build_popup_init(&app, labels::POPUP_PREFIX, &current_account_id, "", false);
+    } = build_popup_init(
+        &app,
+        labels::POPUP_PREFIX,
+        &current_account_id,
+        "",
+        false,
+        None,
+    );
 
     #[cfg(target_os = "android")]
     {
@@ -709,7 +746,7 @@ pub fn switch_popup_session_android(
         let PopupInit {
             label: new_label,
             init_script: popup_init,
-        } = build_popup_init(app, labels::COMPOSE_PREFIX, account_id, "", false);
+        } = build_popup_init(app, labels::COMPOSE_PREFIX, account_id, "", false, None);
         crate::android_bridge::create_popup_webview(
             &new_label,
             COMPOSE_URL,
@@ -730,7 +767,7 @@ pub fn switch_popup_session_android(
     let PopupInit {
         label: new_label,
         init_script: popup_init,
-    } = build_popup_init(app, labels::POPUP_PREFIX, account_id, "", false);
+    } = build_popup_init(app, labels::POPUP_PREFIX, account_id, "", false, None);
     open_recording_account(&app.state::<AppState>(), &new_label, account_id, || {
         crate::android_bridge::create_popup_webview(&new_label, url, &popup_init, account_id)
     })?;
@@ -781,45 +818,52 @@ const POPUP_CLOSE_SETTLE_MS: u64 = 150;
 #[cfg(not(target_os = "android"))]
 const DEFAULT_POPUP_INNER_SIZE: (f64, f64) = (900.0, 700.0);
 
-/// 閉じる前のポップアップウィンドウの外側位置・サイズ（物理 px）。
-#[cfg(not(target_os = "android"))]
-type PopupBounds = (tauri::PhysicalPosition<i32>, tauri::PhysicalSize<u32>);
-
-/// 旧ポップアップの位置・サイズを控えて閉じ、破棄が済むまで少し待つ。
+/// 旧ポップアップの位置（外側の左上）・サイズ（内側）を控えて閉じ、破棄が済むまで少し待つ。
 /// ウィンドウが無い、または位置・サイズのどちらかが取得できないときは `None`。
 #[cfg(not(target_os = "android"))]
 async fn close_popup_capturing_bounds(
     app: &AppHandle,
     label: &str,
-) -> Result<Option<PopupBounds>, String> {
+) -> Result<Option<super::popup_bounds::PopupWindowBounds>, String> {
     let Some(window) = app.get_webview_window(label) else {
         return Ok(None);
     };
     let pos = window.outer_position().ok();
-    let size = window_size(&window.as_ref().window());
+    // 新しいウィンドウには内側サイズとして渡すため、枠を含むサイズを控えると切替のたびに枠の分だけ大きくなる。
+    // Wayland では内側サイズにも枠と影が含まれるため、中身の大きさを控える
+    let size = if crate::commands::display_mode::is_native() {
+        crate::commands::native_size::content_size(&window.as_ref().window())
+    } else {
+        window.inner_size().ok()
+    };
     window.close().map_err(|e| e.to_string())?;
     tokio::time::sleep(Duration::from_millis(POPUP_CLOSE_SETTLE_MS)).await;
-    Ok(pos.zip(size))
+    Ok(pos
+        .zip(size)
+        .map(|(pos, size)| super::popup_bounds::PopupWindowBounds {
+            x: pos.x,
+            y: pos.y,
+            width: size.width,
+            height: size.height,
+        }))
 }
 
-/// 控えておいた旧ウィンドウの位置・サイズ（物理 px）を新ウィンドウへ適用する。
-/// 控えが無いときは既定サイズにする。
+/// 控えておいた旧ウィンドウの位置・サイズで新ウィンドウを作る。控えが無いときは既定サイズにする。
+/// メインと表示倍率の違うモニターでもずれないよう、非表示で作ってから物理 px で適用して表示する。
 #[cfg(not(target_os = "android"))]
-fn apply_popup_bounds<'a>(
-    builder: tauri::WebviewWindowBuilder<'a, tauri::Wry, AppHandle>,
-    app: &AppHandle,
-    previous: Option<PopupBounds>,
-) -> tauri::WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
-    let Some((p, s)) = previous else {
-        return builder.inner_size(DEFAULT_POPUP_INNER_SIZE.0, DEFAULT_POPUP_INNER_SIZE.1);
+fn build_switched_popup(
+    builder: tauri::WebviewWindowBuilder<'_, tauri::Wry, AppHandle>,
+    previous: Option<super::popup_bounds::PopupWindowBounds>,
+) -> Result<(), String> {
+    let builder = match previous {
+        Some(_) => builder.visible(false),
+        None => builder.inner_size(DEFAULT_POPUP_INNER_SIZE.0, DEFAULT_POPUP_INNER_SIZE.1),
     };
-    let scale = app
-        .get_window(labels::MAIN)
-        .and_then(|w| w.scale_factor().ok())
-        .unwrap_or(1.0);
-    builder
-        .inner_size(s.width as f64 / scale, s.height as f64 / scale)
-        .position(p.x as f64 / scale, p.y as f64 / scale)
+    let window = builder.build().map_err(|e| e.to_string())?;
+    if let Some(bounds) = previous {
+        super::popup_bounds::apply_restored(&window, bounds);
+    }
+    Ok(())
 }
 
 /// アカウント切替で開き直したページで自動クリックするリンク（`build_popup_init` の `target_href`）を決める（純粋関数）。
@@ -900,6 +944,7 @@ async fn switch_popup_session_window(
         &account_id,
         auto_click_target_after_switch(&url),
         reusable,
+        None,
     );
 
     // 追跡ラベルの付け替えは、旧ウィンドウを実際に破棄する（close）前に行う
@@ -924,10 +969,9 @@ async fn switch_popup_session_window(
         &app,
         crate::commands::ui_language::UiText::WindowTitleMedia,
     ));
-    let builder = apply_popup_bounds(builder, &app, previous_bounds);
 
     open_recording_account(&app.state::<AppState>(), &new_label, &account_id, || {
-        builder.build().map(|_| ()).map_err(|e| e.to_string())
+        build_switched_popup(builder, previous_bounds)
     })?;
     #[cfg(desktop)]
     if let Some(identity) = identity {
@@ -1336,6 +1380,93 @@ mod tests {
         let (pos, size) = POPUP_FALLBACK_BOUNDS;
         assert_eq!((pos.x, pos.y), (50.0, 50.0));
         assert_eq!((size.width, size.height), (800.0, 600.0));
+    }
+}
+
+#[cfg(test)]
+mod popup_preview_image_tests {
+    use super::*;
+
+    const IMAGE: &str = "https://pbs.twimg.com/media/a?format=jpg&name=small";
+
+    fn 指定(url: &str, is_linux: bool) -> Option<String> {
+        popup_preview_image(Some(url.to_string()), is_linux)
+    }
+
+    #[test]
+    fn linuxではxの画像配信ホストの画像を先出しする() {
+        assert_eq!(指定(IMAGE, true).as_deref(), Some(IMAGE));
+    }
+
+    #[test]
+    fn linux以外では先出ししない() {
+        assert_eq!(指定(IMAGE, false), None);
+    }
+
+    #[test]
+    fn 指定が無ければ先出ししない() {
+        assert_eq!(popup_preview_image(None, true), None);
+    }
+
+    #[test]
+    fn 使えない画像の指定は無視してポップアップを開く() {
+        let too_long = format!("https://pbs.twimg.com/media/{}", "a".repeat(2048));
+        for url in [
+            // 配信元と違うホストの画像
+            "https://example.com/media/a.jpg",
+            "https://pbs.twimg.com.example.com/media/a.jpg",
+            // https ではない画像
+            "http://pbs.twimg.com/media/a.jpg",
+            "data:image/png;base64,AAAA",
+            // ユーザー名やポートの付いた指定
+            "https://user@pbs.twimg.com/media/a.jpg",
+            "https://pbs.twimg.com:8443/media/a.jpg",
+            // 画像ではない文字列
+            "abc",
+            "",
+            // 長すぎる指定
+            too_long.as_str(),
+        ] {
+            assert_eq!(指定(url, true), None, "{url}");
+        }
+    }
+}
+
+/// 先出しの画像を渡すのは、画像・動画のポップアップを新しく作るときだけであることを固定する。
+/// 呼び出しは `AppHandle` が要り単体テストできないため、ソースの呼び出し箇所を調べる。
+#[cfg(test)]
+mod popup_preview_image_caller_tests {
+    /// `source` のテストより前にある `build_popup_init` の呼び出しごとに、最後の引数を返す。
+    fn preview_arguments(source: &str) -> Vec<String> {
+        let code = source.split("#[cfg(test)]").next().unwrap_or_default();
+        code.match_indices("build_popup_init(")
+            .filter(|(start, _)| !code[..*start].ends_with("fn "))
+            .filter_map(|(start, name)| {
+                let rest = &code[start + name.len()..];
+                // 引数に括弧を含む呼び出しがあるため、文の終わりまでを引数の並びとして扱う
+                let arguments = &rest[..rest.find(';')?];
+                arguments
+                    .trim_end()
+                    .trim_end_matches(')')
+                    .trim_end()
+                    .trim_end_matches(',')
+                    .rsplit(',')
+                    .next()
+                    .map(|last| last.trim().to_string())
+            })
+            .collect()
+    }
+
+    #[test]
+    fn リンク_公式設定_投稿_アカウント切替_androidでは先出ししない() {
+        let popup = preview_arguments(include_str!("popup.rs"));
+        let with_image: Vec<&String> = popup.iter().filter(|last| *last != "None").collect();
+        assert_eq!(with_image, ["preview_image.as_deref()"]);
+        // 画像・動画（PC と mobile）、リンク（PC と mobile）、アカウント切替（PC、Android の投稿とその他）
+        assert_eq!(popup.len(), 7);
+
+        let compose = preview_arguments(include_str!("compose.rs"));
+        assert_eq!(compose, ["None", "None"]);
     }
 }
 

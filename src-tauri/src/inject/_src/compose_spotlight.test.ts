@@ -8,6 +8,7 @@ import {
   expect,
   beforeAll,
   beforeEach,
+  afterAll,
   afterEach,
   vi,
 } from "vitest";
@@ -23,6 +24,7 @@ import {
   SCREENS,
   stubShown,
   timeline,
+  trackObservers,
   type Screen,
 } from "./compose_test_dom";
 import { buildDock, buildHomeNarrow } from "./x_dom_test_dom";
@@ -42,9 +44,20 @@ function setMode(mode: "column" | "window"): void {
   window.__mcxComposeMode = mode;
 }
 
+let disconnectObservers: () => void;
+
 beforeAll(async () => {
+  vi.useFakeTimers();
+  disconnectObservers = trackObservers();
   setMode("column");
   await import("./compose_spotlight");
+});
+
+// 監視とタイマーを残すと、テスト環境の破棄後に window を触って実行全体が失敗扱いになる
+afterAll(() => {
+  disconnectObservers();
+  vi.clearAllTimers();
+  vi.useRealTimers();
 });
 
 beforeEach(() => {
