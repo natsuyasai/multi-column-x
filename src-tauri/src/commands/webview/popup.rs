@@ -215,6 +215,9 @@ pub(super) fn build_popup_init(
     init_script.push_str(crate::inject::emoji_font_fix_script(cfg!(
         target_os = "linux"
     )));
+    init_script.push_str(&crate::inject::popup_skeleton_shimmer_stop_script(cfg!(
+        target_os = "linux"
+    )));
     PopupInit {
         label: format!("{}{}", label_prefix, uuid::Uuid::new_v4()),
         init_script,
