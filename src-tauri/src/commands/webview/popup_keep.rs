@@ -103,6 +103,8 @@ impl PopupKeeper {
     }
 
     /// ページが異常終了したポップアップを外す。保持していたなら、破棄するラベルを返す。
+    // 異常終了の通知を受けるのは Linux（WebKitGTK）だけ
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub(crate) fn crashed(&mut self, label: &str) -> Option<String> {
         let was_kept = self.is_kept(label);
         self.forget(label);
