@@ -57,7 +57,6 @@ describe("inject/x_dom ハブの公開", () => {
       "cellOf",
       "cellsIn",
       "timelineSection",
-      "snowflakeToTimeMs",
       "statusIdFromLocation",
       "isMediaViewerPathname",
       "isMediaViewerOpen",
@@ -432,20 +431,6 @@ describe("inject/x_dom セルとタイムライン", () => {
 
   it("section が無ければ null を返す", () => {
     expect(hub.timelineSection()).toBeNull();
-  });
-
-  it("status ID（snowflake）から投稿時刻のミリ秒を算出する", () => {
-    // 2010-11-04T01:42:54.657Z が Twitter の epoch（ID が 0 のとき）
-    expect(hub.snowflakeToTimeMs("0")).toBe(1288834974657);
-    expect(hub.snowflakeToTimeMs("1346889436626259968")).toBe(
-      Number(BigInt("1346889436626259968") >> 22n) + 1288834974657,
-    );
-  });
-
-  it("数字列以外の ID からは時刻を算出しない", () => {
-    expect(hub.snowflakeToTimeMs("")).toBeNull();
-    expect(hub.snowflakeToTimeMs("12a")).toBeNull();
-    expect(hub.snowflakeToTimeMs("-1")).toBeNull();
   });
 
   it("投稿詳細の URL から対象投稿の status ID を取る", () => {

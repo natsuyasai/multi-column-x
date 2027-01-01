@@ -24,7 +24,6 @@
   // 新: section 内の ul > li[data-index]（仮想リストのセル）。旧: cellInnerDiv
   const CELL_SELECTOR =
     'section ul > li[data-index], [data-testid="cellInnerDiv"]';
-  const TWITTER_EPOCH_MS = 1288834974657;
   const STATUS_ID_RE = /\/status\/(\d+)/;
   const STATUS_PATH_RE = /(\/[^/?#]+\/status\/\d+)/;
   const STATUS_PAGE_RE = /^\/[^/]+\/status\/(\d+)(?:\/|$)/;
@@ -178,12 +177,6 @@
     );
   }
 
-  // snowflake の上位ビット（右 22 ビットを除く）が Twitter epoch からのミリ秒
-  function snowflakeToTimeMs(id: string): number | null {
-    if (!/^\d+$/.test(id)) return null;
-    return Number(BigInt(id) >> 22n) + TWITTER_EPOCH_MS;
-  }
-
   function statusIdFromLocation(
     loc: { pathname: string } = window.location,
   ): string | null {
@@ -256,7 +249,6 @@
     cellOf,
     cellsIn,
     timelineSection,
-    snowflakeToTimeMs,
     statusIdFromLocation,
     isMediaViewerPathname,
     isMediaViewerOpen,
