@@ -31,12 +31,7 @@ async function loadPage(targetHref: string): Promise<void> {
 }
 
 /** jsdom はレイアウトしないため、要素の位置と大きさを与える。 */
-function place(
-  element: Element,
-  width: number,
-  left = 0,
-  height = width / 2,
-): void {
+function place(element: Element, width: number, left = 0, height = 300): void {
   element.getBoundingClientRect = () =>
     ({ left, top: 0, width, height }) as DOMRect;
 }
@@ -57,7 +52,7 @@ function setSource(element: Element, src: string): void {
 
 function addImage(
   src: string,
-  { loaded = true, width = 600, left = 0, height = width / 2 } = {},
+  { loaded = true, width = 600, left = 0, height = 300 } = {},
 ): HTMLImageElement {
   const image = document.createElement("img");
   setSource(image, src);
@@ -197,7 +192,7 @@ describe("対象が表示されるまで読み込み中の印で前回の内容�
   it("読み込みが終わっていない画像や小さい画像では印は消えない", async () => {
     reuse().open(PHOTO_B);
     addImage("b.jpg", { loaded: false });
-    addImage("icon.jpg", { width: 250 });
+    addImage("icon.jpg", { width: 250, height: 250 });
     await wait(500);
 
     expect(cover()).not.toBeNull();
