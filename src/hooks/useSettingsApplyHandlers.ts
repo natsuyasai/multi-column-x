@@ -3,6 +3,7 @@
 import { useCallback } from "react";
 import { WEBVIEW_SCRIPTS } from "@/constants/ipc";
 import { getMql } from "@/hooks/useTheme";
+import { isExternalColumn } from "@/lib/columnKind";
 import {
   getOsLocale,
   normalizeLanguageSetting,
@@ -10,9 +11,11 @@ import {
 } from "@/lib/language";
 import { logError } from "@/lib/log";
 import { resolveTheme } from "@/lib/theme";
+import { wakeColumnAndWaitForPage } from "@/services/columnSuspender";
 import { buildGlobalNgScripts, evalInColumn } from "@/services/columnWebview";
 import { useAppStore } from "@/store/useAppStore";
-import type { ColumnSettings, GlobalSettings } from "@/types";
+import { isColumnSuspended } from "@/store/useColumnSuspendStore";
+import type { Column, ColumnSettings, GlobalSettings } from "@/types";
 
 interface UseSettingsApplyHandlersArgs {
   handleUpdateColumn: (
@@ -33,6 +36,28 @@ interface UseSettingsApplyHandlersResult {
     label: string | undefined,
   ) => Promise<void>;
   handleApplyGlobalSettings: (patch: Partial<GlobalSettings>) => Promise<void>;
+}
+
+/**
+ * テーマの Cookie を開いているカラムへ書く。Cookie はアカウントごとに共有するため、
+ * 全カラムが休止中のアカウントは 1 つ開き直して書く。
+ */
+function applyNightModeToColumns(columns: Column[], nightMode: "0" | "2") {
+  const script = WEBVIEW_SCRIPTS.applyNightModeCookie(nightMode);
+  columns
+    .filter((col) => !isColumnSuspended(col.id))
+    .forEach((col) => {
+      evalInColumn(col.id, script);
+    });
+  const xColumns = columns.filter((col) => !isExternalColumn(col));
+  for (const accountId of new Set(xColumns.map((col) => col.accountId))) {
+    const own = xColumns.filter((col) => col.accountId === accountId);
+    if (!own.every((col) => isColumnSuspended(col.id))) continue;
+    const target = own[0];
+    void wakeColumnAndWaitForPage(target.id).then((opened) =>
+      opened ? evalInColumn(target.id, script) : undefined,
+    );
+  }
 }
 
 export function useSettingsApplyHandlers({
@@ -72,10 +97,7 @@ export function useSettingsApplyHandlers({
         const prefersDark = getMql()?.matches ?? false;
         const nightMode =
           resolveTheme(patch.theme, prefersDark) === "dark" ? "2" : "0";
-        const { columns: currentColumns } = useAppStore.getState();
-        currentColumns.forEach((col) => {
-          evalInColumn(col.id, WEBVIEW_SCRIPTS.applyNightModeCookie(nightMode));
-        });
+        applyNightModeToColumns(useAppStore.getState().columns, nightMode);
       }
       if (patch.language !== undefined) {
         // 開いているカラムの注入UIの表示言語を即時に切り替える（ポップアップは作成時の言語のまま）

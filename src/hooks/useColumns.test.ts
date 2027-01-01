@@ -217,6 +217,7 @@ describe("useColumns mobile", () => {
         pendingDataDirectoryDeletions: [],
         hardwareVideoDecodeEnabled: true,
         h264DownloadPromptDismissed: false,
+        columnSuspendEnabled: false,
       },
       isLoaded: true,
       isMobile: true,

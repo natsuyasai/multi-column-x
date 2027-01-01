@@ -10,6 +10,7 @@ import { evacuateColumnWebviews } from "./columnWebviewPlacement";
 import { useColumnAddition } from "./useColumnAddition";
 import { useColumnRecreation } from "./useColumnRecreation";
 import { useColumnRemoval } from "./useColumnRemoval";
+import { useColumnSuspension } from "./useColumnSuspension";
 import { useDesktopColumnVisibility } from "./useColumnVisibility";
 import { useColumnWebviewRebuild } from "./useColumnWebviewRebuild";
 import { useDesktopColumns } from "./useDesktopColumns";
@@ -23,6 +24,21 @@ const selectColumnsState = (s: AppStoreState) => ({
   removeColumn: s.removeColumn,
   updateColumn: s.updateColumn,
 });
+
+/** TopBar の D&D による列グループの並び替え（gridCol の再配分・永続化・WebView 再配置） */
+function useMoveColumnGroup(recalculateAllBounds: () => Promise<void>) {
+  return useCallback(
+    async (fromIdx: number, toIdx: number) => {
+      const { columns: current, replaceColumns } = useAppStore.getState();
+      const next = moveGroup(current, fromIdx, toIdx);
+      // 同一位置・範囲外は moveGroup が入力をそのまま返す
+      if (next === current) return;
+      replaceColumns(next);
+      await recalculateAllBounds();
+    },
+    [recalculateAllBounds],
+  );
+}
 
 export function useColumns() {
   const { columns, accounts, addColumn, removeColumn, updateColumn } =
@@ -119,18 +135,7 @@ export function useColumns() {
     getWindowStartId,
   });
 
-  // TopBar の D&D による列グループの並び替え（gridCol の再配分・永続化・WebView 再配置）
-  const handleMoveColumnGroup = useCallback(
-    async (fromIdx: number, toIdx: number) => {
-      const { columns: current, replaceColumns } = useAppStore.getState();
-      const next = moveGroup(current, fromIdx, toIdx);
-      // 同一位置・範囲外は moveGroup が入力をそのまま返す
-      if (next === current) return;
-      replaceColumns(next);
-      await recalculateAllBounds();
-    },
-    [recalculateAllBounds],
-  );
+  const handleMoveColumnGroup = useMoveColumnGroup(recalculateAllBounds);
 
   // カラム更新（設定変更）
   const handleUpdateColumn = useCallback(
@@ -158,6 +163,12 @@ export function useColumns() {
   useEffect(() => {
     recreateColumnWebviewRef.current = recreateColumnWebview;
   }, [recreateColumnWebview]);
+
+  const { openColumnWebview, wakeColumn } = useColumnSuspension({
+    columnBounds,
+    dialogOpenRef,
+    recreateColumnWebview,
+  });
 
   const {
     restoreColumns,
@@ -193,7 +204,8 @@ export function useColumns() {
     setSwipeProgress,
     setDialogOpen,
     recreateAllWebviews,
-    recreateColumnWebview,
+    recreateColumnWebview: openColumnWebview,
+    wakeColumn,
     recreateStaleColumns,
     loadPresetAndRecreateWebviews,
     replaceColumnsAndRecreateWebviews,
