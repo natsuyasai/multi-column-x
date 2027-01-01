@@ -496,6 +496,32 @@ export function buildNotificationCell(
   return cell;
 }
 
+/**
+ * 表示中の通知の時刻だけが新しくなった状態にする。実機では、DOM 要素から辿れる fiber は更新前のまま残り、
+ * 新しい値はその alternate（React が交互に使うもう一方の fiber）にある。
+ */
+export function updateNotificationTimeInAlternate(
+  cell: HTMLElement,
+  notification: NotificationFixture,
+): void {
+  interface TestFiber {
+    return: TestFiber | null;
+    alternate?: unknown;
+  }
+  const el = cell.firstElementChild as unknown as Record<string, TestFiber>;
+  let fiber = el["__reactFiber$test"];
+  while (fiber.return) fiber = fiber.return;
+  fiber.alternate = {
+    memoizedProps: {
+      entry: {
+        entry_id: `notification-${notification.id}`,
+        sort_index: String(notification.timeMs),
+      },
+    },
+    return: null,
+  };
+}
+
 /** 従来の画面の通知のセル。返信の時刻の表示（time[datetime]）は秒単位。 */
 export function buildLegacyNotificationCell(
   notification: NotificationFixture,

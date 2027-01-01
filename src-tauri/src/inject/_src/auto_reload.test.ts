@@ -21,6 +21,7 @@ import {
   buildTimelineSection,
   buildUnassembledNotificationCell,
   type NotificationFixture,
+  updateNotificationTimeInAlternate,
 } from "./x_dom_test_dom";
 import {
   notificationIdentifierOf,
@@ -5047,6 +5048,27 @@ describe("inject/auto_reload 通知の新着判定", () => {
     await column.update([NEW_LIKE, OLD_LIKE]);
 
     expect(column.reports()).toBe(1);
+  });
+
+  it("更新した時に、表示中のいいねの通知に新しいいいねが合流すれば1回だけ知らせる", async () => {
+    const ul = await openColumn("column-1");
+    const cells = SEEN.map((n, i) => buildNotificationCell(i, n));
+    ul.append(...cells);
+    await flushDomChanges();
+    expect(reportCount()).toBe(0);
+
+    updateNotificationTimeInAlternate(cells[1], {
+      ...OLD_LIKE,
+      timeMs: NEW_LIKE.timeMs,
+    });
+    cells[1].dataset.index = "0";
+    cells[0].dataset.index = "1";
+    ul.prepend(cells[1]);
+    await flushDomChanges();
+    ul.append(cells[0]);
+    await flushDomChanges();
+
+    expect(reportCount()).toBe(1);
   });
 
   it("従来の画面でも、前回見た通知より新しい通知があれば1回だけ知らせる", async () => {

@@ -175,11 +175,30 @@ const TIMELINE_ENTRY_FIBER_MAX_DEPTH = 80;
 
 /** fiber の props の entry を読む。項目名は新しい画面が snake_case、従来の画面が camelCase。 */
 function parseTimelineEntry(props: unknown): TimelineEntry | null {
-  const entry = (props as { entry?: Record<string, unknown> } | null)?.entry;
+  const entry = (
+    props as { entry?: Record<string, unknown> } | null | undefined
+  )?.entry;
   if (typeof entry !== "object" || entry === null) return null;
   const id = entry.entry_id ?? entry.entryId;
   const timeMs = Number(entry.sort_index ?? entry.sortIndex);
   return typeof id === "string" && timeMs > 0 ? { id, timeMs } : null;
+}
+
+interface EntryFiber {
+  memoizedProps?: unknown;
+  alternate?: EntryFiber | null;
+  return?: EntryFiber | null;
+}
+
+/**
+ * fiber と alternate のうち、時刻の新しい方を読む。React は 2 つの fiber を交互に使い、DOM 要素から辿れる方が
+ * 更新前のまま残ることがある（表示中の通知に新しいいいねが合流したとき、古い時刻が読める）。
+ */
+function readLatestEntry(fiber: EntryFiber): TimelineEntry | null {
+  const own = parseTimelineEntry(fiber.memoizedProps);
+  const other = parseTimelineEntry(fiber.alternate?.memoizedProps);
+  if (own === null || other === null) return own ?? other;
+  return other.timeMs > own.timeMs ? other : own;
 }
 
 /** セルの React fiber から親へ辿り、X がタイムラインの項目ごとに持つデータを探す。 */
@@ -187,18 +206,17 @@ function readTimelineEntry(cell: Element): TimelineEntry | null {
   const el = cell.firstElementChild ?? cell;
   const key = Object.keys(el).find((k) => k.startsWith("__reactFiber$"));
   if (!key) return null;
-  let fiber = (el as unknown as Record<string, unknown>)[key] as {
-    memoizedProps?: unknown;
-    return?: unknown;
-  } | null;
+  let fiber = (el as unknown as Record<string, EntryFiber | null | undefined>)[
+    key
+  ];
   for (
     let depth = 0;
     fiber && depth < TIMELINE_ENTRY_FIBER_MAX_DEPTH;
     depth++
   ) {
-    const entry = parseTimelineEntry(fiber.memoizedProps);
+    const entry = readLatestEntry(fiber);
     if (entry !== null) return entry;
-    fiber = fiber.return as typeof fiber;
+    fiber = fiber.return;
   }
   return null;
 }
