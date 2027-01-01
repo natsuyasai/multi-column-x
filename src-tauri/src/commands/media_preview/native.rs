@@ -315,7 +315,7 @@ fn create_on_main(
     }
     restrict(&webview);
     webview.connect_title_notify(move |webview| {
-        on_title(webview.title().map(String::from).unwrap_or_default());
+        on_title(webview.title().map_or_else(String::new, String::from));
     });
     webview.connect_web_process_terminated(move |_, reason| {
         log::warn!("[media-preview] the web process terminated: {reason:?}");
