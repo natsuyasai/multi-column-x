@@ -87,6 +87,7 @@ export const DRAFT_KEY_CATEGORY: Record<keyof SettingsDraft, DraftCategoryId> =
     uiScaleOverrideEnabled: "display",
     themeOverrideEnabled: "display",
     apiRateLimitMonitorEnabled: "display",
+    linuxNativeWaylandEnabled: "display",
     autoReloadTiming: "autoReload",
     autoReloadSkipWhenInactive: "autoReload",
     autoReloadSkipWhenMinimized: "autoReload",

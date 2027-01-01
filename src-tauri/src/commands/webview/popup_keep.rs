@@ -550,15 +550,7 @@ fn show_kept(
         window.eval(script).map_err(|e| e.to_string())
     })?;
 
-    for restore in [
-        window.unmaximize(),
-        window.unminimize(),
-        window.set_fullscreen(false),
-    ] {
-        if let Err(e) = restore {
-            log::warn!("failed to reset the popup window state: {e}");
-        }
-    }
+    reset_window_state(&window);
     let restored = super::popup_bounds::restored_bounds_for_open(app);
     let place = || super::popup::place_popup(app, &window, restored);
     // X11 のウィンドウマネージャーは表示前の位置指定を無視することがあるため、表示の前後で当てる
@@ -568,6 +560,19 @@ fn show_kept(
     bring_to_front(app, label);
     place_after_shown(app, label, restored);
     Ok(())
+}
+
+/// 最大化・最小化・全画面を解く。
+fn reset_window_state(window: &tauri::WebviewWindow) {
+    for reset in [
+        window.unmaximize(),
+        window.unminimize(),
+        window.set_fullscreen(false),
+    ] {
+        if let Err(e) = reset {
+            log::warn!("failed to reset the popup window state: {e}");
+        }
+    }
 }
 
 /// 最大化したまま閉じたウィンドウは、表示した後に解除が終わり、位置が画面の端へ戻される。
@@ -586,6 +591,10 @@ fn place_after_shown(
             return;
         }
         if let Some(window) = app.get_webview_window(&label) {
+            // Wayland では、表示する前に解いても、表示した時点で最大化に戻る
+            if crate::commands::display_mode::is_native() {
+                reset_window_state(&window);
+            }
             super::popup::place_popup(&app, &window, restored);
         }
     });
@@ -608,6 +617,22 @@ fn bring_to_front(app: &AppHandle, label: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ネイティブ描画では表示が落ち着いてから最大化を解いて大きさを当て直す() {
+        let code = include_str!("popup_keep.rs");
+        let (_, rest) = code.split_once("\nfn place_after_shown(").unwrap();
+        let body = rest.split("\n}\n").next().unwrap();
+        let wait = body
+            .find("sleep(SHOWN_SETTLE)")
+            .expect("表示を待っていない");
+        let reset = body
+            .find("reset_window_state(&window)")
+            .expect("表示した後に最大化を解いていない");
+        let place = body.find("place_popup(").expect("大きさを当て直していない");
+        assert!(wait < reset && reset < place);
+        assert!(body[wait..reset].contains("display_mode::is_native()"));
+    }
 
     const X_URL: &str = "https://x.com/user/status/1/photo/1";
 

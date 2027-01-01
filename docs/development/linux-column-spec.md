@@ -2,7 +2,18 @@
 
 落とし穴・テスト方針・AppImage のメディア対応の詳細は [linux-webview-notes.md](linux-webview-notes.md) を参照。
 
-Windows / macOS ではカラムは `window.add_child()` の子 WebView で、親ウィンドウのクライアント領域によって自動的にクリップされる。一方 **Linux ではカラムが独立した `WebviewWindow`（OS ネイティブウィンドウ）** のため親クリップが効かず、横スクロールで画面端にはみ出すカラムの表示を Rust 側の座標計算で明示的に制御する。このロジックは `resize_column_webview`（`src-tauri/src/commands/webview/column.rs`）の純粋関数 `linux_column_layout` に集約されている。
+## 2 つの描画方式
+
+| 方式                         | 動く画面       | カラム                                             | 使う条件                                                                                                                 |
+| ---------------------------- | -------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| 従来の描画（既定）           | X11 / XWayland | 独立した `WebviewWindow`                           | 下のどちらでもないとき                                                                                                   |
+| ネイティブ描画（試験的機能） | Wayland        | メインウィンドウの子 WebView（`column_native.rs`） | 設定 `linuxNativeWaylandEnabled` が ON で、Wayland に接続できたとき（`MULTI_COLUMN_X_DISPLAY_BACKEND=x11` の指定が無い） |
+
+方式は設定値ではなく、実際に接続した画面の種類（`linux_display::is_native`）で分岐する。**X11 のまま埋め込むと独立ウィンドウより遅い**ため、片方に統一できない。判断の根拠は [linux-webview-notes.md](linux-webview-notes.md)「ネイティブ描画（Wayland）」。
+
+ネイティブ描画のカラムは親が切り取るため、はみ出しても位置・幅を変えない（`visible_rect`）。メインの中身に全く重ならないときだけ隠す。クラッシュの検知と復旧は両方式で同じ。**以下の配置の仕様は、従来の描画だけのもの。**
+
+Windows / macOS ではカラムは `window.add_child()` の子 WebView で、親ウィンドウのクライアント領域によって自動的にクリップされる。一方 **Linux の従来の描画ではカラムが独立した `WebviewWindow`（OS ネイティブウィンドウ）** のため親クリップが効かず、横スクロールで画面端にはみ出すカラムの表示を Rust 側の座標計算で明示的に制御する。このロジックは `resize_column_webview`（`src-tauri/src/commands/webview/column.rs`）の純粋関数 `linux_column_layout` に集約されている。
 
 仕様（横スクロール時の各カラムの可視領域）:
 

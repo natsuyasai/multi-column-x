@@ -1,9 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { IPC_COMMANDS } from "@/constants/ipc";
-import { isAppError, type AppErrorInfo } from "@/lib/appError";
+import { useAppRelaunch } from "@/hooks/useAppRelaunch";
+import { toErrorInfo, type AppErrorInfo } from "@/lib/appError";
 import { logError } from "@/lib/log";
-import { requestAppRelaunch } from "@/services/relaunch";
 import { useAppStore } from "@/store/useAppStore";
 
 export type H264DownloadState = "idle" | "downloading" | "success" | "error";
@@ -13,15 +13,6 @@ export type H264DownloadState = "idle" | "downloading" | "success" | "error";
  * それ以外（Error・string）は文字列に正規化する。
  */
 export type H264DownloadError = AppErrorInfo | string;
-
-/** 「今すぐ再起動」の失敗内容。扱いは H264DownloadError と同じ。 */
-export type H264RelaunchError = AppErrorInfo | string;
-
-/** invoke の失敗値を表示用の失敗内容に正規化する。 */
-function toErrorInfo(e: unknown): AppErrorInfo | string {
-  if (isAppError(e)) return e;
-  return e instanceof Error ? e.message : String(e);
-}
 
 /** Rust 側 `check_media_codec_support` の戻り値（camelCase） */
 interface MediaCodecStatus {
@@ -63,9 +54,7 @@ export function useH264Setup(ready: boolean) {
   const [downloadError, setDownloadError] = useState<H264DownloadError | null>(
     null,
   );
-  const [relaunchError, setRelaunchError] = useState<H264RelaunchError | null>(
-    null,
-  );
+  const { relaunchError, relaunchApp } = useAppRelaunch();
   // 案内ダイアログを閉じた（または設定画面から開始した）後に再表示しないための状態
   const [closed, setClosed] = useState(false);
 
@@ -116,15 +105,6 @@ export function useH264Setup(ready: boolean) {
   }, [updateGlobalSettings]);
 
   const close = useCallback(() => setClosed(true), []);
-
-  const relaunchApp = useCallback(() => {
-    // 押し直したときは結果が出るまで前回の失敗を出さない
-    setRelaunchError(null);
-    requestAppRelaunch().catch((e: unknown) => {
-      setRelaunchError(toErrorInfo(e));
-      logError("useH264Setup:relaunch")(e);
-    });
-  }, []);
 
   const isDialogOpen =
     !closed &&

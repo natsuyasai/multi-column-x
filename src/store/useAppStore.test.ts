@@ -120,6 +120,7 @@ describe("useAppStore", () => {
         pendingDataDirectoryDeletions: [],
         hardwareVideoDecodeEnabled: true,
         h264DownloadPromptDismissed: false,
+        linuxNativeWaylandEnabled: false,
       },
       isLoaded: false,
       settingsSaveBlocked: false,

@@ -72,6 +72,9 @@ export const IPC_COMMANDS = {
   // アプリの前面・最小化の観測（デスクトップのメインウィンドウだけ）
   GET_APP_ACTIVITY: "get_app_activity",
 
+  // 描画の方式（Linux。ネイティブ描画で動いているか）
+  IS_NATIVE_WAYLAND_ACTIVE: "is_native_wayland_active",
+
   // メディアの拡大表示（デスクトップ。inject から呼ぶ）
   SHOW_MEDIA_PREVIEW: "show_media_preview",
   CLOSE_MEDIA_PREVIEW: "close_media_preview",

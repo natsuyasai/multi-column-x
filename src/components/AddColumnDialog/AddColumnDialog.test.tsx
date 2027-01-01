@@ -69,6 +69,7 @@ const mockGlobalSettings: GlobalSettings = {
   pendingDataDirectoryDeletions: [],
   hardwareVideoDecodeEnabled: true,
   h264DownloadPromptDismissed: false,
+  linuxNativeWaylandEnabled: false,
 };
 
 describe("AddColumnDialog", () => {

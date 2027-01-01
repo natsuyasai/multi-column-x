@@ -56,6 +56,7 @@ const baseGlobalSettings: GlobalSettings = {
   pendingDataDirectoryDeletions: [],
   hardwareVideoDecodeEnabled: true,
   h264DownloadPromptDismissed: false,
+  linuxNativeWaylandEnabled: false,
 };
 
 describe("toGlobalSettingsPatch", () => {
@@ -78,6 +79,7 @@ describe("toGlobalSettingsPatch", () => {
       composeKeepOpen: true,
       videoAutoPlayStopEnabled: true,
       hardwareVideoDecodeEnabled: true,
+      linuxNativeWaylandEnabled: false,
       imagePopupEnabled: true,
       videoPopupEnabled: true,
       mediaPreviewEnabled: false,
@@ -382,6 +384,20 @@ describe("toGlobalSettingsPatch", () => {
         repostHiddenUserIds: [],
       });
       expect(patch.hardwareVideoDecodeEnabled).toBe(value);
+    }
+  });
+
+  it("linuxNativeWaylandEnabledが設定からドラフトを経てパッチへ往復する", () => {
+    for (const value of [true, false]) {
+      const draft = createSettingsDraft({
+        ...baseGlobalSettings,
+        linuxNativeWaylandEnabled: value,
+      });
+      const patch = toGlobalSettingsPatch(draft, {
+        ngWords: [],
+        repostHiddenUserIds: [],
+      });
+      expect(patch.linuxNativeWaylandEnabled).toBe(value);
     }
   });
 

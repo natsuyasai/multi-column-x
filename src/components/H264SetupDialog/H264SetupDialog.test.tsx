@@ -1,10 +1,10 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { H264SetupDialog } from "@/components/H264SetupDialog/H264SetupDialog";
+import type { AppRelaunchError } from "@/hooks/useAppRelaunch";
 import type {
   H264DownloadError,
   H264DownloadState,
-  H264RelaunchError,
 } from "@/hooks/useH264Setup";
 import i18n from "@/i18n";
 import { expectAccessibleControls } from "@/test-utils/a11y";
@@ -14,7 +14,7 @@ function renderDialog(
   downloadState: H264DownloadState,
   overrides: {
     downloadError?: H264DownloadError | null;
-    relaunchError?: H264RelaunchError | null;
+    relaunchError?: AppRelaunchError | null;
   } = {},
 ) {
   const handlers = {

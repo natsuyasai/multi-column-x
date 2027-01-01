@@ -141,6 +141,8 @@ export interface GlobalSettings {
   hardwareVideoDecodeEnabled: boolean;
   /** H.264 デコーダ取得の案内を拒否済み（端末依存・バックアップ対象外） */
   h264DownloadPromptDismissed: boolean;
+  /** Linux でネイティブ描画（Wayland）を使う（起動時に読む。端末依存・バックアップ対象外） */
+  linuxNativeWaylandEnabled: boolean;
 }
 
 export interface ApiRateLimitBucket {
@@ -289,6 +291,7 @@ export const DEFAULT_GLOBAL_SETTINGS: GlobalSettings = {
   pendingDataDirectoryDeletions: [],
   hardwareVideoDecodeEnabled: true,
   h264DownloadPromptDismissed: false,
+  linuxNativeWaylandEnabled: false,
 };
 
 export const COLUMN_LABEL_MAX_LENGTH = 30;

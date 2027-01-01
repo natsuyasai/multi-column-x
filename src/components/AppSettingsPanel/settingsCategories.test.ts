@@ -60,6 +60,7 @@ const baseGlobalSettings: GlobalSettings = {
   pendingDataDirectoryDeletions: [],
   hardwareVideoDecodeEnabled: true,
   h264DownloadPromptDismissed: false,
+  linuxNativeWaylandEnabled: false,
 };
 
 const grouped = (env: SettingsCategoryEnv) =>

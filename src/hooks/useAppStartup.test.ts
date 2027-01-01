@@ -23,8 +23,9 @@ vi.mock("@/hooks/usePendingDataDirectoryCleanup", () => ({
 vi.mock("@/hooks/usePlatformAttribute", () => ({
   usePlatformAttribute: vi.fn(),
 }));
-vi.mock("@/hooks/useStartupHardwareVideoDecode", () => ({
-  useStartupHardwareVideoDecode: vi.fn(() => false),
+vi.mock("@/hooks/useNativeWayland", () => ({ useNativeWayland: vi.fn() }));
+vi.mock("@/hooks/useStartupValue", () => ({
+  useStartupValue: vi.fn(() => false),
 }));
 vi.mock("@/hooks/useUiScale", () => ({ useUiScale: vi.fn(() => 1) }));
 vi.mock("@/lib/androidBackHandler", () => ({

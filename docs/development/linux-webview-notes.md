@@ -188,8 +188,39 @@ CPU 使用率の参考値（WebKitWebProcess 合計、5 秒間隔 12 サンプ�
 - **`set_focus` では GNOME（X11 / XWayland）で前面に出ない。** tao は時刻 0 で `present_with_time` を呼び、GTK3 が X11 では「このアプリの最後の操作時刻」に置き換える。利用者が別のウィンドウを使っていると、その操作より古いのでフォーカス奪取防止で拒否され、「注意を求めている」印（`_NET_WM_STATE_DEMANDS_ATTENTION`）が付くだけになる。同じアプリへ `_NET_ACTIVE_WINDOW` を時刻だけ変えて送り、X サーバーの現在時刻なら前面に出ることを確かめた。
 - **最小化中の `set_focus` は何もしない。** `unminimize` は非同期なので、直後に呼んでも最小化中と判定される。
 - 2つ目の起動は利用者の操作なので、通知を受けた時点の X サーバーの時刻を使う。起動通知のトークン（`DESKTOP_STARTUP_ID` / `XDG_ACTIVATION_TOKEN`）は、`tauri-plugin-single-instance` が引数と作業フォルダしか渡さないため使えない。
-- 前面に出すかを最後に決めるのはウィンドウマネージャーなので、拒否する環境では「注意を求めている」印だけになる（許容する）。確認済みなのは GNOME の XWayland だけ。Wayland ネイティブ（`GDK_BACKEND=wayland` 相当）では時刻を取れず、前面に出ないことがある。通常は `main.rs` が X11 に切り替えるので通らない。
+- 前面に出すかを最後に決めるのはウィンドウマネージャーなので、拒否する環境では「注意を求めている」印だけになる（許容する）。確認済みなのは GNOME の XWayland だけ。Wayland ネイティブ（`GDK_BACKEND=wayland` 相当）では時刻を取れず、前面に出ないことがある。ネイティブ描画のときだけこの経路を通る。
 - 前面化はウィンドウマネージャー次第で自動テストにできない。変更したら、**アプリを一度クリックしてから**別のウィンドウをクリックし、アプリが通常の状態と最小化した状態の両方で、2回目の起動を手で確かめる。起動後に一度も操作していないと GTK に操作時刻が無く、不具合があっても前面に出てしまう。
+
+## ネイティブ描画（Wayland）
+
+**背景**: X11（XWayland）では WebKitGTK（GTK3）が GPU のバッファを直接合成できず、毎フレーム CPU でコピーする（`webkit://gpu` の Buffer format が `[Mapping]`）。Wayland では `[Rendering]` になる。Wayland はトップレベルの絶対配置を許さないので、カラムをメインウィンドウの子にする。
+
+試作での比較（480x1000 のページ 4 枚、1920x1200 / 60Hz、Intel の内蔵 GPU。CPU は WebProcess・アプリ・Xwayland・gnome-shell の合計、1 コア = 100%）:
+
+| 負荷            | X11 独立ウィンドウ    | X11 埋め込み          | Wayland 埋め込み      |
+| --------------- | --------------------- | --------------------- | --------------------- |
+| 全面アニメ 4 枚 | 34〜43fps / 160〜198% | 25〜27fps / 152〜159% | 59〜60fps / 123〜182% |
+| 720p 動画 3 本  | 30fps / 111〜115%     | 未計測                | 30fps / 69〜70%       |
+
+**設計判断**:
+
+- **X11 のまま速くする手段は無かった**: `GDK_GL=always` は `[Mapping]` のまま。`WEBKIT_DMABUF_RENDERER_DISABLE_GBM=1` は表示上 `[Rendering]` になるが、速さはほぼ変わらない。共有メモリ（`WEBKIT_DMABUF_RENDERER_FORCE_SHM=1`）は 55fps になるが CPU が増える。
+- **子 WebView は `add_child` で座標どおりに置ける**: tauri-runtime-wry 2.13.0 は `unstable` のとき、WebView を `GtkFixed` の派生（`TauriWebviewContainer`）に入れる。以前の「GTK の VBox に積まれて位置が無視される」制約はもう無い。
+- **`GDK_BACKEND` は起動のたびに上書きする**（`linux_display::configure_gdk_backend`）。再起動した子が前の値を引き継ぐため。`MULTI_COLUMN_X_DISPLAY_BACKEND` は読んだ直後に環境から消す。残すと、この変数で起動して設定を直し、アプリ内で再起動しても従来の描画のままになる。
+- **ウィンドウの大きさは別のキーに記憶する**（`native_size.rs` の `nativeWindowSize` / `nativePopupSize`）。Wayland では位置が常に 0,0 で、`inner_size` に枠と影が含まれる（1000x700 が 1052x789）。従来のキーに書くと、位置が壊れて起動のたびに大きくなる。単位も、方式で表示倍率の扱いが違うため論理 px にする。
+- **作成時にフォーカスを移さない**（`.focused(false)`）。同じウィンドウの中なので、自動復旧のたびに入力中のカラムからキー入力を奪い、未読の印も消してしまう。逆に、フォーカスのあるカラムを隠すときはメイン UI へ移す。
+- **画面外に作るカラムは、隠す前に大きさを割り当てる**（`column_native::fix_initial_size`）。GTK は非表示のものを配置しないため、そのまま隠すとページがウィンドウ全体の幅で読み込まれ、表示したときに組み直しになる（必ずではなく、作り直し 12 回中 3 回で起きた）。
+
+**変換候補の位置の補正**（`linux_ime_cursor.rs`）: WebKitGTK は変換候補の基準位置に WebView の位置を足して渡し、GTK3 の im-wayland も同じ分を足す。左上に無い WebView では、候補の窓がカラムの位置の分だけ離れて出る（実測: カラムが (380, 160) のとき、ちょうどその分ずれる）。公開の差し込み口が無いため `WebKitInputMethodContextClass` の `notify_cursor_area` を差し替えて 1 回分を引く。**WebKitGTK か GTK の側で直ると逆向きにずれる**ので、更新したら変換候補の位置を確かめる。
+
+**既知の制限**:
+
+- メディアの拡大表示は出ない（`show_media_preview` が受け付けない）。カーソルとウィンドウの画面上の位置を読めないため、位置の決め方を変える必要がある。
+- 最小化しているかを判定できない。最小化に連動する自動更新の見送りは、非アクティブの判定だけになる。
+- 2 つ目の起動で前面に出ず、注意を求める通知だけになることがある。
+- 接続できた後に描画だけが失敗しても、自動では戻らない。
+
+**検証方法**: 隔離したヘッドレスの GNOME（`gnome-shell --headless --virtual-monitor …`）なら、利用者の画面に触れずに確かめられる。入力は `org.gnome.Mutter.RemoteDesktop` で送る。**`XDG_RUNTIME_DIR`・`XDG_CONFIG_HOME`・`XDG_DATA_HOME` と D-Bus を必ず分ける。** `XDG_RUNTIME_DIR` を共有すると、終了時に利用者の `at-spi/bus` のソケットが消え、新しく起動したアプリが支援機能に接続できなくなる（実際に起こした）。
 
 ## X のページの数字が絵文字フォントで描かれる（WebKitGTK）
 
@@ -214,7 +245,7 @@ CPU 使用率の参考値（WebKitWebProcess 合計、5 秒間隔 12 サンプ�
 
 **現象**: 8 カラムを表示して何も操作していないのに、WebKitWebProcess・Xwayland・アプリ本体・gnome-shell の CPU 使用率の合計が 165〜195%（100% = 1 コア）になっていた。
 
-**原因**: X は読み込み中の画像や項目の仮表示の `::after` に、光の帯が流れる無限アニメーション（`x-skeleton-shimmer`。RTL は `x-skeleton-shimmer-rtl`）を付ける。遅延読み込みの画像は画面外にある間ずっと「読み込み中」なので、見えない所で 20〜40 個が動き続ける。加えて、アプリは XWayland で動くため（`main.rs`）、WebKitGTK（GTK3）は GPU のバッファを直接合成できず、毎フレーム CPU でコピーする（`webkit://gpu` の Buffer format が `[Mapping]`。Wayland では付かない）。1 つ動くだけで再描画が止まらない。
+**原因**: X は読み込み中の画像や項目の仮表示の `::after` に、光の帯が流れる無限アニメーション（`x-skeleton-shimmer`。RTL は `x-skeleton-shimmer-rtl`）を付ける。遅延読み込みの画像は画面外にある間ずっと「読み込み中」なので、見えない所で 20〜40 個が動き続ける。加えて、従来の描画では XWayland で動くため（`linux_display.rs`）、WebKitGTK（GTK3）は GPU のバッファを直接合成できず、毎フレーム CPU でコピーする（`webkit://gpu` の Buffer format が `[Mapping]`。Wayland では付かない）。1 つ動くだけで再描画が止まらない。
 
 **対処**: Linux のときだけ、X のページ（カラム・ポップアップ・投稿ウィンドウ）に `inject/_src/skeleton_shimmer_stop.ts` を注入し、帯の `::after` を `content: none` と `animation: none` の両方で消す。灰色の枠は要素本体の背景なので残る。同じ画面での比較で、合計は約半分以下に下がった（計測値は画面の状態で変わる）。
 

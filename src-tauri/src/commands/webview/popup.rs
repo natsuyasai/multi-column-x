@@ -122,6 +122,17 @@ fn padded_popup_bounds(
     )
 }
 
+/// 別のウィンドウの大きさの基準にする、ウィンドウの大きさ（物理 px）。
+/// Wayland では外側の大きさに見えない影まで含まれるため、中身の大きさを使う。
+#[cfg(desktop)]
+fn window_size(window: &tauri::Window) -> Option<PhysicalSize<u32>> {
+    if crate::commands::display_mode::is_native() {
+        crate::commands::native_size::content_size(window)
+    } else {
+        window.outer_size().ok()
+    }
+}
+
 /// デスクトップ専用: メインウィンドウを基準にパディングを付けたポップアップの
 /// 位置とサイズを返す。ウィンドウが取得できない場合はフォールバック値を使う。
 #[cfg(desktop)]
@@ -129,7 +140,7 @@ fn get_popup_bounds(app: &AppHandle) -> (LogicalPosition<f64>, LogicalSize<f64>)
     let Some(window) = app.get_window(labels::MAIN) else {
         return POPUP_FALLBACK_BOUNDS;
     };
-    let (Ok(pos), Ok(size)) = (window.outer_position(), window.outer_size()) else {
+    let (Ok(pos), Some(size)) = (window.outer_position(), window_size(&window)) else {
         return POPUP_FALLBACK_BOUNDS;
     };
     padded_popup_bounds(pos, size, window.scale_factor().unwrap_or(1.0))
@@ -818,8 +829,13 @@ async fn close_popup_capturing_bounds(
         return Ok(None);
     };
     let pos = window.outer_position().ok();
-    // 新しいウィンドウには内側サイズとして渡すため、枠を含むサイズを控えると切替のたびに枠の分だけ大きくなる
-    let size = window.inner_size().ok();
+    // 新しいウィンドウには内側サイズとして渡すため、枠を含むサイズを控えると切替のたびに枠の分だけ大きくなる。
+    // Wayland では内側サイズにも枠と影が含まれるため、中身の大きさを控える
+    let size = if crate::commands::display_mode::is_native() {
+        crate::commands::native_size::content_size(&window.as_ref().window())
+    } else {
+        window.inner_size().ok()
+    };
     window.close().map_err(|e| e.to_string())?;
     tokio::time::sleep(Duration::from_millis(POPUP_CLOSE_SETTLE_MS)).await;
     Ok(pos

@@ -4,12 +4,16 @@ pub mod app_activity;
 pub mod app_error;
 pub mod arch_support;
 pub mod backup;
+#[cfg(desktop)]
+pub mod display_mode;
 pub mod extensions;
 pub mod media_codec;
 #[cfg(any(target_os = "android", test))]
 pub mod media_layer;
 #[cfg(desktop)]
 pub mod media_preview;
+#[cfg(desktop)]
+pub(crate) mod native_size;
 #[cfg(all(desktop, target_os = "linux"))]
 pub mod openh264_fetch;
 pub mod openh264_http_client;

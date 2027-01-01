@@ -55,11 +55,12 @@ See [Installation](./install) and [Updating the App](./update) for details.
 
 ## Settings and data
 
-| Feature                                          | Windows | Linux | Android | Notes                                                                                                         |
-| ------------------------------------------------ | :-----: | :---: | :-----: | ------------------------------------------------------------------------------------------------------------- |
-| App-wide settings (General, Column layout)       |    ○    |   ○   |    ○    | [Settings](./settings)                                                                                        |
-| Presets (saving and loading layouts)             |    ○    |   ○   |    ×    |                                                                                                               |
-| Browser extensions (Chrome / Edge)               |    ○    |   ×   |    ×    | Windows only                                                                                                  |
-| Backup and restore                               |    ○    |   ○   |    ○    | Login information (cookies) is not included                                                                   |
-| Video playback settings (VA-API, enabling H.264) |   －    |   ○   |   －    | Linux-specific video decoder settings. Not needed in other environments. A restart is required to take effect |
-| API usage monitor                                |    ○    |   ○   |    ○    | On Android, it is shown in the tab bar menu                                                                   |
+| Feature                                          | Windows | Linux | Android | Notes                                                                                                                                                 |
+| ------------------------------------------------ | :-----: | :---: | :-----: | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| App-wide settings (General, Column layout)       |    ○    |   ○   |    ○    | [Settings](./settings)                                                                                                                                |
+| Presets (saving and loading layouts)             |    ○    |   ○   |    ×    |                                                                                                                                                       |
+| Browser extensions (Chrome / Edge)               |    ○    |   ×   |    ×    | Windows only                                                                                                                                          |
+| Backup and restore                               |    ○    |   ○   |    ○    | Login information (cookies) is not included                                                                                                           |
+| Video playback settings (VA-API, enabling H.264) |   －    |   ○   |   －    | Linux-specific video decoder settings. Not needed in other environments. A restart is required to take effect                                         |
+| Native rendering (Wayland)                       |   －    |   ○   |   －    | Experimental Linux-specific rendering. Popup positions are not remembered and media preview is not available. [Settings](./settings#native-rendering) |
+| API usage monitor                                |    ○    |   ○   |    ○    | On Android, it is shown in the tab bar menu                                                                                                           |

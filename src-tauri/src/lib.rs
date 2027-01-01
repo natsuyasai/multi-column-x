@@ -8,6 +8,10 @@ mod ipc_constants;
 #[cfg(all(desktop, target_os = "linux"))]
 mod linux_codec_env;
 #[cfg(all(desktop, target_os = "linux"))]
+mod linux_display;
+#[cfg(all(desktop, target_os = "linux"))]
+mod linux_ime_cursor;
+#[cfg(all(desktop, target_os = "linux"))]
 mod linux_window_focus;
 #[cfg(test)]
 mod log_language_contract;
@@ -146,6 +150,10 @@ fn window_bounds_to_restore(
 /// 設定が未保存・解析不能、またはメインウィンドウが無い場合は何もしない。
 #[cfg(desktop)]
 fn restore_window_bounds(app: &tauri::App) -> Result<(), String> {
+    if commands::display_mode::is_native() {
+        restore_native_window_size(app.handle());
+        return Ok(());
+    }
     let store = app.store(SETTINGS_FILE).map_err(|e| e.to_string())?;
     let Some(wb) = window_bounds_to_restore(store.get(APP_SETTINGS_KEY)) else {
         return Ok(());
@@ -176,8 +184,27 @@ fn restore_window_bounds(app: &tauri::App) -> Result<(), String> {
     Ok(())
 }
 
+/// ネイティブ描画（Wayland）で記憶した大きさを復元する。位置はデスクトップ環境が決める。
+#[cfg(desktop)]
+fn restore_native_window_size(app: &tauri::AppHandle) {
+    use commands::native_size::{saved, SizeKey};
+
+    let (Some(size), Some(window)) = (
+        saved(app, SizeKey::Main),
+        app.get_window(crate::ipc_constants::labels::MAIN),
+    ) else {
+        return;
+    };
+    let (width, height) = restored_inner_size(size.width, size.height);
+    let _ = window.set_size(tauri::LogicalSize::new(width, height));
+}
+
 #[cfg(desktop)]
 fn save_window_bounds(window: &tauri::Window) {
+    if commands::display_mode::is_native() {
+        commands::native_size::record(window, commands::native_size::SizeKey::Main);
+        return;
+    }
     let Ok(pos) = window.outer_position() else {
         return;
     };
@@ -368,6 +395,8 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(commands::webview::external_leftovers::collect_at_startup(
         app.handle(),
     ));
+    #[cfg(all(desktop, target_os = "linux"))]
+    linux_display::detect();
     #[cfg(desktop)]
     restore_window_bounds(app)?;
     // PC のメディア拡大表示で閲覧したメディアのキャッシュを残さない。
@@ -391,6 +420,15 @@ fn log_targets() -> [tauri_plugin_log::Target; 2] {
     ]
 }
 
+/// GTK・GStreamer・WebKit が起動時に読む環境変数を整える。Tauri の構築より前に呼ぶ。
+#[cfg(all(desktop, target_os = "linux"))]
+fn prepare_linux_environment() {
+    // 自プロセスを再実行することがあるため、必ず最初に行う
+    linux_codec_env::ensure_openh264_ld_library_path();
+    linux_codec_env::configure_gstreamer_env();
+    linux_display::configure_gdk_backend(&linux_codec_env::read_settings_text());
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // Tauri の mobile の開発プロキシ（`tauri android dev`）は起動時に reqwest クライアントを作る。
@@ -399,9 +437,7 @@ pub fn run() {
     http_tls::ensure_crypto_provider();
 
     #[cfg(all(desktop, target_os = "linux"))]
-    linux_codec_env::ensure_openh264_ld_library_path();
-    #[cfg(all(desktop, target_os = "linux"))]
-    linux_codec_env::configure_gstreamer_env();
+    prepare_linux_environment();
 
     let builder = tauri::Builder::default();
 
@@ -510,6 +546,8 @@ pub fn run() {
             commands::video_download::open_notification_settings,
             #[cfg(desktop)]
             commands::app_activity::get_app_activity,
+            #[cfg(desktop)]
+            commands::display_mode::is_native_wayland_active,
             #[cfg(desktop)]
             commands::media_preview::show_media_preview,
             #[cfg(desktop)]

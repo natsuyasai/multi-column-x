@@ -159,6 +159,28 @@ describe("useAppStore のリストア保護", () => {
     expect(saved.globalSettings.theme).toBe("dark");
   });
 
+  it("バックアップを復元してもネイティブ描画の設定は変わらない", () => {
+    for (const enabled of [true, false]) {
+      useAppStore.setState({
+        globalSettings: {
+          ...DEFAULT_GLOBAL_SETTINGS,
+          linuxNativeWaylandEnabled: enabled,
+        },
+      });
+      useAppStore.getState().applyRestoredSettings({
+        accounts: [account],
+        columns: [],
+        globalSettings: {
+          ...DEFAULT_GLOBAL_SETTINGS,
+          linuxNativeWaylandEnabled: !enabled,
+        },
+      });
+      expect(
+        useAppStore.getState().globalSettings.linuxNativeWaylandEnabled,
+      ).toBe(enabled);
+    }
+  });
+
   it("設定の読み込み失敗で保存が止まっている場合はリストア完了後も保存しない", async () => {
     useAppStore.setState({ settingsSaveBlocked: true });
     useAppStore.getState().beginRestore();
