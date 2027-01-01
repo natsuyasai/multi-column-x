@@ -2,7 +2,6 @@
 
 import {
   createLocalStorageRecordStore,
-  mergeNotificationIds,
   type NotificationRecordStore,
 } from "./notification_record";
 import { createPageNewness, newnessPageKey } from "./page_newness";
@@ -59,34 +58,6 @@ export function collectMaxStatusId(section: Element): string | null {
 }
 
 /**
- * 投稿・通知の時刻（ms）。旧: article 内の全 time[datetime] を Date.parse した ms の最大値
- * （Date.parse が NaN になる要素は無視）。新: time 要素が無いので、メンション・返信の通知は
- * 投稿の status ID（snowflake）から時刻を算出する。読み取れなければ null。
- */
-export function extractNotificationTimeMs(article: Element): number | null {
-  let max: number | null = null;
-  for (const time of Array.from(article.querySelectorAll("time[datetime]"))) {
-    const ms = Date.parse(time.getAttribute("datetime") ?? "");
-    if (Number.isNaN(ms)) continue;
-    if (max === null || ms > max) max = ms;
-  }
-  if (max !== null) return max;
-  const hub = window.__mcxXDom as McxXDom;
-  const id = hub.statusIdOf(article);
-  return id === null ? null : hub.snowflakeToTimeMs(id);
-}
-
-/** section 配下の全投稿の通知時刻（ms）の最大値。無ければ null。 */
-export function collectMaxNotificationTimeMs(section: Element): number | null {
-  let max: number | null = null;
-  for (const post of (window.__mcxXDom as McxXDom).postsIn(section)) {
-    const ms = extractNotificationTimeMs(post);
-    if (ms !== null && (max === null || ms > max)) max = ms;
-  }
-  return max;
-}
-
-/**
  * 「見たことのある最新」の基準を保持し、新着かどうかを判定する。
  * 基準はページ読み込み（IIFE 再実行）でリセットされ、更新をまたいで引き継がれる。
  * 仮想リストの表示入れ替えで古いポストが出入りしても、基準より新しいものが
@@ -107,9 +78,8 @@ export interface NewnessTracker {
 export function createNewnessTracker<T>(
   readMax: (section: Element) => T | null,
   compare: (a: T, b: T) => number,
-  initial: T | null = null,
 ): NewnessTracker {
-  let session: T | null = initial;
+  let session: T | null = null;
   return {
     absorb(section: Element): boolean {
       const current = readMax(section);
@@ -125,7 +95,7 @@ export function createNewnessTracker<T>(
   };
 }
 
-// --- 通知の新着（時刻の無い通知。いいね・リポスト・フォロー等） ---
+// --- 通知の識別子と新着 ---
 
 const NOTIFICATION_FIBER_ID_PREFIX = "notification-";
 const NOTIFICATION_FIBER_MAX_DEPTH = 40;
@@ -152,7 +122,8 @@ function readNotificationFiberId(el: Element): string | null {
 }
 
 /**
- * 通知のセル（li）の識別子。順に: (1) React fiber の notification-<id>
+ * 通知のセル（li）の識別子。X は同じ通知の ID を作り直すことがあるため、表示中の短い間の照合だけに使い、
+ * 新着の判定や記録には使わない。順に: (1) React fiber の notification-<id>
  * (2) メンション・返信（[role=article]）は status ID
  * (3) いいね等（div[role=link][data-href]）は data-href と通知の文言（aria-labelledby の要素。
  *     相対時刻など変わる文字列は含めない）の組。取れなければ null。
@@ -194,115 +165,101 @@ function firstNotificationCell(cells: HTMLElement[]): HTMLElement | null {
   return best;
 }
 
-/**
- * 「見たことのある識別子の集合に無い識別子が、先頭の li に現れたら新着」とする判定。
- * 最初の取り込みは基準（集合）にするだけ。同じ識別子の描き直し・スクロールによる入れ替え・
- * 先頭の削除（2 件目が先頭になる）は新着にしない。識別子の取れる li が無ければ何もしない。
- */
-export function createSeenIdentifierTracker(
-  recordedFiberIds: string[] = [],
-  onAbsorb: (ids: string[], headIsFiber: boolean) => void = () => {},
-): NewnessTracker {
-  const seen = new Set<string>(recordedFiberIds);
-  // X はサーバー生成の一覧を先に出し、React が結び付くと識別子が fiber の ID へ変わるため、
-  // 基準の有無は識別子の種類ごとに持つ（変わっただけの通知を新着にしない）。
-  const primedKinds = new Set<boolean>();
-  const isFiberId = (id: string): boolean =>
-    id.startsWith(NOTIFICATION_FIBER_ID_PREFIX);
-  if (recordedFiberIds.length > 0) primedKinds.add(true);
-  return {
-    absorb(section: Element): boolean {
-      const cells = (window.__mcxXDom as McxXDom).cellsIn(section);
-      const ids = new Map<HTMLElement, string>();
-      for (const cell of cells) {
-        const id = notificationIdentifierOf(cell);
-        if (id !== null) ids.set(cell, id);
-      }
-      if (ids.size === 0) return false;
-      const first = firstNotificationCell(cells);
-      const firstId = first ? (ids.get(first) ?? null) : null;
-      onAbsorb([...ids.values()], firstId !== null && isFiberId(firstId));
-      const isNew =
-        firstId !== null &&
-        primedKinds.has(isFiberId(firstId)) &&
-        !seen.has(firstId);
-      ids.forEach((id) => seen.add(id));
-      // 組み立ては先頭が最後のため、基準にするのは先頭の識別子の種類だけにする。
-      if (firstId !== null) primedKinds.add(isFiberId(firstId));
-      return isNew;
-    },
-  };
+interface TimelineEntry {
+  id: string;
+  timeMs: number;
+}
+
+// 実測では、返信の通知で 38 段上にある。
+const TIMELINE_ENTRY_FIBER_MAX_DEPTH = 80;
+
+/** fiber の props の entry を読む。項目名は新しい画面が snake_case、従来の画面が camelCase。 */
+function parseTimelineEntry(props: unknown): TimelineEntry | null {
+  const entry = (
+    props as { entry?: Record<string, unknown> } | null | undefined
+  )?.entry;
+  if (typeof entry !== "object" || entry === null) return null;
+  const id = entry.entry_id ?? entry.entryId;
+  const timeMs = Number(entry.sort_index ?? entry.sortIndex);
+  return typeof id === "string" && timeMs > 0 ? { id, timeMs } : null;
+}
+
+interface EntryFiber {
+  memoizedProps?: unknown;
+  alternate?: EntryFiber | null;
+  return?: EntryFiber | null;
 }
 
 /**
- * 通知ページの新着。時刻（time[datetime]・メンションの snowflake）と識別子の集合のどちらかで検知する。
- * store を渡すと前回の記録を基準にするため、閉じている間に増えた分は起動時に新着になる。
+ * fiber と alternate のうち、時刻の新しい方を読む。React は 2 つの fiber を交互に使い、DOM 要素から辿れる方が
+ * 更新前のまま残ることがある（表示中の通知に新しいいいねが合流したとき、古い時刻が読める）。
+ */
+function readLatestEntry(fiber: EntryFiber): TimelineEntry | null {
+  const own = parseTimelineEntry(fiber.memoizedProps);
+  const other = parseTimelineEntry(fiber.alternate?.memoizedProps);
+  if (own === null || other === null) return own ?? other;
+  return other.timeMs > own.timeMs ? other : own;
+}
+
+/** セルの React fiber から親へ辿り、X がタイムラインの項目ごとに持つデータを探す。 */
+function readTimelineEntry(cell: Element): TimelineEntry | null {
+  const el = cell.firstElementChild ?? cell;
+  const key = Object.keys(el).find((k) => k.startsWith("__reactFiber$"));
+  if (!key) return null;
+  let fiber = (el as unknown as Record<string, EntryFiber | null | undefined>)[
+    key
+  ];
+  for (
+    let depth = 0;
+    fiber && depth < TIMELINE_ENTRY_FIBER_MAX_DEPTH;
+    depth++
+  ) {
+    const entry = readLatestEntry(fiber);
+    if (entry !== null) return entry;
+    fiber = fiber.return;
+  }
+  return null;
+}
+
+/**
+ * 表示中の通知の最新の時刻（ms）。先頭の時刻がまだ読めなければ null。
+ * X はサーバー生成の一覧を先に出し、React を下の通知から順に結び付ける（先頭が最後）。
+ * 途中の値を使うと、後から読めた先頭の通知を新着と誤る。
+ */
+export function latestNotificationTimeMs(section: Element): number | null {
+  const cells = (window.__mcxXDom as McxXDom).cellsIn(section);
+  const first = firstNotificationCell(cells);
+  if (first === null || readTimelineEntry(first) === null) return null;
+  const times = cells
+    .map(readTimelineEntry)
+    .filter((entry) => entry?.id.startsWith(NOTIFICATION_FIBER_ID_PREFIX))
+    .map((entry) => (entry as TimelineEntry).timeMs);
+  return times.length > 0 ? Math.max(...times) : null;
+}
+
+/**
+ * 通知ページの新着。前回の記録を基準にするため、閉じている間に増えた分は起動時に新着になる。
+ * 記録が無ければ、最初に読めた一覧を基準にするだけで新着にしない。
  */
 export function createNotificationNewnessTracker(
-  store?: NotificationRecordStore,
+  store: NotificationRecordStore,
 ): NewnessTracker {
-  let headIsFiber = false;
-  let visibleIds: string[] = [];
-  let maxTimeMs: number | null = null;
-  let recordedIds: string[] = [];
-  let savedRecord = "";
-  let fiberHeadSeen = false;
-  // 組み立て前に時刻で知らせた起動時の新着を、組み立て後に識別子でもう一度知らせないための印。
-  let reportedByTimeBeforeAssembly = false;
-
-  function restore() {
-    const record = store?.load() ?? null;
-    maxTimeMs = record?.maxTimeMs ?? null;
-    recordedIds = record?.ids ?? [];
-    return {
-      restored: record !== null,
-      byTime: createNewnessTracker<number>(
-        collectMaxNotificationTimeMs,
-        (a, b) => {
-          if (a === b) return 0;
-          return a > b ? 1 : -1;
-        },
-        record?.maxTimeMs ?? null,
-      ),
-      byIdentifier: createSeenIdentifierTracker(record?.ids, (ids, isFiber) => {
-        // fiber の ID 以外は読み込みの途中で変わるため記録しない。
-        visibleIds = ids.filter((id) =>
-          id.startsWith(NOTIFICATION_FIBER_ID_PREFIX),
-        );
-        headIsFiber = isFiber;
-      }),
-    };
-  }
-
-  let trackers: ReturnType<typeof restore> | null = null;
+  let latest: number | null = null;
+  let isRestored = false;
   return {
     absorb(section: Element): boolean {
+      const current = latestNotificationTimeMs(section);
+      if (current === null) return false;
       // IIFE の実行時は WebView のラベルがまだ無いことがあるため、記録は最初の取り込みで読む。
-      trackers ??= restore();
-      // どちらの基準も必ず更新する（短絡評価で片方の取り込みを飛ばさない）
-      const foundByTime = trackers.byTime.absorb(section);
-      let foundByIdentifier = trackers.byIdentifier.absorb(section);
-      if (!fiberHeadSeen) {
-        if (headIsFiber) {
-          fiberHeadSeen = true;
-          if (reportedByTimeBeforeAssembly) foundByIdentifier = false;
-        } else if (trackers.restored && foundByTime) {
-          reportedByTimeBeforeAssembly = true;
-        }
+      if (!isRestored) {
+        latest = store.load()?.maxTimeMs ?? null;
+        isRestored = true;
       }
-      const currentMax = collectMaxNotificationTimeMs(section);
-      if (currentMax !== null) {
-        maxTimeMs = Math.max(currentMax, maxTimeMs ?? currentMax);
-      }
-      recordedIds = mergeNotificationIds(visibleIds, recordedIds);
-      // DOM が変わるたびに呼ばれるため、内容が変わったときだけ書き込む。
-      const record = { ids: recordedIds, maxTimeMs };
-      const serialized = JSON.stringify(record);
-      if (serialized !== savedRecord) {
-        savedRecord = serialized;
-        store?.save(record);
-      }
-      return foundByTime || foundByIdentifier;
+      const previous = latest;
+      if (previous !== null && current <= previous) return false;
+      latest = current;
+      store.save({ maxTimeMs: current });
+      return previous !== null;
     },
   };
 }
@@ -611,8 +568,7 @@ export function createNotificationNewnessTracker(
     return lastPageKey;
   }
 
-  // 通知ページ: 通知の時刻（いいね通知等は status リンクを持たないため ID は使えない）と、
-  // 時刻の無い通知のための識別子の集合。前回の記録は起動をまたいで引き継ぐ。
+  // 通知ページ: X が通知ごとに持つ時刻で判定する。前回の記録は起動をまたいで引き継ぐ。
   const notificationTracker = createNotificationNewnessTracker(
     createLocalStorageRecordStore(),
   );

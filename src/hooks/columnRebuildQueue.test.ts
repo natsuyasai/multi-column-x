@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   enqueueColumnRebuild,
+  isColumnRebuildRunning,
   isColumnRebuildSuperseded,
   resetColumnRebuildQueue,
+  subscribeColumnRebuildStart,
   waitForColumnRebuilds,
 } from "@/hooks/columnRebuildQueue";
 
@@ -93,5 +95,31 @@ describe("columnRebuildQueue", () => {
     await second;
     await waiting;
     expect(idle).toBe(true);
+  });
+});
+
+describe("columnRebuildQueue の開始通知", () => {
+  beforeEach(() => {
+    resetColumnRebuildQueue();
+  });
+
+  it("作り直しが始まるたびに通知し、終わるまで実行中になる", async () => {
+    let starts = 0;
+    const unsubscribe = subscribeColumnRebuildStart(() => (starts += 1));
+    const gate = deferred();
+    const first = enqueueColumnRebuild(() => gate.promise);
+    const second = enqueueColumnRebuild(async () => {});
+    expect(starts).toBe(1);
+    expect(isColumnRebuildRunning()).toBe(true);
+
+    gate.resolve();
+    await Promise.all([first, second]);
+    await waitForColumnRebuilds();
+
+    expect(starts).toBe(2);
+    expect(isColumnRebuildRunning()).toBe(false);
+    unsubscribe();
+    await enqueueColumnRebuild(async () => {});
+    expect(starts).toBe(2);
   });
 });

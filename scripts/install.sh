@@ -232,7 +232,7 @@ Icon=${ICON_PATH}
 Terminal=false
 Categories=Network;InstantMessaging;
 Keywords=twitter;x;tweetdeck;multicolumn;
-StartupWMClass=MultiColumnX
+StartupWMClass=multicolumnx
 EOF
   echo "  デスクトップエントリ: $DESKTOP_FILE"
 

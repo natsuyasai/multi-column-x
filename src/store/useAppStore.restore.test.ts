@@ -115,6 +115,26 @@ describe("useAppStore のリストア保護", () => {
     ]);
   });
 
+  it("休止の設定を持たないバックアップを復元しても休止の設定はオンのままである", () => {
+    useAppStore.setState({
+      globalSettings: {
+        ...DEFAULT_GLOBAL_SETTINGS,
+        columnSuspendEnabled: true,
+      },
+    });
+    useAppStore.getState().beginRestore();
+
+    useAppStore.getState().applyRestoredSettings({
+      accounts: [account],
+      columns: [makeColumn("new-1")],
+      globalSettings: { ...DEFAULT_GLOBAL_SETTINGS, theme: "dark" },
+    });
+
+    expect(useAppStore.getState().globalSettings.columnSuspendEnabled).toBe(
+      true,
+    );
+  });
+
   it("リストア完了後は同じストアで復元後の内容が保存される", async () => {
     const store = useAppStore.getState();
     store.beginRestore();
@@ -137,6 +157,28 @@ describe("useAppStore のリストア保護", () => {
     ).settings;
     expect(saved.columns.map((c) => c.id)).toEqual(["new-1"]);
     expect(saved.globalSettings.theme).toBe("dark");
+  });
+
+  it("バックアップを復元してもネイティブ描画の設定は変わらない", () => {
+    for (const enabled of [true, false]) {
+      useAppStore.setState({
+        globalSettings: {
+          ...DEFAULT_GLOBAL_SETTINGS,
+          linuxNativeWaylandEnabled: enabled,
+        },
+      });
+      useAppStore.getState().applyRestoredSettings({
+        accounts: [account],
+        columns: [],
+        globalSettings: {
+          ...DEFAULT_GLOBAL_SETTINGS,
+          linuxNativeWaylandEnabled: !enabled,
+        },
+      });
+      expect(
+        useAppStore.getState().globalSettings.linuxNativeWaylandEnabled,
+      ).toBe(enabled);
+    }
   });
 
   it("設定の読み込み失敗で保存が止まっている場合はリストア完了後も保存しない", async () => {

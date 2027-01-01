@@ -1,8 +1,10 @@
 import { renderHook } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { WEBVIEW_SCRIPTS } from "@/constants/ipc";
+import { wakeColumnAndWaitForPage } from "@/services/columnSuspender";
 import { evalInColumn } from "@/services/columnWebview";
 import { useAppStore } from "@/store/useAppStore";
+import { useColumnSuspendStore } from "@/store/useColumnSuspendStore";
 import { DEFAULT_COLUMN_SETTINGS } from "@/types";
 import type { Column } from "@/types";
 import { useSettingsApplyHandlers } from "./useSettingsApplyHandlers";
@@ -10,6 +12,10 @@ import { useSettingsApplyHandlers } from "./useSettingsApplyHandlers";
 vi.mock("@/services/columnWebview", () => ({
   buildGlobalNgScripts: vi.fn(() => []),
   evalInColumn: vi.fn(),
+}));
+
+vi.mock("@/services/columnSuspender", () => ({
+  wakeColumnAndWaitForPage: vi.fn().mockResolvedValue(true),
 }));
 
 const SET_EN = WEBVIEW_SCRIPTS.setInjectLanguage("en");
@@ -204,5 +210,43 @@ describe("全体設定の適用", () => {
         ngWords: ["x"],
       }),
     ).resolves.toBeUndefined();
+  });
+});
+
+describe("テーマの適用と休止中のカラム", () => {
+  const NIGHT = WEBVIEW_SCRIPTS.applyNightModeCookie("2");
+  const column = (id: string, accountId: string) =>
+    ({ id, accountId, pageType: "home" }) as Column;
+
+  beforeEach(() => {
+    vi.mocked(evalInColumn).mockClear();
+    vi.mocked(wakeColumnAndWaitForPage).mockClear();
+    useColumnSuspendStore.getState().clearAll();
+    useAppStore.setState({
+      columns: [
+        column("col-1", "acc-1"),
+        column("col-2", "acc-1"),
+        column("col-3", "acc-2"),
+        column("col-4", "acc-2"),
+      ],
+    });
+    for (const id of ["col-2", "col-3", "col-4"]) {
+      useColumnSuspendStore.getState().setState(id, "suspended");
+    }
+  });
+
+  afterEach(() => {
+    useColumnSuspendStore.getState().clearAll();
+  });
+
+  it("全カラムが休止中のアカウントは 1 つ開き直して Cookie を書く", async () => {
+    await setup().handleApplyGlobalSettings({ theme: "dark" });
+
+    expect(wakeColumnAndWaitForPage).toHaveBeenCalledTimes(1);
+    expect(wakeColumnAndWaitForPage).toHaveBeenCalledWith("col-3");
+    expect(vi.mocked(evalInColumn).mock.calls).toEqual([
+      ["col-1", NIGHT],
+      ["col-3", NIGHT],
+    ]);
   });
 });

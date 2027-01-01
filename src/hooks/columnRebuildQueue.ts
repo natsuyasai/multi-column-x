@@ -16,6 +16,21 @@ function createQueue(): RebuildQueue {
 
 let queue = createQueue();
 
+const startListeners = new Set<() => void>();
+
+/** 作り直しが始まる通知を購読する。解除関数を返す */
+export function subscribeColumnRebuildStart(listener: () => void): () => void {
+  startListeners.add(listener);
+  return () => {
+    startListeners.delete(listener);
+  };
+}
+
+/** 実行中か順番待ちの作り直しがあるか */
+export function isColumnRebuildRunning(): boolean {
+  return queue.unfinished > 0;
+}
+
 /**
  * 前の作り直しの完了（失敗を含む）を待ってから task を実行する。
  * 待つものが無ければその場で始める（起動時の復元は、同じ effect の並びで走る再配置より先に
@@ -27,6 +42,7 @@ export function enqueueColumnRebuild(task: () => Promise<void>): Promise<void> {
   const id = ++current.requested;
   const run = async () => {
     current.running = id;
+    startListeners.forEach((listener) => listener());
     await task();
   };
   const result = current.unfinished === 0 ? run() : current.tail.then(run);

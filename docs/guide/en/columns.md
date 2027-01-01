@@ -59,6 +59,18 @@ When many columns load at once, such as at startup, they load one by one, one se
 
 You can see how "Randomized" and "Exact" differ in an interactive chart. → [Auto-reload timing](./auto-reload-timing)
 
+## Suspending off-screen columns (Linux) {#column-suspend}
+
+On Linux, turn on **"Suspend columns that are not on screen"** in the "Auto-reload" category of the app settings and apply it. When a column has stayed off screen (by horizontal scrolling) for 5 minutes, its page is closed to free memory (off by default). Columns are suspended one per second.
+
+- A suspended column shows "Suspended" in its header. A new-posts mark that was already there stays.
+- A suspended column **does not detect new posts** and is not auto-reloaded. Reload all does not reopen it either.
+- Scrolling it back on screen reloads and reopens it, which takes a few seconds. **The post you had open and your reading position are lost.**
+- Refresh (↺), Reload page (⟳), the reload shortcut, moving to the column with the keyboard, and applying its column settings also reopen it.
+- If it can't be reopened, an "Open again" button appears where the column is.
+- Columns with desktop notifications on, compose columns, and external site columns are never suspended. A column with unsent text or attachments, or with audible playback, is not suspended while that lasts.
+- Restarting the app opens all columns as usual.
+
 ## Grid layout (advanced)
 
 You can place columns on a grid of rows and columns. On desktop, edit it from

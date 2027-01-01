@@ -179,6 +179,7 @@ const App: React.FC = () => {
         containerRef={columnsApi.containerRef}
         scrollbarRef={scrollbarRef}
         onScrollbarScroll={columnsApi.handleScrollbarScroll}
+        onWake={columnsApi.wakeColumn}
         columns={columns}
         accounts={accounts}
         columnBounds={columnBounds}

@@ -27,6 +27,8 @@ pub struct InitScriptParams<'a> {
     pub api_rate_limit_monitor_enabled: bool,
     /// Linux のときだけ true（WebKitGTK で ASCII が絵文字フォントで描かれるのを防ぐ）。
     pub emoji_font_fix_enabled: bool,
+    /// Linux のときだけ true（読み込み中の仮表示の光る帯が、待機中も CPU を使い続けるのを防ぐ）。
+    pub skeleton_shimmer_stop_enabled: bool,
     pub image_popup_enabled: bool,
     pub video_popup_enabled: bool,
     pub media_preview_enabled: bool,
@@ -257,6 +259,10 @@ fn script_parts(params: &InitScriptParams) -> Vec<Cow<'static, str>> {
         Cow::Borrowed(media_preview),
         Cow::Borrowed(api_rate_limit_monitor),
         Cow::Borrowed(emoji_font_fix_script(params.emoji_font_fix_enabled)),
+        Cow::Borrowed(include_if(
+            params.skeleton_shimmer_stop_enabled,
+            SKELETON_SHIMMER_STOP,
+        )),
     ]
 }
 
@@ -293,6 +299,18 @@ pub fn emoji_font_fix_script(enabled: bool) -> &'static str {
 /// `isXHostname`（popup_toolbar.ts）・`is_x_hostname`（commands/webview/popup.rs）と同じホストを対象にする。
 const IS_X_PAGE: &str =
     r#"location.protocol==="https:"&&/^(?:.+\.)?(?:x|twitter)\.com$/.test(location.hostname)"#;
+
+/// Linux で、X の読み込み中の仮表示に流れる光の帯を消すスクリプト。
+const SKELETON_SHIMMER_STOP: &str = include_str!("skeleton_shimmer_stop.js");
+
+/// ポップアップと投稿ウィンドウの起動スクリプトに足す、光の帯を消す断片。`enabled` が false なら空文字列。
+/// リンクのポップアップは外部サイトも開くため、X のページでだけ動かす（カラムは `only_on_x_pages` が判定する）。
+pub fn popup_skeleton_shimmer_stop_script(enabled: bool) -> String {
+    if !enabled {
+        return String::new();
+    }
+    format!("\n;if({IS_X_PAGE}){{\n{SKELETON_SHIMMER_STOP}\n}}")
+}
 
 /// X 以外のページで動かす最小限のスクリプト（カスタム CSS だけ）。
 ///
@@ -353,13 +371,30 @@ pub fn build_popup_init_script(
     target_href: &str,
     esc_close_enabled: bool,
     language: &str,
+    popup_reuse: bool,
+    preview_image: Option<&str>,
 ) -> String {
+    // 使い回し（Linux の画像・動画のポップアップ）の受け口。移動先を上書きしうるため、
+    // グローバルの定義の直後、移動先を読むスクリプトより先に連結する。
+    let popup_reuse = if popup_reuse {
+        include_str!("popup_reuse.js")
+    } else {
+        ""
+    };
+    // popup_reuse が読み込み時に使うため、受け口より先に定義する。
+    let preview_image = preview_image.map_or_else(String::new, |url| {
+        format!(
+            "window.{}={};",
+            globals::MCX_POPUP_PREVIEW_IMAGE,
+            js_string(url)
+        )
+    });
     // popup_toolbar が呼び出すため、popup_toolbar より先に連結する。
     let popup_toolbar_space = include_str!("popup_toolbar_space.js");
     let popup_toolbar = include_str!("popup_toolbar.js");
     let popup_video_autoplay = include_str!("popup_video_autoplay.js");
     format!(
-        "{}\n{}\n{}\n{}\nwindow.{}={};window.{}={};window.{}={};window.{}={};\n{}\n{}\n{}",
+        "{}\n{}\n{}\n{}\nwindow.{}={};window.{}={};window.{}={};window.{}={};{preview_image}\n{}\n{}\n{}\n{}",
         DOM_OBSERVER_HUB,
         language_script(language),
         I18N_HUB,
@@ -372,6 +407,7 @@ pub fn build_popup_init_script(
         js_string(target_href),
         globals::MCX_ESC_CLOSE_ENABLED,
         esc_close_enabled,
+        popup_reuse,
         popup_toolbar_space,
         popup_toolbar,
         popup_video_autoplay
@@ -490,7 +526,7 @@ mod tests {
             );
         }
         // 拡大表示以外のポップアップの起動スクリプトには含まれない
-        let base = build_popup_init_script("[]", "acc1", "", true, "ja");
+        let base = build_popup_init_script("[]", "acc1", "", true, "ja", false, None);
         assert!(!base.contains(MEDIA_PREVIEW_MARKER));
     }
 
@@ -513,7 +549,7 @@ mod tests {
         assert_eq!(compose_window_script(POPUP_PREFIX, true), "");
         assert_eq!(compose_window_script(POPUP_PREFIX, false), "");
 
-        let base = build_popup_init_script("[]", "acc1", "", true, "ja");
+        let base = build_popup_init_script("[]", "acc1", "", true, "ja", false, None);
         for marker in [COMPOSE_WINDOW_MARKERS[0], COMPOSE_WINDOW_MARKERS[3]] {
             assert!(!base.contains(marker), "{marker}");
         }
@@ -546,6 +582,7 @@ mod tests {
             hide_grok_button_enabled: false,
             api_rate_limit_monitor_enabled: true,
             emoji_font_fix_enabled: false,
+            skeleton_shimmer_stop_enabled: false,
             image_popup_enabled: true,
             video_popup_enabled: true,
             media_preview_enabled: false,
@@ -844,7 +881,7 @@ mod tests {
     fn build_popup_init_scriptで引用符やバックスラッシュや改行を含む値もjsの文字列として正しく埋め込まれる(
     ) {
         let value = "a\"b\\c\nd";
-        let script = build_popup_init_script("[]", value, "https://x.com", true, "ja");
+        let script = build_popup_init_script("[]", value, "https://x.com", true, "ja", false, None);
 
         let marker = format!("window.{}=", globals::MCX_CURRENT_ACCOUNT_ID);
         let start = script
@@ -938,7 +975,7 @@ mod tests {
 
     #[test]
     fn ポップアップ側のinitスクリプトにはimage_popupが含まれない() {
-        let script = build_popup_init_script("[]", "acc", "https://x.com", true, "ja");
+        let script = build_popup_init_script("[]", "acc", "https://x.com", true, "ja", false, None);
         assert!(!script.contains(IMAGE_POPUP_MARKER));
     }
 
@@ -961,7 +998,7 @@ mod tests {
         assert!(safe_area_reset_script(true).contains(MARKER));
         assert_eq!(safe_area_reset_script(false), "");
         // ポップアップでは popup.rs の build_popup_init が足す
-        let base = build_popup_init_script("[]", "acc1", "", true, "ja");
+        let base = build_popup_init_script("[]", "acc1", "", true, "ja", false, None);
         assert!(!base.contains(MARKER));
     }
 
@@ -1056,6 +1093,8 @@ mod tests {
             "https://x.com/something",
             true,
             "ja",
+            false,
+            None,
         );
         assert!(script.contains("__mcxAccounts"));
         assert!(script.contains(r#"[{"id":"acc1"}]"#));
@@ -1130,6 +1169,8 @@ mod tests {
             "https://x.com/user/status/123/video/1",
             true,
             "ja",
+            false,
+            None,
         );
         // popup_video_autoplay.ts 内の一意なマーカーコメント
         assert!(script.contains("mcx-video-autoplay"));
@@ -1145,6 +1186,8 @@ mod tests {
             "https://x.com/user/status/123",
             true,
             "ja",
+            false,
+            None,
         );
         assert!(script.contains(r#"__mcxCurrentAccountId="550e8400-e29b-41d4-a716-446655440000""#));
         assert!(script.contains(r#"__mcxTargetHref="https://x.com/user/status/123""#));
@@ -1152,7 +1195,7 @@ mod tests {
 
     #[test]
     fn build_popup_init_script_esc_close_disabled() {
-        let script = build_popup_init_script("[]", "acc1", "", false, "ja");
+        let script = build_popup_init_script("[]", "acc1", "", false, "ja", false, None);
         assert!(script.contains("false"));
     }
 
@@ -1184,6 +1227,41 @@ mod tests {
         params.minimal_injection = true;
         params.emoji_font_fix_enabled = true;
         assert!(!build_init_script(&params).contains(EMOJI_FONT_FIX_MARKER));
+    }
+
+    const SHIMMER_STOP_MARKER: &str = "multi-column-x-skeleton-shimmer-stop";
+
+    #[test]
+    fn linuxのカラムでは光の帯を止める指定が入る() {
+        let mut params = default_params();
+        params.skeleton_shimmer_stop_enabled = true;
+        assert!(build_init_script(&params).contains(SHIMMER_STOP_MARKER));
+    }
+
+    #[test]
+    fn linuxのポップアップと投稿ウィンドウでも光の帯を止める指定が入る() {
+        assert!(popup_skeleton_shimmer_stop_script(true).contains(SHIMMER_STOP_MARKER));
+    }
+
+    #[test]
+    fn linux以外では光の帯を止める指定が入らない() {
+        assert!(!build_init_script(&default_params()).contains(SHIMMER_STOP_MARKER));
+        assert_eq!(popup_skeleton_shimmer_stop_script(false), "");
+    }
+
+    #[test]
+    fn 外部サイトのカラムとポップアップには光の帯を止める指定が入らない() {
+        let mut params = default_params();
+        params.skeleton_shimmer_stop_enabled = true;
+        params.minimal_injection = true;
+        assert!(!build_init_script(&params).contains(SHIMMER_STOP_MARKER));
+
+        // ポップアップは同じ起動スクリプトで外部サイトも開くため、X のページかを実行時に判定して囲む
+        let popup = popup_skeleton_shimmer_stop_script(true);
+        let guard = format!("if({IS_X_PAGE}){{");
+        let guard_end = popup.find(&guard).expect("X のページの判定がある") + guard.len();
+        assert!(popup.find(SHIMMER_STOP_MARKER).expect("指定がある") > guard_end);
+        assert!(popup.trim_end().ends_with('}'));
     }
 
     #[test]
@@ -1258,7 +1336,7 @@ mod tests {
 
     #[test]
     fn build_popup_init_scriptに共有domobserverハブが含まれる() {
-        let script = build_popup_init_script("[]", "acc1", "", true, "ja");
+        let script = build_popup_init_script("[]", "acc1", "", true, "ja", false, None);
         assert!(script.contains("__mcxDomObserver"));
     }
 
@@ -1361,7 +1439,7 @@ mod tests {
 
     #[test]
     fn build_popup_init_scriptで共有domobserverハブがpopup_toolbarよりも先頭に連結される() {
-        let script = build_popup_init_script("[]", "acc1", "", true, "ja");
+        let script = build_popup_init_script("[]", "acc1", "", true, "ja", false, None);
         let hub_pos = script
             .find("__mcxDomObserver")
             .expect("dom observer hub marker not found");
@@ -1372,8 +1450,85 @@ mod tests {
     }
 
     #[test]
+    fn 使い回しの受け口はグローバルの定義の後でツールバーより先に連結される() {
+        let script = build_popup_init_script("[]", "acc1", "https://x.com", true, "ja", true, None);
+        let target = script
+            .find("window.__mcxTargetHref=")
+            .expect("target href global not found");
+        let reuse = script
+            .find("__mcxPopupReuse")
+            .expect("popup reuse marker not found");
+        let space = script
+            .find("data-mcx-toolbar-space")
+            .expect("toolbar space marker not found");
+        assert!(target < reuse);
+        assert!(reuse < space);
+    }
+
+    /// 移動先などを固定して、先出しの画像だけを変えたポップアップの起動スクリプト。
+    fn preview_script(preview_image: Option<&str>) -> String {
+        build_popup_init_script(
+            "[]",
+            "acc1",
+            "https://x.com",
+            true,
+            "ja",
+            true,
+            preview_image,
+        )
+    }
+
+    fn preview_assignment() -> String {
+        format!("window.{}=", globals::MCX_POPUP_PREVIEW_IMAGE)
+    }
+
+    #[test]
+    fn 先出しの画像は移動先の定義の後で受け口より先に定義される() {
+        let url = "https://pbs.twimg.com/media/a?format=jpg&name=small";
+        let script = preview_script(Some(url));
+
+        let target = script
+            .find("window.__mcxTargetHref=")
+            .expect("target href global not found");
+        let image = script
+            .find(&format!("{}\"{url}\";", preview_assignment()))
+            .expect("preview image global not found");
+        let reuse = script
+            .find("__mcxPopupReuse")
+            .expect("popup reuse marker not found");
+        assert!(target < image);
+        assert!(image < reuse);
+    }
+
+    #[test]
+    fn 先出しする画像が無いポップアップの起動スクリプトには画像を定義しない() {
+        assert!(!preview_script(None).contains(&preview_assignment()));
+    }
+
+    #[test]
+    fn 先出しの画像のurlは引用符や改行を含んでもjsの文字列として埋め込まれる() {
+        let value = "https://pbs.twimg.com/media/a\"b\\c\nd;alert(1)";
+        let script = preview_script(Some(value));
+
+        let expected = format!(
+            "{}{};\n",
+            preview_assignment(),
+            serde_json::to_string(value).expect("文字列は直列化できる")
+        );
+        assert!(script.contains(&expected));
+        assert!(!script.contains(value));
+    }
+
+    #[test]
+    fn 使い回さないポップアップには受け口を入れない() {
+        let script =
+            build_popup_init_script("[]", "acc1", "https://x.com", true, "ja", false, None);
+        assert!(!script.contains("__mcxPopupReuse"));
+    }
+
+    #[test]
     fn ポップアップの初期化スクリプトに領域を空ける処理がバーより先に含まれる() {
-        let script = build_popup_init_script("[]", "acc1", "", true, "ja");
+        let script = build_popup_init_script("[]", "acc1", "", true, "ja", false, None);
         let space_pos = script
             .find("data-mcx-toolbar-space")
             .expect("toolbar space marker not found");
@@ -1461,15 +1616,15 @@ mod tests {
 
     #[test]
     fn ポップアップの注入スクリプトに表示言語が埋め込まれる() {
-        let ja = build_popup_init_script("[]", "acc1", "", true, "ja");
+        let ja = build_popup_init_script("[]", "acc1", "", true, "ja", false, None);
         assert!(ja.contains(r#"window.__mcxLang = "ja";"#));
-        let en = build_popup_init_script("[]", "acc1", "", true, "en");
+        let en = build_popup_init_script("[]", "acc1", "", true, "en", false, None);
         assert!(en.contains(r#"window.__mcxLang = "en";"#));
     }
 
     #[test]
     fn ポップアップの注入スクリプトでi18nハブはdomobserverの直後かつツールバーより前に連結される() {
-        let script = build_popup_init_script("[]", "acc1", "", true, "ja");
+        let script = build_popup_init_script("[]", "acc1", "", true, "ja", false, None);
         let observer_pos = script
             .find("window.__mcxDomObserver = { subscribe }")
             .expect("dom observer hub marker not found");
@@ -1494,7 +1649,7 @@ mod tests {
     #[test]
     fn ポップアップの注入スクリプトでxdomハブはi18nハブの直後かつ他のスクリプトより前に連結される()
     {
-        let script = build_popup_init_script("[]", "acc1", "", true, "ja");
+        let script = build_popup_init_script("[]", "acc1", "", true, "ja", false, None);
         let i18n_pos = script
             .find("window.__mcxI18n = api")
             .expect("i18n hub marker not found");

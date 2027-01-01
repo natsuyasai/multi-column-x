@@ -53,6 +53,7 @@ const mockGlobalSettings: GlobalSettings = {
   autoReloadSkipWhenMinimized: true,
   autoReloadSkipHiddenColumns: false,
   autoReloadAccountMaxStarts: 4,
+  columnSuspendEnabled: false,
   columnScale: "default",
   uiScale: "auto",
   language: "auto",
@@ -68,6 +69,7 @@ const mockGlobalSettings: GlobalSettings = {
   pendingDataDirectoryDeletions: [],
   hardwareVideoDecodeEnabled: true,
   h264DownloadPromptDismissed: false,
+  linuxNativeWaylandEnabled: false,
 };
 
 describe("AddColumnDialog", () => {

@@ -46,6 +46,7 @@ export interface SettingsDraft {
   composeKeepOpen: boolean;
   videoAutoPlayStopEnabled: boolean;
   hardwareVideoDecodeEnabled: boolean;
+  linuxNativeWaylandEnabled: boolean;
   imagePopupEnabled: boolean;
   videoPopupEnabled: boolean;
   mediaPreviewEnabled: boolean;
@@ -65,6 +66,7 @@ export interface SettingsDraft {
   autoReloadSkipWhenMinimized: boolean;
   autoReloadSkipHiddenColumns: boolean;
   autoReloadAccountMaxStarts: number;
+  columnSuspendEnabled: boolean;
   columnScale: ColumnScale;
   uiScale: UiScale;
   language: LanguageSetting;
@@ -112,6 +114,7 @@ export function createSettingsDraft(settings: GlobalSettings): SettingsDraft {
     composeKeepOpen: settings.composeKeepOpen,
     videoAutoPlayStopEnabled: settings.videoAutoPlayStopEnabled,
     hardwareVideoDecodeEnabled: settings.hardwareVideoDecodeEnabled,
+    linuxNativeWaylandEnabled: settings.linuxNativeWaylandEnabled,
     imagePopupEnabled: settings.imagePopupEnabled,
     videoPopupEnabled: settings.videoPopupEnabled,
     mediaPreviewEnabled: settings.mediaPreviewEnabled ?? false,
@@ -137,6 +140,7 @@ export function createSettingsDraft(settings: GlobalSettings): SettingsDraft {
     autoReloadAccountMaxStarts: normalizeAutoReloadAccountMaxStarts(
       settings.autoReloadAccountMaxStarts,
     ),
+    columnSuspendEnabled: settings.columnSuspendEnabled ?? false,
     columnScale: settings.columnScale ?? "default",
     uiScale: settings.uiScale ?? "auto",
     language: normalizeLanguageSetting(settings.language),
@@ -184,6 +188,7 @@ export function toGlobalSettingsPatch(
     composeKeepOpen: draft.composeKeepOpen,
     videoAutoPlayStopEnabled: draft.videoAutoPlayStopEnabled,
     hardwareVideoDecodeEnabled: draft.hardwareVideoDecodeEnabled,
+    linuxNativeWaylandEnabled: draft.linuxNativeWaylandEnabled,
     imagePopupEnabled: draft.imagePopupEnabled,
     videoPopupEnabled: draft.videoPopupEnabled,
     mediaPreviewEnabled: draft.mediaPreviewEnabled,
@@ -205,6 +210,7 @@ export function toGlobalSettingsPatch(
     autoReloadAccountMaxStarts: normalizeAutoReloadAccountMaxStarts(
       draft.autoReloadAccountMaxStarts,
     ),
+    columnSuspendEnabled: draft.columnSuspendEnabled,
     language: draft.language,
     useXAppForCompose: draft.useXAppForCompose,
     mobileSwipeAreaEnabled: draft.mobileSwipeAreaEnabled,

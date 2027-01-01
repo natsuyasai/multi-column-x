@@ -37,6 +37,7 @@ const {
   pendingDataDirectoryDeletions: _pending,
   hardwareVideoDecodeEnabled: _hardwareVideoDecode,
   h264DownloadPromptDismissed: _h264Dismissed,
+  linuxNativeWaylandEnabled: _linuxNativeWayland,
   ...portableSettings
 } = DEFAULT_GLOBAL_SETTINGS;
 

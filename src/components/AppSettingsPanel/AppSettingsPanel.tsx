@@ -48,6 +48,10 @@ import {
   VideoSettingsSection,
 } from "./GeneralSettingsSections";
 import {
+  LinuxNativeRenderingSection,
+  type NativeWaylandSettingsInfo,
+} from "./LinuxNativeRenderingSection";
+import {
   LinuxVideoPlaybackSection,
   type H264SettingsInfo,
 } from "./LinuxVideoPlaybackSection";
@@ -113,10 +117,12 @@ interface AppSettingsPanelProps {
   onClose: () => void;
   pendingDataDirectoryDeletionCount: number;
   onRetryDataDirectoryDeletion: () => Promise<{ remaining: number }>;
-  /** Linux デスクトップか（動画再生設定セクションの表示条件） */
+  /** Linux デスクトップか（Linux 向けセクションの表示条件） */
   isLinux?: boolean;
   /** アプリ起動時に読み込んだハードウェアデコード設定。未指定なら settings の値を使う */
   startupHardwareVideoDecodeEnabled?: boolean;
+  /** ネイティブ描画（Linux）の起動時の状態と、再起動の操作 */
+  nativeWayland?: NativeWaylandSettingsInfo;
   /** H.264 有効化の状態と操作（AppImage のときのみ表示に使われる） */
   h264Setup?: H264SettingsInfo;
 }
@@ -145,6 +151,13 @@ function renderDisplayCategory(ctx: CategoryRenderContext): React.ReactNode {
   return (
     <>
       <DisplaySettingsSection draft={ctx.draft} set={ctx.set} />
+      <LinuxNativeRenderingSection
+        draft={ctx.draft}
+        set={ctx.set}
+        isLinux={ctx.isLinux && !ctx.isMobile}
+        savedEnabled={ctx.settings.linuxNativeWaylandEnabled}
+        nativeWayland={ctx.nativeWayland}
+      />
       <ApiRateLimitSettingsSection draft={ctx.draft} set={ctx.set} />
     </>
   );
@@ -167,6 +180,7 @@ function renderFilterCategory(ctx: CategoryRenderContext): React.ReactNode {
 }
 
 function renderMediaCategory(ctx: CategoryRenderContext): React.ReactNode {
+  const nativeWaylandActive = ctx.nativeWayland?.active === true;
   return (
     <>
       <VideoSettingsSection draft={ctx.draft} set={ctx.set} />
@@ -174,11 +188,13 @@ function renderMediaCategory(ctx: CategoryRenderContext): React.ReactNode {
         draft={ctx.draft}
         set={ctx.set}
         isMobile={ctx.isMobile}
+        nativeWaylandActive={nativeWaylandActive}
       />
       <MediaPreviewSettingsSection
         draft={ctx.draft}
         set={ctx.set}
         isMobile={ctx.isMobile}
+        nativeWaylandActive={nativeWaylandActive}
       />
       <LinuxVideoPlaybackSection
         draft={ctx.draft}
@@ -296,6 +312,7 @@ function renderCategory(
           draft={ctx.draft}
           set={ctx.set}
           isMobile={ctx.isMobile}
+          isLinux={ctx.isLinux}
         />
       );
     case "columnDefaults":

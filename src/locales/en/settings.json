@@ -95,7 +95,8 @@
           "fixed": "Fit to main window",
           "restore": "Restore last position and size"
         },
-        "hint": "\"Fit to main window\" opens popups inside the main window with a 50px margin on every side each time. \"Restore last position and size\" remembers where a popup was when it closed and uses it the next time one opens. Shared by image, video, and link popups."
+        "hint": "\"Fit to main window\" opens popups inside the main window with a 50px margin on every side each time. \"Restore last position and size\" remembers where a popup was when it closed and uses it the next time one opens. Shared by image, video, and link popups.",
+        "nativeWaylandNote": "Native rendering is in use, so positions cannot be remembered. Only the size is remembered."
       },
       "image": "Open images in a popup window",
       "video": "Open videos in a popup window",
@@ -124,7 +125,8 @@
       "whileInactive": {
         "label": "Show previews even when the app is inactive",
         "hint": "Desktop only. The preview may appear just by hovering, without clicking, while you are using another app. A change takes effect from the next preview."
-      }
+      },
+      "nativeWaylandNote": "Native rendering is in use, so media preview is not available."
     },
     "video": {
       "title": "Video",
@@ -338,6 +340,14 @@
     "enableHint": "Gets the decoder needed to play videos.",
     "hardwareDecode": "Use hardware decoding (VA-API)"
   },
+  "linuxRendering": {
+    "title": "Rendering (Linux)",
+    "enable": "Native rendering (Wayland)",
+    "hint": "An experimental feature that draws directly with the GPU to make scrolling and videos lighter.",
+    "limits": "While it is on, the positions of the window and popups are not remembered, only their sizes. Media preview is not available.",
+    "recovery": "If the screen stops appearing, turn this setting off. If you cannot open the settings, quit the app and start it with the environment variable MULTI_COLUMN_X_DISPLAY_BACKEND=x11 to go back to conventional rendering.",
+    "inactive": "The app is currently running with conventional rendering."
+  },
   "extensions": {
     "addTitle": "Add extensions",
     "addNote": "Specify an unpacked extension folder, or pick from extensions already installed in Chrome / Edge, to add them to all accounts.",
@@ -435,6 +445,10 @@
       },
       "hidden": "Pause auto-reload for columns that are not on screen",
       "hint": "When the condition no longer applies, a column that came due in the meantime is reloaded once."
+    },
+    "suspend": {
+      "label": "Suspend columns that are not on screen",
+      "hint": "When a column stays off screen for 5 minutes, its page is closed to free memory. A suspended column does not detect new posts. Scrolling back to it reloads the page, which takes a few seconds, and the post you had open and your reading position are lost. Columns with desktop notifications turned on, compose columns, and external site columns are never suspended. A column with unsent input or audible playback is also left open while that lasts."
     }
   }
 }

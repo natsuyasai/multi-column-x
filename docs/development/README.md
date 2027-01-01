@@ -19,8 +19,8 @@
 
 ## 画面・機能
 
-- [column-layout-notes.md](column-layout-notes.md) — グリッドレイアウト、ダイアログ表示中のカラム退避、モバイルのカラム切り替え（スワイプバー）
-- [compose-popup-topbar-notes.md](compose-popup-topbar-notes.md) — 投稿ポップアップ、アカウントセッション切り替え、TopBar、ウィンドウ位置の永続化
+- [column-layout-notes.md](column-layout-notes.md) — グリッドレイアウト、ダイアログ表示中のカラム退避、画面外のカラムの休止（Linux）、モバイルのカラム切り替え（スワイプバー）
+- [compose-popup-topbar-notes.md](compose-popup-topbar-notes.md) — 投稿ポップアップ、アカウントセッション切り替え、画像・動画のポップアップの使い回し（Linux）、TopBar、ウィンドウ位置の永続化
 - [topbar-column-reorder-notes.md](topbar-column-reorder-notes.md) — TopBar のカラム並び替え（dnd-kit）のしきい値・click 抑制・テスト上の注意
 - [settings-panel-navigation-notes.md](settings-panel-navigation-notes.md) — 設定画面のカテゴリ・タブ構成、未適用変更の判定、Android の端末の戻る操作
 - [api-rate-limit-operations-notes.md](api-rate-limit-operations-notes.md) — API レート制限モニターのヘッダ仕様、severity 判定、operationName の出典と未知の扱い
@@ -37,4 +37,4 @@
 
 - [inject-ipc-shortcuts-notes.md](inject-ipc-shortcuts-notes.md) — X の画面刷新と共有ハブ（x_dom）、inject スクリプトの制約、IPC 定数の同期箇所、キーボードショートカット、自動更新・広告・Grok 非表示などの実 DOM の実測
 - [android-notes.md](android-notes.md) — Android：アカウント追加、APK 自己更新、Cookie 共有、動画ダウンロード、メディアのポップアップと長押しの拡大表示、描画プロセスの異常終了
-- [linux-webview-notes.md](linux-webview-notes.md) — Linux カラム WebView の補足、AppImage の H.264/AAC 対応と同梱物の判断、AppImage の再起動、X のページの数字が絵文字フォントで描かれる問題
+- [linux-webview-notes.md](linux-webview-notes.md) — Linux カラム WebView の補足、AppImage の H.264/AAC 対応と同梱物の判断、AppImage の再起動、X のページの数字が絵文字フォントで描かれる問題、読み込み中の光る帯の CPU 負荷

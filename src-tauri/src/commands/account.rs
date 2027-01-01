@@ -453,6 +453,8 @@ pub async fn reauth_account_window(
     let _ = &data_directory;
 
     let window_label = reauth_window_label(&account_id)?;
+    // 旧セッションのまま保持しているポップアップは使わない
+    crate::commands::webview::popup_keep::discard_account(&app, &account_id);
 
     let new_account_id = uuid::Uuid::new_v4().to_string();
     let new_data_dir = create_account_data_dir(&app, &new_account_id)?;
@@ -666,6 +668,10 @@ where
     Err(last_err.expect("at least one attempt is made because of attempts.max(1)"))
 }
 
+/// 保持中のポップアップを破棄してから、データフォルダを消すまで待つ時間。
+#[cfg(desktop)]
+const KEPT_POPUP_DESTROY_SETTLE: std::time::Duration = std::time::Duration::from_millis(150);
+
 /// `delete_account_data` が削除してよいパスか。
 /// accounts 配下、または external_columns 直下の `column-<安全なID>` のみ許可する。
 fn is_safe_deletable_data_dir(path: &Path, app_data: &Path) -> bool {
@@ -695,6 +701,11 @@ pub async fn delete_account_data(
     let path = PathBuf::from(&data_directory);
     if !is_safe_deletable_data_dir(&path, &app_data) {
         return Err("invalid account data directory".to_string());
+    }
+    // 使い回しのために保持しているポップアップがこのフォルダを使っていれば、消す前に破棄する
+    #[cfg(desktop)]
+    if crate::commands::webview::popup_keep::discard_data_dir(&app, &path) {
+        tokio::time::sleep(KEPT_POPUP_DESTROY_SETTLE).await;
     }
     if crate::commands::webview::is_external_column_data_dir(&path, &app_data) {
         return match crate::commands::webview::delete_external_data(&app_data, &path).await {
@@ -742,6 +753,35 @@ pub async fn close_window(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn アカウントの削除と再認証ではデータを消す前に保持しているポップアップを破棄する() {
+        let code = include_str!("account.rs")
+            .split("#[cfg(test)]\nmod tests")
+            .next()
+            .expect("split は必ず1要素以上を返す");
+        let (_, delete) = code
+            .split_once("pub async fn delete_account_data(")
+            .expect("delete_account_data が見つからない");
+        let discard = delete
+            .find("popup_keep::discard_data_dir(")
+            .expect("保持中のポップアップを破棄していない");
+        for removal in ["delete_external_data(", "remove_dir_all("] {
+            let position = delete.find(removal).expect("削除の処理が無い");
+            assert!(discard < position, "{removal} より後で破棄している");
+        }
+
+        let (_, reauth) = code
+            .split_once("pub async fn reauth_account_window(")
+            .expect("reauth_account_window が見つからない");
+        let discard = reauth
+            .find("popup_keep::discard_account(")
+            .expect("再認証で破棄していない");
+        let open = reauth
+            .find("open_login_window(")
+            .expect("ログイン画面を開いていない");
+        assert!(discard < open);
+    }
 
     #[cfg(desktop)]
     #[test]

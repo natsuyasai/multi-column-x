@@ -59,6 +59,12 @@ const DraftCheckbox: React.FC<DraftCheckboxProps> = ({
   </label>
 );
 
+interface DesktopAwareSectionProps extends SectionProps {
+  isMobile: boolean;
+  /** ネイティブ描画（Linux の Wayland）で動いているか。使えない機能の注記を出す */
+  nativeWaylandActive: boolean;
+}
+
 interface FilterSettingsSectionsProps extends SectionProps {
   ngWordsError?: string | null;
   repostHiddenUserIdsError?: string | null;
@@ -68,9 +74,12 @@ interface FilterSettingsSectionsProps extends SectionProps {
  * ポップアップウィンドウ設定セクション。
  * Esc で閉じる・投稿後も開いておく・位置とサイズ（メインウィンドウに合わせる / 前回の位置とサイズを復元）は PC のみ表示する
  */
-export const PopupSettingsSection: React.FC<
-  SectionProps & { isMobile: boolean }
-> = ({ draft, set, isMobile }) => {
+export const PopupSettingsSection: React.FC<DesktopAwareSectionProps> = ({
+  draft,
+  set,
+  isMobile,
+  nativeWaylandActive,
+}) => {
   const { t } = useTranslation();
   return (
     <section className={styles.section}>
@@ -110,6 +119,11 @@ export const PopupSettingsSection: React.FC<
           <p className={styles.hint}>
             {t("settings:general.popup.boundsMode.hint")}
           </p>
+          {nativeWaylandActive && (
+            <p className={styles.hint}>
+              {t("settings:general.popup.boundsMode.nativeWaylandNote")}
+            </p>
+          )}
         </>
       )}
       <DraftCheckbox draft={draft} set={set} field="imagePopupEnabled">
@@ -133,8 +147,8 @@ export const PopupSettingsSection: React.FC<
  * 「非アクティブでも拡大表示する」も PC のみで、拡大表示が無効の間は無効表示にする
  */
 export const MediaPreviewSettingsSection: React.FC<
-  SectionProps & { isMobile: boolean }
-> = ({ draft, set, isMobile }) => {
+  DesktopAwareSectionProps
+> = ({ draft, set, isMobile, nativeWaylandActive }) => {
   const { t } = useTranslation();
   return (
     <section className={styles.section}>
@@ -145,6 +159,11 @@ export const MediaPreviewSettingsSection: React.FC<
         {t("settings:general.mediaPreview.enable")}
       </DraftCheckbox>
       <p className={styles.hint}>{t("settings:general.mediaPreview.hint")}</p>
+      {nativeWaylandActive && (
+        <p className={styles.hint}>
+          {t("settings:general.mediaPreview.nativeWaylandNote")}
+        </p>
+      )}
       <div
         className={styles.childSettings}
         role="group"

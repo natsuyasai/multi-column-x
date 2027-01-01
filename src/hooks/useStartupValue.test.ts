@@ -1,18 +1,17 @@
 import { renderHook } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { useStartupHardwareVideoDecode } from "@/hooks/useStartupHardwareVideoDecode";
+import { useStartupValue } from "@/hooks/useStartupValue";
 
 type Props = { isLoaded: boolean; enabled: boolean };
 
 function setup(initialProps: Props) {
   return renderHook(
-    ({ isLoaded, enabled }: Props) =>
-      useStartupHardwareVideoDecode(isLoaded, enabled),
+    ({ isLoaded, enabled }: Props) => useStartupValue(isLoaded, enabled),
     { initialProps },
   );
 }
 
-describe("useStartupHardwareVideoDecode", () => {
+describe("useStartupValue", () => {
   it("設定の読み込み前はnullを返す", () => {
     const { result } = setup({ isLoaded: false, enabled: true });
     expect(result.current).toBeNull();

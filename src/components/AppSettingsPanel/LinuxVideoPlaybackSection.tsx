@@ -1,10 +1,10 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
 import { StatusMark } from "@/components/StatusMark/StatusMark";
+import type { AppRelaunchError } from "@/hooks/useAppRelaunch";
 import type {
   H264DownloadError,
   H264DownloadState,
-  H264RelaunchError,
 } from "@/hooks/useH264Setup";
 import { describeAppError } from "@/lib/appError";
 import styles from "./AppSettingsPanel.module.scss";
@@ -18,7 +18,7 @@ export interface H264SettingsInfo {
   downloadState: H264DownloadState;
   downloadError: H264DownloadError | null;
   /** 「今すぐ再起動」の失敗内容（無ければ null） */
-  relaunchError: H264RelaunchError | null;
+  relaunchError: AppRelaunchError | null;
   onEnable: () => void;
   onRelaunch: () => void;
 }

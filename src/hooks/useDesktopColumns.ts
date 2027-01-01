@@ -4,6 +4,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { platform } from "@tauri-apps/plugin-os";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { subscribeColumnBuild } from "../lib/columnBuildRegistry";
+import { isClosedBySuspension } from "../lib/columnSuspend";
 import {
   getHeaderHeight,
   getScrollbarHeight,
@@ -16,6 +17,7 @@ import { rafThrottle } from "../lib/rafThrottle";
 import { serializeLatest } from "../lib/serializeLatest";
 import { resizeColumnWebview } from "../services/columnWebview";
 import { useAppStore } from "../store/useAppStore";
+import { useColumnSuspendStore } from "../store/useColumnSuspendStore";
 import type { Column } from "../types";
 import { desktopOffscreenBounds } from "./columnWebviewPlacement";
 import { createDesktopColumnsSerially } from "./desktopColumnRestore";
@@ -137,6 +139,13 @@ export function useDesktopColumns({
     await Promise.all(
       Object.entries(bounds)
         .filter(([columnId]) => !restoring || restoring.has(columnId))
+        // 休止中のカラムには位置を送る宛先が無い
+        .filter(
+          ([columnId]) =>
+            !isClosedBySuspension(
+              useColumnSuspendStore.getState().states[columnId],
+            ),
+        )
         .map(([columnId, b]) =>
           resizeColumnWebview(columnId, b).catch(
             logError("recalculateAllBounds:resizeColumnWebview"),

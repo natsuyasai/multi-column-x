@@ -17,6 +17,7 @@ const plainEntries = [
   "auto_reload",
   "return_to_last_read",
   "scroll_event",
+  "popup_reuse",
   "popup_toolbar_space",
   "popup_toolbar",
   "popup_video_autoplay",
@@ -40,6 +41,9 @@ const plainEntries = [
   "video_long_press_menu",
   "api_rate_limit_monitor",
   "emoji_font_fix",
+  "skeleton_shimmer_stop",
+  // 起動スクリプトには入れず、Rust が尋ねるときだけ評価する
+  "column_activity",
   "media_preview",
   // 拡大表示ウィンドウのページ専用（X のページには注入しない）
   "media_preview_page",

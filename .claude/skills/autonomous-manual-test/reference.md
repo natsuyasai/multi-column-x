@@ -95,7 +95,7 @@ node scripts/open.cjs media link compose --account=account-<uuid> --id=<accountI
 
 `GDK_BACKEND=x11`（既定）で起動すると、`xwininfo -root -tree` に主窓が `"MultiColumnX": ("multicolumnx" "Multicolumnx")`、カラムが `"Tauri App": ("multicolumnx" ...)` の独立窓として座標付きで出る（ほかに 10x10 / 2x2 の `multicolumnx` ヘルパー窓が出ることがある。mutter のフレーム窓 `mutter-x11-frames` は対象外）。`linux-window.py close` が主窓だけに `WM_PROTOCOLS / WM_DELETE_WINDOW` の ClientMessage を送ると、約 1 秒でプロセスが消える（`linux-closewait.sh`）。Wayland ネイティブでは外部から正常終了させる手段が無い。
 
-- アプリ本体が `WAYLAND_DISPLAY` の存在を見て `GDK_BACKEND=x11` を設定する（`src-tauri/src/main.rs`）ため、Wayland セッションでは `--wayland` で起動しても XWayland のままだった（`linux-window.py info` で X11 窓が見える）。実際のネイティブ Wayland で動かすにはアプリ側の変更が要る
+- アプリ本体が `WAYLAND_DISPLAY` の存在を見て `GDK_BACKEND` を毎回上書きする（`src-tauri/src/linux_display.rs`）。Wayland ネイティブで動くのは、設定 `linuxNativeWaylandEnabled` が ON のときだけで、OFF なら `--wayland` で起動しても XWayland になる（`linux-window.py info` で X11 窓が見える）。Wayland ネイティブでは `linux-window.py` が使えないため、隔離したヘッドレスの GNOME で試す（`docs/development/linux-webview-notes.md`「ネイティブ描画（Wayland）」の検証方法）
 - #287（保存サイズを `inner_size()` に変更）より前のビルドでは、終了時に `windowBounds.height` が増えた（例: 1131 → 1168。37px は mutter のタイトルバーの高さと符合）。#287 を含む develop のビルドでは 3 回連続で起動・終了しても値が変わらないことを確認した。差分が出たら試験対象ビルドが #287 を含むか確認し、含むのに増えるなら NG（要判断）として記録する。`--ignore-window-bounds` は古いビルドを試験するときだけ使い、使ったことを結果に書く
 - SIGTERM でも止められる（`kill -TERM <pid>`）。強制終了はしない
 

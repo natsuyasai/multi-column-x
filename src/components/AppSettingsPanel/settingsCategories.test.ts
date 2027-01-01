@@ -44,6 +44,7 @@ const baseGlobalSettings: GlobalSettings = {
   autoReloadSkipWhenMinimized: true,
   autoReloadSkipHiddenColumns: false,
   autoReloadAccountMaxStarts: 4,
+  columnSuspendEnabled: false,
   columnScale: "default",
   uiScale: "auto",
   language: "auto",
@@ -59,6 +60,7 @@ const baseGlobalSettings: GlobalSettings = {
   pendingDataDirectoryDeletions: [],
   hardwareVideoDecodeEnabled: true,
   h264DownloadPromptDismissed: false,
+  linuxNativeWaylandEnabled: false,
 };
 
 const grouped = (env: SettingsCategoryEnv) =>

@@ -70,6 +70,7 @@ const globalSettings: GlobalSettings = {
   autoReloadSkipWhenMinimized: true,
   autoReloadSkipHiddenColumns: false,
   autoReloadAccountMaxStarts: 4,
+  columnSuspendEnabled: false,
   columnScale: "default",
   uiScale: "auto",
   language: "auto",
@@ -85,6 +86,7 @@ const globalSettings: GlobalSettings = {
   pendingDataDirectoryDeletions: [],
   hardwareVideoDecodeEnabled: true,
   h264DownloadPromptDismissed: false,
+  linuxNativeWaylandEnabled: false,
 };
 
 const accounts: Account[] = [
@@ -734,6 +736,108 @@ export const LinuxAppImageLightTheme: Story = {
       </ThemeRoot>
     ),
   ],
+};
+
+const nativeWaylandBase = {
+  startupEnabled: false,
+  active: false,
+  relaunchError: null,
+  onRelaunch: fn(),
+};
+
+const nativeWaylandOn = {
+  ...globalSettings,
+  linuxNativeWaylandEnabled: true,
+};
+
+export const LinuxNativeRenderingLightTheme: Story = {
+  name: "Linux ネイティブ描画・適用前の変更（ライトテーマ）",
+  args: { isLinux: true, nativeWayland: nativeWaylandBase },
+  decorators: [
+    (Story) => (
+      <ThemeRoot theme="light">
+        <Story />
+      </ThemeRoot>
+    ),
+  ],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await openCategory(canvas, "表示");
+    await userEvent.click(
+      canvas.getByRole("checkbox", { name: "ネイティブ描画（Wayland）" }),
+    );
+    await expect(
+      canvas.getByText("再起動後に反映されます"),
+    ).toBeInTheDocument();
+    await expect(
+      canvas.queryByRole("button", { name: "今すぐ再起動" }),
+    ).not.toBeInTheDocument();
+  },
+};
+
+export const LinuxNativeRenderingDarkTheme: Story = {
+  name: "Linux ネイティブ描画・適用後の再起動に失敗（ダークテーマ）",
+  args: {
+    isLinux: true,
+    settings: nativeWaylandOn,
+    nativeWayland: {
+      ...nativeWaylandBase,
+      relaunchError: {
+        code: "relaunch.appImageMissing",
+        detail: "/opt/app.AppImage",
+      },
+      onRelaunch: fn(),
+    },
+  },
+  decorators: [
+    (Story) => (
+      <ThemeRoot theme="dark">
+        <Story />
+      </ThemeRoot>
+    ),
+  ],
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await openCategory(canvas, "表示");
+    await expect(canvas.getByRole("alert")).toHaveTextContent(
+      "/opt/app.AppImage",
+    );
+    await userEvent.click(canvas.getByRole("button", { name: "今すぐ再起動" }));
+    await expect(args.nativeWayland?.onRelaunch).toHaveBeenCalledTimes(1);
+  },
+};
+
+export const LinuxNativeRenderingInactive: Story = {
+  name: "Linux ネイティブ描画・ONでも従来の描画で動作中",
+  args: {
+    isLinux: true,
+    settings: nativeWaylandOn,
+    nativeWayland: { ...nativeWaylandBase, startupEnabled: true },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await openCategory(canvas, "表示");
+    await expect(
+      canvas.getByText("現在は従来の描画で動いています。"),
+    ).toBeInTheDocument();
+  },
+};
+
+export const LinuxNativeRenderingMediaNotes: Story = {
+  name: "Linux ネイティブ描画・メディアの制限の注記",
+  args: {
+    isLinux: true,
+    settings: nativeWaylandOn,
+    nativeWayland: { ...nativeWaylandBase, startupEnabled: true, active: true },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await openCategory(canvas, "メディア");
+    await expect(canvas.getByText(/位置を記憶できません/)).toBeInTheDocument();
+    await expect(
+      canvas.getByText(/メディアの拡大表示は使えません/),
+    ).toBeInTheDocument();
+  },
 };
 
 export const MobileGroups: Story = {
@@ -1857,3 +1961,31 @@ export const OneRowElevenLanesEnglish: Story = {
     await expectLaneTitlesNotTruncated(canvasElement, /^Column layout/i);
   },
 };
+
+const suspendSettingStory = (theme: "light" | "dark"): Story => ({
+  name: `Linux・画面外カラムの休止の設定（${theme === "light" ? "ライト" : "ダーク"}）`,
+  args: { isLinux: true },
+  decorators: [
+    (Story) => (
+      <ThemeRoot theme={theme}>
+        <Story />
+      </ThemeRoot>
+    ),
+  ],
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await openCategory(canvas, "自動更新");
+    const checkbox = canvas.getByRole("checkbox", {
+      name: "画面に表示されていないカラムを休止する",
+    });
+    await expect(checkbox).not.toBeChecked();
+    await userEvent.click(checkbox);
+    await userEvent.click(canvas.getByRole("button", { name: "適用" }));
+    await expect(args.onApply).toHaveBeenCalledWith(
+      expect.objectContaining({ columnSuspendEnabled: true }),
+    );
+  },
+});
+
+export const ColumnSuspendSettingLight: Story = suspendSettingStory("light");
+export const ColumnSuspendSettingDark: Story = suspendSettingStory("dark");

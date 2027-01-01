@@ -11,13 +11,15 @@ use crate::commands::settings::{
     PopupWindowBoundsMode,
 };
 
-const FORBIDDEN_KEYS: [&str; 6] = [
+const FORBIDDEN_KEYS: [&str; 8] = [
     "dataDirectory",
     "createdAt",
     "windowBounds",
     "pendingDataDirectoryDeletions",
     "hardwareVideoDecodeEnabled",
     "h264DownloadPromptDismissed",
+    "linuxNativeWaylandEnabled",
+    "columnSuspendEnabled",
 ];
 
 fn column_json(id: &str, account_id: &str) -> Value {
@@ -352,6 +354,18 @@ fn エクスポートに端末依存項目とパスが含まれない() {
 }
 
 #[test]
+fn ネイティブ描画の設定はバックアップに書き出されない() {
+    let mut settings = sample_settings();
+    settings.global_settings.linux_native_wayland_enabled = true;
+
+    let file = build_export(&settings, "1.0.0", "2026-01-01T00:00:00Z");
+    let out: Value = serde_json::to_value(&file).unwrap();
+
+    let global = out["globalSettings"].as_object().unwrap();
+    assert!(!global.contains_key("linuxNativeWaylandEnabled"));
+}
+
+#[test]
 fn 追加した2つの設定はバックアップに含まれない() {
     let settings = sample_settings();
     assert!(!settings.global_settings.hardware_video_decode_enabled);
@@ -363,6 +377,18 @@ fn 追加した2つの設定はバックアップに含まれない() {
     let global = out["globalSettings"].as_object().unwrap();
     assert!(!global.contains_key("hardwareVideoDecodeEnabled"));
     assert!(!global.contains_key("h264DownloadPromptDismissed"));
+}
+
+#[test]
+fn 休止の設定はバックアップに含まれない() {
+    let mut settings = sample_settings();
+    settings.global_settings.column_suspend_enabled = true;
+
+    let file = build_export(&settings, "1.0.0", "2026-01-01T00:00:00Z");
+    let out: Value = serde_json::to_value(&file).unwrap();
+
+    let global = out["globalSettings"].as_object().unwrap();
+    assert!(!global.contains_key("columnSuspendEnabled"));
 }
 
 #[test]

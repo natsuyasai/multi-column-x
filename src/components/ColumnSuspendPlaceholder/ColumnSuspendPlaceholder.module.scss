@@ -1,0 +1,83 @@
+@use "../../styles/tokens" as t;
+@use "../../styles/mixins" as m;
+
+.placeholder {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  padding: t.$space-4;
+  background: var(--mcx-surface-sunken);
+}
+
+.message {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: t.$space-2;
+  text-align: center;
+  color: var(--mcx-text-muted);
+  font-size: t.$font-size-sm;
+}
+
+.title {
+  margin: 0;
+  color: var(--mcx-text-tertiary);
+  font-weight: 600;
+}
+
+.hint,
+.failed {
+  margin: 0;
+}
+
+.failed {
+  color: var(--mcx-text);
+}
+
+.spinner {
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 0.25rem solid var(--mcx-border-strong);
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.retry {
+  padding: t.$space-2 t.$space-4;
+  background: var(--mcx-accent-fill);
+  color: var(--mcx-text-on-accent);
+  border: 1px solid transparent;
+  border-radius: t.$radius-md;
+  cursor: pointer;
+  font-size: t.$font-size-sm;
+  @include m.transition-base(background-color);
+  @include m.android-tap-target;
+
+  @include m.hover-capable {
+    &:hover {
+      background: var(--mcx-accent-hover);
+    }
+  }
+
+  &:active {
+    background: var(--mcx-accent);
+  }
+
+  &:focus-visible {
+    @include m.focus-ring;
+  }
+
+  &:disabled {
+    cursor: not-allowed;
+    opacity: 0.6;
+  }
+}

@@ -1,6 +1,8 @@
 //! カラム WebView の作成・削除・リサイズ・Cookie 切替。
-#[cfg(all(desktop, not(target_os = "linux")))]
+#[cfg(desktop)]
 use super::builder::account_child_webview;
+#[cfg(target_os = "linux")]
+use super::column_native;
 use super::external_deletion::{self, Deletion};
 #[cfg(target_os = "linux")]
 use super::external_link;
@@ -21,7 +23,7 @@ use tauri::Emitter;
 #[cfg(desktop)]
 use tauri::WebviewUrl;
 use tauri::{AppHandle, Manager};
-#[cfg(all(desktop, not(target_os = "linux")))]
+#[cfg(desktop)]
 use tauri::{LogicalPosition, LogicalSize};
 #[cfg(windows)]
 use webview2_com::Microsoft::Web::WebView2::Win32::{
@@ -188,6 +190,7 @@ fn column_init_script_params<'a>(
         hide_grok_button_enabled: script_settings.hide_grok_button_enabled,
         api_rate_limit_monitor_enabled: script_settings.api_rate_limit_monitor_enabled,
         emoji_font_fix_enabled: cfg!(target_os = "linux"),
+        skeleton_shimmer_stop_enabled: cfg!(target_os = "linux"),
         image_popup_enabled: script_settings.image_popup_enabled,
         video_popup_enabled: script_settings.video_popup_enabled,
         media_preview_enabled: script_settings.media_preview_enabled,
@@ -410,6 +413,117 @@ fn watch_column_process(
     }
 }
 
+/// カラムをメインウィンドウの子 WebView として作る。
+#[cfg(desktop)]
+fn add_child_column(
+    app: &AppHandle,
+    args: &CreateWebviewArgs,
+    label: &str,
+    url: &str,
+    init_script: &str,
+    data_dir: PathBuf,
+) -> Result<tauri::Webview, String> {
+    let window = app
+        .get_window(labels::MAIN)
+        .ok_or("main window not found")?;
+    let builder = account_child_webview(
+        app,
+        label,
+        WebviewUrl::External(parse_url(url)?),
+        init_script,
+        data_dir,
+    );
+    // GTK では同じウィンドウの中のフォーカスが移る。作成・自動復旧のたびに、入力中の
+    // 別のカラムからキー入力の行き先を奪い、未読の印まで消してしまうため、移さない。
+    #[cfg(target_os = "linux")]
+    let builder = builder.focused(false);
+    window
+        .add_child(
+            builder,
+            LogicalPosition::new(args.x, args.y),
+            LogicalSize::new(args.width.max(1.0), args.height.max(1.0)),
+        )
+        .map_err(|e| e.to_string())
+}
+
+/// 従来の描画（X11）で、カラムを枠の無い独立ウィンドウとして作る。
+/// X11 のまま子 WebView にすると、ウィンドウ全体を CPU で合成することになり、かえって遅い。
+#[cfg(target_os = "linux")]
+fn create_column_window(
+    app: &AppHandle,
+    args: &CreateWebviewArgs,
+    label: &str,
+    url: &str,
+    init_script: &str,
+    data_dir: PathBuf,
+) -> Result<(), String> {
+    // parent() が &WebviewWindow を要求するため、get_webview_window を使う
+    let window = app
+        .get_webview_window(labels::MAIN)
+        .ok_or("main window not found")?;
+    let scale = window.scale_factor().unwrap_or(1.0);
+    let inner_pos = window.inner_position().map_err(|e| e.to_string())?;
+    let screen_x = inner_pos.x as f64 / scale + args.x;
+    let screen_y = inner_pos.y as f64 / scale + args.y;
+    // visible(false) で非表示のまま作成し、起動完了後の recalculateAllBounds で
+    // 正しい座標に配置してから表示する。WM がウィンドウ位置を確定する前に
+    // 誤った座標で可視化され WebKit WebProcess が不正状態で起動するのを防ぐ
+    // （空白カラム対策）。parent() の transient-for で常にメインより前面に維持する。
+    let webview_window =
+        tauri::WebviewWindowBuilder::new(app, label, WebviewUrl::External(parse_url(url)?))
+            .initialization_script(init_script)
+            .on_new_window(external_link::new_window_handler(app.clone()))
+            .disable_drag_drop_handler()
+            .data_directory(data_dir)
+            .decorations(false)
+            .skip_taskbar(true)
+            .visible(false)
+            .position(screen_x, screen_y)
+            .inner_size(args.width.max(1.0), args.height.max(1.0))
+            .parent(&window)
+            .map_err(|e| e.to_string())?
+            .build()
+            .map_err(|e| e.to_string())?;
+
+    let watch_app = app.clone();
+    let watch_label = label.to_string();
+    let watch_column_id = args.column.id.clone();
+    let _ = webview_window.with_webview(move |platform_webview| {
+        watch_column_events(
+            &platform_webview.inner(),
+            watch_app,
+            watch_label,
+            watch_column_id,
+        );
+    });
+    Ok(())
+}
+
+/// カラム WebView のフォーカスとプロセスの異常終了を TS 側へ知らせる。
+/// フォーカスは column-webview-focused で、当たったカラムの未読バッジを消すために使う。
+/// 異常終了（白画面/フリーズ）は column-webview-crashed で、カラムを作り直すために使う。
+#[cfg(target_os = "linux")]
+fn watch_column_events(
+    webview: &webkit2gtk::WebView,
+    app: AppHandle,
+    label: String,
+    column_id: String,
+) {
+    use gtk::prelude::WidgetExt;
+    use webkit2gtk::WebViewExt;
+
+    let crash_app = app.clone();
+    let crash_column_id = column_id.clone();
+    webview.connect_web_process_terminated(move |_webview, _reason| {
+        media_preview::source_gone(&crash_app, &label);
+        let _ = crash_app.emit(events::COLUMN_WEBVIEW_CRASHED, &crash_column_id);
+    });
+    webview.connect_focus_in_event(move |_widget, _event| {
+        let _ = app.emit(events::COLUMN_WEBVIEW_FOCUSED, &column_id);
+        gtk::glib::Propagation::Proceed
+    });
+}
+
 #[cfg(desktop)]
 #[tauri::command]
 pub async fn create_column_webview(
@@ -430,87 +544,28 @@ pub async fn create_column_webview(
 
     let init_script = build_column_init_script(&app, &args.column, false);
 
-    // parent() は &WebviewWindow を要求するため、Linux では get_webview_window を使う。
-    // 非Linux の場合は一般の Window を取得して add_child を呼び出す。
     #[cfg(target_os = "linux")]
-    let window = app
-        .get_webview_window(labels::MAIN)
-        .ok_or("main window not found")?;
-    #[cfg(not(target_os = "linux"))]
-    let window = app
-        .get_window(labels::MAIN)
-        .ok_or("main window not found")?;
-
-    // On Linux, window.add_child() places WebViews into a GTK VBox which ignores
-    // position/size parameters. Instead, create an undecorated WebviewWindow at the
-    // correct screen coordinates (main window inner position + column logical offset).
-    #[cfg(target_os = "linux")]
-    {
-        let scale = window.scale_factor().unwrap_or(1.0);
-        let inner_pos = window.inner_position().map_err(|e| e.to_string())?;
-        let screen_x = inner_pos.x as f64 / scale + args.x;
-        let screen_y = inner_pos.y as f64 / scale + args.y;
-        // visible(false) で非表示のまま作成し、起動完了後の recalculateAllBounds で
-        // 正しい座標に配置してから表示する。WM がウィンドウ位置を確定する前に
-        // 誤った座標で可視化され WebKit WebProcess が不正状態で起動するのを防ぐ
-        // （空白カラム対策）。parent() の transient-for で常にメインより前面に維持する。
-        let webview_window =
-            tauri::WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(parse_url(&url)?))
-                .initialization_script(&init_script)
-                .on_new_window(external_link::new_window_handler(app.clone()))
-                .disable_drag_drop_handler()
-                .data_directory(data_dir)
-                .decorations(false)
-                .skip_taskbar(true)
-                .visible(false)
-                .position(screen_x, screen_y)
-                .inner_size(args.width.max(1.0), args.height.max(1.0))
-                .parent(&window)
-                .map_err(|e| e.to_string())?
-                .build()
-                .map_err(|e| e.to_string())?;
-
-        // WebKitGTK の WebProcess がクラッシュ（白画面/フリーズ）したら検知して
-        // フロントへ通知する。TS 側が当該カラムの WebView を再生成して復旧する。
-        let crash_app = app.clone();
-        let crash_column_id = args.column.id.clone();
-        let crash_label = label.clone();
-        // カラム WebView が OS フォーカスを得たら column-webview-focused を emit する。
-        // TS 側はこれを listen して、フォーカスが当たったカラムの未読バッジを自動的に消す。
-        let focus_app = app.clone();
-        let focus_column_id = args.column.id.clone();
-        let _ = webview_window.with_webview(move |platform_webview| {
-            use gtk::prelude::WidgetExt;
-            use webkit2gtk::WebViewExt;
-            let webview = platform_webview.inner();
-            webview.connect_web_process_terminated(move |_webview, _reason| {
-                media_preview::source_gone(&crash_app, &crash_label);
-                let _ = crash_app.emit(events::COLUMN_WEBVIEW_CRASHED, &crash_column_id);
-            });
-            webview.connect_focus_in_event(move |_widget, _event| {
-                let _ = focus_app.emit(events::COLUMN_WEBVIEW_FOCUSED, &focus_column_id);
-                gtk::glib::Propagation::Proceed
-            });
-        });
+    if crate::linux_display::is_native() {
+        let column = add_child_column(&app, &args, &label, &url, &init_script, data_dir)?;
+        let watch_app = app.clone();
+        let watch_label = label.clone();
+        let watch_column_id = args.column.id.clone();
+        let (position, size) = ((args.x, args.y), (args.width, args.height));
+        column
+            .with_webview(move |platform_webview| {
+                let webview = platform_webview.inner();
+                column_native::fix_initial_size(&webview, position, size);
+                watch_column_events(&webview, watch_app, watch_label, watch_column_id);
+                crate::linux_ime_cursor::correct_candidate_position(&webview);
+            })
+            .map_err(|e| e.to_string())?;
+        column_native::place(&app, &column, position, size)?;
+    } else {
+        create_column_window(&app, &args, &label, &url, &init_script, data_dir)?;
     }
 
     #[cfg(not(target_os = "linux"))]
-    let child_webview = {
-        let builder = account_child_webview(
-            &app,
-            &label,
-            WebviewUrl::External(parse_url(&url)?),
-            &init_script,
-            data_dir,
-        );
-        window
-            .add_child(
-                builder,
-                LogicalPosition::new(args.x, args.y),
-                LogicalSize::new(args.width, args.height),
-            )
-            .map_err(|e| e.to_string())?
-    };
+    let child_webview = add_child_column(&app, &args, &label, &url, &init_script, data_dir)?;
 
     #[cfg(windows)]
     watch_column_events(&child_webview, &app, &label, &args.column.id);
@@ -614,7 +669,7 @@ pub async fn remove_column_webview(
     let _operation = state.column_operations.acquire(&label).await;
     media_preview::source_gone(&app, &label);
 
-    // On Linux, column WebViews are WebviewWindows; on other platforms they are child Webviews.
+    // X11 のカラムは WebviewWindow、それ以外（Wayland・他の OS）は子 Webview
     if let Some(window) = app.get_webview_window(&label) {
         window.close().map_err(|e| e.to_string())?;
     } else if let Some(webview) = app.get_webview(&label) {
@@ -682,7 +737,20 @@ pub async fn resize_column_webview(
         bounds.height,
     );
 
-    // On Linux, column WebViews are undecorated WebviewWindows. Reposition by computing
+    #[cfg(target_os = "linux")]
+    if crate::linux_display::is_native() {
+        return match app.get_webview(&label) {
+            Some(column) => column_native::place(
+                &app,
+                &column,
+                (bounds.x, bounds.y),
+                (bounds.width, bounds.height),
+            ),
+            None => Ok(()),
+        };
+    }
+
+    // On X11, column WebViews are undecorated WebviewWindows. Reposition by computing
     // screen coordinates from the main window's current inner position each time,
     // so columns stay in sync even after the main window is moved.
     #[cfg(target_os = "linux")]

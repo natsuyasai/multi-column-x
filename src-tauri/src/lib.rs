@@ -8,6 +8,10 @@ mod ipc_constants;
 #[cfg(all(desktop, target_os = "linux"))]
 mod linux_codec_env;
 #[cfg(all(desktop, target_os = "linux"))]
+mod linux_display;
+#[cfg(all(desktop, target_os = "linux"))]
+mod linux_ime_cursor;
+#[cfg(all(desktop, target_os = "linux"))]
 mod linux_window_focus;
 #[cfg(test)]
 mod log_language_contract;
@@ -146,6 +150,10 @@ fn window_bounds_to_restore(
 /// 設定が未保存・解析不能、またはメインウィンドウが無い場合は何もしない。
 #[cfg(desktop)]
 fn restore_window_bounds(app: &tauri::App) -> Result<(), String> {
+    if commands::display_mode::is_native() {
+        restore_native_window_size(app.handle());
+        return Ok(());
+    }
     let store = app.store(SETTINGS_FILE).map_err(|e| e.to_string())?;
     let Some(wb) = window_bounds_to_restore(store.get(APP_SETTINGS_KEY)) else {
         return Ok(());
@@ -176,8 +184,27 @@ fn restore_window_bounds(app: &tauri::App) -> Result<(), String> {
     Ok(())
 }
 
+/// ネイティブ描画（Wayland）で記憶した大きさを復元する。位置はデスクトップ環境が決める。
+#[cfg(desktop)]
+fn restore_native_window_size(app: &tauri::AppHandle) {
+    use commands::native_size::{saved, SizeKey};
+
+    let (Some(size), Some(window)) = (
+        saved(app, SizeKey::Main),
+        app.get_window(crate::ipc_constants::labels::MAIN),
+    ) else {
+        return;
+    };
+    let (width, height) = restored_inner_size(size.width, size.height);
+    let _ = window.set_size(tauri::LogicalSize::new(width, height));
+}
+
 #[cfg(desktop)]
 fn save_window_bounds(window: &tauri::Window) {
+    if commands::display_mode::is_native() {
+        commands::native_size::record(window, commands::native_size::SizeKey::Main);
+        return;
+    }
     let Ok(pos) = window.outer_position() else {
         return;
     };
@@ -219,6 +246,8 @@ fn opener_js_links_on_click() -> bool {
 /// メインウィンドウ終了（`CloseRequested`）時の後始末。追跡解除 → 常駐ウィンドウの破棄・クローズの順で行う。
 #[cfg(desktop)]
 fn on_main_window_close_requested(window: &tauri::Window) {
+    // 以降に閉じるポップアップは、使い回しのために保持しない（保持中のものも閉じる）
+    crate::commands::webview::popup_keep::begin_exit(window.app_handle());
     save_window_bounds(window);
     // ポップアップを閉じる（= 個別の CloseRequested が走る）前に、終了時に記憶する 1 つを記憶して終了中にする。
     crate::commands::webview::popup_bounds::record_on_main_exit(window.app_handle());
@@ -296,7 +325,7 @@ fn handle_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
         }
     }
 
-    if let tauri::WindowEvent::CloseRequested { .. } = event {
+    if let tauri::WindowEvent::CloseRequested { api, .. } = event {
         if window.label() == crate::ipc_constants::labels::MAIN {
             on_main_window_close_requested(window);
         } else if window
@@ -305,9 +334,23 @@ fn handle_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
         {
             // 位置とサイズの記憶は、閉じる処理（追跡の解除・通知）より先に行う。
             crate::commands::webview::popup_bounds::record(window);
+            // 追跡は次の閉鎖処理で解除されるため、先に控える
+            let official_settings = window
+                .state::<AppState>()
+                .official_settings_popup_label
+                .lock()
+                .expect("official_settings_popup_label mutex poisoned")
+                .as_deref()
+                == Some(window.label());
             // 公式設定ポップアップが実際に閉じられた（アカウント切替による内部的な閉じ直しではない）
             // ことを検出し、追跡中のラベルと一致すれば OFFICIAL_SETTINGS_POPUP_CLOSED を emit する。
             crate::commands::webview::handle_popup_closed(window.app_handle(), window.label());
+            // 画像・動画のポップアップは、閉じずに隠して次に使い回すことがある
+            crate::commands::webview::popup_keep::on_close_requested(
+                window,
+                api,
+                official_settings,
+            );
         }
     }
 }
@@ -352,6 +395,8 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(commands::webview::external_leftovers::collect_at_startup(
         app.handle(),
     ));
+    #[cfg(all(desktop, target_os = "linux"))]
+    linux_display::detect();
     #[cfg(desktop)]
     restore_window_bounds(app)?;
     // PC のメディア拡大表示で閲覧したメディアのキャッシュを残さない。
@@ -375,6 +420,15 @@ fn log_targets() -> [tauri_plugin_log::Target; 2] {
     ]
 }
 
+/// GTK・GStreamer・WebKit が起動時に読む環境変数を整える。Tauri の構築より前に呼ぶ。
+#[cfg(all(desktop, target_os = "linux"))]
+fn prepare_linux_environment() {
+    // 自プロセスを再実行することがあるため、必ず最初に行う
+    linux_codec_env::ensure_openh264_ld_library_path();
+    linux_codec_env::configure_gstreamer_env();
+    linux_display::configure_gdk_backend(&linux_codec_env::read_settings_text());
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // Tauri の mobile の開発プロキシ（`tauri android dev`）は起動時に reqwest クライアントを作る。
@@ -383,9 +437,7 @@ pub fn run() {
     http_tls::ensure_crypto_provider();
 
     #[cfg(all(desktop, target_os = "linux"))]
-    linux_codec_env::ensure_openh264_ld_library_path();
-    #[cfg(all(desktop, target_os = "linux"))]
-    linux_codec_env::configure_gstreamer_env();
+    prepare_linux_environment();
 
     let builder = tauri::Builder::default();
 
@@ -454,6 +506,7 @@ pub fn run() {
             commands::webview::external_leftovers::take_unreferenced_external_directories,
             commands::webview::remove_column_webview,
             commands::webview::resize_column_webview,
+            commands::webview::query_column_activity,
             commands::webview::open_popup_window,
             commands::webview::open_link_popup_window,
             commands::webview::close_popup_window,
@@ -493,6 +546,8 @@ pub fn run() {
             commands::video_download::open_notification_settings,
             #[cfg(desktop)]
             commands::app_activity::get_app_activity,
+            #[cfg(desktop)]
+            commands::display_mode::is_native_wayland_active,
             #[cfg(desktop)]
             commands::media_preview::show_media_preview,
             #[cfg(desktop)]
@@ -926,6 +981,33 @@ mod tests {
             body.contains("popup_bounds::note_focused("),
             "フォーカスしたポップアップを控えていない"
         );
+    }
+
+    #[test]
+    fn ポップアップの使い回しは終了に入ってから後始末し公式設定は追跡解除の前に判定する() {
+        let code = production_code();
+        let body_of = |name: &str| {
+            let (_, rest) = code.split_once(name).expect("関数が見つからない");
+            rest.split_once("\n}\n")
+                .expect("関数の終端が見つからない")
+                .0
+                .to_string()
+        };
+        let main_close = body_of("fn on_main_window_close_requested(");
+        let exit = main_close
+            .find("popup_keep::begin_exit(")
+            .expect("終了に入ることを知らせていない");
+        assert!(exit < main_close.find(".close()").expect("close が無い"));
+
+        let events = body_of("fn handle_window_event(");
+        let official = events
+            .find("official_settings_popup_label")
+            .expect("公式設定の判定が無い");
+        let closed = events.find("handle_popup_closed(").expect("閉鎖処理が無い");
+        let keep = events
+            .find("popup_keep::on_close_requested(")
+            .expect("使い回しに渡していない");
+        assert!(official < closed && closed < keep);
     }
 
     /// 本番コード部分（テストモジュール以降を除き、`//` 行を除いたもの）を返す。

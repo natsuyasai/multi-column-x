@@ -4,6 +4,8 @@
 //! `appSettings` の中に置くと、フロントの設定保存（`save_settings`）が全体を置き換えて消してしまうため。
 //! このモジュールだけが読み書きし、`appSettings` には触れない。単位は物理 px
 //! （位置は外側の左上、サイズは内側）。
+use crate::commands::display_mode;
+use crate::commands::native_size::{self, ContentSize, SizeKey};
 use crate::commands::settings::PopupWindowBoundsMode;
 use crate::commands::settings_file::{save_store_atomically, SETTINGS_FILE};
 use crate::commands::settings_store::load_popup_window_bounds_mode;
@@ -150,6 +152,36 @@ fn write_bounds(app: &AppHandle, bounds: PopupWindowBounds) {
     }
 }
 
+/// 今の位置とサイズを記憶する。ネイティブ描画（Wayland）では位置を読めないため、
+/// サイズだけを別のキーに記憶し、従来の描画の記憶には触れない。
+fn record_current(window: &tauri::Window) {
+    if display_mode::is_native() {
+        native_size::record(window, SizeKey::Popup);
+        return;
+    }
+    if let Some(bounds) = current_bounds(window) {
+        write_bounds(window.app_handle(), bounds);
+    }
+}
+
+/// ネイティブ描画で開くときのサイズを決める純粋関数。位置はデスクトップ環境が決めるので使われない。
+pub(crate) fn restore_native_size(
+    mode: PopupWindowBoundsMode,
+    saved: Option<ContentSize>,
+    scale: f64,
+) -> Option<PopupWindowBounds> {
+    if mode != PopupWindowBoundsMode::Restore {
+        return None;
+    }
+    let size = saved?.at_least(MIN_WIDTH_LOGICAL, MIN_HEIGHT_LOGICAL);
+    Some(PopupWindowBounds {
+        x: 0,
+        y: 0,
+        width: (size.width * scale).round() as u32,
+        height: (size.height * scale).round() as u32,
+    })
+}
+
 /// ポップアップが閉じられるときに位置とサイズを記憶する。
 /// 設定は閉じる時点の値を読み、アプリ終了中は何もしない（終了時は `record_on_main_exit` が 1 つだけ記憶する）。
 pub(crate) fn record(window: &tauri::Window) {
@@ -158,12 +190,13 @@ pub(crate) fn record(window: &tauri::Window) {
         .state::<AppState>()
         .popup_bounds_exiting
         .load(Ordering::SeqCst);
-    if !should_record(load_popup_window_bounds_mode(app), exiting) {
+    // 使い回すために隠しているポップアップの位置とサイズは記憶しない
+    if super::popup_keep::is_kept(app, window.label())
+        || !should_record(load_popup_window_bounds_mode(app), exiting)
+    {
         return;
     }
-    if let Some(bounds) = current_bounds(window) {
-        write_bounds(app, bounds);
-    }
+    record_current(window);
 }
 
 /// メインウィンドウを閉じてアプリを終了するときに、ポップアップを閉じる前に呼ぶ。
@@ -180,6 +213,7 @@ pub(crate) fn record_on_main_exit(app: &AppHandle) {
         .keys()
         .map(String::as_str)
         .filter(|l| l.starts_with(labels::POPUP_PREFIX))
+        .filter(|l| !super::popup_keep::is_kept(app, l))
         .collect();
     let last_focused = state
         .last_focused_popup_label
@@ -192,9 +226,7 @@ pub(crate) fn record_on_main_exit(app: &AppHandle) {
     let Some(window) = app.get_window(&label) else {
         return;
     };
-    if let Some(bounds) = current_bounds(&window) {
-        write_bounds(app, bounds);
-    }
+    record_current(&window);
 }
 
 /// ポップアップがフォーカスを得たことを控える（アプリ終了時に記憶する対象を選ぶため）。
@@ -211,6 +243,10 @@ pub(crate) fn restored_bounds_for_open(app: &AppHandle) -> Option<PopupWindowBou
     let mode = load_popup_window_bounds_mode(app);
     if mode != PopupWindowBoundsMode::Restore {
         return None;
+    }
+    if display_mode::is_native() {
+        let scale = app.get_window(labels::MAIN)?.scale_factor().unwrap_or(1.0);
+        return restore_native_size(mode, native_size::saved(app, SizeKey::Popup), scale);
     }
     let saved = app
         .store(SETTINGS_FILE)
@@ -260,6 +296,20 @@ mod tests {
 
     const モニター100: (MonitorRect, f64) = ((0.0, 0.0, 1920.0, 1080.0), 1.0);
     const モニター150: (MonitorRect, f64) = ((1920.0, 0.0, 2560.0, 1440.0), 1.5);
+
+    #[test]
+    fn ネイティブ描画では記憶したサイズだけで開く() {
+        let size = |width, height| Some(ContentSize { width, height });
+        let opened = |mode, saved, scale| {
+            restore_native_size(mode, saved, scale).map(|b| (b.width, b.height))
+        };
+        assert_eq!(opened(Restore, size(800.0, 600.0), 1.0), Some((800, 600)));
+        // 記憶は論理 px なので、表示倍率の違う画面でも見た目の大きさが変わらない
+        assert_eq!(opened(Restore, size(800.0, 600.0), 2.0), Some((1600, 1200)));
+        assert_eq!(opened(Restore, size(10.0, 10.0), 1.0), Some((400, 300)));
+        assert_eq!(opened(Restore, None, 1.0), None);
+        assert_eq!(opened(Fixed, size(800.0, 600.0), 1.0), None);
+    }
 
     fn 記憶(x: i32, y: i32, width: u32, height: u32) -> PopupWindowBounds {
         PopupWindowBounds {
@@ -492,7 +542,7 @@ mod tests {
         let code = 本番コード();
         let body = 関数本体(&code, "pub(crate) fn record_on_main_exit(");
         assert_eq!(
-            body.matches("write_bounds(").count(),
+            body.matches("record_current(").count(),
             1,
             "終了時の記憶が 1 回だけになっていない"
         );
@@ -547,7 +597,7 @@ mod tests {
         let flag = body
             .find("popup_bounds_exiting.store(true")
             .expect("終了中フラグを立てていない");
-        let write = body.find("write_bounds(").expect("記憶の書き込みが無い");
+        let write = body.find("record_current(").expect("記憶の書き込みが無い");
         assert!(flag < write);
     }
 
@@ -561,9 +611,25 @@ mod tests {
         let decide = body
             .find("should_record(")
             .expect("記憶の要否が純粋関数を経由していない");
-        let write = body.find("write_bounds(").expect("記憶の書き込みが無い");
+        let write = body.find("record_current(").expect("記憶の書き込みが無い");
         // `should_record(load_popup_window_bounds_mode(app), exiting)` の形で、閉じる時点の設定を直接渡す
         assert!(decide < load && load < write);
+    }
+
+    #[test]
+    fn ネイティブ描画では位置を含む従来の記憶を書かない() {
+        let code = 本番コード();
+        let body = 関数本体(&code, "fn record_current(");
+        let native = body
+            .find("native_size::record(window, SizeKey::Popup);\n        return;")
+            .expect("ネイティブ描画のサイズだけを記憶して終わっていない");
+        assert!(body.find("is_native()").unwrap() < native);
+        assert!(native < body.find("write_bounds(").unwrap());
+        assert_eq!(
+            code.matches("write_bounds(").count(),
+            2,
+            "定義と record_current 以外から従来の記憶を書いている"
+        );
     }
 
     #[test]
@@ -665,6 +731,57 @@ mod tests {
         let body = 関数本体(code, "async fn close_popup_capturing_bounds(");
         assert!(body.contains("window.close()"));
         assert!(!body.contains("destroy()"));
+    }
+
+    /// `popup.rs` の本番コード（テストモジュールより前）。
+    fn ポップアップの本番コード() -> &'static str {
+        include_str!("popup.rs")
+            .split("#[cfg(test)]\nmod tests")
+            .next()
+            .expect("split は必ず1要素以上を返す")
+    }
+
+    #[test]
+    fn アカウント切替では枠を含まない大きさと外側の左上の位置を引き継ぐ() {
+        // 外側サイズを控えると、新しいウィンドウの内側サイズになり、切替のたびに枠の分だけ大きくなる
+        let body = 関数本体(
+            ポップアップの本番コード(),
+            "async fn close_popup_capturing_bounds(",
+        );
+        assert!(body.contains("inner_size()"), "内側サイズを控えていない");
+        assert!(!body.contains("outer_size()"), "外側サイズを控えている");
+        // Wayland では内側サイズにも枠と影が含まれる
+        let native = body
+            .split_once("display_mode::is_native() {")
+            .and_then(|(_, rest)| rest.split_once("} else {"))
+            .expect("ネイティブ描画の分岐が無い")
+            .0;
+        assert!(native.contains("native_size::content_size("));
+        assert!(
+            body.contains("outer_position()"),
+            "外側の左上の位置を控えていない"
+        );
+    }
+
+    #[test]
+    fn アカウント切替で引き継いだ位置と大きさは表示倍率で換算せずに適用される() {
+        // メインと倍率の違うモニターでずれないよう、非表示で作ってから物理 px で適用する
+        let code = ポップアップの本番コード();
+        let body = 関数本体(code, "fn build_switched_popup(");
+        assert!(body.contains("visible(false)"));
+        assert!(body.contains("popup_bounds::apply_restored("));
+        for body in [
+            body,
+            関数本体(code, "async fn switch_popup_session_window("),
+        ] {
+            assert!(!body.contains("scale_factor("), "表示倍率で換算している");
+        }
+    }
+
+    #[test]
+    fn アカウント切替で位置と大きさを取得できないときは既定の大きさで開く() {
+        let body = 関数本体(ポップアップの本番コード(), "fn build_switched_popup(");
+        assert!(body.contains("DEFAULT_POPUP_INNER_SIZE"));
     }
 
     // ---- 記憶値の永続化の往復（ストアのマップ上） ----

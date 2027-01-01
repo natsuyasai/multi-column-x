@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { AppTFunction } from "@/i18n/types";
 import { isAutoReloadSupported } from "@/lib/autoReloadTarget";
 import { isExternalColumn } from "@/lib/columnKind";
+import { useColumnSuspendStore } from "@/store/useColumnSuspendStore";
 import ChevronsUpIcon from "../../assets/icons/chevrons-up.svg?react";
 import CloseIcon from "../../assets/icons/close.svg?react";
 import SettingsIcon from "../../assets/icons/settings.svg?react";
@@ -57,8 +58,16 @@ export const ColumnHeader: React.FC<ColumnHeaderProps> = ({
     intervalSec: column.settings.autoReloadInterval,
   });
 
+  const suspended = useColumnSuspendStore(
+    (s) => s.states[column.id] === "suspended",
+  );
+
+  // 休止中は自動更新しないため、残り時間の代わりに休止の印を出す
   const showCountdown =
-    !isExternal && column.settings.showCountdown && remaining !== null;
+    !suspended &&
+    !isExternal &&
+    column.settings.showCountdown &&
+    remaining !== null;
 
   return (
     <div
@@ -81,6 +90,16 @@ export const ColumnHeader: React.FC<ColumnHeaderProps> = ({
           title={t("columns:header.clearUnread")}
           aria-label={t("columns:header.unread")}
         />
+      )}
+      {suspended && (
+        <span
+          className={styles.suspended}
+          role="img"
+          aria-label={t("columns:header.suspendedTitle")}
+          title={t("columns:header.suspendedTitle")}
+        >
+          {t("columns:header.suspended")}
+        </span>
       )}
       {showCountdown && (
         <AutoReloadCountdown

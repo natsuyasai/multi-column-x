@@ -28,7 +28,7 @@ function OpenAppSettings({ isLinux = false }: { isLinux?: boolean }) {
     store: { globalSettings, accounts: [], isMobile: false },
     columnsApi: { columns: [] },
     accountsApi: {},
-    startup: { updater: {}, h264Setup: {}, isLinux },
+    startup: { updater: {}, h264Setup: {}, nativeWayland: {}, isLinux },
     dialogs: { showAppSettings: true },
     settingsHandlers: {},
     actions: {},

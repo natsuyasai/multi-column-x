@@ -18,6 +18,7 @@ export const IPC_COMMANDS = {
   CREATE_COLUMN_WEBVIEW: "create_column_webview",
   REMOVE_COLUMN_WEBVIEW: "remove_column_webview",
   RESIZE_COLUMN_WEBVIEW: "resize_column_webview",
+  QUERY_COLUMN_ACTIVITY: "query_column_activity",
   EVAL_IN_WEBVIEW: "eval_in_webview",
   GET_EXTERNAL_COLUMN_DATA_DIRECTORY: "get_external_column_data_directory",
   DELETE_EXTERNAL_COLUMN_DATA: "delete_external_column_data",
@@ -70,6 +71,9 @@ export const IPC_COMMANDS = {
 
   // アプリの前面・最小化の観測（デスクトップのメインウィンドウだけ）
   GET_APP_ACTIVITY: "get_app_activity",
+
+  // 描画の方式（Linux。ネイティブ描画で動いているか）
+  IS_NATIVE_WAYLAND_ACTIVE: "is_native_wayland_active",
 
   // メディアの拡大表示（デスクトップ。inject から呼ぶ）
   SHOW_MEDIA_PREVIEW: "show_media_preview",

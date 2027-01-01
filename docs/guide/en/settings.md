@@ -8,7 +8,7 @@ On desktop the settings screen fills the whole window. When the window is narrow
 
 | Group             | Category           | Contents                                                                                  | Availability                    |
 | ----------------- | ------------------ | ----------------------------------------------------------------------------------------- | ------------------------------- |
-| General           | Display            | Language, theme and display size, API usage monitor                                       | All                             |
+| General           | Display            | Language, theme and display size, rendering (Linux), API usage monitor                    | All                             |
 | General           | Browsing & filters | X official settings, global muted words, users whose reposts are hidden, ads, Grok button | All                             |
 | General           | Media              | Video, popup windows, media preview, video playback (Linux)                               | All (items vary by environment) |
 | General           | Auto-reload        | Reload timing and when to pause auto-reload                                               | All                             |
@@ -45,7 +45,25 @@ On Android, a list of categories (grouped, with a short description for each) is
 - **App UI display size** — The size of the app itself, such as the toolbar and the settings screens. The default is "Match device" (on Android it follows the device's font size setting). You can also fix it to "Small / Standard / Large / Extra large" (check "Change the app UI display size" to enable the selection). This is separate from the size of the content inside columns.
 - **Display size inside columns** — Choose the zoom level inside columns (the x.com display) from "Small / Standard / Normal / Large / Extra large" (check "Change the display size inside columns" to enable the selection).
 - **Theme** — Choose from "Dark / Light / System" (check "Change the theme" to enable the selection).
+- **Rendering (Linux)** (Linux only) — Whether to use **"Native rendering (Wayland)"** (off by default). See [Native rendering (Linux)](#native-rendering) for details.
 - **API usage monitor** — Whether to enable the API button on the toolbar (which shows API rate limits).
+
+#### Native rendering (Linux) {#native-rendering}
+
+An experimental feature that draws directly with the GPU to make scrolling and videos lighter. Turn on **"Native rendering (Wayland)"**, apply it, and restart the app for it to take effect (after applying, open the settings again and a "Restart now" button appears). Where Wayland is not available, the app runs with conventional rendering even if this is on, and the settings show "The app is currently running with conventional rendering."
+
+While the app is running with native rendering, the following limitations apply.
+
+- The positions of the window and popups are not remembered. Only their sizes are.
+- [Media preview](#media-preview) is not available.
+- The app cannot tell whether it is minimized. The "while minimized" condition for pausing auto-reload has no effect; auto-reload pauses only if you turn on the condition for when no app window has focus.
+- If you start the app again while it is running, the existing window may not come to the front and you may only see a notification.
+
+**To go back to conventional rendering**, turn this setting off, apply it, and restart the app. If nothing appears on screen and you cannot open the settings, do the following.
+
+1. If the app is still running without a visible window, quit it first (for example, end "multicolumnx" in the system monitor). While it is running, the next step does not start a new instance.
+2. From a terminal, start the app with the environment variable `MULTI_COLUMN_X_DISPLAY_BACKEND=x11`. Example for the AppImage version: `MULTI_COLUMN_X_DISPLAY_BACKEND=x11 ./MultiColumnX_<version>_amd64.AppImage`
+3. This applies only to that launch. Turn off "Native rendering (Wayland)" in the app settings and apply it.
 
 ### Browsing & filters
 
@@ -92,6 +110,7 @@ _Set the reload timing and the conditions under which auto-reload pauses. (The s
 - **Reload timing** — Choose "Randomized" or "Exact". The initial value is "Randomized" on a new install and "Exact" if you update from an earlier version. Randomized timing is meant to make X's bot detection (human verification) less likely to trigger; it does not guarantee that X will stop asking you to verify.
 - **Auto-reload limit per account (per 60 seconds)** — Shown only with "Randomized" timing. Choose how many times columns of the same account may auto-reload within 60 seconds, from 1 to 12 (the initial value is 4). A higher limit shortens the wait when one account has many columns, but the higher it is, the more likely X is to ask you to verify you are human. Columns still reload at least 5 seconds apart regardless of this setting, so even 12 does not guarantee 12 reloads in 60 seconds. Switching to "Exact" and applying keeps the number you chose.
 - **When to pause auto-reload** — While no app window has focus (desktop only), while minimized (on Android, while the app is in the background), and for columns that are not on screen. Turn each on to pause auto-reload under that condition. On a new install only "while minimized" is on; if you update from an earlier version, all of them are off.
+- **Suspend columns that are not on screen** (Linux only; off by default) — Closes the pages of columns that are off screen to free memory. See [Columns → Suspending off-screen columns](./columns#column-suspend) for details.
 
 See [Columns → Auto-reload](./columns#auto-reload) for details.
 
